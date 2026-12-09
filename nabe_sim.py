@@ -2,13 +2,19 @@ r"""
 NABE simulator: a scanned site, run as BACnet devices on this PC.
 
     python nabe_sim.py anlegg.json [--fra=2] [--pendling] [--periode=120]
+                       [--nett=10.0.0.5/24 --port=47809] [--pluss=900000]
 
 The file is a snapshot of devices NABE has read: names, descriptions, units,
 values, state texts. Each device is started on its own loopback address
 (127.0.0.2, .3, ...) with the same instance number, name and points, so NABE
 can scan, read, write and release them exactly as it would at the plant. It is
 for practice, demonstrations and testing name checks and hunting detection
-without a VPN. Nothing here ever leaves the PC.
+without a VPN. By default nothing here ever leaves the PC. With --nett the
+devices answer on that network adapter instead, one UDP port each.
+
+While it runs, <file>.styr says how it is to behave: the speed of simulated
+time, the outdoor temperature, and per point a profile (fixed, sine, ramp,
+step, outdoor curve) or a forced alarm or fault.
 
 Values move a little, so Live and the trend look alive. With --pendling the
 room sensor (RT) and the valve (SB) of every loop swing together, which is
@@ -26,6 +32,7 @@ import sys
 import time
 from pathlib import Path
 
+import bacnet_core  # noqa: F401  (keeps the UDP socket alive on Windows)
 from bacpypes3.ipv4.app import NormalApplication
 from bacpypes3.local.analog import AnalogInputObject, AnalogOutputObject, AnalogValueObjectCmd
 from bacpypes3.local.binary import BinaryInputObject, BinaryOutputObject, BinaryValueObjectCmd
@@ -105,6 +112,51 @@ def lag_objekt(p):
             return None
 
 
+def utetemp(ts):
+    """A day and a night: 2 degrees on average, 8 either way, warmest at three in the afternoon."""
+    return 2.0 + 8.0 * math.sin(2 * math.pi * (ts % 86400 - 32400) / 86400)
+
+
+def kurve_verdi(kurve, x):
+    """Straight lines between the points, flat outside the ends."""
+    pkt = sorted((float(a), float(b)) for a, b in kurve)
+    if not pkt:
+        return None
+    if x <= pkt[0][0]:
+        return pkt[0][1]
+    for (x0, y0), (x1, y1) in zip(pkt, pkt[1:]):
+        if x <= x1:
+            return y0 if x1 == x0 else y0 + (y1 - y0) * (x - x0) / (x1 - x0)
+    return pkt[-1][1]
+
+
+def profil_verdi(p, ts, ute):
+    """The value a profile gives at simulated time ts, or None when the profile says nothing."""
+    hva = p.get("profil")
+    lav, hoy = tall(p.get("min"), 0.0), tall(p.get("maks"), 100.0)
+    per = max(tall(p.get("periode"), 600.0), 2.0)
+    if hva == "fast":
+        return tall(p.get("verdi"))
+    if hva == "sinus":
+        return (lav + hoy) / 2 + (hoy - lav) / 2 * math.sin(2 * math.pi * ts / per)
+    if hva == "rampe":
+        return lav + (hoy - lav) * ((ts % per) / per)
+    if hva == "sprang":
+        return hoy if (ts % per) >= per / 2 else lav
+    if hva == "ute":
+        return ute
+    if hva == "utekomp":
+        return kurve_verdi(p.get("kurve") or [], ute)
+    return None
+
+
+def sett(o, navn, verdi):
+    try:
+        setattr(o, navn, verdi)
+    except Exception:
+        pass
+
+
 class Enhet:
     """One simulated device and the points that move."""
 
@@ -115,6 +167,40 @@ class Enhet:
         self.par = []            # (rt, rt-base, sb, sb-base, rt-enhet)
         self.hoppet = 0
         self.antall = 0
+        self.objekter = {}       # objid -> (objekt, type)
+        self.adresse = ""
+        self.tvunget = {}        # objid -> "alarm" | "feil"
+        self.styrte = set()      # id() of the objects a profile drives
+
+    def styr(self, punkter, ts, ute):
+        mine = {k.split("|", 1)[1]: v for k, v in punkter.items() if k.startswith(self.adresse + "|")}
+        self.styrte = set()
+        for objid, p in mine.items():
+            o, typ = self.objekter.get(objid, (None, ""))
+            if o is None:
+                continue
+            v = profil_verdi(p, ts, ute)
+            if v is not None:
+                self.styrte.add(id(o))
+                if typ.startswith("analog"):
+                    sett(o, "presentValue", round(v, 3))
+                elif typ.startswith("binary"):
+                    sett(o, "presentValue", "active" if v > (tall(p.get("min"), 0.0) + tall(p.get("maks"), 1.0)) / 2
+                         or (p.get("profil") == "fast" and v >= 1) else "inactive")
+                else:
+                    sett(o, "presentValue", max(1, int(round(v))))
+        for objid, (o, _) in self.objekter.items():
+            ny = (mine.get(objid) or {}).get("tilstand")
+            ny = ny if ny in ("alarm", "feil") else None
+            if ny == self.tvunget.get(objid):
+                continue
+            sett(o, "statusFlags", [int(ny == "alarm"), int(ny == "feil"), 0, 0])
+            sett(o, "eventState", "offnormal" if ny == "alarm" else "fault" if ny == "feil" else "normal")
+            sett(o, "reliability", "noSensor" if ny == "feil" else "noFaultDetected")
+            if ny:
+                self.tvunget[objid] = ny
+            else:
+                self.tvunget.pop(objid, None)
 
     def bygg(self):
         navn = {}
@@ -129,6 +215,7 @@ class Enhet:
                 self.hoppet += 1
                 continue
             self.antall += 1
+            self.objekter[f"{p['type']},{int(p['instance'])}"] = (o, p["type"])
             navn[p.get("name") or ""] = (p, o)
             if p["type"] == "analog-input":
                 self.levende.append([o, tall(p.get("value")), str(p.get("units") or "")])
@@ -155,6 +242,8 @@ class Enhet:
     def tikk(self, t, hjerte):
         for x in self.levende:
             o, base, u = x
+            if id(o) in self.styrte:
+                continue
             ny = tall(o.presentValue) + (base - tall(o.presentValue)) * 0.08 + random.gauss(0, max(abs(base) * 0.003, 0.01))
             if "percent" in u:
                 ny = min(100.0, max(0.0, ny))
@@ -169,6 +258,8 @@ class Enhet:
                 pass
         w = 2 * math.pi * t / max(self.periode, 5)
         for rt, rt_base, sb, sb_base, u in self.par:
+            if id(rt) in self.styrte or id(sb) in self.styrte:
+                continue
             amp = 1.0 if "celsius" in u else max(abs(rt_base) * 0.03, 0.5)
             try:
                 rt.presentValue = round(rt_base + amp * math.sin(w), 3)
@@ -191,28 +282,67 @@ async def main():
         print("For mange enheter for 127.0.0.x", file=sys.stderr)
         return 1
     apper, kart = [], []
+    nett = valg.get("--nett")
+    port = int(valg.get("--port", 47809))
+    pluss = int(valg.get("--pluss", 0))
     for i, d in enumerate(enheter):
-        adresse = f"127.0.0.{fra + i}"
-        dev = DeviceObject(objectIdentifier=("device", int(d["device_instance"])),
-                           objectName=d.get("object_name") or f"SIM-{fra + i}",
+        if nett:
+            vert, maske = str(nett).split("/")
+            adresse = f"{vert}:{port + i}"
+            binding = f"{vert}/{maske}:{port + i}"
+        else:
+            adresse = f"127.0.0.{fra + i}"
+            binding = f"{adresse}/8"
+        instans = int(d["device_instance"]) + pluss
+        if instans >= 4194303:
+            instans = int(d["device_instance"])
+        navnet = d.get("object_name") or f"SIM-{fra + i}"
+        # On a real network it must never pass for the controller it was copied from.
+        if nett and not navnet.upper().startswith("SIM"):
+            navnet = "SIM " + navnet
+        dev = DeviceObject(objectIdentifier=("device", instans),
+                           objectName=navnet,
                            vendorIdentifier=int(d.get("vendor_id") or 999), maxApduLengthAccepted=1476,
                            segmentationSupported="noSegmentation",
                            vendorName=d.get("vendor_name") or "NABE Simulator")
-        app = NormalApplication(dev, IPv4Address(f"{adresse}/8"))
+        app = NormalApplication(dev, IPv4Address(binding))
         e = Enhet(app, d, "--pendling" in valg, periode)
+        e.adresse = adresse
         e.bygg()
         apper.append(e)
-        kart.append({"address": adresse, "original": d.get("address"), "device_instance": d["device_instance"],
-                     "navn": d.get("object_name"), "punkter": e.antall, "hoppet": e.hoppet})
+        kart.append({"address": adresse, "original": d.get("address"), "device_instance": instans,
+                     "navn": navnet, "punkter": e.antall, "hoppet": e.hoppet})
     await asyncio.sleep(0.5)
-    fil.with_suffix(".klar").write_text(json.dumps({"enheter": kart, "fra": fra}), encoding="utf-8")
+    # Whole or not at all: NABE reads it the moment it appears.
+    ny = fil.with_suffix(".klar-ny")
+    ny.write_text(json.dumps({"enheter": kart, "fra": fra}), encoding="utf-8")
+    ny.replace(fil.with_suffix(".klar"))
     print(f"KLAR {len(kart)} enheter", flush=True)
-    t0, n = time.time(), 0
+    styrfil = fil.with_suffix(".styr")
+    styr, lest = {}, None
+    # Simulated time starts at the real time of day and then runs as fast as asked.
+    naa = time.localtime()
+    ts = naa.tm_hour * 3600 + naa.tm_min * 60 + naa.tm_sec
+    sist, t_sim, n = time.time(), 0.0, 0
     while True:
-        await asyncio.sleep(2)
+        await asyncio.sleep(1)
         n += 1
+        try:
+            m = styrfil.stat().st_mtime_ns
+            if m != lest:
+                styr, lest = json.loads(styrfil.read_text(encoding="utf-8")), m
+        except (OSError, ValueError):
+            pass
+        fart = min(max(tall(styr.get("fart"), 1.0), 1.0), 60.0)
+        dt = (time.time() - sist) * fart
+        sist = time.time()
+        ts += dt
+        t_sim += dt
+        ute = tall(styr.get("ute"), None) if isinstance(styr.get("ute"), (int, float)) else utetemp(ts)
         for e in apper:
-            e.tikk(time.time() - t0, n % 3 == 0)
+            e.styr(styr.get("punkter") or {}, t_sim, ute)
+            if n % 2 == 0 or fart > 1:
+                e.tikk(t_sim, (n // 2) % 3 == 0)
 
 
 if __name__ == "__main__":

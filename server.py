@@ -61,6 +61,7 @@ from bacpypes3.apdu import WhoIsRequest, GetEventInformationRequest
 from bacpypes3.service.device import WhoIsFuture
 
 import bacnet_core as bc
+import nabe_ur as nur
 from bacnet_core import COMM_ERRORS
 import nabe_modbus as nm
 import nabe_knx as nkx
@@ -236,7 +237,7 @@ def t(nb: str, en: str) -> str:
     return en if SPRAAK_VAR.get() == "en" else nb
 
 
-VERSJON = "2.45"
+VERSJON = "2.46"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -2743,6 +2744,48 @@ class IdentBatch(BaseModel):
     enheter: List[Dict[str, Any]]
 
 
+class CheckBody(BaseModel):
+    enheter: List[Dict[str, Any]]
+
+
+@app.post("/api/device/check")
+async def device_check(body: CheckBody):
+    """Devices typed in by hand or brought from another system: ask each one before it is listed. The address is "ip[:port]" or
+    "network:mac" for one behind a router. Without an instance (IP only) the device is probed the way the sweep does it."""
+    if state["app"] is None:
+        return {"status": "error", "error": t("Ikke koblet til", "Not connected")}
+    sem = asyncio.Semaphore(4)
+
+    async def en(e: Dict[str, Any]):
+        adr = str(e.get("address") or "").strip()
+        inst = e.get("device_instance")
+        ut = {"address": adr, "device_instance": inst, "object_name": e.get("navn") or None, "vendor_name": None, "svarer": False}
+        try:
+            addr = device_address(adr)
+            app_ = await _app_for(adr) or state["app"]
+            if inst is None:
+                funnet = await probe_host_unicast(app_, adr, 3.0, sem)
+                if funnet:
+                    ut.update(funnet, svarer=True)
+                return ut
+            async with sem:
+                objid = f"device,{int(inst)}"
+                # A router has to be found before the first packet gets through, hence the patience.
+                navn = await bc.read_retry(app_, addr, objid, "object-name", attempts=2, timeout=5.0)
+                ut.update(svarer=True, object_name=str(navn), device_instance=int(inst))
+                try:
+                    ut["vendor_name"] = str(await bc.read_retry(app_, addr, objid, "vendor-name", attempts=2, timeout=4.0))
+                except COMM_ERRORS:
+                    pass
+        except COMM_ERRORS:
+            pass
+        except Exception as exc:
+            ut["feil"] = str(exc)
+        return ut
+
+    return {"status": "done", "enheter": await asyncio.gather(*[en(e) for e in body.enheter[:50]])}
+
+
 @app.post("/api/identitet-batch")
 async def identitet_batch(body: IdentBatch):
     """Model, firmware and description for a handful of devices, one request each, a few at a time. The client asks for the ones it
@@ -3658,10 +3701,11 @@ async def device_schedules(body: SchedBody):
 
     sched = [o for o in objids if o.startswith("schedule,")]
     trends = [o for o in objids if o.startswith("trend-log")]
+    kalendere = [o for o in objids if o.startswith("calendar,")]
     if not sched:
-        return {"status": "done", "schedules": [], "trend_logs": trends}
+        return {"status": "done", "schedules": [], "trend_logs": trends, "calendars": kalendere}
     items = await bc.read_schedules(bacnet_app, addr, sched)
-    return {"status": "done", "schedules": items, "trend_logs": trends}
+    return {"status": "done", "schedules": items, "trend_logs": trends, "calendars": kalendere}
 
 
 class AlarmveiBody(BaseModel):
@@ -3732,6 +3776,127 @@ async def schedule_write(body: SchedWriteBody):
         "status": res.get("status"), "error": res.get("error"),
     })
     return res
+
+
+class EdeBody(BaseModel):
+    address: str
+    device_instance: int
+    objids: List[str]
+
+
+EDE_PROPS = {"min-pres-value": "min", "max-pres-value": "max", "high-limit": "hi", "low-limit": "lo",
+             "notification-class": "nc", "cov-increment": "covinc"}
+
+
+@app.post("/api/device/ede")
+async def device_ede(body: EdeBody):
+    """Egenskapene EDE har egne kolonner for. Det enheten ikke har, utelates."""
+    bacnet_app = await _app_for(body.address)
+    if bacnet_app is None:
+        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+    addr = device_address(body.address)
+    try:
+        data = await bc.read_objects_bulk(bacnet_app, addr, body.objids[:400], props=list(EDE_PROPS), use_caps=False)
+    except bc.COMM_ERRORS as e:
+        return {"status": "error", "error": str(e)}
+    punkter = {}
+    for oid, v in data.items():
+        d = {}
+        for prop, k in EDE_PROPS.items():
+            x = v.get(prop)
+            if x is not None and not bc.is_error(x):
+                x = bc.serialize(x)
+                d[k] = round(x, 4) if isinstance(x, float) else x
+        punkter[oid] = d
+    cov = None
+    try:
+        s = await asyncio.wait_for(bacnet_app.read_property(addr, f"device,{body.device_instance}", "protocol-services-supported"), timeout=8)
+        navn = [str(x) for x in (bc.serialize(s) or [])] if isinstance(bc.serialize(s), list) else str(s)
+        cov = "subscribe-cov" in navn or "subscribeCOV" in navn
+    except bc.COMM_ERRORS:
+        pass
+    return {"status": "done", "punkter": punkter, "cov": cov}
+
+
+class UrDetaljBody(BaseModel):
+    address: str
+    objid: str
+    kalendere: List[str] = []
+    uke: List[Dict[str, Any]] = []
+
+
+class UrUnntakBody(BaseModel):
+    address: str
+    objid: str
+    unntak: List[Dict[str, Any]]
+
+
+class UrPeriodeBody(BaseModel):
+    address: str
+    objid: str
+    fra: str
+    til: str
+
+
+class KalenderBody(BaseModel):
+    address: str
+    objid: str
+    datoer: List[Dict[str, Any]]
+
+
+@app.post("/api/schedule/detail")
+async def schedule_detail(body: UrDetaljBody):
+    """Unntak, gyldighetsperiode, standardverdi, kalendere og hva uret faktisk gjør de neste 14 dagene."""
+    bacnet_app = await _app_for(body.address)
+    if bacnet_app is None:
+        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+    try:
+        d = await nur.les_detalj(bacnet_app, device_address(body.address), body.objid, body.kalendere, body.uke,
+                                 bc.serialize, bc.COMM_ERRORS)
+    except bc.COMM_ERRORS as e:
+        return {"status": "error", "error": str(e)}
+    return {"status": "done", **d}
+
+
+@app.get("/api/schedule/helligdager")
+def schedule_helligdager(aar: int = 0):
+    return {"status": "done", "dager": nur.helligdager(aar if 2000 <= aar <= 2100 else datetime.date.today().year)}
+
+
+async def _ur_skriv(address: str, objid: str, prop: str, verdi: str, kjor):
+    """Alle skrivinger til ur og kalendere: samme lesemodus-sperre og samme logg."""
+    if state["read_only"]:
+        return {"status": "error", "error": t("Lesemodus er pa - skriving er blokkert.", "Read-only is on - writing is blocked.")}
+    bacnet_app = await _app_for(address)
+    if bacnet_app is None:
+        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+    try:
+        res = await kjor(bacnet_app, device_address(address))
+    except bc.COMM_ERRORS as e:
+        res = {"status": "error", "error": f"{type(e).__name__}: {e}"}
+    log_write({"address": address, "objid": objid, "prop": prop, "priority": None, "action": "schedule-write",
+               "value": verdi, "status": res.get("status"), "error": res.get("error")})
+    return res
+
+
+@app.post("/api/schedule/exceptions/write")
+async def schedule_exceptions_write(body: UrUnntakBody):
+    async def kjor(a, addr):
+        _, lag_verdi = await bc.schedule_value_maker(a, addr, body.objid)
+        return await nur.skriv_unntak(a, addr, body.objid, body.unntak, lag_verdi, bc.COMM_ERRORS)
+    return await _ur_skriv(body.address, body.objid, "exception-schedule", f"{len(body.unntak)} unntak", kjor)
+
+
+@app.post("/api/schedule/period/write")
+async def schedule_period_write(body: UrPeriodeBody):
+    return await _ur_skriv(body.address, body.objid, "effective-period", f"{body.fra} til {body.til}",
+                           lambda a, addr: nur.skriv_periode(a, addr, body.objid, body.fra, body.til, bc.COMM_ERRORS))
+
+
+@app.post("/api/calendar/write")
+async def calendar_write(body: KalenderBody):
+    return await _ur_skriv(body.address, body.objid, "date-list", f"{len(body.datoer)} oppføringer",
+                           lambda a, addr: nur.skriv_kalender(a, addr, body.objid, body.datoer, bc.COMM_ERRORS))
 
 
 class ClockBody(BaseModel):
@@ -4015,6 +4180,8 @@ async def sites_record(body: SiteBody):
         return {"status": "error", "error": t("Ingen omrader oppgitt", "No ranges given")}
     if all(r.strip().startswith("127.") for r in body.ranges if r.strip()):
         return {"status": "skip"}       # the simulator is not a plant to come back to
+    if body.devices and all(_sim_adresse(d.get("address")) for d in body.devices):
+        return {"status": "skip"}
 
     naa = time.time()
     site = SITES.get(key) or {"forste": naa, "ganger": 0, "navn": ""}
@@ -4892,6 +5059,106 @@ async def _flush_loop() -> None:
 
 
 _load_notes()
+
+
+ANLEGGSFIL_FELT = ("navn", "ranges", "enheter", "modus", "tagging")
+
+
+@app.get("/api/anlegg/fil")
+async def anleggsfil_ut(key: str):
+    """What NABE remembers about one site, to hand to a colleague. Nothing about this PC (adapter, visits, history)."""
+    site = SITES.get(key)
+    if not site:
+        return {"status": "error", "error": t("Ukjent anlegg", "Unknown site")}
+    noekler = {f"{d.get('address')}|{'?' if d.get('device_instance') is None else d.get('device_instance')}" for d in site.get("enheter") or []}
+    return {"status": "done", "data": {
+        "nabe_anlegg": 1, "key": key,
+        "site": {k: site[k] for k in ANLEGGSFIL_FELT if k in site},
+        "notater": {k: v for k, v in NOTES.items() if k in noekler},
+    }}
+
+
+class AnleggsfilBody(BaseModel):
+    data: Dict[str, Any]
+
+
+@app.post("/api/anlegg/fil")
+async def anleggsfil_inn(body: AnleggsfilBody):
+    """Add a colleague's site file to the memory. It only adds: a name or tag setup already here stays, a note is replaced
+    only by a newer one."""
+    d = body.data or {}
+    s = d.get("site")
+    if d.get("nabe_anlegg") != 1 or not isinstance(s, dict) or not isinstance(s.get("ranges"), list):
+        return {"status": "error", "error": t("Dette er ikke en anleggsfil", "This is not a site file")}
+    ranges = [str(r).strip()[:60] for r in s["ranges"][:40] if str(r).strip()]
+    key = _site_key(ranges)
+    if not key:
+        return {"status": "error", "error": t("Fila har ingen omrader", "The file has no ranges")}
+    site = SITES.get(key) or {"forste": time.time(), "sist": time.time(), "ganger": 0, "navn": "", "ranges": ranges, "enheter": []}
+    kjent = {(x.get("address"), x.get("device_instance")) for x in site.get("enheter") or []}
+    nye = []
+    for x in (s.get("enheter") or [])[:400]:
+        if not isinstance(x, dict) or not x.get("address"):
+            continue
+        e = {k: x.get(k) for k in ("address", "device_instance", "object_name", "vendor")}
+        if (e["address"], e["device_instance"]) not in kjent:
+            kjent.add((e["address"], e["device_instance"]))
+            nye.append(e)
+    site["enheter"] = (list(site.get("enheter") or []) + nye)[:400]
+    if not site.get("navn"):
+        site["navn"] = str(s.get("navn") or "")[:80]
+    if s.get("modus") and not site.get("modus"):
+        site["modus"] = str(s["modus"])[:20]
+    if isinstance(s.get("tagging"), dict) and not site.get("tagging"):
+        site["tagging"] = s["tagging"]
+    SITES[key] = site
+    _save_sites()
+    try:
+        notater = _merge_notes({str(k)[:80]: v for k, v in (d.get("notater") or {}).items()
+                                if isinstance(v, dict) and isinstance(v.get("text"), str) and len(v["text"]) <= 4000})
+    except (TypeError, ValueError, AttributeError):
+        notater = 0
+    if notater:
+        _save_notes()
+    return {"status": "done", "key": key, "navn": site["navn"] or key, "nye_enheter": len(nye), "notater": notater}
+
+
+class ViewsBody(BaseModel):
+    address: str
+    device_instance: int
+
+
+@app.post("/api/device/views")
+async def device_views(body: ViewsBody):
+    """The Structured View objects of a device: their names and what each one holds."""
+    bacnet_app = await _app_for(body.address)
+    if bacnet_app is None:
+        return {"status": "error", "error": t("Ikke koblet til", "Not connected")}
+    addr = device_address(body.address)
+    ut = {}
+    try:
+        alle = await bc.read_object_list(bacnet_app, addr, f"device,{body.device_instance}")
+    except COMM_ERRORS:
+        alle = []
+    for objid in [o for o in alle if str(o).startswith("structured-view,")][:150]:
+        async def les(prop):
+            try:
+                return await bc.read_retry(bacnet_app, addr, objid, prop, attempts=2, timeout=5.0)
+            except COMM_ERRORS:
+                return None
+        liste = await les("subordinate-list")
+        if liste is None:
+            continue
+        notater = await les("subordinate-annotations") or []
+        barn = []
+        for i, ref in enumerate(liste):
+            oid = bc.serialize(getattr(ref, "objectIdentifier", None))
+            if isinstance(oid, (list, tuple)):
+                oid = f"{oid[0]},{oid[1]}"
+            if oid:
+                barn.append({"objid": str(oid), "notat": str(notater[i]) if i < len(notater) else ""})
+        ut[objid] = {"navn": str(await les("object-name") or ""), "barn": barn}
+    return {"status": "done", "visninger": ut}
 
 
 class NoteBody(BaseModel):
@@ -5995,6 +6262,80 @@ class SimStart(BaseModel):
     pendling: bool = False             # let each RT/SB loop swing
     periode: float = 120.0             # seconds per swing
     fra: int = 2                       # first 127.0.0.x
+    nett: Optional[str] = None         # an adapter address: answer on that network instead
+    port: int = 47809                  # first UDP port there
+    instans_pluss: int = 0             # added to every device instance
+
+
+class SimStyr(BaseModel):
+    fart: Optional[float] = None
+    ute: Optional[float] = None
+    ute_auto: bool = False
+    address: Optional[str] = None
+    objid: Optional[str] = None
+    punkt: Optional[Dict[str, Any]] = None     # None or {} takes the point back to normal
+
+
+SIM_PROFILER = ("fast", "sinus", "rampe", "sprang", "ute", "utekomp")
+
+
+def _sim_styr_fil() -> Optional[Path]:
+    return (SIM_DIR / SIM["fil"]).with_suffix(".styr") if _sim_kjorer() and SIM["fil"] else None
+
+
+def _sim_styr() -> Dict[str, Any]:
+    f = _sim_styr_fil()
+    try:
+        return json.loads(f.read_text(encoding="utf-8")) if f else {}
+    except (OSError, ValueError):
+        return {}
+
+
+@app.post("/api/sim/styr")
+async def sim_styr(body: SimStyr):
+    f = _sim_styr_fil()
+    if f is None:
+        return {"status": "error", "error": t("Simulatoren går ikke", "The simulator is not running")}
+    s = _sim_styr()
+    if body.fart is not None:
+        s["fart"] = min(max(body.fart, 1.0), 60.0)
+    if body.ute is not None:
+        s["ute"] = min(max(body.ute, -60.0), 60.0)
+    if body.ute_auto:
+        s.pop("ute", None)
+    if body.address and body.objid:
+        if not _sim_adresse(body.address):
+            return {"status": "error", "error": t("Det er ikke en simulert enhet", "That is not a simulated device")}
+        punkter = s.setdefault("punkter", {})
+        p = body.punkt or {}
+        ren: Dict[str, Any] = {}
+        try:
+            if p.get("profil") in SIM_PROFILER:
+                ren["profil"] = p["profil"]
+                for k in ("verdi", "min", "maks", "periode"):
+                    if p.get(k) is not None:
+                        ren[k] = float(p[k])
+                if p.get("kurve"):
+                    ren["kurve"] = [[float(a), float(b)] for a, b in list(p["kurve"])[:12]]
+        except (TypeError, ValueError):
+            return {"status": "error", "error": t("Ugyldig tall i profilen", "Invalid number in the profile")}
+        if p.get("tilstand") in ("alarm", "feil"):
+            ren["tilstand"] = p["tilstand"]
+        nokkel = f"{body.address}|{body.objid}"
+        if ren:
+            punkter[nokkel] = ren
+        else:
+            punkter.pop(nokkel, None)
+    tmp = f.with_suffix(".styr-ny")
+    tmp.write_text(json.dumps(s), encoding="utf-8")
+    for forsok in range(5):
+        try:
+            os.replace(tmp, f)
+            break
+        except OSError:
+            # The simulator is reading it just now.
+            await asyncio.sleep(0.1)
+    return {"status": "done", "styr": s}
 
 
 def _sim_fil(navn: str) -> Optional[Path]:
@@ -6016,7 +6357,7 @@ def sim_status():
             filer.append({"fil": f.name, "navn": d.get("navn") or "", "t": d.get("opprettet"),
                           "enheter": len(d.get("enheter") or []),
                           "punkter": sum(len(e.get("punkter") or []) for e in d.get("enheter") or [])})
-    return {"status": "done", **_sim_kort(), "filer": filer}
+    return {"status": "done", **_sim_kort(), "filer": filer, "styr": _sim_styr()}
 
 
 @app.post("/api/sim/start")
@@ -6042,9 +6383,22 @@ async def sim_start(body: SimStart):
     fra = max(2, min(240, body.fra))
     klar = fil.with_suffix(".klar")
     klar.unlink(missing_ok=True)
+    fil.with_suffix(".styr").unlink(missing_ok=True)
+    ekstra = []
+    if body.nett:
+        kortet = next((e for e in list_interfaces() if e["ip"] == body.nett and not str(e["ip"]).startswith("127.")), None)
+        if kortet is None:
+            return {"status": "error", "error": t("Fant ikke nettverkskortet", "Network adapter not found")}
+        maske = str(kortet.get("cidr") or "").rsplit("/", 1)[-1]
+        antall = len(snap.get("enheter") or [])
+        if body.port < 1024 or body.port + antall > 65535 or body.port <= BACNET_PORT < body.port + antall:
+            return {"status": "error", "error": t(f"Velg en port over 1023 som ikke dekker {BACNET_PORT}, som NABE bruker selv",
+                                                  f"Choose a port above 1023 that does not cover {BACNET_PORT}, which NABE itself uses")}
+        ekstra = [f"--nett={body.nett}/{maske if maske.isdigit() else 24}", f"--port={body.port}",
+                  f"--pluss={max(0, min(body.instans_pluss, 4000000))}"]
     logg = fil.with_suffix(".log")
     kmd = [sys.executable, "-s", str(Path(__file__).parent / "nabe_sim.py"), str(fil), f"--fra={fra}",
-           f"--periode={max(5.0, body.periode)}"] + (["--pendling"] if body.pendling else [])
+           f"--periode={max(5.0, body.periode)}"] + (["--pendling"] if body.pendling else []) + ekstra
     with open(logg, "w", encoding="utf-8") as lf:
         proc = subprocess.Popen(kmd, stdout=lf, stderr=subprocess.STDOUT, cwd=str(Path(__file__).parent),
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -6063,8 +6417,10 @@ async def sim_start(body: SimStart):
         return {"status": "error", "error": t("Simulatoren kom ikke i gang. ", "The simulator did not start. ") + feil}
     kart = json.loads(klar.read_text(encoding="utf-8")).get("enheter") or []
     siste = fra + len(kart) - 1
-    SIM.update(proc=proc, fil=fil.name, navn=snap.get("navn") or "", enheter=kart, start=time.time(),
-               omrade=f"127.0.0.{fra}" if len(kart) == 1 else f"127.0.0.{fra}-{siste}")
+    omrade = f"127.0.0.{fra}" if len(kart) == 1 else f"127.0.0.{fra}-{siste}"
+    if body.nett:
+        omrade = ", ".join(e["address"] for e in kart[:3]) + ("…" if len(kart) > 3 else "")
+    SIM.update(proc=proc, fil=fil.name, navn=snap.get("navn") or "", enheter=kart, start=time.time(), omrade=omrade)
     return {"status": "done", **_sim_kort()}
 
 
@@ -6087,7 +6443,7 @@ async def sim_slett(body: SimSlett):
     if f is None or (_sim_kjorer() and SIM["fil"] == body.fil):
         return {"status": "error", "error": t("Kan ikke slette den", "Cannot delete it")}
     # A simulator that has just stopped may still hold its log for a moment on Windows: ask again before giving up
-    for ext in (".json", ".klar", ".log"):
+    for ext in (".json", ".klar", ".log", ".styr"):
         for forsok in range(6):
             try:
                 f.with_suffix(ext).unlink(missing_ok=True)

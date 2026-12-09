@@ -38,6 +38,10 @@
 
   // id -> ikon og en linje om hva overlegget er til for. Funksjoner, så språket følger når det byttes.
   const IDENT = {
+    anleggsfilOverlay: ['aktivitet', () => T('Det NABE husker om anlegget, til en kollega.', 'What NABE remembers about the site, for a colleague.')],
+    strukturOverlay: ['aktivitet', () => T('Mappene programmereren laget i regulatoren.', 'The folders the programmer made in the controller.')],
+    covincOverlay: ['aktivitet', () => T('Hvor ofte punktene sier fra. For fint fyller nettet, for grovt skjuler det som skjer.', 'How often the points speak up. Too fine floods the network, too coarse hides what happens.')],
+    leggInnOverlay: ['aktivitet', () => T('For enhetene skannet ikke finner. Hver enhet spørres før den havner i lista.', 'For the devices the scan cannot find. Each one is asked before it is listed.')],
     trafikkOverlay: ['aktivitet', () => T('Alt NABE har sagt til anlegget, og hva det svarte.', 'Everything NABE said to the plant, and what it answered.')],
     alarmhistOverlay: ['klokke', () => T('Punktene som har ropt høyest siden du kom.', 'The points that have shouted loudest since you arrived.')],
     avvikOverlay: ['maal', () => T('Der målingen og ønsket verdi har sluttet å være venner.', 'Where the measurement and the setpoint have stopped being friends.')],

@@ -33,12 +33,15 @@
   chip.onclick = () => window.aapneSimulator();
   document.querySelector('.statusbar')?.prepend(chip);
 
-  const erSim = (adr) => String(adr || '').startsWith('127.');
+  const erSim = (adr) => String(adr || '').startsWith('127.') || (sim.enheter || []).some(e => e.address === adr);
+  const paaNett = () => !!(sim.enheter || [])[0] && !sim.enheter[0].address.startsWith('127.');
+  let kort = [];
   const dato = (t) => t ? new Date(t * 1000).toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'no', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
 
   async function hent() {
     try { sim = await (await fetch('/api/sim', {cache: 'no-store'})).json(); } catch { sim = {kjorer: false, filer: []}; }
     S.sim = sim;
+    try { kort = ((await (await fetch('/api/interfaces', {cache: 'no-store'})).json()).interfaces || []).filter(k => !String(k.ip).startsWith('127.')); } catch { kort = []; }
     chip.hidden = !sim.kjorer;
     return sim;
   }
@@ -67,6 +70,7 @@
     lag.innerHTML = `<div class="gs-modal sim-modal"><div class="gs-head"><span class="gd-tittel">${T('Simulator', 'Simulator')}</span>
       <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sim-kropp">${kropp}</div></div>`;
+    koble();
   }
 
   function kjorer() {
@@ -75,12 +79,105 @@
     return `<div><div class="sim-h">${T('Simulatoren går', 'The simulator is running')} · ${esc(sim.navn || '')}</div>
       <div class="sp-meta">${T(`${(sim.enheter || []).length} enheter. Navn, beskrivelser og verdier er fra anlegget som ble lest`,
                               `${(sim.enheter || []).length} devices. Names, descriptions and values are from the site that was read`)}</div></div>
-      <div class="sim-omr"><span>${T('Skann', 'Scan')} <code>${esc(sim.omrade || '')}</code></span>
-        <button type="button" class="btn primary" data-sim="skann">${T('Skann simulatoren', 'Scan the simulator')}</button></div>
+      <div class="sim-omr"><span>${paaNett() ? T('Svarer på nettverket:', 'Answering on the network:') : T('Skann', 'Scan')} <code>${esc(sim.omrade || '')}</code></span>
+        <button type="button" class="btn primary" data-sim="skann">${paaNett() ? T('Legg inn i lista', 'Add to the list') : T('Skann simulatoren', 'Scan the simulator')}</button></div>
+      ${styring()}
       <div class="sp-rull"><table class="sp-tab"><thead><tr><th>${T('Adresse', 'Address')}</th><th>${T('Navn', 'Name')}</th>
         <th>${T('Fra', 'From')}</th><th class="t">${T('Punkter', 'Points')}</th></tr></thead><tbody>${rader}</tbody></table></div>
       <div class="sim-knapper"><button type="button" class="btn" data-sim="stopp">${T('Stopp simulatoren', 'Stop the simulator')}</button></div>`;
   }
+
+  const PROFILER = () => [['', T('Vanlig (litt bevegelse)', 'Normal (moves a little)')], ['fast', T('Fast verdi', 'Fixed value')], ['sinus', T('Svinger', 'Swings')],
+    ['rampe', T('Rampe', 'Ramp')], ['sprang', T('Sprang av og på', 'Steps on and off')], ['ute', T('Utetemperatur', 'Outdoor temperature')], ['utekomp', T('Utekompensert kurve', 'Outdoor compensation curve')]];
+  const tallEller = (v) => { const n = Number(String(v).trim().replace(',', '.')); return String(v).trim() !== '' && isFinite(n) ? n : null; };
+  /* "-20:55, 0:40, 15:25" -> [[-20,55],[0,40],[15,25]], eller null */
+  function tolkKurve(tekst) {
+    const par = String(tekst || '').split(/[,;]\s+|;|\n/).map(x => x.trim()).filter(Boolean).map(x => x.split(':').map(tallEller));
+    return par.length >= 2 && par.every(p => p.length === 2 && p[0] !== null && p[1] !== null) ? par : null;
+  }
+
+  function styring() {
+    const s = sim.styr || {};
+    const punkt = (a, o) => (S.cache[(sim.enheter.find(e => e.address === a) || {}).original] || []).find(p => p.objid === o);
+    const styrte = Object.entries(s.punkter || {}).map(([k, p]) => {
+      const [a, o] = k.split('|');
+      const hva = [p.profil ? (PROFILER().find(x => x[0] === p.profil) || [])[1] : '', p.tilstand === 'alarm' ? T('alarm', 'alarm') : p.tilstand === 'feil' ? T('feil', 'fault') : ''].filter(Boolean).join(' · ');
+      return `<div class="sim-lagret"><span>${esc((punkt(a, o) || {}).name || o)}</span><span class="sp-meta">${esc(a)} · ${esc(hva)}</span>
+        <button type="button" class="btn" style="margin-left:auto" data-sim="normal" data-k="${esc(k)}">${T('Tilbake til vanlig', 'Back to normal')}</button></div>`;
+    }).join('');
+    const enheter = (sim.enheter || []).map(e => `<option value="${esc(e.address)}">${esc(e.navn || e.address)}</option>`).join('');
+    return `<div class="sim-h">${T('Styr simulatoren', 'Control the simulator')}</div>
+      <div class="ur-rad"><label class="ur-felt">${T('Tidsfaktor', 'Speed')}<select class="field" id="simFart">${[1, 5, 20, 60].map(f => `<option value="${f}"${(s.fart || 1) === f ? ' selected' : ''}>${f}×</option>`).join('')}</select></label>
+        <label class="ur-felt">${T('Utetemperatur °C', 'Outdoor °C')}<input class="field ur-verdi" id="simUte" inputmode="decimal" placeholder="${T('Følger døgnet', 'Follows the day')}" value="${s.ute ?? ''}"></label></div>
+      <div class="ur-rad"><label class="ur-felt">${T('Enhet', 'Device')}<select class="field" id="simEnhet">${enheter}</select></label>
+        <label class="ur-felt">${T('Punkt', 'Point')}<input class="field" id="simPunkt" list="simPunkter" placeholder="${T('Navn eller analog-input,1', 'Name or analog-input,1')}" spellcheck="false"><datalist id="simPunkter"></datalist></label></div>
+      <div class="ur-rad"><label class="ur-felt">${T('Oppførsel', 'Behaviour')}<select class="field" id="simProfil">${PROFILER().map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select></label>
+        <label class="ur-felt">${T('Tilstand', 'State')}<select class="field" id="simTilstand"><option value="">${T('Normal', 'Normal')}</option><option value="alarm">${T('Alarm', 'Alarm')}</option><option value="feil">${T('Feil på føler', 'Sensor fault')}</option></select></label></div>
+      <div class="ur-rad" id="simTall"></div>
+      <div class="sim-knapper"><button type="button" class="btn" data-sim="bruk">${T('Bruk på punktet', 'Apply to the point')}</button></div>
+      ${styrte}`;
+  }
+
+  function felt() {
+    const boks = $('simTall');
+    if (!boks) return;
+    const p = $('simProfil').value;
+    const f = (id, navn, verdi) => `<label class="ur-felt">${navn}<input class="field ur-verdi" id="${id}" value="${verdi}"></label>`;
+    boks.innerHTML = p === 'fast' ? f('simVerdi', T('Verdi', 'Value'), '')
+      : ['sinus', 'rampe', 'sprang'].includes(p) ? f('simMin', T('Fra', 'From'), '0') + f('simMaks', T('Til', 'To'), '100') + f('simPer', T('Periode, sekunder', 'Period, seconds'), '600')
+      : p === 'utekomp' ? `<label class="ur-felt" style="flex:1">${T('Kurve, ute:verdi', 'Curve, outdoor:value')}<input class="field" id="simKurve" value="-20:60; -10:52; 0:42; 10:30; 18:22"></label>` : '';
+  }
+
+  function punktliste() {
+    const e = (sim.enheter || []).find(x => x.address === $('simEnhet')?.value);
+    if (!e || !$('simPunkter')) return;
+    $('simPunkter').innerHTML = (S.cache[e.original] || S.cache[e.address] || []).slice(0, 2000).map(p => `<option value="${esc(p.name || p.objid)}">${esc(p.objid)}</option>`).join('');
+  }
+
+  async function styr(body) {
+    const r = await api('/api/sim/styr', body);
+    if (r.status !== 'done') { toast(r.error, 'err'); return false; }
+    sim.styr = r.styr;
+    return true;
+  }
+
+  async function bruk() {
+    const adr = $('simEnhet').value, tekst = $('simPunkt').value.trim();
+    const e = sim.enheter.find(x => x.address === adr) || {};
+    const funnet = (S.cache[e.original] || S.cache[adr] || []).find(p => p.name === tekst || p.objid === tekst);
+    const objid = funnet ? funnet.objid : (/^[a-z-]+,\d+$/.test(tekst) ? tekst : '');
+    if (!objid) return toast(T('Velg et punkt fra lista, eller skriv analog-input,1', 'Pick a point from the list, or write analog-input,1'), 'err');
+    const punkt = {profil: $('simProfil').value, tilstand: $('simTilstand').value};
+    for (const [id, k] of [['simVerdi', 'verdi'], ['simMin', 'min'], ['simMaks', 'maks'], ['simPer', 'periode']]) {
+      if (!$(id)) continue;
+      punkt[k] = tallEller($(id).value);
+      if (punkt[k] === null) return toast(T('Fyll ut tallene', 'Fill in the numbers'), 'err');
+    }
+    if ($('simKurve')) {
+      punkt.kurve = tolkKurve($('simKurve').value);
+      if (!punkt.kurve) return toast(T('Skriv kurven som -20:60; 0:42; 18:22', 'Write the curve as -20:60; 0:42; 18:22'), 'err');
+    }
+    if (await styr({address: adr, objid, punkt})) tegn();
+  }
+
+  function koble() {
+    if ($('simProfil')) { $('simProfil').onchange = felt; felt(); }
+    if ($('simEnhet')) { $('simEnhet').onchange = punktliste; punktliste(); }
+    if ($('simFart')) $('simFart').onchange = () => styr({fart: +$('simFart').value});
+    if ($('simUte')) $('simUte').onchange = () => {
+      const v = tallEller($('simUte').value);
+      styr(v === null ? {ute_auto: true} : {ute: v});
+    };
+    if ($('simNett')) $('simNett').onchange = () => { $('simNettValg').hidden = !$('simNett').value; };
+  }
+
+  const nettFelt = () => !kort.length ? '' : `<label class="sim-felt"><span>${T('Svarer hvor', 'Answers where')}</span><select class="field" id="simNett">
+      <option value="">${T('Bare denne PC-en', 'This PC only')}</option>${kort.map(k => `<option value="${esc(k.ip)}">${esc(k.interface || '')} ${esc(k.ip)}</option>`).join('')}</select></label>
+    <div id="simNettValg" hidden><label class="sim-felt"><span>${T('Første UDP-port', 'First UDP port')}</span><input class="field ur-verdi" id="simPort" value="47809"></label>
+      <label class="sim-felt"><span>${T('Legg 900000 til instansnumrene', 'Add 900000 to the instance numbers')}</span><input type="checkbox" id="simPluss" checked></label>
+      <p class="op-tekst">${T('Andre på nettet kan da lese og skrive til simulatoren. Kjør den aldri på et nett med anlegg i drift. Port 47808 brukes av NABE selv, så Who-Is alene finner den ikke: bruk adressen med port.',
+        'Others on the network can then read and write the simulator. Never run it on a network with a plant in operation. NABE itself uses port 47808, so Who-Is alone does not find it: use the address with the port.')}</p></div>`;
+  const nettBody = () => !$('simNett')?.value ? {} : {nett: $('simNett').value, port: parseInt($('simPort').value, 10) || 47809, instans_pluss: $('simPluss').checked ? 900000 : 0};
 
   function ledig() {
     const l = leste();
@@ -90,6 +187,7 @@
           <span class="sp-meta">${esc(d.address)} · ${S.cache[d.address].length} ${T('punkter', 'points')}</span></label>`).join('')}
         <label class="sim-felt"><span>${T('Navn', 'Name')}</span><input id="simNavn" class="field" style="width:240px" value="${esc(l[0].object_name || '')}"></label>
         <label class="sim-felt"><span>${T('La sløyfer pendle (RT og SB)', 'Let loops hunt (RT and SB)')}</span><input type="checkbox" id="simPend"></label>
+        ${nettFelt()}
         <div class="sim-knapper"><button type="button" class="btn primary" data-sim="start">${T('Start simulator', 'Start simulator')}</button></div>`
       : `<p class="op-tekst">${T('Les en enhet først, så kan den simuleres. Eller start en lagret simulering under.', 'Read a device first and it can be simulated. Or start a saved one below.')}</p>`;
     const lagret = (sim.filer || []).length
@@ -109,6 +207,7 @@
     // The loopback is an adapter now; the page has to know it.
     if (typeof loadInterfaces === 'function') await loadInterfaces();
     await refreshStatus();
+    sim.styr = {};
     toast(T(`Simulatoren går: ${(r.enheter || []).length} enheter på ${r.omrade}`, `The simulator is running: ${(r.enheter || []).length} devices on ${r.omrade}`));
     tegn();
   }
@@ -128,6 +227,11 @@
 
   function skann() {
     lag.hidden = true;
+    if (paaNett()) {
+      // Own ports are not reached by a sweep: each is asked directly, like any device typed in by hand.
+      window.nabeLeggInn.sporOgLeggTil(sim.enheter.map(e => ({address: e.address, device_instance: e.device_instance})));
+      return;
+    }
     const ri = $('rangeInput');
     ri.value = sim.omrade;
     ri.dispatchEvent(new Event('input', {bubbles: true}));
@@ -151,10 +255,15 @@
       const valgte = [...lag.querySelectorAll('input[data-ip]:checked')].map(x => x.dataset.ip);
       const enheter = bygg(valgte);
       if (!enheter.length) { toast(T('Velg minst én enhet', 'Choose at least one device'), true); return; }
-      await start({navn: $('simNavn')?.value.trim() || '', enheter, pendling: !!$('simPend')?.checked});
+      await start({navn: $('simNavn')?.value.trim() || '', enheter, pendling: !!$('simPend')?.checked, ...nettBody()});
     } else if (hva === 'fil') await start({fil: k.dataset.fil, pendling: false});
     else if (hva === 'slett') { await api('/api/sim/slett', {fil: k.dataset.fil}); await hent(); tegn(); }
     else if (hva === 'stopp') await stopp();
+    else if (hva === 'bruk') await bruk();
+    else if (hva === 'normal') {
+      const [address, objid] = k.dataset.k.split('|');
+      if (await styr({address, objid, punkt: null})) tegn();
+    }
     else if (hva === 'skann') skann();
   });
   document.addEventListener('keydown', (e) => {
@@ -162,7 +271,7 @@
   }, true);
 
   window.aapneSimulator = async () => { await hent(); tegn(); lag.hidden = false; };
-  window.nabeSimulator = {bygg};      // for the self-test
+  window.nabeSimulator = {bygg, tolkKurve};      // for the self-test
   if ($('simBtn')) $('simBtn').onclick = () => { closeMenus(); window.aapneSimulator(); };
 
   // What the server says is running, now and whenever the page asks it for its status.

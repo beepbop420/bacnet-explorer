@@ -17,6 +17,33 @@ from bacpypes3.basetypes import ErrorType
 from bacpypes3.apdu import ErrorRejectAbortNack
 from bacpypes3.primitivedata import Enumerated, Boolean, BitString, Null
 
+def _hold_udp_i_gang() -> None:
+    """Windows: one failed re-arming of the UDP read ends it for good, and the socket is deaf until NABE connects again.
+
+    The failure is Windows reporting an earlier "port unreachable" (a device gone, a PC with no BACnet, a router that
+    answers with ICMP) on the next read. asyncio's proactor datagram transport hands that to error_received and then never
+    asks for another datagram, so everything the other devices say afterwards is lost: reads time out for every device
+    until the connection is rebuilt. Asking again is all it takes."""
+    try:
+        from asyncio import proactor_events as pe
+        klasse = pe._ProactorDatagramTransport
+    except (ImportError, AttributeError):
+        return
+    if getattr(klasse, "_nabe_i_gang", False):
+        return
+    original = klasse._loop_reading
+
+    def _loop_reading(self, fut=None):
+        original(self, fut)
+        if self._read_fut is None and not self._closing and not self._conn_lost:
+            self._loop.call_later(0.01, self._loop_reading)
+
+    klasse._loop_reading = _loop_reading
+    klasse._nabe_i_gang = True
+
+
+_hold_udp_i_gang()
+
 # bacpypes3 raises BACnet-level failures (Error / Reject / Abort PDUs) as
 # ErrorRejectAbortNack, which derives from BaseException rather than
 # Exception. A plain `except Exception` therefore does NOT catch a device
@@ -1084,12 +1111,51 @@ async def write_weekly_schedule(app, addr: Address, objid: str,
     that is empty falls back to the type of its present-value.
     """
     from bacpypes3.basetypes import DailySchedule, TimeValue
-    from bacpypes3.primitivedata import Time, Unsigned, Real, Integer
+    from bacpypes3.primitivedata import Time
 
     if len(dager) != 7:
         return {"status": "error", "error": "Ukeprogram ma ha sju dager"}
 
-    # ---- finn hvilken type verdiene skal ha ----------------------------
+    klasse, lag_verdi = await schedule_value_maker(app, addr, objid, timeout)
+
+    # ---- bygg de sju dagene --------------------------------------------
+    ukeprogram = []
+    for dag in dager:
+        tv_liste = []
+        # A controller expects the day's transitions in order; an unsorted
+        # list is accepted by some and silently reordered by others.
+        for e in sorted(dag, key=lambda x: str(x.get("time", ""))):
+            tid = str(e.get("time", "")).strip()
+            biter = tid.split(":")
+            if len(biter) < 2:
+                continue
+            try:
+                t = Time((int(biter[0]), int(biter[1]), 0, 0))
+            except (TypeError, ValueError):
+                continue
+            try:
+                tv_liste.append(TimeValue(time=t, value=lag_verdi(e.get("value"))))
+            except (TypeError, ValueError) as ex:
+                return {"status": "error",
+                        "error": f"Kunne ikke tolke verdien {e.get('value')!r}: {ex}"}
+        ukeprogram.append(DailySchedule(daySchedule=tv_liste))
+
+    try:
+        await asyncio.wait_for(
+            app.write_property(addr, objid, "weekly-schedule", ukeprogram),
+            timeout=timeout)
+    except COMM_ERRORS as e:
+        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+
+    return {"status": "done", "verdi_type": klasse.__name__,
+            "skift": sum(len(d) for d in dager)}
+
+
+async def schedule_value_maker(app, addr: Address, objid: str, timeout: float = 12.0):
+    """The value class a Schedule uses, and a function that makes values of it.
+    Weekly entries and exceptions must carry the same type."""
+    from bacpypes3.primitivedata import Unsigned, Real, Integer
+
     mal = None
     try:
         naa = await asyncio.wait_for(
@@ -1137,37 +1203,7 @@ async def write_weekly_schedule(app, addr: Address, objid: str,
         except (TypeError, ValueError):
             return Unsigned(int(float(tekst)))
 
-    # ---- bygg de sju dagene --------------------------------------------
-    ukeprogram = []
-    for dag in dager:
-        tv_liste = []
-        # A controller expects the day's transitions in order; an unsorted
-        # list is accepted by some and silently reordered by others.
-        for e in sorted(dag, key=lambda x: str(x.get("time", ""))):
-            tid = str(e.get("time", "")).strip()
-            biter = tid.split(":")
-            if len(biter) < 2:
-                continue
-            try:
-                t = Time((int(biter[0]), int(biter[1]), 0, 0))
-            except (TypeError, ValueError):
-                continue
-            try:
-                tv_liste.append(TimeValue(time=t, value=lag_verdi(e.get("value"))))
-            except (TypeError, ValueError) as ex:
-                return {"status": "error",
-                        "error": f"Kunne ikke tolke verdien {e.get('value')!r}: {ex}"}
-        ukeprogram.append(DailySchedule(daySchedule=tv_liste))
-
-    try:
-        await asyncio.wait_for(
-            app.write_property(addr, objid, "weekly-schedule", ukeprogram),
-            timeout=timeout)
-    except COMM_ERRORS as e:
-        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
-
-    return {"status": "done", "verdi_type": klasse.__name__,
-            "skift": sum(len(d) for d in dager)}
+    return klasse, lag_verdi
 
 
 async def read_trend_log(app, addr: Address, objid: str,

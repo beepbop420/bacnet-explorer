@@ -103,6 +103,8 @@
           <div class="menu-gruppe menu-gruppe-2">Nett</div>
           <button id="kartBtn" class="menu-item">Topologi…</button>
           <button id="mobilBtn" class="menu-item">Mobil…</button>
+          <button id="anleggsfilBtn" class="menu-item">Anleggsfil…</button>
+          <button id="leggInnBtn" class="menu-item">Legg inn enhet…</button>
           <button id="rescanNow" class="menu-item">Søk etter enheter nå</button>
           <button id="reconnBtn" class="menu-item" title="Binder hvert kort som er i bruk på nytt, uten å miste de andre anleggene">Koble til på nytt</button>
         </div>
@@ -473,6 +475,7 @@
             <button id="rapOktBtn" class="menu-item">Sesjonsrapport…</button>
             <button id="csvBtn" class="menu-item">CSV…</button>
             <button id="xlsxBtn" class="menu-item" title="Punktlisten som en Excel-fil: tall som tall, fast overskrift og filter">Excel…</button>
+            <button id="strukturBtn" class="menu-item" hidden>Struktur i regulatoren…</button>
             <button id="edeBtn" class="menu-item">EDE 2.3…</button>
             <button id="varBtn" class="menu-item" title="Tagger og Variabel-fil for NTI-import i Niagara, fra anlegget og EDE-filer">NABO · tagger og Variabel-fil…</button>
             <div class="menu-sep"></div>
@@ -486,6 +489,7 @@
         <div class="spacer"></div>
         <select id="selPri" class="field" style="flex:0 0 84px" title="Prioritet som frigis" hidden></select>
         <button id="selRel" class="btn" title="Skriv Null til valgt prioritet på alle markerte punkter" hidden>⏏ Frigi</button>
+        <button id="selCov" class="btn" title="Sett COV-inkrement på de markerte analoge punktene" hidden>COV-inkrement…</button>
         <button id="selPin" class="btn">☆ Fest</button>
         <button id="selCopy" class="btn">⧉ Kopier</button>
         <button id="selClear" class="btn">Tøm utvalg</button>
@@ -564,6 +568,11 @@
 <script src="/js/nabe-opptak.js"></script>
 <script src="/js/nabe-igang.js"></script>
 <script src="/js/nabe-trafikk.js"></script>
+<script src="/js/nabe-unntak.js"></script>
+<script src="/js/nabe-legginn.js"></script>
+<script src="/js/nabe-covinc.js"></script>
+<script src="/js/nabe-anleggsfil.js"></script>
+<script src="/js/nabe-eksport.js"></script>
 <script src="/js/nabe-forslag.js"></script>
 <script src="/js/nabe-nett.js"></script>
 <script src="/js/nabe-alarmhist.js"></script>

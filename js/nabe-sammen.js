@@ -82,6 +82,38 @@ function registrer() {
   }
 }
 
+/* How often it moved, and how long between each time. Read from the samples, so it can only say what Live saw. */
+function endringStat(h) {
+  let antall = 0;
+  const tider = [];
+  for (let i = 1; i < h.length; i++) if (h[i][1] !== h[i - 1][1]) { antall++; tider.push(h[i][0]); }
+  const spenn = h.length > 1 ? h[h.length - 1][0] - h[0][0] : 0;
+  const snittMs = tider.length > 1 ? (tider[tider.length - 1] - tider[0]) / (tider.length - 1) : null;
+  const nok = h.length >= 20;
+  return {antall, snittMs, spenn,
+          stille: nok && antall === 0 && spenn >= 300000,
+          urolig: nok && antall / (h.length - 1) > 0.8};
+}
+const varighet = (ms) => ms < 90000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60000)} min`;
+function statTekst(s) {
+  const e = endringStat(s.h);
+  if (s.h.length < 2) return '';
+  let t = e.antall === 1 ? T('1 endring', '1 change') : T(`${e.antall} endringer`, `${e.antall} changes`);
+  t += T(` på ${varighet(e.spenn)}`, ` in ${varighet(e.spenn)}`);
+  if (e.snittMs) t += T(`, i snitt hvert ${varighet(e.snittMs)}`, `, every ${varighet(e.snittMs)} on average`);
+  if (e.stille && s.p.objid.startsWith('analog-input,')) t += T(' · står helt stille, sjekk føleren', ' · completely still, check the sensor');
+  if (e.urolig && s.p.objid.startsWith('analog-')) t += T(' · endres ved nesten hver lesing, COV-inkrementet kan være for fint', ' · changes on nearly every read, the COV increment may be too fine');
+  return t;
+}
+function sammenCsv() {
+  const rader = [['tid', 'punkt', 'verdi', 'enhet']];
+  for (const o of valgteObj()) {
+    const p = S.pointIndex.get(o);
+    for (const [t, v] of SAMMEN.hist.get(`${S.activeDev.address}|${o}`) || []) rader.push([new Date(t).toISOString(), p.name || o, v, p.unit_symbol || '']);
+  }
+  downloadText(rader.map(r => r.map(x => /[;"\n]/.test(String(x)) ? `"${String(x).replace(/"/g, '""')}"` : x).join(';')).join('\r\n'), 'sammen.csv', true);
+}
+
 /* ---------------------------------------------------- the chart */
 function sammenBlokk() {
   const objs = valgteObj();
@@ -115,7 +147,9 @@ function sammenBlokk() {
           <span class="sammen-navn" title="${esc(s.p.name || s.o)}">${esc(s.p.description || s.p.name || s.o)}</span>
           <b>${s.h.length ? esc(fmt(s.h[s.h.length - 1][1])) : '—'} ${esc(enhet(s.p))}</b>
           <small>${s.h.length >= 2 ? `${esc(fmt(s.min))}–${esc(fmt(s.maks))}` : ''}</small>
+          <em class="sammen-stat">${esc(statTekst(s))}</em>
         </div>`).join('')}
+        ${nok ? `<button type="button" class="btn sammen-csv">CSV</button>` : ''}
         ${objs.length > SAMMEN_FARGER.length ? `<div class="sammen-mer">${T(`De første ${SAMMEN_FARGER.length} vises`, `The first ${SAMMEN_FARGER.length} are shown`)}</div>` : ''}
       </div>
     </div></div>`;
@@ -170,6 +204,7 @@ function tegnSammen() {
   etter('pollTick', () => { registrer(); tegnSammen(); });
   // A click on a legend line inspects that point.
   document.addEventListener('click', (e) => {
+    if (e.target.closest && e.target.closest('.sammen-csv')) return sammenCsv();
     const rad = e.target.closest && e.target.closest('.sammen-rad');
     if (rad) selectPoint(rad.dataset.o);
   });

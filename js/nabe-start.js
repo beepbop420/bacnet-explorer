@@ -206,6 +206,13 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.46': [
+    ['Ukeprogrammet viser unntakene, kalenderne og gyldighetsperioden, med de neste 14 dagene. Alt kan redigeres, og norske helligdager legges inn med ett trykk', 'The weekly schedule shows exceptions, calendars and the effective period, with the next 14 days. All of it can be edited, and Norwegian holidays are added with one click'],
+    ['EDE med min og maks, grenser, COV og varslingsklasse, egen nøkkelnavn-mal, |A|B|C| delt i kolonner, og hele anlegget i én zip', 'EDE with min and max, limits, COV and notification class, your own key name template, |A|B|C| split into columns, and the whole site in one zip'],
+    ['Legg inn enhet for hånd, også bak en ruter, eller lim inn enhetslista fra Niagara. Anleggsfil du kan gi en kollega', 'Add a device by hand, also behind a router, or paste the device list from Niagara. A site file you can hand a colleague'],
+    ['COV-inkrement på mange punkter, antall endringer i grafen, Structured View som mappetre, og lys eller mørk etter Windows', 'COV increment on many points, change counts in the chart, Structured View as a folder tree, and light or dark following Windows'],
+    ['Simulatoren kan svare på nettverket, tvinge alarm og feil, kjøre profiler og utekompensert kurve, i opptil 60 ganger fart', 'The simulator can answer on the network, force alarms and faults, run profiles and an outdoor compensation curve, at up to 60 times speed'],
+  ],
   '2.45': [
     ['Mobil med veiviser: hovedveien er at telefonen deler nettet sitt til PC-en (Wi-Fi, Bluetooth eller USB), uten noe å installere. Stegene hakes av etter det NABE ser', 'Mobile with a guide: the main way is the phone sharing its network with the PC (Wi-Fi, Bluetooth or USB), nothing to install. The steps tick off as NABE sees them'],
     ['Tailscale som reserve, med egen veiviser, egen konto per tekniker og en hjelpetekst du kan gi til en KI. Mangler brannmurregelen, kan teksten til IT kopieres', 'Tailscale as a backup, with its own guide, an account per technician and a help prompt for an AI. If the firewall rule is missing, the text for IT can be copied'],

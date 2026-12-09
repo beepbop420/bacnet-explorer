@@ -4843,6 +4843,8 @@ function commands() {
   add('Handling', 'Opptak av punkter…', () => { closeCmd(); aapneOpptak(); });
   add('Handling', 'Igangkjøring…', () => { closeCmd(); aapneIgang(); }, {when: () => !!S.activeDev});
   add('Handling', 'Trafikklogg…', () => { closeCmd(); aapneTrafikk(); });
+  if (window.nabeAnleggsfil) add('Handling', 'Anleggsfil…', () => { closeCmd(); window.nabeAnleggsfil.aapne(); });
+  if (window.nabeLeggInn) add('Handling', 'Legg inn enhet…', () => { closeCmd(); window.nabeLeggInn.aapne(); });
   add('Handling', 'Mobil…', () => { closeCmd(); aapneMobil(); });
   add('Handling', 'Modbus…', () => { closeCmd(); aapneModbus(); });
   add('Handling', 'KNX…', () => { closeCmd(); aapneKnx(); });
@@ -4875,6 +4877,8 @@ function commands() {
   add('Visning', 'Forkort punktnavn', () => $('shortBtn').click(),
       {tilstand: () => loadPrefs().shortNames !== false ? 'pa' : '',
        undertekst: () => S.namePrefix || 'ingen felles start'});
+  add('Visning', 'Følg Windows lys og mørk', () => { closeCmd(); savePrefs({light: null}); temaFraValg(); },
+      {tilstand: () => typeof loadPrefs().light === 'boolean' ? '' : 'pa'});
   add('Visning', 'Lys visning', () => $('themeBtn').click(),
       {tilstand: () => document.documentElement.getAttribute('data-theme') === 'light' ? 'pa' : ''});
   add('Visning', 'Tett visning', () => $('denseBtn').click(),
@@ -9154,7 +9158,7 @@ async function urLes(d, tvang) {
   if (c && c.henter) return c.henter;
   if (c && c.klar && !tvang) return c;
   const lopende = api('/api/device/schedules', {address: d.address, device_instance: d.device_instance})
-    .then(r => { S.urCache[d.address] = {klar: true, schedules: r.status === 'done' ? (r.schedules || []) : [], feil: r.status === 'done' ? '' : (r.error || 'Feil'), trend: r.trend_logs || []}; })
+    .then(r => { S.urCache[d.address] = {klar: true, schedules: r.status === 'done' ? (r.schedules || []) : [], feil: r.status === 'done' ? '' : (r.error || 'Feil'), trend: r.trend_logs || [], calendars: r.calendars || []}; })
     .catch(e => { S.urCache[d.address] = {klar: true, schedules: [], feil: e.message, trend: []}; });
   S.urCache[d.address] = {henter: lopende};
   await lopende;
@@ -9478,7 +9482,7 @@ function exportEDE() {
 
 /* Filene for én enhet: EDE, tilstandstekster og de to oppslagstabellene. Punktene får enhetens egen instans og sine egne
    objektnummer, så en fil er alltid riktig for akkurat den enheten, uansett hvor punktene ble funnet. */
-function byggEde(dev, rows, navnDel) {
+function byggEde(dev, rows, navnDel, valg = {}) {
   const st = buildStateTexts(rows);
 
   /* EDE is a semicolon file with no quoting at all - the delimiter is simply
@@ -9498,9 +9502,15 @@ function byggEde(dev, rows, navnDel) {
   };
 
   // OBJECT_ANALOG_VALUE:3002175 - the type name in EDE's own spelling.
-  const keyname = p => `OBJECT_${String(p.type || '').toUpperCase().replace(/-/g, '_')}:${p.instance}`;
+  const keyname = p => (window.nabeEksport ? window.nabeEksport.nokkel(valg.mal, dev, p)
+    : `OBJECT_${String(p.type || '').toUpperCase().replace(/-/g, '_')}:${p.instance}`);
+  // Egenskapene som må spørres om: uten dem står kolonnene tomme, de gjettes aldri
+  const ekstra = (valg.ekstra && valg.ekstra.punkter) || {};
+  const covEnhet = valg.ekstra ? valg.ekstra.cov : null;
+  const KAN_COV = /^(analog|binary|multi-state)-(input|output|value)$/;
+  const abc = !!valg.abc && !!window.nabeEksport;
 
-  const KOL = 16;
+  const KOL = abc ? 21 : 18;
   const pad = (felt, bredde = KOL) => {
     const ut = felt.slice();
     while (ut.length < bredde) ut.push('');
@@ -9527,11 +9537,14 @@ function byggEde(dev, rows, navnDel) {
       'object-instance', 'description', 'present-value-default',
       'min-present-value', 'max-present-value', 'settable', 'supports COV',
       'hi-limit', 'low-limit', 'state-text-reference', 'unit-code',
-      'vendor-specific-address',
+      'vendor-specific-address', 'notification-class', 'cov-increment',
+      ...(abc ? ['description-a', 'description-b', 'description-c'] : []),
     ].join(';'),
   ];
 
   rows.forEach(p => {
+    const x = ekstra[p.objid] || {};
+    const tall = v => (v === null || v === undefined ? '' : f(v));
     lines.push(pad([
       keyname(p),
       dev.device_instance,
@@ -9540,11 +9553,15 @@ function byggEde(dev, rows, navnDel) {
       p.instance ?? '',
       f(p.description),
       pv(p),
-      '', '',
+      tall(x.min), tall(x.max),
       p.writable ? 'Y' : 'N',
-      '', '', '',
+      covEnhet === null || covEnhet === undefined ? '' : covEnhet && KAN_COV.test(p.type) ? 'Y' : 'N',
+      tall(x.hi), tall(x.lo),
       st.ref.get(p.objid) ?? '',
       EDE_UNIT[p.units] ?? '',
+      '',
+      tall(x.nc), tall(x.covinc),
+      ...(abc ? window.nabeEksport.delAbc(p.description).map(f) : []),
     ]));
   });
 
@@ -9935,6 +9952,13 @@ function applyTheme(lys) {
   if (typeof brukTema === 'function') brukTema();
   if (typeof tegnTema === 'function' && $('temaOverlay') && !$('temaOverlay').hidden) tegnTema();
 }
+/* Until the switch has been used, light and dark follow Windows. */
+const WINDOWS_LYS = matchMedia('(prefers-color-scheme: light)');
+function temaFraValg() {
+  const valg = loadPrefs().light;
+  applyTheme(typeof valg === 'boolean' ? valg : WINDOWS_LYS.matches);
+}
+WINDOWS_LYS.addEventListener('change', temaFraValg);
 $('themeBtn').onclick = (ev) => {
   const lys = document.documentElement.getAttribute('data-theme') !== 'light';
   savePrefs({light: lys});
@@ -10299,7 +10323,7 @@ renderDevices();
 /* Open ready to work: bind an interface immediately rather than making the
    user discover that "Skann" is disabled until they press a connect button. */
 (async function boot() {
-  applyTheme(!!loadPrefs().light);
+  temaFraValg();
   lastNotater();
   if (loadPrefs().rescan) setTimeout(() => { if (S.connected) rescanStart(); }, 3000);
   const prefs = loadPrefs();
@@ -11180,6 +11204,12 @@ const ORDBOK = {
   'Grensevarsler…': 'Limit alerts…',
   'Støttepakke…': 'Support package…',
   'Trafikklogg…': 'Traffic log…',
+  'Legg inn enhet…': 'Add device…',
+  'Anleggsfil…': 'Site file…',
+  'Struktur i regulatoren…': 'Structure in the controller…',
+  'Følg Windows lys og mørk': 'Follow Windows light and dark',
+  'COV-inkrement…': 'COV increment…',
+  'Sett COV-inkrement på de markerte analoge punktene': 'Set the COV increment on the selected analog points',
   'Mobil…': 'Mobile…',
   'Bytt BACnet-port…': 'Change BACnet port…',
   'Modbus…': 'Modbus…',
