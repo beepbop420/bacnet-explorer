@@ -38,6 +38,7 @@
 
   // id -> ikon og en linje om hva overlegget er til for. Funksjoner, så språket følger når det byttes.
   const IDENT = {
+    kopierOverlay: ['aktivitet', () => T('Samme unntak, kalendere og uke på flere ur, etter forhåndsvisning.', 'The same exceptions, calendars and week on several schedules, after a preview.')],
     anleggsfilOverlay: ['aktivitet', () => T('Det NABE husker om anlegget, til en kollega.', 'What NABE remembers about the site, for a colleague.')],
     strukturOverlay: ['aktivitet', () => T('Mappene programmereren laget i regulatoren.', 'The folders the programmer made in the controller.')],
     covincOverlay: ['aktivitet', () => T('Hvor ofte punktene sier fra. For fint fyller nettet, for grovt skjuler det som skjer.', 'How often the points speak up. Too fine floods the network, too coarse hides what happens.')],

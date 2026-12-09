@@ -19,6 +19,17 @@
     const v = Number(String(s).trim().replace(',', '.'));
     return String(s).trim() !== '' && isFinite(v) && v >= 0 ? v : null;
   };
+  const pent = (x) => { const e = Math.pow(10, Math.floor(Math.log10(x))), m = x / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e; };
+  /* Ut fra hvordan verdien faktisk beveget seg: et inkrement litt over det den flytter seg i hvert skritt av ren støy,
+     så meldingene kommer når noe skjer og ikke for hver prikk. Står den helt stille, sier funksjonen ikke noe. */
+  function foreslaaInkrement(verdier) {
+    const v = verdier.filter((x) => typeof x === 'number' && isFinite(x));
+    if (v.length < 8) return null;
+    const steg = v.slice(1).map((x, i) => Math.abs(x - v[i])).sort((a, b) => a - b);
+    const p90 = steg[Math.floor(0.9 * (steg.length - 1))];
+    if (!(p90 > 0)) return null;
+    return Number(pent(p90 * 2).toPrecision(2));
+  }
   const analoge = () => selectedVisible().filter(p => ANALOG.test(p.objid));
 
   const lag = document.createElement('div');
@@ -73,6 +84,39 @@
     toast(`${ok} / ${endre.length} ${T('skrevet', 'written')}`, ok === endre.length ? undefined : 'err');
   }
 
+  /* Leser punktene hvert sekund i et halvt minutt og foreslår ut fra det den ser. */
+  async function maal() {
+    if (opptatt) return;
+    opptatt = true;
+    $('ciMaal').disabled = true;
+    const maalbare = rader.filter((x) => x.naa !== null);
+    const hist = new Map(maalbare.map((x) => [x.objid, []]));
+    try {
+      for (let i = 0; i < 30; i++) {
+        $('ciFremdrift').textContent = T(`Leser… ${30 - i} s`, `Reading… ${30 - i} s`);
+        const r = await api('/api/poll', {targets: {[dev.address]: maalbare.map((x) => x.objid)}});
+        const v = ((r && r.values) || {})[dev.address] || {};
+        for (const [o, h] of hist) if (typeof v[o] === 'number') h.push(v[o]);
+        await new Promise((res) => setTimeout(res, 1000));
+        if (lag.hidden) break;
+      }
+      let n = 0, stille = 0;
+      for (const x of maalbare) {
+        const f = foreslaaInkrement(hist.get(x.objid));
+        if (f === null) { stille++; const u = forslag(x.enhet); if (u !== null) { x.ny = String(u).replace('.', SPRAAK === 'en' ? '.' : ','); n++; } continue; }
+        x.ny = String(f).replace('.', SPRAAK === 'en' ? '.' : ','); n++;
+      }
+      tegn();
+      $('ciFremdrift').textContent = stille ? T(`${stille} beveget seg ikke, de fikk forslag etter enhet`, `${stille} did not move, they got a suggestion by unit`) : '';
+      if (!n) toast(T('Ingenting å foreslå', 'Nothing to suggest'));
+    } catch (e) {
+      toast(e.message || String(e), 'err');
+    } finally {
+      opptatt = false;
+      if ($('ciMaal')) $('ciMaal').disabled = false;
+    }
+  }
+
   async function aapne() {
     const valgt = analoge();
     if (!valgt.length || !S.activeDev) return toast(T('Marker en eller flere analoge punkter først', 'Select one or more analog points first'), 'err');
@@ -84,7 +128,8 @@
         'How much the value must move before the device sends a notification. Empty fields are not written.')}</div>
         <div class="ur-rad"><label class="ur-felt">${T('Samme verdi for alle', 'Same value for all')}<input class="field ur-verdi" id="ciAlle" inputmode="decimal"></label>
           <button type="button" class="btn" id="ciFyll">${T('Fyll ut', 'Fill in')}</button>
-          <button type="button" class="btn" id="ciForslag">${T('Foreslå etter enhet', 'Suggest by unit')}</button></div>
+          <button type="button" class="btn" id="ciForslag">${T('Foreslå etter enhet', 'Suggest by unit')}</button>
+          <button type="button" class="btn" id="ciMaal">${T('Foreslå etter svingning', 'Suggest from movement')}</button><span id="ciFremdrift" class="ur-note"></span></div>
         <div class="sp-rull"><table class="sp-tab"><thead><tr><th>${T('Punkt', 'Point')}</th><th class="t">${T('Nå', 'Now')}</th><th>${T('Enhet', 'Unit')}</th>
           <th class="t">${T('Ny', 'New')}</th><th></th></tr></thead><tbody id="ciRader"><tr><td colspan="5">${T('Leser…', 'Reading…')}</td></tr></tbody></table></div>
         <div class="op-knapper"><button type="button" class="btn primary" id="ciSkriv" disabled>${T('Skriv', 'Write')}</button></div></div></div>`;
@@ -96,6 +141,7 @@
       tegn();
       if (!n) toast(T('Ingen kjente enheter å foreslå for', 'No known units to suggest for'));
     };
+    $('ciMaal').onclick = maal;
     $('ciSkriv').onclick = skriv;
     lag.hidden = false;
     try {
@@ -110,5 +156,5 @@
   const knapp = () => { const b = $('selCov'); if (b) b.hidden = !analoge().length; };
   etter('renderPoints', knapp);
   if ($('selCov')) $('selCov').onclick = aapne;
-  window.nabeCovinc = {aapne, forslag};
+  window.nabeCovinc = {aapne, forslag, foreslaaInkrement};
 })();

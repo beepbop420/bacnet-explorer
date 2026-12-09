@@ -19,6 +19,11 @@
   const urort = (l) => !l || !l.d || (lik(l.unntak, l.d.unntak) && lik(l.periode, l.d.periode)
     && (l.d.kalendere || []).every((k) => lik(l.kal[k.objid], k.datoer)));
 
+  /* En dato eller periode helt bak oss. Mønstre og kalenderreferanser går ut aldri, så de røres ikke. */
+  const fullDato = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+  const lokalIdag = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const utloept = (e, iDag) => (e.type === 'dato' && fullDato(e.dato) && e.dato < iDag) || (e.type === 'periode' && fullDato(e.til) && e.til < iDag);
+
   /* ---------------------------------------------------------- tekst */
   function datoTekst(s) {
     const [a, m, d] = String(s || '*-*-*').split('-');
@@ -167,11 +172,14 @@
           ${u.tider.map((t, j) => `<div class="ur-rad" data-j="${j}"><input class="field" type="time" data-t="time" value="${esc(t.time)}">${verdiValg(t.value, 'data-t="value"')}<button type="button" class="btn" data-u="fjern-tid">✕</button></div>`).join('')}
           <button type="button" class="btn" data-u="ny-tid">${T('Legg til tid', 'Add time')}</button>` : ''}</div>`).join('');
     const aar = new Date().getFullYear();
+    const antUtloept = l.unntak.filter((u) => utloept(u, lokalIdag())).length;
     return periode + `<div class="ur-blokk"><div class="lk-etikett">${T('Unntak', 'Exceptions')}</div>
       ${rader || `<div class="ur-note">${T('Ingen unntak. Uka gjelder hver dag.', 'No exceptions. The week applies every day.')}</div>`}
       <div class="ur-rad"><button type="button" class="btn" data-u="nytt">${T('Nytt unntak', 'New exception')}</button>
         <button type="button" class="btn" data-u="hellig" data-aar="${aar}">${T(`Norske helligdager ${aar}`, `Norwegian holidays ${aar}`)}</button>
-        <button type="button" class="btn" data-u="hellig" data-aar="${aar + 1}">${aar + 1}</button></div></div>
+        <button type="button" class="btn" data-u="hellig" data-aar="${aar + 1}">${aar + 1}</button>
+        ${antUtloept ? `<button type="button" class="btn" data-u="rydd">${T(`Fjern ${antUtloept} utløpte`, `Remove ${antUtloept} expired`)}</button>` : ''}
+        ${window.nabeKopier ? `<button type="button" class="btn" data-u="kopier"${urort(l) ? '' : ' disabled title="' + T('Lagre eller forkast endringene først', 'Save or discard the changes first') + '"'}>${T('Kopier til andre ur…', 'Copy to other schedules…')}</button>` : ''}</div></div>
       ${lik(l.unntak && l.unntak.map(ren), d.unntak) ? '' : `<div class="ur-rad ur-lagre"><button type="button" class="btn primary" data-u="lagre">${T('Lagre unntak til kontroller', 'Save exceptions to the controller')}</button><button type="button" class="btn" data-u="forkast">${T('Forkast', 'Discard')}</button></div>`}`;
   }
   const ren = (u) => { const {_apen, ...x} = u; return x; };
@@ -182,12 +190,14 @@
     return d.kalendere.map((k) => {
       const liste = l.kal[k.objid];
       if (!liste) return `<div class="ur-blokk"><div class="lk-etikett">${esc(k.navn || k.objid)}</div><div class="ur-note">${T('Datolisten kunne ikke leses.', 'The date list could not be read.')}</div></div>`;
+      const gamle = liste.filter((x) => utloept(x, lokalIdag())).length;
       return `<div class="ur-blokk" data-kal="${esc(k.objid)}"><div class="lk-etikett">${esc(k.navn || k.objid)}${k.aktiv ? ' · ' + T('aktiv i dag', 'active today') : ''}</div>
         ${liste.map((e, i) => `<div class="ur-unntak" data-i="${i}"><div class="ur-hode"><b>${esc(hvaTekst(e, d.kalendere))}</b>
           <button type="button" class="btn" data-u="k-aapne">${e._apen ? T('Ferdig', 'Done') : T('Endre', 'Edit')}</button><button type="button" class="btn" data-u="k-slett">${T('Fjern', 'Remove')}</button></div>
           ${e._apen ? `<div class="ur-rad">${oppforingFelter(e, [], false)}</div>` : ''}</div>`).join('') || `<div class="ur-note">${T('Tom kalender.', 'Empty calendar.')}</div>`}
         <div class="ur-rad"><button type="button" class="btn" data-u="k-ny">${T('Legg til', 'Add')}</button>
           <button type="button" class="btn" data-u="k-hellig">${T('Legg inn norske helligdager', 'Add Norwegian holidays')}</button>
+          ${gamle ? `<button type="button" class="btn" data-u="k-rydd">${T(`Fjern ${gamle} utløpte`, `Remove ${gamle} expired`)}</button>` : ''}
           ${lik(liste.map(ren), k.datoer) ? '' : `<button type="button" class="btn primary" data-u="k-lagre">${T('Lagre kalenderen', 'Save the calendar')}</button>`}</div></div>`;
     }).join('');
   }
@@ -248,6 +258,9 @@
     else if (k === 'fjern-tid') e.tider.splice(+b.closest('[data-j]').dataset.j, 1);
     else if (k === 'alltid') l.periode = {fra: '*-*-*', til: '*-*-*'};
     else if (k === 'forkast') l.unntak = kopi(l.d.unntak);
+    else if (k === 'rydd') { const n = l.unntak.length; l.unntak = l.unntak.filter((u) => !utloept(u, lokalIdag())); toast(T(`${n - l.unntak.length} utløpte fjernet fra kladden. Lagre for å skrive.`, `${n - l.unntak.length} expired removed from the draft. Save to write.`)); }
+    else if (k === 'k-rydd') { const n = l.kal[kal].length; l.kal[kal] = l.kal[kal].filter((x) => !utloept(x, lokalIdag())); toast(T(`${n - l.kal[kal].length} utløpte fjernet fra kladden. Lagre for å skrive.`, `${n - l.kal[kal].length} expired removed from the draft. Save to write.`)); }
+    else if (k === 'kopier') { window.nabeKopier.aapne(s, l.d); return; }
     else if (k === 'hellig' || k === 'k-hellig') {
       const aar = +(b.dataset.aar || new Date().getFullYear());
       const r = await api('/api/schedule/helligdager?aar=' + aar).catch(() => ({dager: []}));
@@ -280,5 +293,5 @@
     nabeBekreft(T('Ulagrede endringer i unntak eller kalender går tapt. Lukke likevel?', 'Unsaved changes to exceptions or calendars will be lost. Close anyway?'))
       .then((ja) => { if (ja) { lager.clear(); lukk(); } });
   };
-  window.nabeUnntak = {datoTekst, hvaTekst, tiderTekst};
+  window.nabeUnntak = {datoTekst, hvaTekst, tiderTekst, utloept};
 })();
