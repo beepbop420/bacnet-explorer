@@ -120,8 +120,12 @@
     const nu = performance.now(), grupper = new Map();
     for (const m of liste) {
       if (!m.addedNodes.length || m.target === document.body || m.target === document.documentElement) continue;
-      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,[data-ingen-flyt],#devList,#anleggStatus,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
-      (grupper.get(m.target) || grupper.set(m.target, []).get(m.target)).push(...m.addedNodes);
+      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,[data-ingen-flyt],#anleggStatus,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
+      /* Enhetslista tegnes på nytt hele tiden og animerer selv. Bare veiledningen og forklaringene når den er tom, animeres her. */
+      const liste = m.target.id === 'devList' || (m.target.closest && m.target.closest('#devList'));
+      const noder = liste ? [...m.addedNodes].filter((n) => n.nodeType === 1 && n.matches && n.matches('.guide,.tomt-skann,.ctx-empty')) : [...m.addedNodes];
+      if (!noder.length) continue;
+      (grupper.get(m.target) || grupper.set(m.target, []).get(m.target)).push(...noder);
     }
     let igjen = 40;
     for (const [mal, noder] of grupper) {
@@ -260,5 +264,78 @@
     });
   }
 
-  window.nabeGlatt = {paa, oppdater, bruk, inn};
+  /* ---------------------------------------------------------- tall og tekst
+     Et tall som endrer seg teller seg dit i stedet for å hoppe, og tekst som byttes toner over i stedet for å knekke. */
+  const TALL = '.count,.sum-card b,.sb-item b';
+  const BYTT = '.menu-state,.sb-item,.cmd-segk,.pane-head,.sett-rad small';
+  const num = (t) => (/^-?\d+([.,]\d+)?$/.test(String(t).trim()) ? parseFloat(String(t).replace(',', '.')) : null);
+  function tikk(el, fra, til, tekst) {
+    cancelAnimationFrame(el._glRaf);
+    const des = (String(tekst).split(/[.,]/)[1] || '').length, komma = String(tekst).includes(',');
+    const t0 = performance.now(), varer = 520;
+    const steg = (nu) => {
+      const p = Math.min(1, (nu - t0) / varer), e = 1 - Math.pow(1 - p, 4);
+      const v = p >= 1 ? til : fra + (til - fra) * e;
+      const s = p >= 1 ? tekst : v.toFixed(des).replace('.', komma ? ',' : '.');
+      el._glVent = s; el.textContent = s;
+      if (p < 1) el._glRaf = requestAnimationFrame(steg);
+    };
+    el._glRaf = requestAnimationFrame(steg);
+  }
+  const bytteLogg = new WeakMap();
+  new MutationObserver((liste) => {
+    if (!paa() || rolig()) return;
+    const sett = new Set();
+    for (const m of liste) {
+      const t = m.target.nodeType === 3 ? m.target.parentElement : m.target;
+      if (t && t.closest) sett.add(t);
+    }
+    for (const t of sett) {
+      const tall = t.closest(TALL);
+      if (tall) {
+        const na = tall.textContent;
+        if (tall._glVent === na) continue;
+        const til = num(na), fra = tall._glNum;
+        tall._glNum = til;
+        if (til !== null && fra !== undefined && fra !== null && fra !== til && Math.abs(til - fra) < 1e6 && synlig(tall)) tikk(tall, fra, til, na.trim());
+        continue;
+      }
+      const byttet = t.closest(BYTT);
+      if (!byttet || !synlig(byttet) || num(byttet.textContent) !== null) continue;
+      const tekst = byttet.textContent.trim();
+      const logg = bytteLogg.get(byttet) || {};
+      if (logg.tekst === tekst) continue;
+      const nu = performance.now();
+      bytteLogg.set(byttet, {tekst, tid: nu});
+      if (logg.tekst !== undefined && nu - (logg.tid || 0) > 1500) {
+        byttet.classList.remove('gl-bytt'); void byttet.offsetWidth; byttet.classList.add('gl-bytt');
+        setTimeout(() => byttet.classList.remove('gl-bytt'), 400);
+      }
+    }
+  }).observe(document.body, {subtree: true, characterData: true, childList: true});
+  document.querySelectorAll(TALL).forEach((e) => { e._glNum = num(e.textContent); });
+
+  /* ---------------------------------------------------------- strøm
+     En tynn linje løper under topplinjen hver gang nye verdier kommer inn. Ingen prikk: bare strømmen. */
+  const topp = document.querySelector('.topbar');
+  if (topp) {
+    topp.classList.add('gl-topp');
+    const l = document.createElement('i');
+    l.className = 'gl-strom'; l.setAttribute('aria-hidden', 'true');
+    topp.append(l);
+    let sistStrom = 0;
+    const strom = () => {
+      if (!paa() || rolig()) return;
+      const nu = performance.now();
+      if (nu - sistStrom < 900) return;
+      sistStrom = nu;
+      l.classList.remove('kjor'); void l.offsetWidth; l.classList.add('kjor');
+    };
+    if (typeof etter === 'function' && typeof window.pollTick === 'function') etter('pollTick', strom);
+    window.addEventListener('nabe-strom', strom);
+  }
+  /* Logoen kommer inn med en fjær et øyeblikk etter resten. */
+  if (paa() && !rolig()) { const mrk = document.getElementById('brandMark'); if (mrk) { mrk.classList.add('gl-logo'); setTimeout(() => mrk.classList.remove('gl-logo'), 1400); } }
+
+  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk};
 })();

@@ -6595,3 +6595,49 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
   :where(body.glatt .gs-overlay:not([hidden]) .gs-modal > :nth-child(4)){animation:gl-trinn 380ms cubic-bezier(.22,1,.36,1) 210ms backwards}
   :where(body.glatt .gs-overlay:not([hidden]) .gs-modal > :nth-child(n+5)){animation:gl-trinn 380ms cubic-bezier(.22,1,.36,1) 260ms backwards}
 }
+
+/* ====================================================================================
+   Designverden: Kontrollrommet (DESIGNVERDEN.md)
+   Rolig og tett, ett tydelig fokus om gangen. Alt som kommer, kommer med en fjær. Alt som går, går synlig, og tar
+   like lang tid som det å komme. Utganger er aldri raskere enn det øyet rekker å følge.
+   ==================================================================================== */
+:root{
+  --vf-inn:cubic-bezier(.22,1,.36,1);        /* ankomst: raskt ut, lang hale */
+  --vf-ut:cubic-bezier(.65,0,.35,1);         /* avgang: myk start og myk slutt */
+  --vf-ark:cubic-bezier(.32,.72,0,1);        /* paneler og ark, som en skuff */
+  --vf-t1:90ms; --vf-t2:160ms; --vf-t3:300ms; --vf-t4:460ms;
+  --vf-r1:4px; --vf-r2:8px; --vf-r3:12px; --vf-r4:16px;   /* indre = ytre minus avstanden inn */
+  --vf-h1:0 1px 2px rgba(0,0,0,.28);
+  --vf-h2:0 4px 8px rgba(0,0,0,.30),0 1px 2px rgba(0,0,0,.24);
+  --vf-h3:0 2px 3px rgba(0,0,0,.14),0 6px 12px rgba(0,0,0,.16),0 18px 36px rgba(0,0,0,.24),0 0 0 1px rgba(255,255,255,.05);
+}
+:root[data-theme="light"]{
+  --vf-h1:0 1px 2px rgba(20,30,45,.10);
+  --vf-h2:0 4px 8px rgba(20,30,45,.10),0 1px 2px rgba(20,30,45,.08);
+  --vf-h3:0 2px 3px rgba(20,30,45,.06),0 8px 16px rgba(20,30,45,.10),0 22px 44px rgba(20,30,45,.14),0 0 0 1px rgba(20,30,45,.05);
+}
+@media (prefers-reduced-motion:no-preference){
+  /* Utgangene: like lange som inngangene, med bevegelse som kan sees. */
+  body.glatt .gs-overlay{transition:opacity var(--vf-t4) var(--vf-ut),backdrop-filter var(--vf-t4) ease,display var(--vf-t4) allow-discrete,overlay var(--vf-t4) allow-discrete}
+  body.glatt .gs-modal{transition:transform 520ms var(--vf-ark),opacity var(--vf-t3) ease;border-radius:var(--vf-r4);box-shadow:var(--vf-h3)}
+  body.glatt .gs-overlay[hidden] .gs-modal{opacity:0;transform:translateY(26px) scale(.93);transition:transform var(--vf-t4) var(--vf-ut),opacity 360ms ease-in 60ms}
+  body.glatt .menu-pop{transition:opacity 340ms var(--vf-ut),transform 420ms var(--vf-ark),display 420ms allow-discrete;border-radius:var(--vf-r3);box-shadow:var(--vf-h2)}
+  body.glatt .menu-pop[hidden]{opacity:0;transform:translateY(-10px) scale(.92)}
+  body.glatt .menu-item{border-radius:var(--vf-r2)}
+  body.glatt .zoom-overlay{transition:opacity var(--vf-t4) var(--vf-ut),display var(--vf-t4) allow-discrete}
+  body.glatt .zoom-overlay[hidden] .zoom-card{opacity:0;transform:scale(.9);transition:transform var(--vf-t4) var(--vf-ut),opacity 360ms ease-in 60ms}
+  body.glatt .gl-spok{animation-duration:380ms!important}
+  body.glatt .toast.gl-ut{animation-duration:420ms}
+  body.glatt .gl-t:not(.gs-overlay,.gs-modal,.menu-pop,.zoom-overlay,.toast,.help-pop)[hidden]{
+    transition:height 340ms var(--vf-ut),margin 340ms var(--vf-ut),padding 340ms var(--vf-ut),border-width 340ms var(--vf-ut),opacity 240ms ease-in,display 340ms allow-discrete}
+  /* Tekst som byttes, og strømmen under topplinjen. */
+  @keyframes gl-bytt{from{opacity:0}to{opacity:1}}
+  body.glatt .gl-bytt{animation:gl-bytt 320ms var(--vf-inn)}
+  .gl-topp{position:relative}
+  .gl-strom{position:absolute;left:0;bottom:-1px;height:2px;width:34%;pointer-events:none;opacity:0;
+    background:linear-gradient(90deg,transparent,var(--accent),transparent);transform:translateX(-100%)}
+  @keyframes gl-strom{0%{opacity:0;transform:translateX(-100%)}15%{opacity:.9}85%{opacity:.9}100%{opacity:0;transform:translateX(300%)}}
+  body.glatt .gl-strom.kjor{animation:gl-strom 1100ms var(--vf-ut)}
+  @keyframes gl-logo{from{opacity:0;transform:scale(.4) rotate(-14deg)}60%{opacity:1;transform:scale(1.12) rotate(3deg)}to{opacity:1;transform:none}}
+  body.glatt .gl-logo{animation:gl-logo 760ms var(--vf-inn) 220ms backwards}
+}
