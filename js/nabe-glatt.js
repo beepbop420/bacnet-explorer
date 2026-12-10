@@ -124,8 +124,8 @@
     }
     let igjen = 40;
     for (const [mal, noder] of grupper) {
-      const hist = (logg.get(mal) || []).filter((t) => nu - t < 20000);
-      if (hist.length >= 3) { logg.set(mal, hist); continue; }
+      const hist = (logg.get(mal) || []).filter((t) => nu - t < 5000);
+      if (hist.length >= 5) { logg.set(mal, hist); continue; }
       const nye = noder.filter((n) => n.nodeType === 1 && !HOPP.includes(n.tagName.toUpperCase()) && !n.matches(EGEN) && n.isConnected);
       if (!nye.length) continue;
       logg.set(mal, [...hist, nu]);
@@ -153,6 +153,53 @@
       window.__glToast = setTimeout(() => { if (paa() && el.isConnected) el.classList.add('gl-ut'); }, 2850);
     });
   }
+
+  /* ---------------------------------------------------------- krysstoning
+     Det nye kommer inn med en fjær, men det gamle forsvant i ett hakk. Her blir det gamle stående som et spøkelse
+     som toner ut mens det nye kommer. Bare når innholdet faktisk er et annet (en annen enhet, et annet punkt),
+     så vanlige oppfriskninger hvert sekund ikke blinker. */
+  const adr = () => (typeof S !== 'undefined' && S.activeDev && S.activeDev.address) || '';
+  const REGIONER = [
+    ['renderPoints', '#pointsWrap', () => adr()],
+    ['renderInspector', '#inspector', () => adr() + '|' + (typeof S !== 'undefined' ? S.selected : '')],
+  ];
+  function spokelse(el) {
+    const r = el.getBoundingClientRect(), p = el.offsetParent || el.parentElement;
+    if (!p || !r.width || !r.height) return;
+    const pr = p.getBoundingClientRect();
+    const g = el.cloneNode(true);
+    g.removeAttribute('id');
+    g.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+    g.classList.remove('gl-inn', 'gl-inn-o');
+    Object.assign(g.style, {position: 'absolute', left: (r.left - pr.left + p.scrollLeft) + 'px', top: (r.top - pr.top + p.scrollTop) + 'px',
+      width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', zIndex: '5', overflow: 'hidden'});
+    g.setAttribute('aria-hidden', 'true');
+    g.classList.add('gl-spok');
+    p.appendChild(g);
+    g.scrollTop = el.scrollTop;
+    const bort = () => g.remove();
+    g.addEventListener('animationend', bort, {once: true});
+    setTimeout(bort, 700);
+  }
+  for (const [navn, velger, nokkel] of REGIONER) {
+    const f = window[navn];
+    if (typeof f !== 'function') continue;
+    let sist = null;
+    window[navn] = function (...a) {
+      let k = ''; try { k = nokkel(); } catch (e) { /* ingenting */ }
+      if (paa() && !rolig() && sist !== null && k !== sist && !document.body.classList.contains('har-popup')) {
+        const el = document.querySelector(velger);
+        if (el && (el.offsetWidth || el.offsetHeight) && el.children.length) { try { spokelse(el); } catch (e) { /* pynt */ } }
+      }
+      sist = k;
+      return f.apply(this, a);
+    };
+  }
+
+  /* Sortering og søk bytter radene på stedet. Raden-gruppen toner inn så det ikke hopper. */
+  const radflyt = () => setTimeout(() => { const t = document.querySelector('#pointsWrap tbody'); if (t) inn(t, 0); }, 40);
+  document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#pointsWrap thead th')) radflyt(); }, true);
+  document.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('.filterbar input,#search,input[type=search]')) radflyt(); }, true);
 
   window.nabeGlatt = {paa, oppdater, bruk, inn};
 })();

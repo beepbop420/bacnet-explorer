@@ -6547,3 +6547,11 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
     transition:background-color .42s ease,color .42s ease,border-color .42s ease,fill .42s ease,stroke .42s ease,box-shadow .42s ease!important;
   }
 }
+
+@media (prefers-reduced-motion:no-preference){
+  @keyframes gl-spok{to{opacity:0;transform:translateY(-6px) scale(.992)}}
+  body.glatt .gl-spok{animation:gl-spok 260ms ease forwards}
+  :where(body.glatt) :where(tbody tr,td,th,.vgroup,.dev-st,.insp-val,.sect,.tab,.chip){
+    transition:background-color .2s ease,color .2s ease,border-color .2s ease,box-shadow .22s ease,opacity .2s ease;
+  }
+}
