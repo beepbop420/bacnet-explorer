@@ -6492,3 +6492,28 @@ body.har-popup *:not(.gs-overlay):not(.gs-overlay *):not(.menu-pop):not(.menu-po
 .ko-mal{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line-2);font-size:13px;cursor:pointer}
 .ko-mal small{display:block;color:var(--fg-2);font-size:11.5px;margin-top:2px}
 .ko-res{font-size:12.5px;color:var(--fg-2);line-height:1.6}
+
+/* ---------- glatt: glidende markør og glass (js/nabe-glatt.js, av i Oppsett) ----------
+   Alt ligger under body.glatt, så av betyr nøyaktig det gamle utseendet. Bare transform og opacity beveger seg. */
+.glid{position:absolute;left:0;top:0;pointer-events:none;z-index:0;transition:transform 380ms var(--fjaer),width 380ms var(--fjaer),height 380ms var(--fjaer)}
+.glid-linje{height:2px;background:var(--accent);border-radius:2px}
+.glid-pille{background:var(--raised);border:1px solid var(--line-2);border-radius:var(--r-lg);box-sizing:border-box}
+body:not(.glatt) .glid{display:none}
+body.glatt .cmd-seg>button,body.glatt .sett-faner>button,body.glatt .ur-faner>button{position:relative;z-index:1}
+body.glatt .cmd-segk.sel{border-bottom-color:transparent}
+body.glatt .sett-fane.sel{border-bottom-color:transparent}
+body.glatt .ur-faner button.sel{background:transparent;border-color:transparent}
+body.glatt .btn,body.glatt .sett-rad,body.glatt .menu-item{transition:background .14s,border-color .14s,transform 160ms var(--fjaer)}
+body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
+@media (prefers-reduced-motion:reduce){.glid{transition:none}}
+@supports (backdrop-filter:blur(1px)){
+  body.glatt .menu-pop,body.glatt .gs-modal{
+    background:color-mix(in srgb,var(--panel) 82%,transparent);
+    backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);
+    border-color:color-mix(in srgb,var(--fg) 14%,transparent);
+    box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 32%,transparent),0 12px 32px rgba(0,0,0,.22);
+  }
+  body.glatt .statusbar{background:color-mix(in srgb,var(--panel) 86%,transparent);backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2)}
+  /* Overlegget bak dialogen har blur av med vilje (ytelse). Glasset trenger noe bak seg å bryte, så det får en lett uskarphet. */
+  body.glatt .gs-overlay:not([hidden]){backdrop-filter:blur(3px)!important;background:rgba(0,0,0,.32)}
+}

@@ -207,6 +207,7 @@ const FAKTA = [
 ];
 const NYTT = {
   '2.46': [
+    ['Glatt utseende: fanene har en markør som glir, og menyer, dialoger og statuslinje får glass. Kan slås av i Oppsett under Bevegelse', 'Smooth look: the tabs have a gliding marker, and menus, dialogs and the status bar get glass. Can be turned off in Setup under Motion'],
     ['Kopier unntak, kalendere, periode og uke fra ett ur til flere, med forhåndsvisning. Utløpte unntak fjernes med ett trykk. COV-inkrement kan foreslås ut fra hvordan punktet faktisk svinger', 'Copy exceptions, calendars, period and week from one schedule to several, with a preview. Expired exceptions are removed with one click. The COV increment can be suggested from how the point actually moves'],
     ['Ukeprogrammet viser unntakene, kalenderne og gyldighetsperioden, med de neste 14 dagene. Alt kan redigeres, og norske helligdager legges inn med ett trykk', 'The weekly schedule shows exceptions, calendars and the effective period, with the next 14 days. All of it can be edited, and Norwegian holidays are added with one click'],
     ['EDE med min og maks, grenser, COV og varslingsklasse, egen nøkkelnavn-mal, |A|B|C| delt i kolonner, og hele anlegget i én zip', 'EDE with min and max, limits, COV and notification class, your own key name template, |A|B|C| split into columns, and the whole site in one zip'],
