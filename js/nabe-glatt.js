@@ -76,5 +76,83 @@
   new MutationObserver(bygRad).observe(document.body, {childList: true, subtree: true});
   bruk();
 
-  window.nabeGlatt = {paa, oppdater, bruk};
+  /* ---------------------------------------------------------- flyt
+     Alt som dukker opp får komme inn med en fjær, og alt som går bort får gli ut. Tre regler holder det rolig:
+     lag med egen animasjon røres ikke, det som oppdateres hvert sekund animeres aldri, og vises noe titt og ofte
+     i det samme feltet, blir det stille av seg selv. */
+  const EGEN = '.gs-overlay,.gs-modal,.menu-pop,.zoom-overlay,.toast,.glid,.help-pop,#bgLag,#bgScrim,#linjelag,#flylag,#himmel';
+  const HOPP = 'SCRIPT,STYLE,I,OPTION,DATALIST,TR,TBODY,THEAD,COL,COLGROUP,CANVAS,SVG,LINE,PATH,CIRCLE,RECT,G,TEXT';
+  const synlig = (e) => e.isConnected && (e.offsetWidth || e.offsetHeight);
+
+  function inn(el, forsinkelse) {
+    if (!paa() || rolig() || !el.classList) return;
+    el.classList.remove('gl-inn', 'gl-inn-o');
+    el.style.setProperty('--gl-d', (forsinkelse || 0) + 'ms');
+    void el.offsetWidth;
+    el.classList.add(getComputedStyle(el).transform === 'none' ? 'gl-inn' : 'gl-inn-o');
+    const ferdig = () => { el.classList.remove('gl-inn', 'gl-inn-o'); el.style.removeProperty('--gl-d'); };
+    el.addEventListener('animationend', ferdig, {once: true});
+    setTimeout(ferdig, 900 + (forsinkelse || 0));
+  }
+
+  const merk = (e) => { if (e.nodeType === 1 && !e.matches(EGEN)) e.classList.add('gl-t'); };
+  document.querySelectorAll('[hidden]').forEach(merk);
+
+  const attr = new MutationObserver((liste) => {
+    if (!paa() || rolig()) return;
+    for (const m of liste) {
+      const t = m.target;
+      if (m.attributeName === 'hidden') {
+        if (t.matches(EGEN)) continue;
+        if (t.hasAttribute('hidden')) { t.classList.add('gl-t'); continue; }
+        if (m.oldValue !== null && synlig(t)) inn(t, 0);
+      } else if (m.attributeName === 'class' && m.oldValue && m.oldValue.includes('lukket') && !t.classList.contains('lukket') && t.matches('.sett-gruppe,.tema-gruppe')) {
+        [...t.children].filter((x) => !x.classList.contains('tema-tittel')).forEach((x, i) => inn(x, Math.min(i, 8) * 28));
+      }
+    }
+  });
+  attr.observe(document.body, {subtree: true, attributes: true, attributeFilter: ['hidden', 'class'], attributeOldValue: true});
+
+  const logg = new WeakMap();
+  const barn = new MutationObserver((liste) => {
+    if (!paa() || rolig()) return;
+    const nu = performance.now(), grupper = new Map();
+    for (const m of liste) {
+      if (!m.addedNodes.length || m.target === document.body || m.target === document.documentElement) continue;
+      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,[data-ingen-flyt]')) continue;
+      (grupper.get(m.target) || grupper.set(m.target, []).get(m.target)).push(...m.addedNodes);
+    }
+    let igjen = 40;
+    for (const [mal, noder] of grupper) {
+      const hist = (logg.get(mal) || []).filter((t) => nu - t < 20000);
+      if (hist.length >= 3) { logg.set(mal, hist); continue; }
+      const nye = noder.filter((n) => n.nodeType === 1 && !HOPP.includes(n.tagName.toUpperCase()) && !n.matches(EGEN) && n.isConnected);
+      if (!nye.length) continue;
+      logg.set(mal, [...hist, nu]);
+      nye.slice(0, igjen).forEach((n, i) => { if (synlig(n)) inn(n, Math.min(i, 10) * 22); });
+      igjen -= nye.length;
+      if (igjen <= 0) break;
+    }
+  });
+  barn.observe(document.body, {subtree: true, childList: true});
+
+  /* Ny drakt fra lys til mørk eller tilbake glir over, i stedet for å bytte i ett hakk. */
+  new MutationObserver(() => {
+    if (!paa() || rolig()) return;
+    document.body.classList.add('gl-tema');
+    clearTimeout(window.__glTema);
+    window.__glTema = setTimeout(() => document.body.classList.remove('gl-tema'), 520);
+  }).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+
+  /* Meldingen som går bort sier fra før den forsvinner. */
+  if (typeof etter === 'function' && typeof window.toast === 'function') {
+    etter('toast', () => {
+      const el = document.querySelector('.toast');
+      if (!el) return;
+      clearTimeout(window.__glToast);
+      window.__glToast = setTimeout(() => { if (paa() && el.isConnected) el.classList.add('gl-ut'); }, 2850);
+    });
+  }
+
+  window.nabeGlatt = {paa, oppdater, bruk, inn};
 })();

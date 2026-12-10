@@ -6508,12 +6508,42 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
 @media (prefers-reduced-motion:reduce){.glid{transition:none}}
 @supports (backdrop-filter:blur(1px)){
   body.glatt .menu-pop,body.glatt .gs-modal{
-    background:color-mix(in srgb,var(--panel) 82%,transparent);
-    backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);
-    border-color:color-mix(in srgb,var(--fg) 14%,transparent);
+    background:color-mix(in srgb,var(--panel) 58%,transparent);
+    backdrop-filter:blur(22px) saturate(1.7) brightness(1.06);-webkit-backdrop-filter:blur(22px) saturate(1.7) brightness(1.06);
+    border-color:color-mix(in srgb,var(--fg) 20%,transparent);
     box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 32%,transparent),0 12px 32px rgba(0,0,0,.22);
   }
   body.glatt .statusbar{background:color-mix(in srgb,var(--panel) 86%,transparent);backdrop-filter:blur(12px) saturate(1.2);-webkit-backdrop-filter:blur(12px) saturate(1.2)}
   /* Overlegget bak dialogen har blur av med vilje (ytelse). Glasset trenger noe bak seg å bryte, så det får en lett uskarphet. */
   body.glatt .gs-overlay:not([hidden]){backdrop-filter:blur(3px)!important;background:rgba(0,0,0,.32)}
+}
+
+/* ---------- glatt flyt: alt kommer inn med en fjær og går ut med et glid (js/nabe-glatt.js) ----------
+   Bare transform og opacity. Under body.glatt og bare når systemet ikke ber om mindre bevegelse. */
+@media (prefers-reduced-motion:no-preference){
+  @keyframes gl-inn{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+  @keyframes gl-ut{to{opacity:0;transform:translateY(8px) scale(.98)}}
+  @keyframes gl-inn-o{from{opacity:0}to{opacity:1}}
+  body.glatt .gl-inn-o{animation:gl-inn-o 320ms ease var(--gl-d,0ms) backwards}
+  body.glatt .gl-inn{animation:gl-inn 420ms var(--fjaer) var(--gl-d,0ms) backwards}
+  body.glatt .toast.gl-ut{animation:gl-ut 320ms ease forwards}
+  /* Det som skjules glir ut, ikke bare forsvinner. */
+  body.glatt .gl-t:not(.gs-overlay,.gs-modal,.menu-pop,.zoom-overlay,.toast,.help-pop)[hidden]{
+    display:none;opacity:0;transform:translateY(6px) scale(.985);pointer-events:none;
+    transition:opacity 200ms ease,transform 240ms ease,display 240ms allow-discrete;
+  }
+  body.glatt .gl-t:not(.gs-overlay,.gs-modal,.menu-pop,.zoom-overlay,.toast,.help-pop):not([hidden]){
+    transition:opacity 200ms ease,transform 240ms ease,display 240ms allow-discrete;
+  }
+  /* Håndfast respons på alt som kan trykkes, uten å røre det som har sin egen stil. */
+  :where(body.glatt) :where(button,.btn,.field,select,a,.sb-item,.dev,.sett-rad,.menu-item,.gs-chip,.pin,summary){
+    transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .22s ease,transform .24s var(--fjaer),opacity .18s ease;
+  }
+  :where(body.glatt) :where(button,.btn,.gs-chip,.dev,.sett-rad):active{transform:scale(.97)}
+  body.glatt .btn:hover:not(:disabled):not(:active){transform:translateY(-1px)}
+  :where(body.glatt) :where(.sett-gruppe,.tema-gruppe)>.tema-tittel::after{transition:transform .28s var(--fjaer)}
+  /* Ny drakt glir over. */
+  body.glatt.gl-tema,body.glatt.gl-tema *,body.glatt.gl-tema *::before,body.glatt.gl-tema *::after{
+    transition:background-color .42s ease,color .42s ease,border-color .42s ease,fill .42s ease,stroke .42s ease,box-shadow .42s ease!important;
+  }
 }
