@@ -1013,11 +1013,27 @@
         return `<button type="button" class="sk-tagrad" data-o="${esc(h ? h.objid : '')}" title="${esc((h && h.name) || '')}"><b>${esc(navn)}</b><span>${esc(rens(b.k))}</span><em>${h ? esc(verdi(h)) : ''}</em><u class="${esc(b.basis)}" title="${esc(bs[1])}">${bs[0]}</u></button>`;
       }).join('')}</div>`).join('')}</div></details>`;
   }
+  /* Det som er tegnet flettes inn i det som står der, i stedet for å bytte det ut. Da beholder tegningen hover, fokus, rulling
+     og det du har åpnet, og en live-oppdatering endrer bare tallene som faktisk er nye. */
+  function morf(a, b) {
+    const bk = b.childNodes;
+    for (let i = 0; i < bk.length; i++) {
+      const x = a.childNodes[i], y = bk[i];
+      if (!x) { a.appendChild(y.cloneNode(true)); continue; }
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { x.replaceWith(y.cloneNode(true)); continue; }
+      if (y.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
+      for (const at of [...x.attributes]) if (!y.hasAttribute(at.name) && !(x.nodeName === 'DETAILS' && at.name === 'open')) x.removeAttribute(at.name);
+      for (const at of [...y.attributes]) if (x.getAttribute(at.name) !== at.value && !(x.nodeName === 'DETAILS' && at.name === 'open')) x.setAttribute(at.name, at.value);
+      morf(x, y);
+    }
+    while (a.childNodes.length > bk.length) a.lastChild.remove();
+  }
   function settInn(html) {
     if (wrap.innerHTML === html) return;
     const rull = wrap.querySelector('.sk-lerret');
     const rx = rull ? rull.scrollLeft : 0, ry = wrap.scrollTop;
-    wrap.innerHTML = html;
+    if (wrap.firstChild) { const mal = document.createElement('template'); mal.innerHTML = html; morf(wrap, mal.content); }
+    else wrap.innerHTML = html;
     const ny = wrap.querySelector('.sk-lerret');
     if (ny && rx) ny.scrollLeft = rx;
     wrap.scrollTop = ry;
@@ -1182,8 +1198,10 @@
 
   try { SK.vis = !!loadPrefs().skjemaVis; } catch { /* default: the table */ }
   etter('renderPoints', oppdater);
-  if (typeof pollTick === 'function') etter('pollTick', () => { if (SK.vis && !wrap.hidden) oppdater(); });
-  if (typeof updateValueCells === 'function') etter('updateValueCells', () => { if (SK.vis && !wrap.hidden) oppdater(); });
+  /* Poll og verdioppdatering kommer hver for seg etter hverandre. Tegningen lages én gang per runde, ikke to. */
+  const planlegg = () => { if (!SK.vis || wrap.hidden || SK._p) return; SK._p = setTimeout(() => { SK._p = 0; if (SK.vis && !wrap.hidden) oppdater(); }, 0); };
+  if (typeof pollTick === 'function') etter('pollTick', planlegg);
+  if (typeof updateValueCells === 'function') etter('updateValueCells', planlegg);
 
 
   /* -------------------------------------------- the whole plant at a glance

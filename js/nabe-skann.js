@@ -73,8 +73,8 @@ const SK = {
     $('modeSel').value = b.dataset.m;
     $('modeSel').dispatchEvent(new Event('change'));
     tegnVei();
-    if (b.dataset.m === 'bbmd') nabeSier(T('Via BBMD. Da får vi hele bygget, også MS/TP bak ruterne.',
-      'Via BBMD. That gets the whole building, MS/TP behind the routers too.'), 'fornoyd', 'bbmd-valgt');
+    if (b.dataset.m === 'bbmd') nabeSier(T('Via BBMD. Da får vi hele anlegget, også MS/TP bak ruterne.',
+      'Via BBMD. That gets the whole plant, MS/TP behind the routers too.'), 'fornoyd', 'bbmd-valgt');
   });
   panel.addEventListener('click', async (e) => {
     const h = e.target.closest('[data-kp]');
@@ -199,8 +199,8 @@ function tegnBbmd() {
   seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel',
     b.dataset.m === (modus === 'bbmd' ? 'bbmd' : 'auto')));
   if (vis && !var_ && enIp && modus !== 'bbmd') {
-    nabeSier(T('Én IP. Er det byggets BBMD, gir «Via BBMD» deg hele bygget.',
-      'One IP. If it is the building\'s BBMD, "Via BBMD" gets you all of it.'), null, 'bbmd-tips');
+    nabeSier(T('Én IP. Er det BBMD-en, gir «Via BBMD» deg hele anlegget.',
+      'One IP. If it is the BBMD, "Via BBMD" gets you all of it.'), null, 'bbmd-tips');
   }
 }
 

@@ -392,10 +392,10 @@
         <option value="">Laster nettverkskort…</option>
       </select>
       <datalist id="kjenteOmrader"></datalist>
-      <input id="rangeInput" class="field" list="kjenteOmrader" style="width:148px" placeholder="10.75.1.0/24, …" title="Ett eller flere IP-områder: 10.75.1.0/24, én IP, eller 10.75.1.10-40. Skill dem med komma, semikolon eller mellomrom, de skannes etter tur inn i én liste. I BBMD-modus: IP-en til byggets BBMD."
+      <input id="rangeInput" class="field" list="kjenteOmrader" style="width:148px" placeholder="10.75.1.0/24, …" title="Ett eller flere IP-områder: 10.75.1.0/24, én IP, eller 10.75.1.10-40. Skill dem med komma, semikolon eller mellomrom, de skannes etter tur inn i én liste. I BBMD-modus: IP-en til BBMD-en."
              autocomplete="off">
       <button id="diagKjapp" class="btn diag-kjapp" type="button" tabindex="-1">Sjekk én</button>
-      <select id="modeSel" class="field" title="Auto: Who-Is på eget subnett, grundig sweep over VPN og rutet nett. BBMD: skriv IP-en til byggets BBMD og få hele bygget - også MS/TP bak rutere - uten å treffe nabobyggene på samme VPN.">
+      <select id="modeSel" class="field" title="Auto: Who-Is på eget subnett, grundig sweep over VPN og rutet nett. BBMD: skriv IP-en til BBMD-en og få hele anlegget - også MS/TP bak rutere - uten å treffe naboanleggene på samme VPN.">
         <option value="auto">Auto</option>
         <option value="bbmd">BBMD: via én IP</option>
         <option value="unicast_sweep">Sweep: grundig</option>
@@ -428,7 +428,7 @@
       <div id="filterChips" class="filter-chips" hidden></div>
       <div class="filterbar" hidden>
         <input id="q" class="field" placeholder="Søk… (/): flere ord = alle må treffe"
-               title="Mellomrom betyr og: KG32 RT601 finner alle RT601 på KG32.  -ord utelater.  &quot;to ord&quot; søker som frase.  Verdi: >25, <=10, =0 eller 20..22.">
+               title="Mellomrom betyr og: RT601 tilluft finner punkter med begge ordene.  -ord utelater.  &quot;to ord&quot; søker som frase.  Verdi: >25, <=10, =0 eller 20..22.">
         <select id="typeSel" class="field"><option value="">Alle typer</option></select>
 
         <div class="menu">
@@ -571,6 +571,7 @@
 <script src="/js/nabe-unntak.js"></script>
 <script src="/js/nabe-kopier.js"></script>
 <script src="/js/nabe-glatt.js"></script>
+<script src="/js/nabe-meny.js"></script>
 <script src="/js/nabe-legginn.js"></script>
 <script src="/js/nabe-covinc.js"></script>
 <script src="/js/nabe-anleggsfil.js"></script>

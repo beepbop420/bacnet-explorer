@@ -6508,7 +6508,7 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
 @media (prefers-reduced-motion:reduce){.glid{transition:none}}
 @supports (backdrop-filter:blur(1px)){
   body.glatt .menu-pop,body.glatt .gs-modal{
-    background:color-mix(in srgb,var(--panel) 58%,transparent);
+    background:color-mix(in srgb,var(--panel) 72%,transparent);
     backdrop-filter:blur(22px) saturate(1.7) brightness(1.06);-webkit-backdrop-filter:blur(22px) saturate(1.7) brightness(1.06);
     border-color:color-mix(in srgb,var(--fg) 20%,transparent);
     box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 32%,transparent),0 12px 32px rgba(0,0,0,.22);
@@ -6637,7 +6637,72 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
   .gl-strom{position:absolute;left:0;bottom:-1px;height:2px;width:34%;pointer-events:none;opacity:0;
     background:linear-gradient(90deg,transparent,var(--accent),transparent);transform:translateX(-100%)}
   @keyframes gl-strom{0%{opacity:0;transform:translateX(-100%)}15%{opacity:.9}85%{opacity:.9}100%{opacity:0;transform:translateX(300%)}}
-  body.glatt .gl-strom.kjor{animation:gl-strom 1100ms var(--vf-ut)}
+
   @keyframes gl-logo{from{opacity:0;transform:scale(.4) rotate(-14deg)}60%{opacity:1;transform:scale(1.12) rotate(3deg)}to{opacity:1;transform:none}}
   body.glatt .gl-logo{animation:gl-logo 760ms var(--vf-inn) 220ms backwards}
 }
+
+/* Nedtrekkslister tegnet av appen, og leverandørlogoen som alltid skal synes */
+.ctx-bar .lev-ikon,.ctx-under .lev-ikon,.insp-sub .lev-ikon{color:var(--fg);opacity:1}
+@media (prefers-reduced-motion:no-preference){
+  .gl-sel{position:fixed;z-index:9999;overflow:auto;padding:4px;border-radius:var(--vf-r3);
+    background:color-mix(in srgb,var(--panel) 80%,transparent);border:1px solid color-mix(in srgb,var(--fg) 14%,transparent);
+    -webkit-backdrop-filter:blur(18px) saturate(1.6);backdrop-filter:blur(18px) saturate(1.6);box-shadow:var(--vf-h2);
+    opacity:0;transform:translateY(-8px) scale(.94);pointer-events:none;
+    transition:opacity 240ms var(--vf-ut),transform 360ms var(--vf-ark)}
+  .gl-sel.inn{opacity:1;transform:none;pointer-events:auto;transition:opacity 200ms var(--vf-inn),transform 460ms var(--vf-ark)}
+  .gl-sel-v{display:block;width:100%;text-align:left;padding:6px 10px;border-radius:var(--vf-r2);font-size:12px;color:var(--fg);white-space:nowrap}
+  .gl-sel-v:hover,.gl-sel-v:focus-visible{background:var(--hover);outline:none}
+  .gl-sel-v.on{color:var(--accent);box-shadow:inset 2px 0 0 var(--accent)}
+  .gl-sel-g{padding:6px 10px 2px;font-size:10px;letter-spacing:var(--spor);text-transform:uppercase;color:var(--fg-3)}
+  .gl-sel.inn .gl-sel-v{animation:gl-trinn 320ms var(--vf-inn) backwards}
+  .gl-sel.inn .gl-sel-v:nth-child(2){animation-delay:20ms}.gl-sel.inn .gl-sel-v:nth-child(3){animation-delay:40ms}
+  .gl-sel.inn .gl-sel-v:nth-child(4){animation-delay:60ms}.gl-sel.inn .gl-sel-v:nth-child(5){animation-delay:80ms}
+  .gl-sel.inn .gl-sel-v:nth-child(n+6){animation-delay:100ms}
+}
+
+/* Verktøymenyen: ett smalt løp, søk øverst, grupper som foldes ut én om gangen */
+.menu-pop.menu-to:not([hidden]){display:flex;flex-direction:column;width:min(320px,calc(100vw - 24px));padding:12px;gap:8px;max-height:calc(100vh - 70px);overflow:auto}
+.mt-sok{width:100%;height:32px;flex:0 0 auto}
+.mt-rot{display:flex;flex-direction:column;gap:2px}
+.mt-g>.menu-gruppe{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--vf-r2,6px);cursor:pointer;user-select:none;color:var(--fg-2)}
+.mt-g>.menu-gruppe:hover{background:var(--hover);color:var(--fg)}
+.mt-g>.menu-gruppe::after{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg) translate(-1px,-1px);transition:transform 320ms var(--fjaer)}
+.mt-g.open>.menu-gruppe::after{transform:rotate(225deg) translate(-1px,-1px)}
+.mt-g>.mt-hode-fast::after,.mt-sist>.menu-gruppe::after{display:none}
+.mt-n{margin-left:auto;font:500 10px var(--mono);color:var(--fg-3)}
+.mt-liste{display:grid;grid-template-rows:0fr;transition:grid-template-rows 380ms var(--vf-ark,ease)}
+.mt-g.open>.mt-liste{grid-template-rows:1fr}
+.mt-inn{overflow:hidden;min-height:0;display:flex;flex-direction:column;gap:1px;visibility:hidden;transition:visibility 0s 380ms}
+.mt-g.open .mt-inn{visibility:visible;transition-delay:0s}
+.mt-fast{display:flex;flex-direction:column;gap:1px;margin-bottom:4px}
+.mt-sist>.menu-gruppe{cursor:default;padding:4px 10px;font-size:10px}
+.mt-sist>.menu-gruppe:hover{background:none;color:var(--fg-2)}
+.mt-g[hidden],.mt-rot .menu-item[hidden]{display:none}
+.mt-ingen .mt-rot::after{content:attr(data-ingen);padding:10px;color:var(--fg-3);font-size:12px}
+.menu-pop.menu-to .menu-fot{display:grid;grid-template-columns:1fr 1fr;gap:1px 6px;margin-top:2px;padding-top:8px;border-top:1px solid var(--line)}
+.menu-pop.menu-to .menu-fot .menu-item{width:100%}
+.menu-pop.menu-to .menu-fot .menu-tung{grid-column:1/-1;margin-left:0;justify-content:space-between}
+
+/* Alle egenskaper: nøkkelen til venstre, verdien til høyre, og verdier som er lister brytes i stedet for å klippes */
+.alle-kv{grid-template-columns:minmax(96px,38%) minmax(0,1fr);gap:7px 12px;align-items:start}
+.alle-kv dt{font:500 11px var(--mono);color:var(--fg-3);overflow-wrap:anywhere;padding-top:3px}
+.alle-kv dd{overflow:visible;white-space:normal;text-overflow:clip;display:flex;flex-wrap:wrap;gap:4px;align-items:center;overflow-wrap:anywhere;font:500 11.5px var(--mono);color:var(--fg)}
+.alle-kv .av{padding:2px 7px;border-radius:var(--vf-r1,4px);background:color-mix(in srgb,var(--fg) 8%,transparent);font:500 10.5px var(--mono);color:var(--fg-2)}
+
+/* Enhetsbytte: skannelinja som fører tabellen inn */
+@media (prefers-reduced-motion:no-preference){
+  @keyframes gl-sveip{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+  @keyframes gl-kant{0%{left:-2px;opacity:0}12%{opacity:1}85%{opacity:1}100%{left:calc(100% - 2px);opacity:0}}
+  @keyframes gl-sveip-rad{from{opacity:0;transform:translateX(-10px)}to{opacity:1;transform:none}}
+  body.glatt #pointsWrap.gl-sveip{position:relative;animation:gl-sveip 640ms var(--vf-inn)}
+  body.glatt #pointsWrap.gl-sveip::after{content:"";position:absolute;top:0;bottom:0;width:2px;left:-2px;z-index:6;pointer-events:none;
+    background:linear-gradient(to bottom,transparent,var(--sv,var(--accent)) 18%,var(--sv,var(--accent)) 82%,transparent);
+    box-shadow:0 0 18px 2px color-mix(in srgb,var(--sv,var(--accent)) 60%,transparent);animation:gl-kant 640ms var(--vf-inn) forwards}
+  body.glatt #pointsWrap.gl-sveip tbody tr{animation:gl-sveip-rad 520ms var(--vf-inn) backwards}
+  body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(2){animation-delay:30ms}body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(3){animation-delay:60ms}
+  body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(4){animation-delay:90ms}body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(5){animation-delay:120ms}
+  body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(6){animation-delay:150ms}body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(n+7){animation-delay:180ms}
+}
+
+.menu-pop .menu-item[hidden],.menu-pop .menu-fot[hidden]{display:none!important}

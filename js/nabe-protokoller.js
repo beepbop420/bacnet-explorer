@@ -279,7 +279,13 @@
     const v = b.dataset.sv;
     if (v === 'skann') velgFerdig(true);
     else if (v === 'alle') { valg = {bacnet: true, modbus: true, knx: true}; velgFerdig(true); }
-    else { valg[v] = !valg[v]; tegnValg(); velger.querySelector(`[data-sv="${v}"]`).focus(); }
+    else {
+      /* Bare knappen som ble trykket endres. Å tegne hele valget på nytt fikk dialogen til å blinke for hvert klikk. */
+      valg[v] = !valg[v];
+      b.classList.toggle('paa', !!valg[v]); b.setAttribute('aria-checked', String(!!valg[v]));
+      const av = b.querySelector('.sv-av'); if (av) av.textContent = valg[v] ? T('Ja', 'Yes') : T('Nei', 'No');
+      const go = velger.querySelector('[data-sv="skann"]'); if (go) go.disabled = !PROT.some(([p]) => valg[p]);
+    }
   });
   document.addEventListener('keydown', (e) => {
     if (velger.hidden || !velgSvar) return;

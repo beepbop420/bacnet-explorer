@@ -82,7 +82,7 @@
      i det samme feltet, blir det stille av seg selv. */
   const EGEN = '.gs-overlay,.gs-modal,.menu-pop,.zoom-overlay,.toast,.glid,.help-pop,#bgLag,#bgScrim,#linjelag,#flylag,#himmel';
   const HOPP = 'SCRIPT,STYLE,I,OPTION,DATALIST,TR,TBODY,THEAD,COL,COLGROUP,CANVAS,SVG,LINE,PATH,CIRCLE,RECT,G,TEXT';
-  const synlig = (e) => e.isConnected && (e.offsetWidth || e.offsetHeight);
+  const synlig = (e) => e.isConnected && (e.offsetWidth || e.offsetHeight || (e.getClientRects && e.getClientRects().length > 0));
 
   const UTVID = !!(window.CSS && CSS.supports && CSS.supports('interpolate-size', 'allow-keywords'));
   function inn(el, forsinkelse, utvid) {
@@ -120,7 +120,7 @@
     const nu = performance.now(), grupper = new Map();
     for (const m of liste) {
       if (!m.addedNodes.length || m.target === document.body || m.target === document.documentElement) continue;
-      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,[data-ingen-flyt],#anleggStatus,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
+      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,#skjemaWrap,.trend-wrap,.trend-meta,.watch-val,.watch-r2,.watch-row,#watchList,.insp-val,.insp-sub,.hist-wrap,.logg,[data-live],[data-ingen-flyt],#anleggStatus,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
       /* Enhetslista tegnes på nytt hele tiden og animerer selv. Bare veiledningen og forklaringene når den er tom, animeres her. */
       const liste = m.target.id === 'devList' || (m.target.closest && m.target.closest('#devList'));
       const noder = liste ? [...m.addedNodes].filter((n) => n.nodeType === 1 && n.matches && n.matches('.guide,.tomt-skann,.ctx-empty')) : [...m.addedNodes];
@@ -187,18 +187,30 @@
     g.addEventListener('animationend', bort, {once: true});
     setTimeout(bort, 700);
   }
+  /* Enhetsbytte: en skannelinje i leverandørens farge fører den nye tabellen inn fra venstre mot høyre, som en radar som leser av en ny regulator. */
+  function sveip(el) {
+    if (!el) return;
+    let c = '';
+    try { const kort = document.querySelector('#devList .dev.sel'); c = kort ? getComputedStyle(kort).getPropertyValue('--vc').trim() : ''; } catch (e) { /* ingenting */ }
+    el.style.setProperty('--sv', c || 'var(--accent)');
+    el.classList.remove('gl-sveip'); void el.offsetWidth; el.classList.add('gl-sveip');
+    clearTimeout(el._glSv); el._glSv = setTimeout(() => el.classList.remove('gl-sveip'), 900);
+  }
   for (const [navn, velger, nokkel] of REGIONER) {
     const f = window[navn];
     if (typeof f !== 'function') continue;
     let sist = null;
     window[navn] = function (...a) {
       let k = ''; try { k = nokkel(); } catch (e) { /* ingenting */ }
-      if (paa() && !rolig() && sist !== null && k !== sist && !document.body.classList.contains('har-popup')) {
+      const skiftet = paa() && !rolig() && sist !== null && k !== sist && !document.body.classList.contains('har-popup');
+      if (skiftet) {
         const el = document.querySelector(velger);
         if (el && (el.offsetWidth || el.offsetHeight) && el.children.length) { try { spokelse(el); } catch (e) { /* pynt */ } }
       }
       sist = k;
-      return f.apply(this, a);
+      const ut = f.apply(this, a);
+      if (skiftet && navn === 'renderPoints' && adr()) sveip(document.querySelector(velger));
+      return ut;
     };
   }
 
@@ -267,7 +279,7 @@
   /* ---------------------------------------------------------- tall og tekst
      Et tall som endrer seg teller seg dit i stedet for å hoppe, og tekst som byttes toner over i stedet for å knekke. */
   const TALL = '.count,.sum-card b,.sb-item b';
-  const BYTT = '.menu-state,.sb-item,.cmd-segk,.pane-head,.sett-rad small';
+  const BYTT = '.menu-state,.cmd-segk,.sett-rad small';
   const num = (t) => (/^-?\d+([.,]\d+)?$/.test(String(t).trim()) ? parseFloat(String(t).replace(',', '.')) : null);
   function tikk(el, fra, til, tekst) {
     cancelAnimationFrame(el._glRaf);
@@ -320,22 +332,133 @@
   const topp = document.querySelector('.topbar');
   if (topp) {
     topp.classList.add('gl-topp');
-    const l = document.createElement('i');
-    l.className = 'gl-strom'; l.setAttribute('aria-hidden', 'true');
-    topp.append(l);
-    let sistStrom = 0;
-    const strom = () => {
-      if (!paa() || rolig()) return;
-      const nu = performance.now();
-      if (nu - sistStrom < 900) return;
-      sistStrom = nu;
-      l.classList.remove('kjor'); void l.offsetWidth; l.classList.add('kjor');
-    };
-    if (typeof etter === 'function' && typeof window.pollTick === 'function') etter('pollTick', strom);
-    window.addEventListener('nabe-strom', strom);
+    /* Ingen strek ved hver live-oppdatering: den ble en blå strek som gikk over skjermen hele tiden. */
   }
   /* Logoen kommer inn med en fjær et øyeblikk etter resten. */
   if (paa() && !rolig()) { const mrk = document.getElementById('brandMark'); if (mrk) { mrk.classList.add('gl-logo'); setTimeout(() => mrk.classList.remove('gl-logo'), 1400); } }
+
+  /* ---------------------------------------------------------- kurver som flyter
+     Kurvene i inspektøren, overvåkingen og skjemaet var rette streker som hoppet til ny form hver gang en verdi kom.
+     Nå glattes de (monoton kubikk, ingen overskyting), og forrige form glir over i den nye. */
+  const KURVE = '.trend-wrap polyline,.trend-wrap polygon,.spark polyline';
+  const M = 72;
+  const punkter = (s) => String(s || '').trim().split(/\s+/).map((p) => p.split(',').map(Number)).filter((a) => a.length === 2 && isFinite(a[0]) && isFinite(a[1]));
+  function monoton(p) {
+    const n = p.length, dx = [], dy = [], m = [], t = new Array(n);
+    for (let i = 0; i < n - 1; i++) { dx[i] = p[i + 1][0] - p[i][0] || 1e-6; dy[i] = p[i + 1][1] - p[i][1]; m[i] = dy[i] / dx[i]; }
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (let i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+    for (let i = 0; i < n - 1; i++) {
+      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+      const a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+      if (s > 9) { const k = 3 / Math.sqrt(s); t[i] = k * a * m[i]; t[i + 1] = k * b * m[i]; }
+    }
+    return (x) => {
+      let i = 0; while (i < n - 2 && x > p[i + 1][0]) i++;
+      const h = dx[i], s = Math.min(1, Math.max(0, (x - p[i][0]) / h)), s2 = s * s, s3 = s2 * s;
+      return (2 * s3 - 3 * s2 + 1) * p[i][1] + (s3 - 2 * s2 + s) * h * t[i] + (-2 * s3 + 3 * s2) * p[i + 1][1] + (s3 - s2) * h * t[i + 1];
+    };
+  }
+  function utled(el) {
+    const nye = punkter(el.getAttribute('points'));
+    const mid = el.tagName.toLowerCase() === 'polygon' ? nye.slice(1, -1) : nye;
+    if (mid.length < 2) return null;
+    const x0 = mid[0][0], x1 = mid[mid.length - 1][0];
+    if (x1 - x0 < 1e-6) return null;
+    const f = monoton(mid);
+    return {nye, x0, x1, ys: Array.from({length: M}, (_, i) => f(x0 + (x1 - x0) * i / (M - 1)))};
+  }
+  function skriv(el, u, ys) {
+    const pt = ys.map((y, i) => [u.x0 + (u.x1 - u.x0) * i / (M - 1), y]);
+    const alle = el.tagName.toLowerCase() === 'polygon' ? [u.nye[0], ...pt, u.nye[u.nye.length - 1]] : pt;
+    const s = alle.map((q) => q[0].toFixed(1) + ',' + q[1].toFixed(1)).join(' ');
+    el._glSkrev = s; el.setAttribute('points', s);
+  }
+  function flyt(el) {
+    if (!paa() || rolig() || el.getAttribute('points') === el._glSkrev) return;
+    const u = utled(el);
+    if (!u) return;
+    const fra = el._glNu || el._glY;
+    cancelAnimationFrame(el._glRaf); clearTimeout(el._glTid);
+    el._glY = u.ys;
+    if (!fra || fra.length !== M || !synlig(el) || document.visibilityState !== 'visible') { el._glNu = u.ys; skriv(el, u, u.ys); return; }
+    const t0 = performance.now(), D = 520;
+    const slutt = () => { el._glNu = u.ys; skriv(el, u, u.ys); };
+    const steg = (nu) => {
+      const p = Math.min(1, (nu - t0) / D), e = 1 - Math.pow(1 - p, 3);
+      if (p >= 1) { clearTimeout(el._glTid); slutt(); return; }
+      const ys = fra.map((y, i) => y + (u.ys[i] - y) * e);
+      el._glNu = ys; skriv(el, u, ys);
+      el._glRaf = requestAnimationFrame(steg);
+    };
+    el._glRaf = requestAnimationFrame(steg);
+    el._glTid = setTimeout(() => { cancelAnimationFrame(el._glRaf); slutt(); }, D + 120);
+  }
+  new MutationObserver((liste) => {
+    for (const m of liste) {
+      if (m.type === 'attributes') { if (m.target.matches && m.target.matches(KURVE)) flyt(m.target); continue; }
+      for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(KURVE)) flyt(n); n.querySelectorAll && n.querySelectorAll(KURVE).forEach(flyt); }
+    }
+  }).observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['points']});
+  document.querySelectorAll(KURVE).forEach(flyt);
+
+  /* ---------------------------------------------------------- nedtrekkslister
+     Nettleserens egen liste kan ikke animeres. Under Glatt utseende tegnes den i stedet av appen selv, og glir ut fra feltet. */
+  let sel = null;
+  function lukkSel(rask) {
+    if (!sel) return;
+    const {pop, felt} = sel; sel = null;
+    felt.setAttribute('aria-expanded', 'false');
+    pop.classList.remove('inn');
+    setTimeout(() => pop.remove(), rask ? 0 : 300);
+  }
+  function aapneSel(felt) {
+    if (sel && sel.felt === felt) { lukkSel(); return; }
+    lukkSel(true);
+    const pop = document.createElement('div');
+    pop.className = 'gl-sel'; pop.setAttribute('role', 'listbox');
+    const velg = (o) => {
+      if (felt.value !== o.value) { felt.value = o.value; felt.dispatchEvent(new Event('input', {bubbles: true})); felt.dispatchEvent(new Event('change', {bubbles: true})); }
+      lukkSel(); felt.focus();
+    };
+    const lag = (o) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'gl-sel-v' + (o.selected ? ' on' : ''); b.setAttribute('role', 'option'); b.textContent = o.textContent;
+      b.disabled = o.disabled; b.onclick = () => velg(o);
+      return b;
+    };
+    for (const k of felt.children) {
+      if (k.tagName === 'OPTGROUP') { const g = document.createElement('div'); g.className = 'gl-sel-g'; g.textContent = k.label; pop.append(g); [...k.children].forEach((o) => pop.append(lag(o))); }
+      else pop.append(lag(k));
+    }
+    document.body.append(pop);
+    const r = felt.getBoundingClientRect();
+    pop.style.minWidth = Math.max(r.width, 140) + 'px';
+    const h = Math.min(pop.scrollHeight, 340);
+    const under = window.innerHeight - r.bottom, opp = r.top > under && under < h + 12;
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = (opp ? Math.max(8, r.top - h - 4) : r.bottom + 4) + 'px';
+    pop.style.maxHeight = (opp ? r.top - 12 : under - 12) + 'px';
+    pop.style.transformOrigin = opp ? 'bottom left' : 'top left';
+    felt.setAttribute('aria-expanded', 'true');
+    sel = {pop, felt};
+    void pop.offsetWidth; pop.classList.add('inn');
+    const paa1 = pop.querySelector('.on'); if (paa1) paa1.scrollIntoView({block: 'nearest'});
+  }
+  document.addEventListener('mousedown', (e) => {
+    const f = e.target.closest && e.target.closest('select.field:not([multiple]):not([size])');
+    if (f && paa() && !rolig() && e.button === 0 && !f.disabled) { e.preventDefault(); f.focus(); aapneSel(f); return; }
+    if (sel && !e.target.closest('.gl-sel')) lukkSel();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (!sel) return;
+    const v = [...sel.pop.querySelectorAll('.gl-sel-v:not(:disabled)')];
+    const na = document.activeElement && v.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); lukkSel(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const i = na >= 0 ? na + (e.key === 'ArrowDown' ? 1 : -1) : Math.max(0, v.findIndex((x) => x.classList.contains('on'))); (v[Math.max(0, Math.min(v.length - 1, i))] || v[0]).focus(); }
+  }, true);
+  window.addEventListener('blur', () => lukkSel(true));
+  window.addEventListener('resize', () => lukkSel(true));
 
   window.nabeGlatt = {paa, oppdater, bruk, inn, tikk};
 })();

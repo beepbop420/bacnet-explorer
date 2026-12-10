@@ -877,7 +877,7 @@ async function runScan() {
   const thorough = mode !== 'unicast_fast';
   const b = $('scanBtn');
   if (mode === 'bbmd' && (omraader.length !== 1 || /[\/-]/.test(omraader[0]))) {
-    toast(T('BBMD-modus tar én IP: adressen til byggets BBMD (som oftest JACE-en).', 'BBMD mode takes one IP: the building’s BBMD (usually the JACE).'), true);
+    toast(T('BBMD-modus tar én IP: adressen til BBMD-en (som oftest JACE-en).', 'BBMD mode takes one IP: the BBMD (usually the JACE).'), true);
     return;
   }
   b.disabled = true;
@@ -6185,10 +6185,10 @@ function tomtSkannResultat(mode, omraader) {
       + '/32 with no subnet of its own, so a VPN tunnel. Broadcasts do not work from here.'));
   }
   if (mode === 'bbmd') {
-    grunner.push(T('<b>BBMD</b> trenger IP-en til byggets BBMD, som oftest JACE-en '
+    grunner.push(T('<b>BBMD</b> trenger IP-en til BBMD-en, som oftest JACE-en '
       + 'eller hovedsentralen, ikke en vilkårlig regulator. Svarer den ikke på '
       + 'registreringen, leses adressen alene.',
-      '<b>BBMD</b> needs the IP of the building’s BBMD, usually the JACE '
+      '<b>BBMD</b> needs the IP of the BBMD, usually the JACE '
       + 'or the main controller, not just any controller. If it does not answer '
       + 'the registration, the address is read on its own.'));
   }
@@ -6846,7 +6846,7 @@ function skjulRadVerktoy() {
   if (el) { el.classList.remove('paa'); el.dataset.o = ''; }
 }
 
-function velgRad(objid) {
+function velgPunktRad(objid) {
   const wrap = document.getElementById('pointsWrap');
   if (!wrap) return false;
   const gammel = wrap.querySelector('tbody tr.sel');
@@ -6878,7 +6878,7 @@ async function selectPoint(objid) {
   }
   S.selected = objid; S.detail = null; S.detailError = null;
   // Flytt markeringa hvis raden allerede staar der; ellers full omtegning.
-  if (!velgRad(objid)) renderPoints();
+  if (!velgPunktRad(objid)) renderPoints();
   renderInspector();
   if (!S.activeDev) return;
   try {
@@ -7165,10 +7165,20 @@ function alleBlock(p, d) {
     return String(v);
   };
   const rader = Object.entries(a.properties).filter(([k]) => !vist.has(k));
+  /* Lister og sammensatte verdier som små merker som brytes på linja, i stedet for én lang streng som klippes. */
+  const merke = (t) => `<span class="av">${esc(t)}</span>`;
+  const visH = (v) => {
+    if (v === null || v === undefined) return '—';
+    const tekst = (x) => (x !== null && typeof x === 'object') ? JSON.stringify(x) : String(x);
+    if (Array.isArray(v)) return v.length ? v.map((x) => merke(tekst(x))).join('') : merke('[ ]');
+    if (typeof v === 'object') return Object.entries(v).map(([k, x]) => merke(k + ': ' + tekst(x))).join('') || merke('{ }');
+    if (typeof v === 'boolean') return merke(String(v));
+    return esc(String(v));
+  };
   return `<div class="sect-head alle-hode">${T('Alle egenskaper', 'All properties')}
       <small>${rader.length} ${T('til', 'more')}${a.kilde === 'fallback' ? ' · ' + T('uten property-list', 'no property-list') : ''}</small>${knapp}</div>
     <div class="sect-body data-verdier"><dl class="kv alle-kv">${rader.map(([k, v]) =>
-      `<dt>${esc(k)}</dt><dd title="${esc(vis(v))}">${esc(vis(v))}</dd>`).join('') || `<dt>—</dt><dd>${T('ingenting mer', 'nothing more')}</dd>`}</dl></div>`;
+      `<dt>${esc(k)}</dt><dd title="${esc(vis(v))}">${visH(v)}</dd>`).join('') || `<dt>—</dt><dd>${T('ingenting mer', 'nothing more')}</dd>`}</dl></div>`;
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-alle]');
@@ -7203,10 +7213,11 @@ function updateInspectorLive() {
     } else if (p.value === 'active' && d['active-text']) shown = d['active-text'];
     else if (p.value === 'inactive' && d['inactive-text']) shown = d['inactive-text'];
     if (kanRulle(shown) && !bevegelseAv()) {
-      tegnOdometer(valEl, shown, p.unit_symbol || '');
+      valEl._html = null; tegnOdometer(valEl, shown, p.unit_symbol || '');
     } else {
       valEl.dataset.form = '';
-      valEl.innerHTML = esc(shown) + `<small>${esc(p.unit_symbol || '')}</small>`;
+      const nyVal = esc(shown) + `<small>${esc(p.unit_symbol || '')}</small>`;
+      if (valEl._html !== nyVal) { valEl._html = nyVal; valEl.innerHTML = nyVal; }
     }
   }
   // Bygg bare paa nytt hvis kurven ikke kan oppdateres paa plass.
@@ -7565,9 +7576,9 @@ function oppdaterTrend(p) {
 
   pl.setAttribute('points', g.line);
   pg.setAttribute('points', g.area);
-  meta.innerHTML = trendMeta(g, p);
+  { const nyMeta = trendMeta(g, p); if (meta._html !== nyMeta) { meta._html = nyMeta; meta.innerHTML = nyMeta; } }
 
-  if (S._trendSkjov && !bevegelseAv()) {
+  if (S._trendSkjov && !bevegelseAv() && !(window.nabeGlatt && window.nabeGlatt.paa())) {
     const steg = g.w / (g.nums.length - 1);
     // Bare linja. Flata ligger paa 10 % og et sprang der ser ingen, mens en
     // flate som glir etterlater et hakk i bunnlinja.
@@ -10648,8 +10659,8 @@ function diagLukk() { const o = $('diagOverlay'); if (o) { o.hidden = true; DIAG
 const ORDBOK = {
   'Punktlisten som en Excel-fil: tall som tall, fast overskrift og filter':
     'The point list as an Excel file: numbers as numbers, a fixed header and a filter',
-  'Mellomrom betyr og: KG32 RT601 finner alle RT601 på KG32. -ord utelater. "to ord" søker som frase. Verdi: >25, <=10, =0 eller 20..22.':
-    'A space means and: KG32 RT601 finds every RT601 on KG32. -word leaves out. "two words" searches as a phrase. Value: >25, <=10, =0 or 20..22.',
+  'Mellomrom betyr og: RT601 tilluft finner punkter med begge ordene. -ord utelater. "to ord" søker som frase. Verdi: >25, <=10, =0 eller 20..22.':
+    'A space means and: RT601 supply finds points with both words. -word leaves out. "two words" searches as a phrase. Value: >25, <=10, =0 or 20..22.',
   'Søk ved oppstart': 'Search on start',
   'Lest': 'Read',
   'Søk i anlegget': 'Search the plant',
@@ -10668,10 +10679,10 @@ const ORDBOK = {
   'Variabel-fil…': 'Variabel file…',
   'Punkt': 'Point',
   'avvik': 'difference',
-  'Ett eller flere IP-områder: 10.75.1.0/24, én IP, eller 10.75.1.10-40. Skill dem med komma, semikolon eller mellomrom, de skannes etter tur inn i én liste. I BBMD-modus: IP-en til byggets BBMD.':
-    'One or more IP ranges: 10.75.1.0/24, one IP, or 10.75.1.10-40. Separate them with commas, semicolons or spaces - they are scanned in turn into one list. In BBMD mode: the IP of the building’s BBMD.',
-  'Auto: Who-Is på eget subnett, grundig sweep over VPN og rutet nett. BBMD: skriv IP-en til byggets BBMD og få hele bygget - også MS/TP bak rutere - uten å treffe nabobyggene på samme VPN.':
-    'Auto: Who-Is on your own subnet, a thorough sweep over VPN and routed networks. BBMD: type the IP of the building’s BBMD and get the whole building - MS/TP behind routers too - without touching the neighbours on the same VPN.',
+  'Ett eller flere IP-områder: 10.75.1.0/24, én IP, eller 10.75.1.10-40. Skill dem med komma, semikolon eller mellomrom, de skannes etter tur inn i én liste. I BBMD-modus: IP-en til BBMD-en.':
+    'One or more IP ranges: 10.75.1.0/24, one IP, or 10.75.1.10-40. Separate them with commas, semicolons or spaces - they are scanned in turn into one list. In BBMD mode: the IP of the BBMD.',
+  'Auto: Who-Is på eget subnett, grundig sweep over VPN og rutet nett. BBMD: skriv IP-en til BBMD-en og få hele anlegget - også MS/TP bak rutere - uten å treffe naboanleggene på samme VPN.':
+    'Auto: Who-Is on your own subnet, a thorough sweep over VPN and routed networks. BBMD: type the IP of the BBMD and get the whole plant - MS/TP behind routers too - without touching the neighbours on the same VPN.',
   /* --- top bar and scanning --- */
   'Skann': 'Scan',
   'Avbryt': 'Cancel',
