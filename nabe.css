@@ -6567,3 +6567,31 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
 /* Feltet du skanner fra: teksten skal kunne leses og få plass. */
 #rangeInput::placeholder{color:var(--fg-2);opacity:1;font-size:12px;text-overflow:ellipsis}
 #rangeInput{text-overflow:ellipsis}
+
+/* ---------- kryss som lever, oppstart og trinnvis innkomst (js/nabe-glatt.js) ---------- */
+.gl-x{position:relative;display:inline-block;width:11px;height:11px;margin-left:2px;vertical-align:-1px;flex:none}
+.gl-x::before,.gl-x::after{content:'';position:absolute;left:0;top:50%;width:100%;height:1.6px;margin-top:-.8px;background:currentColor;border-radius:2px}
+.gl-x::before{transform:rotate(45deg)}
+.gl-x::after{transform:rotate(-45deg)}
+@media (prefers-reduced-motion:no-preference){
+  @keyframes gl-x-a{from{transform:rotate(45deg) scaleX(0)}to{transform:rotate(45deg) scaleX(1)}}
+  @keyframes gl-x-b{from{transform:rotate(-45deg) scaleX(0)}to{transform:rotate(-45deg) scaleX(1)}}
+  @keyframes gl-boot{from{opacity:0;transform:translateY(16px) scale(.985);filter:blur(6px)}to{opacity:1;transform:none;filter:blur(0)}}
+  @keyframes gl-trinn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  body.glatt .gl-x{transition:transform .42s var(--fjaer)}
+  body.glatt .gl-x::before,body.glatt .gl-x::after{transition:transform .42s var(--fjaer)}
+  body.glatt button:hover .gl-x{transform:rotate(90deg)}
+  body.glatt button:hover .gl-x::before{transform:rotate(45deg) scaleX(1.15)}
+  body.glatt button:hover .gl-x::after{transform:rotate(-45deg) scaleX(1.15)}
+  body.glatt button:active .gl-x{transform:rotate(90deg) scale(.7)}
+  body.glatt .gs-overlay:not([hidden]) .gl-x::before{animation:gl-x-a 380ms var(--fjaer) 300ms backwards}
+  body.glatt .gs-overlay:not([hidden]) .gl-x::after{animation:gl-x-b 380ms var(--fjaer) 380ms backwards}
+  body.glatt .gs-overlay[hidden] .gl-x{transform:rotate(180deg) scale(.4)}
+  body.glatt .gl-boot{animation:gl-boot 760ms cubic-bezier(.22,1,.36,1) var(--gl-d,0ms) backwards}
+  /* Innholdet i en dialog kommer inn trinnvis etter at selve dialogen er på plass. */
+  :where(body.glatt .gs-overlay:not([hidden]) .gs-modal > :nth-child(1)){animation:gl-trinn 380ms cubic-bezier(.22,1,.36,1) 60ms backwards}
+  :where(body.glatt .gs-overlay:not([hidden]) .gs-modal > :nth-child(2)){animation:gl-trinn 380ms cubic-bezier(.22,1,.36,1) 110ms backwards}
+  :where(body.glatt .gs-overlay:not([hidden]) .gs-modal > :nth-child(3)){animation:gl-trinn 380ms cubic-bezier(.22,1,.36,1) 160ms backwards}
+  :where(body.glatt .gs-overlay:not([hidden]) .gs-modal > :nth-child(4)){animation:gl-trinn 380ms cubic-bezier(.22,1,.36,1) 210ms backwards}
+  :where(body.glatt .gs-overlay:not([hidden]) .gs-modal > :nth-child(n+5)){animation:gl-trinn 380ms cubic-bezier(.22,1,.36,1) 260ms backwards}
+}

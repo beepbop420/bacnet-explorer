@@ -224,5 +224,41 @@
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#pointsWrap thead th')) radflyt(); }, true);
   document.addEventListener('input', (e) => { if (e.target.matches && e.target.matches('.filterbar input,#search,input[type=search]')) radflyt(); }, true);
 
+  /* ---------------------------------------------------------- kryss
+     Tegnet i stedet for en tegnsetting: to streker som kan dreie, tegnes inn når en dialog åpnes og spinner ut når den lukkes. */
+  const KRYSSKNAPPER = '.gs-close,.zoom-x,.fchip-x,.vis-slett,button.x,#diagClose,#zoomClose';
+  function xify(rot) {
+    if (!rot.querySelectorAll) return;
+    const liste = rot.matches && rot.matches(KRYSSKNAPPER) ? [rot] : [...rot.querySelectorAll(KRYSSKNAPPER)];
+    for (const b of liste) {
+      if (b.querySelector('.gl-x')) continue;
+      for (const n of [...b.childNodes]) {
+        if (n.nodeType === 3 && /[✕×]/.test(n.nodeValue)) {
+          const i = document.createElement('i');
+          i.className = 'gl-x';
+          i.setAttribute('aria-hidden', 'true');
+          n.nodeValue = n.nodeValue.replace(/\s*[✕×]\s*/, ' ');
+          n.after(i);
+          if (!b.textContent.trim() && !b.getAttribute('aria-label')) b.setAttribute('aria-label', T('Lukk', 'Close'));
+          break;
+        }
+      }
+    }
+  }
+  xify(document.body);
+  new MutationObserver((l) => { for (const m of l) m.addedNodes.forEach((n) => { if (n.nodeType === 1) xify(n); }); }).observe(document.body, {childList: true, subtree: true});
+
+  /* ---------------------------------------------------------- oppstart
+     Områdene kommer inn etter hverandre, med et lett blur som skarpner. Bare én gang, ved start. */
+  if (paa() && !rolig()) {
+    [['.topbar', 0], ['.pane-devices', 90], ['.pane-main', 170], ['.pane-side', 250], ['.statusbar', 330]].forEach(([s, d]) => {
+      document.querySelectorAll(s).forEach((e) => {
+        e.classList.add('gl-boot');
+        e.style.setProperty('--gl-d', d + 'ms');
+        setTimeout(() => { e.classList.remove('gl-boot'); e.style.removeProperty('--gl-d'); }, 1400 + d);
+      });
+    });
+  }
+
   window.nabeGlatt = {paa, oppdater, bruk, inn};
 })();
