@@ -6527,14 +6527,22 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
   body.glatt .gl-inn-o{animation:gl-inn-o 320ms ease var(--gl-d,0ms) backwards}
   body.glatt .gl-inn{animation:gl-inn 420ms var(--fjaer) var(--gl-d,0ms) backwards}
   body.glatt .toast.gl-ut{animation:gl-ut 320ms ease forwards}
-  /* Det som skjules glir ut, ikke bare forsvinner. */
+  /* Det som skjules krymper og toner ut, og tar ikke plass mens det gjør det. Uten støtte for høyde-animasjon er det borte med en gang. */
+  :root{interpolate-size:allow-keywords}
   body.glatt .gl-t:not(.gs-overlay,.gs-modal,.menu-pop,.zoom-overlay,.toast,.help-pop)[hidden]{
-    display:none;opacity:0;transform:translateY(6px) scale(.985);pointer-events:none;
-    transition:opacity 200ms ease,transform 240ms ease,display 240ms allow-discrete;
+    display:none;height:0;min-height:0;margin-block:0;padding-block:0;border-block-width:0;opacity:0;overflow:hidden;pointer-events:none;
+    transition:height 260ms ease,margin 260ms ease,padding 260ms ease,border-width 260ms ease,opacity 180ms ease,display 260ms allow-discrete;
   }
-  body.glatt .gl-t:not(.gs-overlay,.gs-modal,.menu-pop,.zoom-overlay,.toast,.help-pop):not([hidden]){
-    transition:opacity 200ms ease,transform 240ms ease,display 240ms allow-discrete;
+  @supports (interpolate-size:allow-keywords){
+    @keyframes gl-inn-h{from{height:0;min-height:0;margin-block:0;padding-block:0;border-block-width:0;opacity:0;overflow:hidden}to{opacity:1}}
+    body.glatt .gl-inn-h{animation:gl-inn-h 300ms cubic-bezier(.22,1,.36,1) var(--gl-d,0ms) backwards}
   }
+  @keyframes gl-bort{to{opacity:0;transform:translateX(14px) scale(.96)}}
+  body.glatt .gl-spok.gl-bort{animation:gl-bort 240ms ease forwards}
+  body.glatt.gl-bredde .pane-devices{transition:flex-basis 340ms cubic-bezier(.22,1,.36,1),width 340ms cubic-bezier(.22,1,.36,1),min-width 340ms cubic-bezier(.22,1,.36,1)}
+  body.glatt .liste-smal-btn{transition:color .18s ease,background-color .18s ease,transform .24s var(--fjaer)}
+  body.glatt .liste-smal-btn:active{transform:scale(.88)}
+  body.glatt .gs-close:active,body.glatt .zoom-x:active,body.glatt .fchip-x:active,body.glatt .x:active{transform:scale(.88) rotate(90deg)}
   /* Håndfast respons på alt som kan trykkes, uten å røre det som har sin egen stil. */
   :where(body.glatt) :where(button,.btn,.field,select,a,.sb-item,.dev,.sett-rad,.menu-item,.gs-chip,.pin,summary){
     transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .22s ease,transform .24s var(--fjaer),opacity .18s ease;
@@ -6555,3 +6563,7 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
     transition:background-color .2s ease,color .2s ease,border-color .2s ease,box-shadow .22s ease,opacity .2s ease;
   }
 }
+
+/* Feltet du skanner fra: teksten skal kunne leses og få plass. */
+#rangeInput::placeholder{color:var(--fg-2);opacity:1;font-size:12px;text-overflow:ellipsis}
+#rangeInput{text-overflow:ellipsis}

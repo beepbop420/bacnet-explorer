@@ -84,13 +84,14 @@
   const HOPP = 'SCRIPT,STYLE,I,OPTION,DATALIST,TR,TBODY,THEAD,COL,COLGROUP,CANVAS,SVG,LINE,PATH,CIRCLE,RECT,G,TEXT';
   const synlig = (e) => e.isConnected && (e.offsetWidth || e.offsetHeight);
 
-  function inn(el, forsinkelse) {
+  const UTVID = !!(window.CSS && CSS.supports && CSS.supports('interpolate-size', 'allow-keywords'));
+  function inn(el, forsinkelse, utvid) {
     if (!paa() || rolig() || !el.classList) return;
-    el.classList.remove('gl-inn', 'gl-inn-o');
+    el.classList.remove('gl-inn', 'gl-inn-o', 'gl-inn-h');
     el.style.setProperty('--gl-d', (forsinkelse || 0) + 'ms');
     void el.offsetWidth;
-    el.classList.add(getComputedStyle(el).transform === 'none' ? 'gl-inn' : 'gl-inn-o');
-    const ferdig = () => { el.classList.remove('gl-inn', 'gl-inn-o'); el.style.removeProperty('--gl-d'); };
+    el.classList.add(utvid && UTVID ? 'gl-inn-h' : getComputedStyle(el).transform === 'none' ? 'gl-inn' : 'gl-inn-o');
+    const ferdig = () => { el.classList.remove('gl-inn', 'gl-inn-o', 'gl-inn-h'); el.style.removeProperty('--gl-d'); };
     el.addEventListener('animationend', ferdig, {once: true});
     setTimeout(ferdig, 900 + (forsinkelse || 0));
   }
@@ -105,7 +106,7 @@
       if (m.attributeName === 'hidden') {
         if (t.matches(EGEN)) continue;
         if (t.hasAttribute('hidden')) { t.classList.add('gl-t'); continue; }
-        if (m.oldValue !== null && synlig(t)) inn(t, 0);
+        if (m.oldValue !== null && synlig(t)) inn(t, 0, true);
       } else if (m.attributeName === 'class' && m.oldValue && m.oldValue.includes('lukket') && !t.classList.contains('lukket') && t.matches('.sett-gruppe,.tema-gruppe')) {
         [...t.children].filter((x) => !x.classList.contains('tema-tittel')).forEach((x, i) => inn(x, Math.min(i, 8) * 28));
       }
@@ -119,7 +120,7 @@
     const nu = performance.now(), grupper = new Map();
     for (const m of liste) {
       if (!m.addedNodes.length || m.target === document.body || m.target === document.documentElement) continue;
-      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,[data-ingen-flyt]')) continue;
+      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,[data-ingen-flyt],#devList,#anleggStatus,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
       (grupper.get(m.target) || grupper.set(m.target, []).get(m.target)).push(...m.addedNodes);
     }
     let igjen = 40;
@@ -170,11 +171,12 @@
     const g = el.cloneNode(true);
     g.removeAttribute('id');
     g.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
-    g.classList.remove('gl-inn', 'gl-inn-o');
+    g.classList.remove('gl-inn', 'gl-inn-o', 'gl-inn-h');
     Object.assign(g.style, {position: 'absolute', left: (r.left - pr.left + p.scrollLeft) + 'px', top: (r.top - pr.top + p.scrollTop) + 'px',
       width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', zIndex: '5', overflow: 'hidden'});
     g.setAttribute('aria-hidden', 'true');
     g.classList.add('gl-spok');
+    if (el.matches('.fchip,.watch-row,.vis-rad')) g.classList.add('gl-bort');
     p.appendChild(g);
     g.scrollTop = el.scrollTop;
     const bort = () => g.remove();
@@ -195,6 +197,27 @@
       return f.apply(this, a);
     };
   }
+
+  /* Kryssene: det som lukkes blir stående som et spøkelse som toner bort, i stedet for å forsvinne i ett hakk. */
+  const KRYSS = [['.x', '.watch-row'], ['.fchip-x', '.fchip'], ['.vis-slett', '.vis-rad,li,div'], ['.as-skjul', '#anleggStatus,.as-linje,.anlegg-status'], ['.bw-lukk', '.backend-warn,.port-warn,.dup-warn,.omr-forslag']];
+  document.addEventListener('click', (e) => {
+    if (!paa() || rolig() || !e.target.closest) return;
+    for (const [knapp, boks] of KRYSS) {
+      const k = e.target.closest(knapp);
+      if (!k) continue;
+      const el = k.closest(boks);
+      if (el && (el.offsetWidth || el.offsetHeight)) { try { spokelse(el); } catch (x) { /* pynt */ } }
+      return;
+    }
+  }, true);
+
+  /* Enhetslista som foldes til en stripe og tilbake: bredden glir. Bare ved selve klikket, ikke når du drar i skillet. */
+  document.addEventListener('click', (e) => {
+    if (!paa() || rolig() || !e.target.closest || !e.target.closest('#listeSmalBtn')) return;
+    document.body.classList.add('gl-bredde');
+    clearTimeout(window.__glBredde);
+    window.__glBredde = setTimeout(() => { document.body.classList.remove('gl-bredde'); const l = document.getElementById('devList'); if (l) inn(l, 0); }, 460);
+  }, true);
 
   /* Sortering og søk bytter radene på stedet. Raden-gruppen toner inn så det ikke hopper. */
   const radflyt = () => setTimeout(() => { const t = document.querySelector('#pointsWrap tbody'); if (t) inn(t, 0); }, 40);
