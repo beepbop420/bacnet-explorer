@@ -999,6 +999,56 @@ def udp_holdes_i_gang():
     sjekk("UDP: socketen lytter videre etter en feilet lesing", "[b'en', b'to']" in p.stdout, (p.stdout + p.stderr).strip()[-200:])
 
 
+def nyhetsbrev():
+    import shutil
+    import tempfile
+    import nabe_nyhetsbrev as nb
+    tmp = Path(tempfile.mkdtemp(prefix="nabe-nb-"))
+    gammel = os.environ.get("NABE_NYHETSBREV_URL")
+    sendt = []
+    try:
+        os.environ.pop("NABE_NYHETSBREV_URL", None)
+        sjekk("nyhetsbrev: uten oppsett vises ingenting", nb.status(tmp)["oppsatt"] is False)
+        sjekk("nyhetsbrev: adresser kontrolleres",
+              nb.gyldig("ola.nordmann@firma.no") and not any(nb.gyldig(x) for x in ("", "ola", "ola@", "ola@firma", "a b@c.no", "a@b.c", "<x>@y.no")))
+        os.environ["NABE_NYHETSBREV_URL"] = "https://eksempel.test/skjema"
+        sjekk("nyhetsbrev: med oppsett vises raden", nb.status(tmp)["oppsatt"] is True)
+
+        def prov(epost, samtykke):
+            try:
+                nb.meld_paa(tmp, epost, samtykke, post=lambda url, e: sendt.append((url, e)))
+                return ""
+            except nb.Feil as e:
+                return str(e)
+        sjekk("nyhetsbrev: uten samtykke sendes ingenting", "samtykke" in prov("ola@firma.no", False) and not sendt)
+        sjekk("nyhetsbrev: ugyldig adresse sendes ikke", prov("ola", True) != "" and not sendt)
+        os.environ.pop("NABE_NYHETSBREV_URL")
+        sjekk("nyhetsbrev: uten oppsatt tjeneste sendes ingenting", "ikke satt opp" in prov("ola@firma.no", True) and not sendt)
+        os.environ["NABE_NYHETSBREV_URL"] = "http://usikker.test/skjema"
+        sjekk("nyhetsbrev: bare https godtas", "ikke satt opp" in prov("ola@firma.no", True) and not sendt)
+        os.environ["NABE_NYHETSBREV_URL"] = "https://eksempel.test/skjema"
+        sjekk("nyhetsbrev: med samtykke sendes adressen til tjenesten, og bare dit",
+              prov("  ola@firma.no ", True) == "" and sendt == [("https://eksempel.test/skjema", "ola@firma.no")], str(sendt))
+        s = nb.status(tmp)
+        sjekk("nyhetsbrev: adressen vises maskert og huskes", s["paameldt"] and s["epost"] == "ol***@firma.no", str(s))
+        sjekk("nyhetsbrev: adressen kan fjernes her", nb.glem(tmp)["paameldt"] is False)
+
+        def feiler(url, e):
+            raise OSError("nede")
+        try:
+            nb.meld_paa(tmp, "ola@firma.no", True, post=feiler)
+            ok = False
+        except nb.Feil:
+            ok = True
+        sjekk("nyhetsbrev: feiler tjenesten, lagres ingenting", ok and not nb.status(tmp)["paameldt"])
+    finally:
+        if gammel is None:
+            os.environ.pop("NABE_NYHETSBREV_URL", None)
+        else:
+            os.environ["NABE_NYHETSBREV_URL"] = gammel
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def oppdatering():
     """Updating from inside the app: the signature decides. A file that does not
     verify, an old version, a path out of the folder, an app that is not the
@@ -2694,6 +2744,7 @@ def kjor_tester():
     ur_og_inn()
     udp_holdes_i_gang()
     oppdatering()
+    nyhetsbrev()
     flagg()
     vakt()
     storm()

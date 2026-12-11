@@ -65,6 +65,7 @@ import nabe_ur as nur
 from bacnet_core import COMM_ERRORS
 import nabe_modbus as nm
 import nabe_knx as nkx
+import nabe_nyhetsbrev
 from bacpypes3.apdu import ErrorRejectAbortNack, ErrorPDU, RejectPDU, AbortPDU
 
 app = FastAPI(title="NABE")
@@ -3307,6 +3308,29 @@ async def _restore_pending_releases() -> None:
         except (KeyError, ValueError, TypeError):
             _pending_remove(key)
     print(f"Gjenopptok {len(d)} ventende frigivelse(r) etter omstart")
+
+
+class NyhetsbrevBody(BaseModel):
+    epost: str = ""
+    samtykke: bool = False
+
+
+@app.get("/api/nyhetsbrev")
+def nyhetsbrev_status():
+    return {"status": "done", **nabe_nyhetsbrev.status(DATA_DIR)}
+
+
+@app.post("/api/nyhetsbrev/meld")
+def nyhetsbrev_meld(body: NyhetsbrevBody):
+    try:
+        return {"status": "done", **nabe_nyhetsbrev.meld_paa(DATA_DIR, body.epost, body.samtykke)}
+    except nabe_nyhetsbrev.Feil as e:
+        return {"status": "error", "error": str(e)}
+
+
+@app.post("/api/nyhetsbrev/glem")
+def nyhetsbrev_glem():
+    return {"status": "done", **nabe_nyhetsbrev.glem(DATA_DIR)}
 
 
 @app.get("/api/readonly")
