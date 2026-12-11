@@ -1928,8 +1928,11 @@ async def scan_broadcast(bacnet_app, net: ipaddress.IPv4Network, timeout: float,
         # A range like .10-40 still gets a whole-subnet broadcast; keep what
         # was asked for. Devices behind a router have no IP and are kept.
         wanted = set(hosts)
-        devices = [d for d in devices if d["address"] in wanted
-                   or not _plain_ip(d["address"])]
+        if len(wanted) == 1:
+            devices = [d for d in devices if d["address"] in wanted]
+        else:
+            devices = [d for d in devices if d["address"] in wanted
+                       or not _plain_ip(d["address"])]
     return devices, broadcast_ip
 
 
@@ -2310,7 +2313,9 @@ async def _run_scan(job, body: "ScanBody", hosts: List[str], net, kort: Optional
     hosts_scanned = len(hosts) if hosts else net.num_addresses
     # A typed range (.10-40) is answered by a whole-subnet broadcast; only
     # then are the replies trimmed back to what was asked for.
-    only = hosts if "-" in body.subnet else None
+    # A single IP is a question about one device too: a broadcast on our own
+    # subnet is answered by everyone on it, and only that one was asked for.
+    only = hosts if hosts and ("-" in body.subnet or len(hosts) == 1) else None
 
     if mode == "bbmd":
         devices, note, bbmd_status = await _scan_via_bbmd(job, body, hosts, kort)

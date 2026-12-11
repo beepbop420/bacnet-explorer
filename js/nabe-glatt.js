@@ -145,6 +145,37 @@
   });
   barn.observe(document.body, {subtree: true, childList: true});
 
+  /* Lag, menyer og dialoger som koden fjerner med remove() har ingen utgang selv. Det som er fjernet fra siden settes tilbake som et speilbilde
+     som toner og glir bort, og blir borte for godt når det er ferdig. */
+  const UTVALG = /overlay|startskjerm|[a-z]Lag\b|(^|[\s_-])lag($|[\s_-])|(^|[\s_-])pop|meny|menu|panel|modal|dialog|sheet|drawer|ss-|dlg/i;
+  const UTSKIP = /(^|\s)(ut|toast|glid|gl-ghost|gl-flyer|gl-sel|gl-spok|spokelse|sg-)(\s|$)/;
+  new MutationObserver((liste) => {
+    if (!paa() || rolig() || document.visibilityState !== 'visible') return;
+    for (const m of liste) {
+      if (m.target !== document.body) continue;
+      m.removedNodes.forEach((n) => {
+        if (n.nodeType !== 1 || n.dataset.glUt) return;
+        const kl = String(n.className || ''), rolle = n.getAttribute('role') || '';
+        if (UTSKIP.test(kl) || !(UTVALG.test(kl) || UTVALG.test(n.id || '') || /dialog|menu|listbox/.test(rolle))) return;
+        n.dataset.glUt = '1';
+        n.classList.add('gl-ghost');
+        n.style.pointerEvents = 'none';
+        n.removeAttribute('id');
+        document.body.appendChild(n);
+        const cs = getComputedStyle(n);
+        if (cs.position !== 'fixed' && cs.position !== 'absolute') { n.remove(); return; }
+        const flate = /overlay|startskjerm|(^|[\s_-])lag($|[\s_-])|ss-/.test(kl);
+        const gammel = cs.transform === 'none' ? 'none' : cs.transform;
+        const an = n.animate(flate
+          ? [{opacity: +cs.opacity || 1}, {opacity: 0}]
+          : [{opacity: +cs.opacity || 1, transform: gammel}, {opacity: 0, transform: (gammel === 'none' ? '' : gammel + ' ') + 'translateY(-10px) scale(.94)'}],
+        {duration: flate ? 420 : 340, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards'});
+        an.onfinish = () => n.remove();
+        setTimeout(() => n.remove(), 1000);
+      });
+    }
+  }).observe(document.body, {childList: true});
+
   /* Ny drakt fra lys til mørk eller tilbake glir over, i stedet for å bytte i ett hakk. */
   new MutationObserver(() => {
     if (!paa() || rolig()) return;
@@ -470,23 +501,104 @@
      element for element etter nøkkel: det som er nytt kommer inn med fjær og forskyvning, det som var der glir til sin nye plass, og det som
      forsvant blir stående et øyeblikk og glir ut. Veiledningen i en tom liste regnes som ett element den også. */
   /* ---------------------------------------------------------- delt element
-     Raden du klikker på går over i inspektøren: tittelen vokser ut av der raden satt, i stedet for å dukke opp et annet sted. */
+     Punktet du klikker på løfter seg ut av raden og flyr over til inspektøren: navnet først, verdien like etter. Det er selve punktet
+     du ser reise, ikke bare en markering som skifter plass. */
   let sistRad = null;
   document.addEventListener('click', (ev) => {
     const tr = ev.target.closest && ev.target.closest('#pointsWrap tbody tr');
-    if (tr) { const r = tr.getBoundingClientRect(); sistRad = {t: performance.now(), r}; }
+    if (!tr) return;
+    const n = tr.querySelector('td.c-name'), v = tr.querySelector('td.c-val');
+    const info = (c) => c && {r: c.getBoundingClientRect(), t: c.textContent.trim(), fs: getComputedStyle(c).fontSize};
+    sistRad = {t: performance.now(), n: info(n), v: info(v)};
   }, true);
+  function flyg(fra, til, klasse, forsinkelse) {
+    if (!fra || !fra.t || !til || !synlig(til)) return 0;
+    const rt = til.getBoundingClientRect();
+    if (!rt.width || !fra.r.width) return 0;
+    const f = document.createElement('div');
+    f.className = 'gl-flyer ' + klasse;
+    f.textContent = fra.t;
+    f.setAttribute('aria-hidden', 'true');
+    f.style.fontSize = fra.fs;
+    document.body.appendChild(f);
+    const fb = f.getBoundingClientRect();
+    const s = Math.max(0.8, Math.min(1.7, rt.height / (fb.height || rt.height)));
+    const x0 = fra.r.left, y0 = fra.r.top + (fra.r.height - fb.height) / 2;
+    const x1 = rt.left, y1 = rt.top + (rt.height - fb.height * s) / 2;
+    const xm = x0 + (x1 - x0) * 0.5, ym = Math.min(y0, y1) - 46;
+    const T = (x, y, k) => 'translate(' + x + 'px,' + y + 'px) scale(' + k + ')';
+    const an = f.animate([
+      {transform: T(x0, y0, 1), opacity: 0.0, offset: 0, easing: 'cubic-bezier(.2,.7,.3,1)'},
+      {transform: T(x0, y0 - 6, 1.04), opacity: 1, offset: 0.12, easing: 'cubic-bezier(.45,0,.2,1)'},
+      {transform: T(xm, ym, 1.1), opacity: 1, offset: 0.55, easing: 'cubic-bezier(.3,0,.2,1)'},
+      {transform: T(x1, y1, s), opacity: 1, offset: 0.9},
+      {transform: T(x1, y1, s), opacity: 0, offset: 1},
+    ], {duration: 760, delay: forsinkelse || 0, easing: 'linear', fill: 'both'});
+    an.onfinish = () => f.remove();
+    setTimeout(() => f.remove(), 1800 + (forsinkelse || 0));
+    return 760 * 0.8 + (forsinkelse || 0);
+  }
   etter('renderInspector', () => {
     if (!paa() || rolig() || !sistRad || performance.now() - sistRad.t > 700) return;
     const g = sistRad; sistRad = null;
-    const ti = document.querySelector('#inspector .insp-title');
-    if (!ti || !synlig(ti)) return;
-    const r1 = ti.getBoundingClientRect();
-    if (!r1.width) return;
-    const dx = g.r.left - r1.left, dy = g.r.top + g.r.height / 2 - (r1.top + r1.height / 2);
-    ti.animate([{transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.9)', opacity: 0.2, filter: 'blur(3px)'}, {transform: 'none', opacity: 1, filter: 'blur(0)'}],
-      {duration: 560, easing: 'cubic-bezier(.32,.72,0,1)'});
+    const ti = document.querySelector('#inspector .insp-title span');
+    const vi = document.querySelector('#inspector .insp-val');
+    const t1 = flyg(g.n, ti, 'gl-flyer-n', 0);
+    const t2 = flyg(g.v, vi, 'gl-flyer-v', 110);
+    // Det som lander kommer til syne akkurat når flyveren er framme.
+    if (t1 && ti) ti.animate([{opacity: 0}, {opacity: 1}], {duration: 260, delay: t1, fill: 'backwards', easing: 'ease-out'});
+    if (t2 && vi) vi.animate([{opacity: 0}, {opacity: 1}], {duration: 260, delay: t2, fill: 'backwards', easing: 'ease-out'});
   });
+
+  /* ---------------------------------------------------------- leverandøresken
+     Lukker du en leverandør, samles kortene i den: ett etter ett løfter de seg og suser opp i tallet i overskriften, som gir fra seg et lite
+     støt for hvert. Åpner du den, kommer de ut igjen på samme måte. Lista tegnes ikke på nytt, så ingenting annet beveger seg. */
+  function eske(g, lukker) {
+    if (!paa() || rolig() || document.visibilityState !== 'visible' || !g || g._eske) return false;
+    const hode = g.querySelector('.vgroup-head'), tall = g.querySelector('.vgroup-n') || hode;
+    const kort = [...g.querySelectorAll('.dev')].filter((k) => !k.hidden && k.offsetHeight);
+    if (!hode || !tall || !kort.length || kort.length > 40) return false;
+    g._eske = true;
+    g.classList.add('eske');
+    const tr = tall.getBoundingClientRect();
+    const mx = tr.left + tr.width / 2, my = tr.top + tr.height / 2;
+    const steg = Math.min(70, 520 / kort.length), D = 460;
+    const av = (el) => { const r = el.getBoundingClientRect(); return {dx: mx - (r.left + r.width / 2), dy: my - (r.top + r.height / 2)}; };
+    const ferdigTid = D + (kort.length - 1) * steg;
+    const slutt = (ms) => setTimeout(() => {
+      g.classList.remove('eske'); g._eske = false;
+      kort.forEach((k) => k.getAnimations().forEach((a) => a.cancel()));
+    }, ms);
+    const puls = (i) => tall.animate([{transform: 'scale(1)'}, {transform: 'scale(1.5)', offset: 0.35}, {transform: 'scale(1)'}],
+      {duration: 340, delay: i * steg + D * 0.82, easing: 'cubic-bezier(.22,1,.36,1)'});
+    if (lukker) {
+      kort.forEach((k, i) => {
+        const {dx, dy} = av(k);
+        k.animate([
+          {transform: 'none', opacity: 1, filter: 'blur(0)', offset: 0, easing: 'cubic-bezier(.5,0,.75,.2)'},
+          {transform: 'translate(' + dx * 0.5 + 'px,' + (dy * 0.5 - 8) + 'px) scale(.74)', opacity: 0.85, filter: 'blur(0)', offset: 0.6},
+          {transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.18)', opacity: 0, filter: 'blur(3px)', offset: 1},
+        ], {duration: D, delay: i * steg, fill: 'both', easing: 'linear'});
+        puls(i);
+      });
+      // Rommet lukker seg mens de siste er på vei inn.
+      setTimeout(() => { g.classList.add('av'); }, Math.max(0, ferdigTid - 220));
+      slutt(ferdigTid + 640);
+    } else {
+      g.classList.remove('av');
+      kort.forEach((k, i) => {
+        const {dx, dy} = av(k);
+        k.animate([
+          {transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.18)', opacity: 0, filter: 'blur(3px)', offset: 0, easing: 'cubic-bezier(.22,1,.36,1)'},
+          {transform: 'translate(' + dx * 0.4 + 'px,' + dy * 0.4 + 'px) scale(.8)', opacity: 0.9, filter: 'blur(0)', offset: 0.35, easing: 'cubic-bezier(.22,1,.36,1)'},
+          {transform: 'none', opacity: 1, filter: 'blur(0)', offset: 1},
+        ], {duration: D + 120, delay: 120 + i * steg, fill: 'backwards', easing: 'linear'});
+      });
+      tall.animate([{transform: 'scale(1)'}, {transform: 'scale(1.4)', offset: 0.3}, {transform: 'scale(1)'}], {duration: 340, easing: 'cubic-bezier(.22,1,.36,1)'});
+      slutt(ferdigTid + 800);
+    }
+    return true;
+  }
 
   const FLETT = [
     ['renderDevices', '#devList', '.dev,.guide', (e) => (e.dataset.ip ? 'd:' + e.dataset.ip : 'g:' + String(e.className).split(' ')[0])],
@@ -544,7 +656,7 @@
   function ut(el) {
     if (!el || !el.isConnected) return;
     if (!paa() || rolig() || document.visibilityState !== 'visible') { el.remove(); return; }
-    el.style.pointerEvents = 'none';
+    el.style.pointerEvents = 'none'; el.dataset.glUt = '1';
     el.setAttribute('aria-hidden', 'true');
     const an = el.animate([{opacity: 1, transform: getComputedStyle(el).transform === 'none' ? 'none' : getComputedStyle(el).transform}, {opacity: 0, transform: 'translateY(-10px) scale(.92)'}],
       {duration: 340, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards'});
@@ -552,5 +664,5 @@
     setTimeout(() => el.remove(), 700);
   }
 
-  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk, ut};
+  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk, ut, eske};
 })();

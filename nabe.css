@@ -6728,3 +6728,49 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
   body.glatt .gs-overlay[hidden] .gs-modal{opacity:0;transform:translateY(44px) scale(.88);filter:blur(6px);transition:transform 540ms var(--vf-ut),opacity 420ms ease-in 40ms,filter 420ms ease-in}
   body.glatt .gs-modal{transition:transform 520ms var(--vf-ark),opacity var(--vf-t3) ease,filter 320ms ease}
 }
+
+/* Enhetsbytte: det gamle innholdet står dempet mens det nye leses, og byttes én gang */
+#pointsWrap.venter,#inspector.venter{pointer-events:none}
+@media (prefers-reduced-motion:no-preference){
+  body.glatt #pointsWrap,body.glatt #inspector{transition:opacity 320ms var(--vf-ut),filter 320ms var(--vf-ut)}
+  body.glatt #pointsWrap.venter,body.glatt #inspector.venter{opacity:.4;filter:blur(1.5px) saturate(.7)}
+  /* Skannelinja med myk kant i stedet for en hard kant */
+  @property --sv-p{syntax:'<number>';inherits:false;initial-value:100}
+  @keyframes gl-sveip{from{--sv-p:-22}to{--sv-p:100}}
+  body.glatt #pointsWrap.gl-sveip{animation:gl-sveip 820ms var(--vf-ark);
+    -webkit-mask-image:linear-gradient(90deg,#000 calc(var(--sv-p) * 1%),transparent calc(var(--sv-p) * 1% + 22%));
+    mask-image:linear-gradient(90deg,#000 calc(var(--sv-p) * 1%),transparent calc(var(--sv-p) * 1% + 22%))}
+  body.glatt #pointsWrap.gl-sveip::after{animation-duration:820ms}
+  /* Flyveren fra raden til inspektøren */
+  .gl-flyer{position:fixed;left:0;top:0;z-index:9998;pointer-events:none;white-space:nowrap;transform-origin:0 0;padding:2px 9px;
+    border-radius:var(--vf-r2,8px);color:var(--fg);background:color-mix(in srgb,var(--accent) 18%,var(--panel));
+    border:1px solid color-mix(in srgb,var(--accent) 60%,transparent);
+    box-shadow:0 10px 28px rgba(0,0,0,.3),0 0 20px color-mix(in srgb,var(--accent) 45%,transparent)}
+  .gl-flyer-v{font-family:var(--mono)}
+  /* Leverandøresken */
+  .vgroup.eske .vgroup-inner{overflow:visible}
+  .vgroup.eske .vgroup-head{position:relative;z-index:3}
+  .vgroup.eske .dev{position:relative;z-index:1}
+  body.glatt .vgroup-body{transition:grid-template-rows 560ms var(--vf-ark)}
+}
+
+/* Egenskaper som kan endres */
+#inspector dd.red{position:relative;cursor:text;border-radius:var(--vf-r1,4px);transition:background 160ms ease}
+#inspector dd.red:hover,#inspector dd.red:focus-visible{background:color-mix(in srgb,var(--accent) 12%,transparent);outline:none}
+#inspector dd.red::after{content:"";position:absolute;right:2px;top:50%;width:11px;height:11px;margin-top:-5px;opacity:0;background:var(--fg-3);
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M11.5 1.5l3 3L5 14l-3.5.5L2 11z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M11.5 1.5l3 3L5 14l-3.5.5L2 11z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  transition:opacity 160ms ease}
+#inspector dd.red:hover::after,#inspector dd.red:focus-visible::after{opacity:.85}
+#inspector dd.redigerer{display:flex;gap:6px;align-items:center;background:none;cursor:default}
+#inspector dd.redigerer::after{display:none}
+#inspector dd.redigerer .red-felt{flex:1 1 auto;min-width:0;width:100%}
+#inspector .red-knapper{display:flex;gap:4px;flex:none}
+#inspector .red-knapper .btn{padding:3px 8px}
+#inspector dd.lagrer{opacity:.55;pointer-events:none}
+@media (prefers-reduced-motion:no-preference){
+  #inspector dd.redigerer{animation:red-inn 260ms var(--vf-inn,ease-out)}
+  @keyframes red-inn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+  #inspector dd.red-ny{animation:red-ny 1500ms ease-out}
+  @keyframes red-ny{0%{background:color-mix(in srgb,var(--accent) 45%,transparent)}100%{background:transparent}}
+}

@@ -321,6 +321,12 @@ function dlgKortHtml(k) {
   const chip = (t) => `<span class="dlg-chip">${esc(t)}</span>`;
   const enhet = k.enhet ? ' ' + esc(k.enhet) : '';
   const prio = chip(k.prio === null || k.prio === undefined ? T('Uten prioritet', 'No priority') : T('Prioritet ', 'Priority ') + k.prio);
+  // En egenskap har ingen prioritet og ingen overstyring: bare før og etter.
+  if (k.art === 'skriv' && k.egenskap) {
+    return `<div class="dlg-diff"><div><span class="dlg-merke">${T('Nå', 'Now')}</span><b>${esc(k.naa)}${enhet}</b></div>
+      <span class="dlg-pil" aria-hidden="true">→</span>
+      <div class="dlg-ny"><span class="dlg-merke">${T('Ny', 'New')}</span><b>${esc(k.ny)}${enhet}</b></div></div>`;
+  }
   if (k.art === 'skriv') {
     return `<div class="dlg-diff"><div><span class="dlg-merke">${T('Nå', 'Now')}</span><b>${esc(k.naa)}${enhet}</b></div>
       <span class="dlg-pil" aria-hidden="true">→</span>
@@ -1730,8 +1736,12 @@ function renderDevices() {
     });
     el.querySelectorAll('[data-vendor]').forEach(b => b.onclick = () => {
       const sett = new Set(loadPrefs().vendorCollapsed || []);
-      sett.has(b.dataset.vendor) ? sett.delete(b.dataset.vendor) : sett.add(b.dataset.vendor);
+      const lukker = !sett.has(b.dataset.vendor);
+      lukker ? sett.add(b.dataset.vendor) : sett.delete(b.dataset.vendor);
       savePrefs({vendorCollapsed: [...sett]});
+      // Kortene samles i leverandørens eske og kommer ut igjen, i stedet for at lista tegnes på nytt.
+      const g = b.closest('.vgroup');
+      if (g && !b.dataset.vendor.startsWith('prot:') && window.nabeGlatt && window.nabeGlatt.eske && window.nabeGlatt.eske(g, lukker)) return;
       renderDevices();
     });
   }
@@ -2154,6 +2164,7 @@ function loadingView(ip, done, total, phase, counts, identity) {
   const wrap = $('pointsWrap');
   let boks = $('loadbox');
   if (!boks) {
+    venterAv();
     wrap.innerHTML = loadingSkall(ip);
     boks = $('loadbox');
     LAST_PCT = 0;
@@ -2214,6 +2225,17 @@ let LAST_PCT = 0;
    IKKE spoer er hurtiglageret: lesinga ble faktisk fullfoert, og de punktene
    er like gyldige om et halvt minutt. */
 let VALG_GEN = 0;
+
+/* Mens en enhet leses står det gamle innholdet igjen, dempet, i stedet for å byttes mot en lastevisning med en gang.
+   Kommer svaret raskt, skjer det ett bytte. Tar det lang tid, kommer lastevisningen etter et lite øyeblikk. */
+let VENTER_TID = 0;
+function venterPaa() {
+  for (const id of ['pointsWrap', 'inspector']) { const e = $(id); if (e) e.classList.add('venter'); }
+  clearTimeout(VENTER_TID); VENTER_TID = setTimeout(venterAv, 30000);
+}
+function venterAv() {
+  for (const id of ['pointsWrap', 'inspector']) { const e = $(id); if (e) e.classList.remove('venter'); }
+}
 
 async function selectDevice(ip, opts = {}) {
   const dev = S.devices.find(d => d.address === ip);
@@ -2290,7 +2312,8 @@ async function selectDevice(ip, opts = {}) {
     status(T('Skann stoppet: laster enheten', 'Scan stopped: loading the device'));
   }
   S.selected = null; S.detail = null;
-  renderDevices(); renderInspector();
+  renderDevices(); venterPaa();
+  const venteFra = performance.now();
   const showLoading = (done, total, phase, handedOver, counts, identity) => {
     // En eldre lesing skal ikke tegne lasteboksen til en enhet du forlot.
     if (!gjelder()) return;
@@ -2307,6 +2330,8 @@ async function selectDevice(ip, opts = {}) {
     if (handedOver) { status(`Leser beskrivelser… ${done}/${total}`); return; }
     if (identity && Object.keys(identity).length) S.identity[ip] = identity;
     const fantes = !!$('loadbox');
+    // Svarer enheten innen et øyeblikk, kommer det aldri noen lastevisning å se på.
+    if (!fantes && performance.now() - venteFra < 650) return;
     loadingView(ip, done, total, phase, counts, identity);
     // The cancel button only needs wiring the once the box is built.
     if (!fantes) {
@@ -5527,6 +5552,7 @@ function forslagVisningsnavn() {
 
 /* Feiltilstand med vei videre. */
 function feilVisning(ip, tittel, detalj) {
+  venterAv();
   const wrap = $('pointsWrap');
   if (!wrap) return;
   wrap.innerHTML =
@@ -6279,6 +6305,7 @@ function tomtSkannResultat(mode, omraader) {
 let RENDER_GEN = 0;
 
 function renderPoints() {
+  venterAv();
   oppdaterSynlighet();
   const wrap = $('pointsWrap');
   /* Chipsene tegnes foerst, ikke sist.
@@ -7082,6 +7109,7 @@ function kanRulle(tekst) {
 }
 
 function renderInspector() {
+  venterAv();
   const el = $('inspector');
   if (!S.selected) {
     el.innerHTML = renderDeviceSummary();
@@ -7110,10 +7138,13 @@ function renderInspector() {
     if (Array.isArray(val)) val = val.length ? val.join(', ') : '—';
     if (typeof val === 'boolean') val = val ? 'ja' : 'nei';
     if (typeof val === 'number' && !Number.isInteger(val)) val = Number(val.toFixed(4));
-    return `<dt>${esc(k)}</dt><dd>${esc(val === null || val === '' ? '—' : val)}</dd>`;
+    return `<dt>${esc(k)}</dt><dd${radAttr(k, d[k])}>${esc(val === null || val === '' ? '—' : val)}</dd>`;
   }).join('');
+  // Navn og beskrivelse står i overskriften, men er egenskaper som alle andre og kan endres her.
+  const navnRader = rows ? [['object-name', p.name], ['description', p.description]].filter(([, v]) => typeof v === 'string')
+    .map(([k, v]) => `<dt>${esc(k)}</dt><dd${radAttr(k, v)}>${esc(v === '' ? '—' : v)}</dd>`).join('') : '';
 
-  const propsBody = rows ? `<dl class="kv">${rows}</dl>`
+  const propsBody = rows ? `<dl class="kv">${navnRader}${rows}</dl>`
     : S.detailError
       ? `<div style="font-size:11px;color:var(--warn)">${esc(S.detailError)}
          <button class="btn" style="margin-top:6px;width:100%" onclick="selectPoint('${esc(S.selected)}')">Prøv igjen</button></div>`
@@ -7169,7 +7200,7 @@ function renderInspector() {
     ${p.writable ? (S.readOnly ? roNotice() : writeForm(p, d)) : ''}
   `;
   // Samme punkt, nye opplysninger (egenskapene kom): flettes inn uten at alt tegnes og animeres på nytt.
-  if (sammePunkt) morfInn(el, innHtml); else el.innerHTML = innHtml;
+  if (sammePunkt) { morfInn(el, innHtml); try { updateInspectorLive(); } catch (e) { /* verdien oppdateres ved neste tikk */ } } else el.innerHTML = innHtml;
   el.querySelectorAll('[data-cp]').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     navigator.clipboard.writeText(b.dataset.cp)
@@ -7213,7 +7244,7 @@ function alleBlock(p, d) {
   return `<div class="sect-head alle-hode">${T('Alle egenskaper', 'All properties')}
       <small>${rader.length} ${T('til', 'more')}${a.kilde === 'fallback' ? ' · ' + T('uten property-list', 'no property-list') : ''}</small>${knapp}</div>
     <div class="sect-body data-verdier"><dl class="kv alle-kv">${rader.map(([k, v]) =>
-      `<dt>${esc(k)}</dt><dd title="${esc(vis(v))}">${visH(v)}</dd>`).join('') || `<dt>—</dt><dd>${T('ingenting mer', 'nothing more')}</dd>`}</dl></div>`;
+      `<dt>${esc(k)}</dt><dd title="${esc(vis(v))}"${radAttr(k, v)}>${visH(v)}</dd>`).join('') || `<dt>—</dt><dd>${T('ingenting mer', 'nothing more')}</dd>`}</dl></div>`;
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-alle]');
@@ -7231,6 +7262,96 @@ document.addEventListener('click', async (e) => {
     S.alle[key] = r.status === 'done' ? r : {feil: r.error || T('Lesingen feilet', 'The read failed')};
   } catch (err) { S.alle[key] = {feil: err.message}; }
   tegn();
+});
+
+/* ------------------------------------------------------ endre en egenskap
+   Alle egenskaper på et punkt kan endres, ikke bare verdien: klikk på verdien, skriv en ny, og bekreft med før og etter. Det er enheten som
+   avgjør hva den tar imot, og svarer den nei, står den gamle verdien igjen og du får grunnen. */
+const LAAST_PROP = new Set(['object-identifier', 'object-type', 'property-list', 'status-flags', 'event-state', 'priority-array', 'units_symbol',
+  'object-list', 'protocol-services-supported', 'protocol-object-types-supported']);
+function radAttr(k, v) {
+  if (LAAST_PROP.has(k) || !(v === null || v === undefined || ['string', 'number', 'boolean'].includes(typeof v))) return '';
+  return ` class="red" tabindex="0" title="${esc(T('Klikk for å endre', 'Click to change'))}" data-prop="${esc(k)}" data-raw="${esc(JSON.stringify(v === undefined ? null : v))}"`;
+}
+function startRediger(dd) {
+  const prop = dd.dataset.prop, raw = JSON.parse(dd.dataset.raw), gammel = dd.innerHTML, type = typeof raw;
+  const felt = type === 'boolean'
+    ? `<select class="red-felt field"><option value="true"${raw ? ' selected' : ''}>true</option><option value="false"${raw ? '' : ' selected'}>false</option></select>`
+    : `<input class="red-felt field" type="${type === 'number' ? 'number' : 'text'}"${type === 'number' ? ' step="any"' : ''} value="${esc(raw === null ? '' : String(raw))}">`;
+  dd.classList.add('redigerer');
+  dd.removeAttribute('title');
+  dd.innerHTML = felt + `<span class="red-knapper"><button type="button" class="btn primary red-lagre">${T('Skriv', 'Write')}</button><button type="button" class="btn red-avbryt" aria-label="${T('Avbryt', 'Cancel')}">✕</button></span>`;
+  const f = dd.querySelector('.red-felt');
+  f.focus(); if (f.select) f.select();
+  const avbryt = () => { dd.classList.remove('redigerer', 'lagrer'); dd.innerHTML = gammel; dd.title = T('Klikk for å endre', 'Click to change'); };
+  const lagre = async () => {
+    const tekst = f.value;
+    let ny;
+    if (type === 'boolean') ny = tekst === 'true';
+    else if (type === 'number') {
+      ny = Number(tekst);
+      if (tekst.trim() === '' || !isFinite(ny)) { toast(T('Det er ikke et tall', 'That is not a number'), true); return; }
+    } else { ny = tekst; if (raw === null && tekst.trim() !== '' && isFinite(Number(tekst))) ny = Number(tekst); }
+    if (ny === raw) { avbryt(); return; }
+    const p = S.pointIndex.get(S.selected), adr = S.activeDev && S.activeDev.address, oid = S.selected;
+    if (!p || !adr) { avbryt(); return; }
+    const NL = String.fromCharCode(10), naa = raw === null ? '—' : String(raw);
+    const msg = T('Endre egenskapen ', 'Change the property ') + prop + NL + NL + (p.name || p.objid) + NL + adr + NL + NL + T('Nå: ', 'Now: ') + naa + NL + T('Ny: ', 'New: ') + ny
+      + NL + NL + T('Dette endrer et anlegg i drift. Fortsette?', 'This changes a plant in operation. Continue?');
+    const kort = {art: 'skriv', egenskap: true, navn: (p.name || p.objid) + ' · ' + prop, adresse: adr, naa, ny: String(ny), enhet: '', prio: null, auto: null,
+      advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')};
+    if (!await nabeBekreft(msg, {kort, tittel: T('Endrer en egenskap', 'Changing a property')})) return;
+    dd.classList.add('lagrer');
+    let r;
+    try { r = await api('/api/write', {address: adr, objid: oid, prop, value: ny}); } catch (err) { r = {status: 'error', error: err.message}; }
+    if (r.status !== 'done') {
+      const e = String(r.error || '');
+      const grunn = /write-access-denied/.test(e) ? T('Enheten tillater ikke at denne egenskapen endres', 'The device does not allow this property to be changed')
+        : /value-out-of-range|out-of-range/.test(e) ? T('Verdien er utenfor det enheten tar imot', 'The value is outside what the device accepts')
+        : /invalid-data-type|datatype/.test(e) ? T('Enheten forventer en annen verdityper', 'The device expects another kind of value')
+        : /unknown-property/.test(e) ? T('Enheten har ikke denne egenskapen', 'The device does not have this property')
+        : (e || T('Enheten tok ikke imot endringen', 'The device did not accept the change'));
+      toast(prop + ': ' + grunn, true); avbryt(); return;
+    }
+    toast(T(`${prop} er endret`, `${prop} changed`));
+    // Les tilbake det enheten faktisk har nå, så skjermen viser fasit og ikke det vi sendte.
+    try {
+      const d2 = await api('/api/object/detail', {address: adr, objid: oid});
+      if (d2.status === 'done' && S.selected === oid) {
+        S.detail = d2.properties;
+        if (typeof d2.properties['object-name'] === 'string') p.name = d2.properties['object-name'];
+        if (typeof d2.properties.description === 'string') p.description = d2.properties.description;
+      }
+      const a = S.alle && S.alle[`${adr}|${oid}`];
+      if (a && a.properties) {
+        const r2 = await api('/api/object/all', {address: adr, objid: oid});
+        if (r2.status === 'done') S.alle[`${adr}|${oid}`] = r2;
+      }
+    } catch (err) { /* skjermen beholder det som ble skrevet */ }
+    if (S.selected === oid) {
+      renderInspector();
+      if (prop === 'object-name' || prop === 'description') renderPoints();
+      const ny_dd = document.querySelector(`#inspector dd[data-prop="${CSS.escape(prop)}"]`);
+      if (ny_dd) { ny_dd.classList.add('red-ny'); setTimeout(() => ny_dd.classList.remove('red-ny'), 1600); }
+    }
+  };
+  dd.querySelector('.red-lagre').onclick = (e) => { e.stopPropagation(); lagre(); };
+  dd.querySelector('.red-avbryt').onclick = (e) => { e.stopPropagation(); avbryt(); };
+  f.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); lagre(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); avbryt(); }
+  });
+}
+document.addEventListener('click', (e) => {
+  const dd = e.target.closest && e.target.closest('#inspector dd.red');
+  if (!dd || dd.querySelector('.red-felt') || !S.activeDev || !S.selected) return;
+  if (S.readOnly) { toast(T('Lesemodus er på: egenskapene kan ikke endres', 'Read-only is on: the properties cannot be changed'), true); return; }
+  startRediger(dd);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const dd = e.target.closest && e.target.closest('#inspector dd.red');
+  if (dd && e.target === dd && !dd.querySelector('.red-felt') && !S.readOnly) { e.preventDefault(); startRediger(dd); }
 });
 
 /* Patch only the value and the trend. A full renderInspector() on every

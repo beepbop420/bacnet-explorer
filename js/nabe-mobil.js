@@ -319,6 +319,14 @@
         <div class="lk-handling"><button class="btn" data-mb="stopp">${T('Slå av mobiltilgang', 'Turn off mobile access')}</button></div>
         <div class="lk-liten">${T('Mobiltilgangen slås av automatisk om ' + Math.floor(d.av_rest_s / 3600) + ' t ' + (Math.floor(d.av_rest_s / 60) % 60) + ' min.', 'Turns itself off in ' + Math.floor(d.av_rest_s / 3600) + ' h ' + (Math.floor(d.av_rest_s / 60) % 60) + ' min.')}</div>`;
     }
+    // Vinduet står allerede: bare innholdet flettes inn, så vinduet ikke åpnes på nytt hver gang noe endres.
+    const innEl = lag.querySelector('.lk-modal .lk-innhold');
+    if (innEl && typeof morfInn === 'function') {
+      const aktivt = document.activeElement;
+      morfInn(innEl, inn);
+      if (aktivt && aktivt !== document.body && lag.contains(aktivt) && !aktivt.isConnected) lag.querySelector('.lk-innhold').focus({preventScroll: true});
+      return;
+    }
     const rullet = lag.querySelector('.lk-innhold')?.scrollTop || 0;
     lag.innerHTML = `<div class="gs-modal lk-modal">
       <div class="gs-head"><span class="lk-tittel">${T('Mobil', 'Mobile')}</span>
