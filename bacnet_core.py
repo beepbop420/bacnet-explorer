@@ -72,9 +72,9 @@ DETAIL_PROPS_COMMON = [
     "reliability",
 ]
 DETAIL_PROPS_BY_TYPE = {
-    "analog-input": ["units", "min-pres-value", "max-pres-value", "resolution", "cov-increment"],
-    "analog-output": ["units", "min-pres-value", "max-pres-value", "relinquish-default", "priority-array"],
-    "analog-value": ["units", "relinquish-default", "priority-array"],
+    "analog-input": ["units", "min-pres-value", "max-pres-value", "resolution", "cov-increment", "high-limit", "low-limit"],
+    "analog-output": ["units", "min-pres-value", "max-pres-value", "relinquish-default", "priority-array", "high-limit", "low-limit"],
+    "analog-value": ["units", "relinquish-default", "priority-array", "high-limit", "low-limit"],
     "binary-input": ["inactive-text", "active-text", "polarity"],
     "binary-output": ["inactive-text", "active-text", "polarity", "relinquish-default", "priority-array"],
     "binary-value": ["inactive-text", "active-text", "relinquish-default", "priority-array"],

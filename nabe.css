@@ -2515,17 +2515,18 @@ tbody tr.kopiert td{animation:kopiert 800ms ease-out}
 
 @keyframes tegn-linje{from{stroke-dashoffset:1} to{stroke-dashoffset:0}}
 @keyframes flate-inn{from{opacity:0} to{opacity:.10}}
+@keyframes flate-full{from{opacity:0} to{opacity:1}}
 .trend polyline,.spark polyline{
   stroke-dasharray:1;stroke-dashoffset:1;
   animation:tegn-linje 760ms cubic-bezier(.22,.61,.36,1) forwards;
 }
-.trend polygon{opacity:0;animation:flate-inn 420ms ease-out 420ms forwards}
+.trend polygon{opacity:0;animation:flate-full 520ms ease-out 380ms forwards}
 /* Sparklinen i tabellen er 40 piksler bred og det er mange av dem - den skal
    vaere raskere, ellers ser lista ut som den flimrer. */
 .spark polyline{animation-duration:520ms}
 @media (prefers-reduced-motion:reduce){
   html:not(.med-bevegelse) .trend polyline,html:not(.med-bevegelse) .spark polyline{animation:none;stroke-dashoffset:0}
-  html:not(.med-bevegelse) .trend polygon{animation:none;opacity:.10}
+  html:not(.med-bevegelse) .trend polygon{animation:none;opacity:1}
 }
 
 /* --- the palette ---------------------------------------------------------
@@ -6775,3 +6776,27 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 #nyhetsbrevGruppe .nb-adresse{font-size:13px;color:var(--fg)}
 #nyhetsbrevGruppe .nb-samtykke{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--fg-2);line-height:1.45;margin:10px 0 4px;cursor:pointer}
 #nyhetsbrevGruppe .nb-liten{font-size:11px;color:var(--fg-3);line-height:1.5;min-height:1.5em;margin-top:6px}
+
+/* 2.47: menyer vokser ut fra knappen, rist ved ugyldig verdi, halvmaaler, lesekant. */
+.insp-maaler{margin:2px 0 6px;max-width:176px}
+.insp-maaler svg{display:block;width:100%;height:auto;overflow:visible}
+.maaler-spor,.maaler-fyll{fill:none;stroke-width:7;stroke-linecap:round}
+.maaler-spor{stroke:var(--line)}
+.maaler-fyll{stroke:var(--live);stroke-dasharray:1;stroke-dashoffset:calc(1 - var(--p,0));transition:stroke-dashoffset 640ms var(--bev-ut,cubic-bezier(.22,.8,.3,1)),stroke 300ms}
+.insp-maaler.ute .maaler-fyll{stroke:var(--warn)}
+.maaler-tikk{stroke:var(--fg);stroke-width:1.6;stroke-linecap:round}
+.maaler-tekst{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--fg-3);margin-top:-2px;font-variant-numeric:tabular-nums}
+.maaler-midt{font-weight:500;color:var(--fg-2);text-align:center;flex:1}
+.insp-maaler.ute .maaler-midt{color:var(--warn)}
+@keyframes rist{0%,100%{transform:translateX(0)}18%{transform:translateX(-5px)}36%{transform:translateX(4px)}54%{transform:translateX(-3px)}72%{transform:translateX(2px)}}
+@keyframes oppd-glans{to{transform:translateX(100%)}}
+@keyframes leser-kant{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
+@media (prefers-reduced-motion:no-preference){
+  body.glatt .menu-pop{transform-origin:top left}
+  body.glatt .menu-pop.menu-right{transform-origin:top right}
+  body.glatt .red-felt.rist{animation:rist 380ms cubic-bezier(.36,.07,.19,.97)}
+  body.glatt .oppd-stolpe b{position:relative;overflow:hidden}
+  body.glatt .oppd-stolpe b::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.42),transparent);transform:translateX(-100%);animation:oppd-glans 1.6s ease-in-out infinite}
+  body.glatt #inspector:has(.skjelett){position:relative}
+  body.glatt #inspector:has(.skjelett)::before{content:"";position:absolute;left:0;top:0;height:2px;width:38%;background:linear-gradient(90deg,transparent,var(--accent),transparent);animation:leser-kant 1.2s ease-in-out infinite;pointer-events:none;z-index:3}
+}

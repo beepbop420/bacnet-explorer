@@ -7207,6 +7207,7 @@ function renderInspector() {
       p.writable ? ` title="${T('Kommanderbart punkt: kan skrives', 'Commandable point: can be written')}"` : ''
       } data-rull="${kanRulle(shown) ? '1' : ''}">${
       esc(shown)}<small>${esc(p.unit_symbol || '')}</small></div>
+    ${maalerHtml(p)}
     <div class="insp-sub" style="padding-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
       <span class="type-tag ${TYPE_CLASS[p.type] || ''}">${esc(p.type)}</span>
       <code style="font-family:var(--mono);font-size:10px;color:var(--fg-3)">#${p.instance} · ${esc(S.activeDev.address)}</code>
@@ -7312,7 +7313,7 @@ function startRediger(dd) {
     if (type === 'boolean') ny = tekst === 'true';
     else if (type === 'number') {
       ny = Number(tekst);
-      if (tekst.trim() === '' || !isFinite(ny)) { toast(T('Det er ikke et tall', 'That is not a number'), true); return; }
+      if (tekst.trim() === '' || !isFinite(ny)) { toast(T('Det er ikke et tall', 'That is not a number'), true); f.classList.remove('rist'); void f.offsetWidth; f.classList.add('rist'); f.focus(); return; }
     } else { ny = tekst; if (raw === null && tekst.trim() !== '' && isFinite(Number(tekst))) ny = Number(tekst); }
     if (ny === raw) { avbryt(); return; }
     const p = S.pointIndex.get(S.selected), adr = S.activeDev && S.activeDev.address, oid = S.selected;
@@ -7379,6 +7380,50 @@ document.addEventListener('keydown', (e) => {
 /* Patch only the value and the trend. A full renderInspector() on every
    poll tick would rebuild the write form and wipe whatever the user was
    halfway through typing into it. */
+function maalerGeo(p) {
+  const d = S.detail || {};
+  if (typeof p.value !== 'number' || !isFinite(p.value) || !/^analog-/.test(p.type || '')) return null;
+  // Mange enheter svarer med flyttallets ytterpunkter (3,4e38) når ingen min/maks er satt. Det er ikke et område.
+  const num = (k) => (typeof d[k] === 'number' && isFinite(d[k]) && Math.abs(d[k]) < 1e7) ? d[k] : null;
+  let lo = num('min-pres-value'), hi = num('max-pres-value');
+  const gl = num('low-limit'), gh = num('high-limit');
+  let fraGrenser = false;
+  if (lo === null || hi === null || !(lo < hi)) {
+    if (gl !== null && gh !== null && gl < gh) { lo = gl; hi = gh; fraGrenser = true; } else return null;
+  }
+  const fr = (x) => (x === null || x < lo || x > hi) ? null : (x - lo) / (hi - lo);
+  const ute = gh !== null && p.value > gh ? 'over' : (gl !== null && p.value < gl ? 'under' : '');
+  return {lo, hi, gl, gh, fraGrenser, f: Math.max(0, Math.min(1, (p.value - lo) / (hi - lo))), fl: fraGrenser ? null : fr(gl), fh: fraGrenser ? null : fr(gh), ute};
+}
+function maalerTekst(g, u) {
+  const n = (x) => Number(x.toFixed(2));
+  const grenser = (!g.fraGrenser && (g.gl !== null || g.gh !== null))
+    ? T('grenser ', 'limits ') + (g.gl !== null ? n(g.gl) : '—') + T(' til ', ' to ') + (g.gh !== null ? n(g.gh) : '—') : '';
+  const ute = g.ute === 'over' ? T('over øvre grense', 'above the high limit') : g.ute === 'under' ? T('under nedre grense', 'below the low limit') : '';
+  // Er området bare laget av grensene, er det grensene som står under buen, ikke tall vi har funnet på.
+  return {lo: n(g.fraGrenser ? g.gl : g.lo) + ' ' + u, hi: n(g.fraGrenser ? g.gh : g.hi) + ' ' + u, midt: ute || grenser};
+}
+function maalerHtml(p) {
+  const g = maalerGeo(p);
+  if (!g) return '';
+  const u = p.unit_symbol || '';
+  const t = maalerTekst(g, u);
+  const tikk = (f) => { const a = Math.PI * (1 - f), c = Math.cos(a), s = Math.sin(a);
+    return `<line class="maaler-tikk" x1="${(60 + 41 * c).toFixed(1)}" y1="${(56 - 41 * s).toFixed(1)}" x2="${(60 + 55 * c).toFixed(1)}" y2="${(56 - 55 * s).toFixed(1)}"/>`; };
+  return `<div class="insp-maaler${g.ute ? ' ute' : ''}" style="--p:${g.f.toFixed(4)}" role="img" aria-label="${esc(T('Verdi i forhold til område', 'Value against range'))}">
+    <svg viewBox="0 0 120 64" preserveAspectRatio="xMidYMid meet"><path class="maaler-spor" pathLength="1" d="M12 56 A48 48 0 0 1 108 56"/><path class="maaler-fyll" pathLength="1" d="M12 56 A48 48 0 0 1 108 56"/>${g.fl !== null ? tikk(g.fl) : ''}${g.fh !== null ? tikk(g.fh) : ''}</svg>
+    <div class="maaler-tekst"><span>${esc(t.lo)}</span><b class="maaler-midt">${esc(t.midt)}</b><span>${esc(t.hi)}</span></div></div>`;
+}
+function oppdaterMaaler(p) {
+  const mg = document.querySelector('.insp-maaler');
+  if (!mg) return;
+  const g = maalerGeo(p);
+  if (!g) return;
+  mg.style.setProperty('--p', g.f.toFixed(4));
+  mg.classList.toggle('ute', !!g.ute);
+  const m = mg.querySelector('.maaler-midt');
+  if (m) m.textContent = maalerTekst(g, p.unit_symbol || '').midt;
+}
 function updateInspectorLive() {
   const p = S.pointIndex.get(S.selected);
   if (!p) return;
@@ -7398,6 +7443,7 @@ function updateInspectorLive() {
       if (valEl._html !== nyVal) { valEl._html = nyVal; valEl.innerHTML = nyVal; }
     }
   }
+  oppdaterMaaler(p);
   // Bygg bare paa nytt hvis kurven ikke kan oppdateres paa plass.
   if (!oppdaterTrend(p)) {
     const tw = document.querySelector('.trend-wrap');
@@ -7718,7 +7764,8 @@ function trendBlock(p) {
     + `<circle class="trend-merke-p" cx="${m.x}" cy="${m.y}" r="2.4"/>`).join('');
   return `<div class="trend-wrap">
     <svg class="trend" data-kilde="live" viewBox="0 0 ${g.w} ${g.h}" preserveAspectRatio="none">
-      <polygon points="${g.area}" fill="var(--live)" opacity=".10"/>
+      <defs><linearGradient id="trg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--live)" stop-opacity=".34"/><stop offset="1" stop-color="var(--live)" stop-opacity="0"/></linearGradient></defs>
+      <polygon points="${g.area}" fill="url(#trg)"/>
       ${merker}
       ${spLinje}
       <polyline pathLength="1" points="${g.line}" fill="none" stroke="var(--live)" stroke-width="1.5"
