@@ -544,91 +544,89 @@
     const info = (c) => c && {r: c.getBoundingClientRect(), t: c.textContent.trim(), fs: getComputedStyle(c).fontSize};
     sistRad = {t: performance.now(), n: info(n), v: info(v)};
   }, true);
-  /* Signalet: punktet du velger sendes som en pakke på en ledning fra raden til inspektøren. En tynn linje trekkes mellom dem,
-     en kort puls løper langs den, og navn og verdi følger rett etter (ikke først det ene og så det andre). Hele turen tar ca. 340 ms:
-     inspektøren venter ikke på animasjonen, den er allerede tegnet, og det som lander tones inn akkurat når pakken er framme.
-     Et nytt valg midt i turen avbryter den forrige i stedet for å stable dem. */
-  let flyAktiv = [];
+  /* Overleveringen: punktet du velger løftes fra raden og glir i en rolig bue til tittelen i inspektøren, mens en tynn strek
+     tegnes etter det. Ett element, ikke tre: navnet er det som reiser, og strekken viser hvor det har vært. Det tar 580 ms med
+     myk start og myk landing, slik at øyet rekker å følge det over. Når det er framme tones den ekte tittelen inn på samme
+     sted og i samme størrelse, verdien ruller opp rett etter, og resten av inspektøren kommer til syne uten å flytte seg.
+     Inspektøren venter ikke: den er allerede tegnet. Et nytt valg avbryter turen i stedet for å stable dem, og et valg som
+     kommer rett etter forrige tur får ingen ny tur (rask gjennomgang av en rad etter rad skal ikke bli en parade). */
+  let flyAktiv = [], sistTur = 0;
   function avbrytFly() { flyAktiv.forEach((e) => { try { e.remove(); } catch (x) {} }); flyAktiv = []; }
-  function flyg(fra, til, klasse, forsinkelse, D) {
-    if (!fra || !fra.t || !til || !synlig(til)) return 0;
-    const rt = til.getBoundingClientRect();
-    if (!rt.width || !fra.r.width) return 0;
+  const TUR_MS = 580;
+  function sveve(fra, ti) {
+    if (!fra || !fra.t || !ti || !synlig(ti)) return false;
+    const rt = ti.getBoundingClientRect();
+    if (!rt.width || !fra.r.width) return false;
     const f = document.createElement('div');
-    f.className = 'gl-flyer ' + klasse;
+    f.className = 'gl-flyer gl-token';
     f.textContent = fra.t;
     f.setAttribute('aria-hidden', 'true');
     f.style.fontSize = fra.fs;
     document.body.appendChild(f);
     flyAktiv.push(f);
     const fb = f.getBoundingClientRect();
-    const s = Math.max(0.8, Math.min(1.7, rt.height / (fb.height || rt.height)));
-    const x0 = fra.r.left, y0 = fra.r.top + (fra.r.height - fb.height) / 2;
-    const x1 = rt.left, y1 = rt.top + (rt.height - fb.height * s) / 2;
-    const T = (x, y, k) => 'translate(' + x + 'px,' + y + 'px) scale(' + k + ')';
-    const del = forsinkelse || 0;
-    const an = f.animate([
-      {transform: T(x0, y0, 1), opacity: 0, offset: 0},
-      {transform: T(x0 + (x1 - x0) * 0.08, y0 + (y1 - y0) * 0.08, 1.02), opacity: 1, offset: 0.14, easing: 'cubic-bezier(.16,.84,.24,1)'},
-      {transform: T(x1, y1, s), opacity: 1, offset: 0.8},
-      {transform: T(x1, y1, s), opacity: 0, offset: 1},
-    ], {duration: D, delay: del, easing: 'linear', fill: 'both'});
-    an.onfinish = () => f.remove();
-    setTimeout(() => f.remove(), D + del + 600);
-    return D * 0.78 + del;
-  }
-  /* Ledningen: en bue fra verdicellen til verdien i inspektøren, med en puls som løper langs den og blekner. */
-  function ledning(fra, til, D) {
-    if (!fra || !til || !synlig(til)) return;
-    const rt = til.getBoundingClientRect();
-    const x0 = fra.r.right, y0 = fra.r.top + fra.r.height / 2;
-    const x1 = rt.left - 4, y1 = rt.top + rt.height / 2;
-    if (x1 <= x0 + 8) return;
-    const dx = (x1 - x0) * 0.55;
+    const mal = parseFloat(getComputedStyle(ti).fontSize) || parseFloat(fra.fs) || 12;
+    const s = Math.max(0.9, Math.min(1.5, mal / (parseFloat(fra.fs) || mal)));
+    const sx = fra.r.left + fb.width / 2, sy = fra.r.top + fra.r.height / 2;
+    const ex = rt.left + (fb.width * s) / 2, ey = rt.top + rt.height / 2;
+    const dx = ex - sx, dy = ey - sy;
+    if (Math.abs(dx) + Math.abs(dy) < 40) { f.remove(); return false; }
+    const lift = -Math.min(64, Math.hypot(dx, dy) * 0.13);
+    const d = 'M' + sx.toFixed(1) + ' ' + sy.toFixed(1)
+      + ' C' + (sx + dx * 0.34).toFixed(1) + ' ' + (sy + lift).toFixed(1)
+      + ' ' + (ex - dx * 0.34).toFixed(1) + ' ' + (ey + lift * 0.8).toFixed(1)
+      + ' ' + ex.toFixed(1) + ' ' + ey.toFixed(1);
+    const D = TUR_MS, glid = 'cubic-bezier(.55,.05,.2,1)';
+    f.style.offsetPath = "path('" + d + "')";
+    f.style.offsetRotate = '0deg';
+    const tur = f.animate([
+      {offsetDistance: '0%', transform: 'scale(1)'},
+      {offsetDistance: '100%', transform: 'scale(' + s + ')'},
+    ], {duration: D, easing: glid, fill: 'both'});
+    f.animate([{opacity: 0}, {opacity: 1, offset: 0.12}, {opacity: 1, offset: 0.84}, {opacity: 0}],
+      {duration: D, easing: 'linear', fill: 'both'});
+    tur.onfinish = () => f.remove();
+    setTimeout(() => f.remove(), D + 400);
+
+    // Strekken som følger etter: tegnes med samme fart som navnet, og blekner når det er framme.
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
-    svg.setAttribute('class', 'gl-ledning');
-    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', 'gl-ledning'); svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('width', innerWidth); svg.setAttribute('height', innerHeight);
     const sti = document.createElementNS(NS, 'path');
-    sti.setAttribute('d', 'M' + x0 + ' ' + y0 + ' C' + (x0 + dx) + ' ' + y0 + ' ' + (x1 - dx) + ' ' + y1 + ' ' + x1 + ' ' + y1);
+    sti.setAttribute('d', d); sti.setAttribute('pathLength', '1');
+    sti.style.strokeDasharray = '1';
     svg.appendChild(sti);
     document.body.appendChild(svg);
     flyAktiv.push(svg);
-    const L = sti.getTotalLength() || 1, P = Math.min(90, L * 0.35);
-    sti.style.strokeDasharray = P + ' ' + (L + P);
     const an = sti.animate([
-      {strokeDashoffset: P, opacity: 0, offset: 0},
-      {strokeDashoffset: P, opacity: 1, offset: 0.08},
-      {strokeDashoffset: -L, opacity: 1, offset: 0.85},
-      {strokeDashoffset: -L, opacity: 0, offset: 1},
-    ], {duration: D, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both'});
-    // Selve sporet, svakt, så ledningen leses som en forbindelse også etter at pulsen er forbi.
-    const spor = sti.cloneNode();
-    spor.setAttribute('class', 'spor');
-    spor.style.strokeDasharray = 'none';
-    svg.insertBefore(spor, sti);
-    spor.animate([{opacity: 0}, {opacity: 0.5, offset: 0.2}, {opacity: 0}], {duration: D * 1.1, easing: 'ease-out', fill: 'both'});
+      {strokeDashoffset: 1, opacity: 0.55},
+      {strokeDashoffset: 0, opacity: 0.55, offset: 0.62},
+      {strokeDashoffset: 0, opacity: 0},
+    ], {duration: D * 1.6, easing: glid, fill: 'both'});
     an.onfinish = () => svg.remove();
-    setTimeout(() => svg.remove(), D + 600);
+    setTimeout(() => svg.remove(), D * 1.6 + 400);
+    return D;
   }
   etter('renderInspector', () => {
     if (!paa() || rolig() || !sistRad || performance.now() - sistRad.t > 700) return;
     const g = sistRad; sistRad = null;
     avbrytFly();
-    const D = 300;
     const ti = document.querySelector('#inspector .insp-title span');
     const vi = document.querySelector('#inspector .insp-val');
-    ledning(g.v || g.n, vi || ti, D + 40);
-    const t1 = flyg(g.n, ti, 'gl-flyer-n', 0, D);
-    const t2 = flyg(g.v, vi, 'gl-flyer-v', 40, D);
-    // Det som lander kommer til syne akkurat når pakken er framme.
-    if (t1 && ti) ti.animate([{opacity: 0}, {opacity: 1}], {duration: 180, delay: t1, fill: 'backwards', easing: 'ease-out'});
-    if (t2 && vi) vi.animate([{opacity: 0}, {opacity: 1}], {duration: 180, delay: t2, fill: 'backwards', easing: 'ease-out'});
-    // Resten av inspektøren kommer inn etter hverandre, tett, slik at øyet følger pakken nedover.
-    const resten = [...document.querySelectorAll('#inspector > *')].filter((e) => e !== ti && !e.contains(ti) && !e.contains(vi) && e !== vi);
-    resten.slice(0, 8).forEach((e, i) => e.animate([{opacity: 0, transform: 'translateY(5px)'}, {opacity: 1, transform: 'none'}],
-      {duration: 200, delay: 120 + i * 32, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)'}));
+    const rask = performance.now() - sistTur < 900;
+    const D = rask ? 0 : sveve(g.n, ti);
+    sistTur = performance.now();
+    if (D) {
+      // Den ekte tittelen kommer til syne akkurat når navnet er framme; verdien ruller opp rett etter.
+      if (ti) ti.animate([{opacity: 0}, {opacity: 1}], {duration: 160, delay: D - 110, fill: 'backwards', easing: 'ease-out'});
+      if (vi) vi.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}],
+        {duration: 300, delay: D - 40, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)'});
+    }
+    // Resten av inspektøren tones inn uten å flytte seg, i takt med at navnet nærmer seg.
+    const resten = [...document.querySelectorAll('#inspector > *')].filter((e) => ti && !e.contains(ti) && !e.contains(vi) && e !== vi);
+    resten.slice(0, 8).forEach((e, i) => e.animate([{opacity: 0}, {opacity: 1}],
+      {duration: 260, delay: (D ? D * 0.5 : 0) + i * 40, fill: 'backwards', easing: 'ease-out'}));
   });
 
   /* Kvitteringen: når en skriving har gått gjennom, tegnes en hake med én strek ved siden av verdien, og en linje trekkes under den.
