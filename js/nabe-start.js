@@ -206,6 +206,11 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.48': [
+    ['Halvmåler i inspektøren viser verdien mot området og grensene, og teller «over øvre grense» eller «under nedre grense» i tekst', 'A half gauge in the inspector shows the value against its range and limits, and says «above the high limit» or «below the low limit» in words'],
+    ['Trenden har toning under kurven, og menyene vokser ut fra knappen de åpnes fra', 'The trend has a fade under the curve, and menus grow out of the button they open from'],
+    ['Et ugyldig tall i egenskapsredigeringen rister feltet kort. Oppdateringen har en rolig glans på fremdriftsstolpen, og inspektøren har en tynn kant mens egenskaper leses', 'An invalid number in the property editor shakes the field briefly. The update has a calm sheen on its progress bar, and the inspector has a thin edge while properties are read'],
+  ],
   '2.47': [
     ['Når du klikker på et punkt, flyr navnet og verdien fra raden til inspektøren. Alle egenskaper kan endres ved å klikke på verdien, med bekreftelse som viser før og etter', 'When you click a point, its name and value fly from the row to the inspector. Every property can be changed by clicking its value, with a confirmation that shows before and after'],
     ['Enhetsbytte er mykere og raskere: innholdet dempes med en gang, tegnes én gang og leses inn med en skannelinje. Bevegelseslaget er langt lettere, så det hakker ikke lenger', 'Switching device is softer and faster: the content dims at once, is drawn once and read in with a scan line. The motion layer is much lighter, so it no longer stutters'],
