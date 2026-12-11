@@ -7117,7 +7117,7 @@ function renderInspector() {
     : S.detailError
       ? `<div style="font-size:11px;color:var(--warn)">${esc(S.detailError)}
          <button class="btn" style="margin-top:6px;width:100%" onclick="selectPoint('${esc(S.selected)}')">Prøv igjen</button></div>`
-      : `<div style="font-size:11px;color:var(--fg-3)"><span class="spin"></span> leser egenskaper…</div>`;
+      : `<div class="skjelett" aria-label="${T('Leser egenskaper', 'Reading properties')}"><i style="width:62%"></i><i style="width:84%"></i><i style="width:48%"></i><i style="width:73%"></i></div>`;
 
   const pa = d['priority-array'];
   let paHtml = '';

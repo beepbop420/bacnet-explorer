@@ -469,6 +469,25 @@
      Enhetslista og overvåkingen tegnes på nytt. Før så en ny liste ut som en ny side: alt hoppet. Nå sammenlignes den gamle og den nye,
      element for element etter nøkkel: det som er nytt kommer inn med fjær og forskyvning, det som var der glir til sin nye plass, og det som
      forsvant blir stående et øyeblikk og glir ut. Veiledningen i en tom liste regnes som ett element den også. */
+  /* ---------------------------------------------------------- delt element
+     Raden du klikker på går over i inspektøren: tittelen vokser ut av der raden satt, i stedet for å dukke opp et annet sted. */
+  let sistRad = null;
+  document.addEventListener('click', (ev) => {
+    const tr = ev.target.closest && ev.target.closest('#pointsWrap tbody tr');
+    if (tr) { const r = tr.getBoundingClientRect(); sistRad = {t: performance.now(), r}; }
+  }, true);
+  etter('renderInspector', () => {
+    if (!paa() || rolig() || !sistRad || performance.now() - sistRad.t > 700) return;
+    const g = sistRad; sistRad = null;
+    const ti = document.querySelector('#inspector .insp-title');
+    if (!ti || !synlig(ti)) return;
+    const r1 = ti.getBoundingClientRect();
+    if (!r1.width) return;
+    const dx = g.r.left - r1.left, dy = g.r.top + g.r.height / 2 - (r1.top + r1.height / 2);
+    ti.animate([{transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.9)', opacity: 0.2, filter: 'blur(3px)'}, {transform: 'none', opacity: 1, filter: 'blur(0)'}],
+      {duration: 560, easing: 'cubic-bezier(.32,.72,0,1)'});
+  });
+
   const FLETT = [
     ['renderDevices', '#devList', '.dev,.guide', (e) => (e.dataset.ip ? 'd:' + e.dataset.ip : 'g:' + String(e.className).split(' ')[0])],
     ['renderWatch', '#watchList', '.watch-row,.watch-tom', (e) => (e.classList.contains('watch-tom') ? 't' : 'w:' + ((e.querySelector('.watch-name') || {}).title || '') + '|' + ((e.querySelector('.watch-ip') || {}).textContent || ''))],
