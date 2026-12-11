@@ -51,12 +51,20 @@ def emne(versjon: str) -> str:
 
 def markdown(versjon: str, punkter: list) -> str:
     """Brevet som Markdown. Buttondown legger på logo, farger, bunntekst og avmelding fra sin egen mal."""
+    def punkt(tekst: str) -> str:
+        # The first sentence in bold, so the list can be skimmed; a short point stays as it is.
+        for skille, maks in ((": ", 60), (". ", 110)):
+            a, sep, b = tekst.partition(skille)
+            if sep and 8 <= len(a) <= maks and b:
+                return f"**{a}{skille.strip()}** {b}"
+        return tekst
+
     deler = []
     for lang, i in (("no", 0), ("en", 1)):
         t = ln.TEKST[lang]
-        liste = "\n".join(f"{n}. {p[i]}" for n, p in enumerate(punkter, 1))
-        deler.append(f"## {t['hode']}\n\n{t['hils']}\n\n{liste}\n\n"
-                     f"[{t['knapp']}]({ln.RELEASE_URL.format(v=versjon)})\n\n{t['under']}")
+        liste = "\n\n".join(f"{n}. {punkt(p[i])}" for n, p in enumerate(punkter, 1))
+        lenke = f"**[{t['knapp']} \u2192]({ln.RELEASE_URL.format(v=versjon)})**"
+        deler.append(f"## {t['hode']}\n\n{t['hils']}\n\n{lenke}\n\n{liste}\n\n{t['under']}")
     return "\n\n* * *\n\n".join(deler) + f"\n\n* * *\n\n{ln.TEKST['no']['kontakt']} {ln.KONTAKT}\n"
 
 
