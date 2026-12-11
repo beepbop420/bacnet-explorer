@@ -759,6 +759,15 @@ def del_stopp():
     return nmo.del_stopp()
 
 
+@app.get("/api/del/side")
+def del_side():
+    """Siden tilskueren ser, som ren tekst, så PC-en kan legge et øyeblikksbilde inn i den og lagre den som en fil."""
+    try:
+        return Response((Path(__file__).parent / "nabe_del.html").read_text(encoding="utf-8"), media_type="text/html; charset=utf-8")
+    except OSError:
+        return JSONResponse({"status": "error", "error": "nabe_del.html mangler"}, status_code=500)
+
+
 @app.post("/api/del/push")
 def del_push(body: DelPushBody):
     return nmo.del_push(body.snap)

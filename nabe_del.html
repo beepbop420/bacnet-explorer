@@ -74,8 +74,8 @@ h2 small{font:500 11px var(--mono);color:var(--fg3)}
       app.innerHTML = `<header><b class="logo">NABE</b><h1>${esc(d.navn || 'Delt visning')}</h1><span class="les">bare lesing</span></header><div class="slutt">Avsenderen har ikke sendt noe ennå.</div>`;
       return;
     }
-    const gamle = d.alder_s != null && d.alder_s > 30;
-    const fersk = d.alder_s == null ? '' : gamle ? `Stille i ${d.alder_s} s. Avsenderen kan ha lukket vinduet.` : `Oppdatert for ${d.alder_s} s siden`;
+    const gamle = !d.fil && d.alder_s != null && d.alder_s > 30;
+    const fersk = d.fil ? 'Øyeblikksbilde fra ' + d.fil + '. Oppdateres ikke.' : d.alder_s == null ? '' : gamle ? `Stille i ${d.alder_s} s. Avsenderen kan ha lukket vinduet.` : `Oppdatert for ${d.alder_s} s siden`;
     const a = s.aktiv;
     let ut = `<header><b class="logo">NABE</b><h1>${esc(s.navn || d.navn || 'Delt visning')}</h1><span class="les">bare lesing</span><span class="fersk${gamle ? ' gammel' : ''}">${esc(fersk)}</span></header>`;
     if (a && a.enhet) {
@@ -103,6 +103,8 @@ h2 small{font:500 11px var(--mono);color:var(--fg3)}
       tegn(await r.json());
     } catch (e) { /* nettet blunket: neste runde prøver igjen */ }
   }
+  // Saved as a file: one picture, taken at one moment, nothing to fetch.
+  if (window.__SNAP__) { ferdig = true; tegn({snap: window.__SNAP__.snap, navn: window.__SNAP__.navn, alder_s: null, fil: window.__SNAP__.tid}); return; }
   hent();
   setInterval(hent, 3000);
   document.addEventListener('visibilitychange', hent);

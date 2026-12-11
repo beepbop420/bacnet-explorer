@@ -7050,10 +7050,20 @@ function tomMidtHtml() {
   const hjem = typeof nabeHjem === 'function' && !S.activeDev ? nabeHjem() : null;
   if (hjem) {
     const lest = (S.devices || []).filter(d => S.cache[d.address]).length;
-    return `<div class="empty tom-midt tom-hjem"><div class="tom-hjem-topp"><b>${esc(T('Anlegget nå', 'The plant now'))}</b>
-      <small>${esc(T(`${hjem.antall} systemer, ${lest} av ${S.devices.length} enheter lest`, `${hjem.antall} systems, ${lest} of ${S.devices.length} devices read`))}${hjem.alarm ? ` · ${hjem.alarm} ${esc(T('i alarm', 'in alarm'))}` : ''}</small></div>
+    const ulest = (S.devices || []).filter(d => d && d.address && !S.cache[d.address]).slice(0, 6);
+    const ulestHtml = ulest.map(d => `<button type="button" class="tom-valg" data-adr="${esc(d.address)}"><b>${esc(d.object_name || ('Enhet ' + d.device_instance))}</b><small>${esc(String(d.address).replace(/^mb:|^kx:/, ''))}</small></button>`).join('');
+    // A name the technician gave stands as it is. Without one, the controllers' names in a row say less than the range does.
+    let navn = typeof asNavn === 'function' ? asNavn() : '';
+    const nokkel = typeof asNokkel === 'function' ? asNokkel() : '';
+    if (nokkel && navn.endsWith(`(${nokkel})`)) navn = nokkel;
+    const del = [];
+    del.push(`${hjem.antall} ${T(hjem.antall === 1 ? 'system' : 'systemer', hjem.antall === 1 ? 'system' : 'systems')}`);
+    if (hjem.alarm) del.push(`<span class="hj-alarm"><i class="bjelle" aria-hidden="true"></i> ${hjem.alarm} ${esc(T('i alarm', 'in alarm'))}</span>`);
+    if (hjem.haand) del.push(`<span class="hj-haand">${hjem.haand} ${esc(T('i hånd', 'in hand'))}</span>`);
+    del.push(esc(T(`${lest} av ${S.devices.length} enheter lest`, `${lest} of ${S.devices.length} devices read`)));
+    return `<div class="empty tom-midt tom-hjem"><div class="hj-hode"><h2>${esc(navn || T('Anlegget nå', 'The plant now'))}</h2><p>${del.join('<span class="hj-skille"></span>')}</p></div>
       <div class="ov-kropp tom-hjem-kropp">${hjem.html}</div>
-      ${valg ? `<div class="tom-hjem-enheter"><span>${esc(T('Eller åpne en enhet', 'Or open a device'))}</span>${valg}</div>` : ''}
+      ${ulestHtml ? `<div class="tom-hjem-enheter"><span>${esc(T('Ikke lest ennå', 'Not read yet'))}</span>${ulestHtml}</div>` : ''}
       <div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div></div>`;
   }
   return `<div class="empty tom-midt"><div class="tom-linje">Velg en enhet for å laste punkter</div>${valg ? `<div class="tom-valgrad">${valg}</div>` : ''}

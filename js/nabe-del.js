@@ -25,6 +25,14 @@
     return t >= 3600 ? `${Math.floor(t / 3600)} ${T('t', 'h')} ${Math.floor(t % 3600 / 60)} min` : `${Math.max(1, Math.round(t / 60))} min`;
   }
 
+  // A given name as it is. Without one, the range the plant was found on says more than the controllers' names in a row.
+  function plantNavn() {
+    let n = typeof asNavn === 'function' ? asNavn() : '';
+    const k = typeof asNokkel === 'function' ? asNokkel() : '';
+    if (k && n.endsWith(`(${k})`)) n = k;
+    return n;
+  }
+
   /* What goes over: only what the screen already shows. */
   function bilde() {
     const sk = window.nabeSkjema;
@@ -46,7 +54,7 @@
       if (p) aktiv.punkt = {navn: p.name || p.objid, beskr: p.description || '', verdi: fmtVal(p.value).t, enhet: p.unit_symbol || ''};
     }
     return {
-      navn: typeof asNavn === 'function' ? asNavn() : '',
+      navn: plantNavn(),
       kort: kort.map((k) => ({type: k.s.type, id: k.s.id || k.navn, navn: k.s.id ? k.navn : '', tall: k.tall, alarm: k.alarm, haand: k.haand, enhet: k.enhet})),
       alarmer, aktiv,
       fest: (S.watch || []).slice(0, 40).map((w) => ({navn: w.name, enhet: navnPaa(w.ip), verdi: fmtVal(w.value).t, e: w.unit || ''})),
@@ -76,6 +84,26 @@
     if (el && status) el.textContent = status.ser ? T(`${status.ser} ser på nå`, `${status.ser} watching now`) : T('Ingen har åpnet lenken ennå', 'Nobody has opened the link yet');
   }
 
+  /* The same page, with one picture of the plant inside it: a file that opens in any browser, anywhere,
+     and is sent the way a file is sent. For a colleague the link cannot reach. */
+  async function lagreFil() {
+    let side = '';
+    try { side = await (await fetch('/api/del/side', {cache: 'no-store'})).text(); } catch { /* handled below */ }
+    if (!side || !side.includes('__SNAP__') && !side.includes('<script>')) { toast(T('Fikk ikke hentet siden', 'Could not fetch the page')); return; }
+    const n = new Date();
+    const tid = n.toLocaleDateString('nb-NO', {day: 'numeric', month: 'short'}) + ' kl. ' + n.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit', hour12: false});
+    const b = bilde();
+    const data = JSON.stringify({snap: b, navn: b.navn, tid}).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' ');
+    const html = side.replace('<script>', () => `<script>window.__SNAP__ = ${data};</script>\n<script>`);
+    const trygt = (b.navn || 'anlegg').replace(/[^\wæøåÆØÅ.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'anlegg';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
+    a.download = `NABE-visning-${trygt}-${n.toISOString().slice(0, 10)}.html`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    toast(T('Visningen er lagret som fil', 'The view is saved as a file'));
+  }
+
   async function mobilPaa() {
     try { const m = await (await fetch('/api/mobil', {cache: 'no-store'})).json(); return !!m.paa; } catch { return false; }
   }
@@ -98,9 +126,12 @@
         <p class="dl-liten"><span data-del-ser></span> · ${T('varer i', 'lasts')} ${tidTekst(status.rest_s)} · ${T('bare lesing', 'read only')}</p></div></div>
         <div class="dl-knapper"><button class="btn" data-del="stopp">${T('Stopp deling', 'Stop sharing')}</button><button class="btn" data-del="forny">${T('Forny fire timer', 'Renew four hours')}</button></div>`;
     }
+    const fil = `<div class="dl-fil"><div><b>${T('Send som fil', 'Send as a file')}</b><p class="dl-tekst">${T('En fil med anlegget slik det er nå. Åpnes i hvilken som helst nettleser, hvor som helst i landet, uten nett til anlegget. Send den på e-post eller i Teams. Den oppdateres ikke.', 'A file with the plant as it is now. Opens in any browser, anywhere, with no network to the plant. Send it by mail or in Teams. It does not update.')}</p></div>
+      <button class="btn" data-del="fil">${T('Lagre som fil', 'Save as a file')}</button></div>`;
+    const live = `<div class="dl-live"><b>${T('Live lenke', 'Live link')}</b><p class="dl-tekst">${T('For en kollega som kan nå denne PC-en: samme nett, din hotspot eller Tailscale. Hvis ikke, bruk filen.', 'For a colleague who can reach this PC: the same network, your hotspot or Tailscale. If not, use the file.')}</p>${kropp}</div>`;
     lag.innerHTML = `<div class="gs-modal dl-modal"><div class="gs-head"><span class="gd-tittel">${T('Del visningen', 'Share the view')}</span>
       <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-      <div class="dl-kropp">${kropp}</div></div>`;
+      <div class="dl-kropp">${fil}${live}</div></div>`;
     oppdaterSer();
   }
 
@@ -109,9 +140,10 @@
     const b = e.target.closest('[data-del]');
     if (!b) return;
     const h = b.dataset.del;
+    if (h === 'fil') { lagreFil(); return; }
     if (h === 'mobil') { lag.hidden = true; if (typeof window.aapneMobil === 'function') window.aapneMobil(); else $('mobBtn')?.click(); return; }
     if (h === 'start' || h === 'forny') {
-      const r = await api('/api/del/start', {navn: typeof asNavn === 'function' ? asNavn() : ''});
+      const r = await api('/api/del/start', {navn: plantNavn()});
       if (r.status === 'error') { toast(r.error); return; }
       status = r; startLokalt(); tegn();
     } else if (h === 'stopp') {

@@ -1580,7 +1580,11 @@ def mobil_fil():
     # Delt visning: tilskueren leser bare et øyeblikksbilde, og kommer aldri videre til NABE
     sjekk("delt visning: styringen av delingen er ikke på hvitelista, hverken for lesing eller skriving",
           all(not nm.regler("POST", s, {}, True, 10)["ok"] for s in ("/api/del/start", "/api/del/stopp", "/api/del/push"))
-          and not nm.regler("GET", "/api/del", None, True, 10)["ok"])
+          and not nm.regler("GET", "/api/del", None, True, 10)["ok"] and not nm.regler("GET", "/api/del/side", None, True, 10)["ok"])
+    _dside = (HER / "nabe_del.html").read_text(encoding="utf-8")
+    sjekk("delt visning som fil: siden har plass til bildet, leser det uten nett og henter ingenting da",
+          _dside.count("<script>") == 1 and "window.__SNAP__" in _dside and "if (window.__SNAP__)" in _dside
+          and _dside.index("if (window.__SNAP__)") < _dside.index("setInterval(hent"))
     import asyncio as _aio
     _gml = nm.M["server"]
     try:
