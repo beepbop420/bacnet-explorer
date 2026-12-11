@@ -6842,3 +6842,9 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
   .pane-devices{flex-basis:min(var(--w-devices,300px),240px)}
   .pane-side{flex-basis:min(var(--w-side,400px),330px)}
 }
+
+/* Hopp-lenka (js/nabe-tilgang.js): ute av syne til den får fokus, da en vanlig, tydelig knapp øverst til venstre. */
+.hopp-lenke{position:fixed;left:12px;top:8px;z-index:10000;padding:8px 14px;background:var(--panel);color:var(--fg);border:2px solid var(--accent);
+  border-radius:var(--radius,4px);font-size:12.5px;text-decoration:none;transform:translateY(-200%)}
+.hopp-lenke:focus{transform:none}
+.hopp-lenke{transition:none}
