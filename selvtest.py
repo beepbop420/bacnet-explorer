@@ -1047,6 +1047,20 @@ def nyhetsbrev():
         else:
             os.environ["NABE_NYHETSBREV_URL"] = gammel
         shutil.rmtree(tmp, ignore_errors=True)
+    # Selve brevet: punktene kommer med, tegn som ødelegger HTML slippes ikke gjennom, testmerking og logo-vedlegg
+    # følger testflagget, og et ekte brev har avmeldingslenken fra tjenesten.
+    import lag_nyhetsbrev as ln
+    punkter = [["Første <b>punkt</b> & mer", "First <b>point</b>"], ["Andre", "Second"]]
+    ekte = ln.brev("9.9", punkter, ln.LOGO_URL, False, "{{ unsubscribe_url }}")
+    prove = ln.brev("9.9", punkter, "cid:att0", True)
+    sjekk("nyhetsbrev: brevet har begge språk og alle punkter",
+          all(x in ekte for x in ("Første", "Andre", "First", "Second", "Nytt i denne versjonen", "What is new")))
+    sjekk("nyhetsbrev: HTML i punktene vises som tekst", "<b>punkt</b>" not in ekte and "&lt;b&gt;punkt&lt;/b&gt;" in ekte)
+    sjekk("nyhetsbrev: ekte brev har logo fra nett og avmeldingslenke, uten testmerking",
+          ln.LOGO_URL in ekte and "{{ unsubscribe_url }}" in ekte and "testutsendelse" not in ekte)
+    sjekk("nyhetsbrev: testbrev har testmerking og logo som vedlegg", "testutsendelse" in prove and "cid:att0" in prove)
+    sjekk("nyhetsbrev: ren tekst har punktene og knappen", all(x in ln.tekstbrev("9.9", punkter, "x", False) for x in ("01  Første", "02  Andre", "v9.9")))
+    sjekk("nyhetsbrev: logoen finnes i repoet", (ln.HER / "bilder" / "nabe-logo-nyhetsbrev.png").is_file())
 
 
 def oppdatering():

@@ -207,7 +207,7 @@ const FAKTA = [
 ];
 const NYTT = {
   '2.48': [
-    ['Halvmåler i inspektøren viser verdien mot området og grensene, og teller «over øvre grense» eller «under nedre grense» i tekst', 'A half gauge in the inspector shows the value against its range and limits, and says «above the high limit» or «below the low limit» in words'],
+    ['Halvmåler i inspektøren viser verdien mot området og grensene, og sier «over øvre grense» eller «under nedre grense» i tekst', 'A half gauge in the inspector shows the value against its range and limits, and says «above the high limit» or «below the low limit» in words'],
     ['Trenden har toning under kurven, og menyene vokser ut fra knappen de åpnes fra', 'The trend has a fade under the curve, and menus grow out of the button they open from'],
     ['Et ugyldig tall i egenskapsredigeringen rister feltet kort. Oppdateringen har en rolig glans på fremdriftsstolpen, og inspektøren har en tynn kant mens egenskaper leses', 'An invalid number in the property editor shakes the field briefly. The update has a calm sheen on its progress bar, and the inspector has a thin edge while properties are read'],
   ],
