@@ -18,6 +18,7 @@ import subprocess
 import sys
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -97,29 +98,82 @@ def last_ned(url: str, mal: Path, maks: int = MAKS_STORRELSE, fremdrift=None) ->
     return h.hexdigest()
 
 
-def pakk_ut(zipfil: Path, mal: Path) -> Path:
-    """Unpack, refusing anything that would land outside `mal`."""
+SKJULT = ".nabe/"
+
+
+def _lik_fil(her: Path, info: zipfile.ZipInfo) -> bool:
+    """The installed file is exactly the one in the zip (same size and same CRC)."""
+    try:
+        if not her.is_file() or her.stat().st_size != info.file_size:
+            return False
+        crc = 0
+        with open(her, "rb") as f:
+            while blokk := f.read(1 << 20):
+                crc = zlib.crc32(blokk, crc)
+        return crc == info.CRC
+    except OSError:
+        return False
+
+
+def uendret_runtime(z: zipfile.ZipFile, installert: Path) -> bool:
+    """True when the Python that is bundled in the zip (python/) is already installed. Then it is not unpacked or
+    copied again: it is most of the zip (54 of 58 MB) and never changes between versions.
+
+    The file list and the sizes are compared, and the few files that make up the interpreter itself byte for byte.
+    Opening each of the nearly two thousand files would cost more than unpacking them (every open is scanned by the
+    virus program), so the rest is not read."""
+    py = {i.filename[len(SKJULT):]: i for i in z.infolist() if i.filename.startswith(SKJULT + "python/") and not i.is_dir()}
+    if not py:
+        return False
+    rot = installert / "python"
+    if not rot.is_dir():
+        return False
+    funnet = {}
+    try:
+        for dp, _, filer in os.walk(rot):
+            for f in filer:
+                p = Path(dp) / f
+                funnet[p.relative_to(installert).as_posix()] = p.stat().st_size
+    except OSError:
+        return False
+    if funnet != {k: v.file_size for k, v in py.items()}:
+        return False
+    nokkel = [k for k in py if re.fullmatch(r"python/(pythonw?\.exe|python\d+\.dll|python\d+\.zip|vcruntime[^/]*\.dll)", k, re.I)]
+    return bool(nokkel) and all(_lik_fil(installert / k, py[k]) for k in nokkel)
+
+
+def pakk_ut(zipfil: Path, mal: Path, installert: Path = None) -> Path:
+    """Unpack, refusing anything that would land outside `mal`. When `installert` is given and the bundled Python
+    there is identical to the one in the zip, only the rest is unpacked."""
     if mal.exists():
         shutil.rmtree(mal)
     mal.mkdir(parents=True)
-    rot = mal.resolve()
+    rot = os.path.abspath(mal)
     with zipfile.ZipFile(zipfil) as z:
         for info in z.infolist():
-            ut = (mal / info.filename).resolve()
-            if rot != ut and rot not in ut.parents:
+            # Normalised in the name only (no look-up in the file system per path: nearly two thousand of them took seconds)
+            ut = os.path.abspath(os.path.join(rot, info.filename))
+            if ut != rot and not ut.startswith(rot + os.sep):
                 shutil.rmtree(mal, ignore_errors=True)
                 raise Feil("Pakken inneholder en filsti utenfor mappa. Ingenting er installert.")
-        z.extractall(mal)
+        hopp = installert is not None and uendret_runtime(z, installert)
+        if hopp:
+            z.extractall(mal, members=[i for i in z.infolist() if not i.filename.startswith(SKJULT + "python/")])
+        else:
+            z.extractall(mal)
     if not (mal / ".nabe" / "installer.py").is_file():
         shutil.rmtree(mal, ignore_errors=True)
         raise Feil("Pakken mangler installasjonen")
     return mal
 
 
-def start_hjelper(ut: Path, pid: int) -> None:
+def start_hjelper(ut: Path, pid: int, installert: Path = None) -> None:
     """The installer from the new version, started apart from NABE. It waits for
-    NABE to close, installs, and starts NABE again."""
+    NABE to close, installs, and starts NABE again. When the bundled Python was left out of the unpacking
+    (it is unchanged), the installed one runs it: nothing of it is copied, so nothing of it is in the way."""
     py = ut / ".nabe" / "python" / "pythonw.exe"
+    if not py.is_file() and installert is not None:
+        py = installert / "python" / "pythonw.exe"
     inst = ut / ".nabe" / "installer.py"
     if os.name != "nt" or not py.is_file():
         raise Feil("Oppdatering i appen virker bare på Windows med den vanlige installasjonen")
@@ -157,7 +211,7 @@ def oppdater(her_versjon: str, her_mappe: Path, arbeid: Path, pid: int, melding=
         if not nabe_signatur.sjekk_signatur(sig, sha, u["versjon"], offentlig_hex):
             raise Feil("Signaturen stemmer ikke. Ingenting er installert.")
         melding("Pakker ut")
-        ut = pakk_ut(zipfil, arbeid / f"ut-{u['versjon']}")
+        ut = pakk_ut(zipfil, arbeid / f"ut-{u['versjon']}", her_mappe)
     except Feil:
         zipfil.unlink(missing_ok=True)
         raise
@@ -165,5 +219,5 @@ def oppdater(her_versjon: str, her_mappe: Path, arbeid: Path, pid: int, melding=
         raise Feil(f"Fikk ikke hentet oppdateringen: {e}")
     if start:
         melding("Starter installasjonen")
-        start_hjelper(ut, pid)
+        start_hjelper(ut, pid, her_mappe)
     return {"versjon": u["versjon"], "mappe": str(ut)}

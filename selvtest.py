@@ -1061,6 +1061,18 @@ def oppdatering():
     r, feil = kjor(z1, sig1)
     sjekk("oppdatering: en signert utgivelse lastes, sjekkes og pakkes ut",
           r is not None and (Path(r["mappe"]) / ".nabe" / "installer.py").is_file(), feil or str(r))
+    # Uendret Python pakkes ikke ut på nytt (det er det meste av pakka), endret Python pakkes ut som før
+    (her / "python").mkdir(exist_ok=True)
+    (her / "python" / "pythonw.exe").write_bytes(b"")
+    r, feil = kjor(z1, sig1)
+    sjekk("oppdatering: uendret Python hoppes over, resten pakkes ut",
+          r is not None and (Path(r["mappe"]) / ".nabe" / "installer.py").is_file() and not (Path(r["mappe"]) / ".nabe" / "python").exists(), feil or str(r))
+    (her / "python" / "pythonw.exe").write_bytes(b"annen")
+    r, feil = kjor(z1, sig1)
+    sjekk("oppdatering: endret Python pakkes ut hele",
+          r is not None and (Path(r["mappe"]) / ".nabe" / "python" / "pythonw.exe").is_file(), feil or str(r))
+    (her / "python" / "pythonw.exe").unlink()
+    (her / "python").rmdir()
     z2 = lag_zip("b.zip", ekstra="ekstra.txt")
     r, feil = kjor(z2, sig1)
     sjekk("oppdatering: en fil som ikke er den signerte stoppes, og filen slettes",

@@ -11,6 +11,7 @@ skrivebordet, og en oppføring i «Apper» slik at det kan avinstalleres som
 alt annet. Anleggsminne og notater ligger i %LOCALAPPDATA%\\NABE og
 overlever både oppdatering og avinstallering.
 """
+import filecmp
 import json
 import os
 import shutil
@@ -74,6 +75,12 @@ def stopp_nabe_i(mappe: Path) -> None:
 def kopier_fil(f: Path, til: Path) -> None:
     """Copy one file; a file that is in use is tried again for a few seconds, and one that is already the
     same size is left (the same version, held by a virus scanner or an open NABE)."""
+    try:
+        # A file that is already exactly this one is left alone: an update copies what changed, not the whole program.
+        if til.is_file() and til.stat().st_size == f.stat().st_size and filecmp.cmp(f, til, shallow=False):
+            return
+    except OSError:
+        pass
     for forsok in range(8):
         try:
             shutil.copy2(f, til)
@@ -92,7 +99,9 @@ def kopier_fil(f: Path, til: Path) -> None:
 def installer(mappe: Path, valg: dict, fremdrift=lambda n, av, tekst: None):
     mappe = Path(mappe)
     filer = [p for p in KILDE.rglob("*") if p.is_file() and p.name not in ("installer.py", "installer.html")]
-    if mappe.exists():
+    # NABE has already closed when it started this update itself (it waited for the process): no need to look for
+    # and stop programs in the folder, which takes a second or more.
+    if mappe.exists() and not valg.get("ventet"):
         stopp_nabe_i(mappe)
     for i, f in enumerate(filer):
         til = mappe / f.relative_to(KILDE)
@@ -107,22 +116,29 @@ def installer(mappe: Path, valg: dict, fremdrift=lambda n, av, tekst: None):
     meny = skallmappe(0x02)          # Start-menyens Programmer
     skrivebord = skallmappe(0x10)    # the real desktop - often inside OneDrive
     laget = []
+    nye_snarveier = 0
+    def lag_snarvei(lnk, maal, args, beskrivelse):
+        # By an update the shortcuts that are there stay as they are (they point at the same files).
+        nonlocal nye_snarveier
+        laget.append(lnk)
+        if valg.get("ventet") and lnk.exists():
+            return
+        snarvei(lnk, maal, args, mappe, ikon, beskrivelse)
+        nye_snarveier += 1
     if valg.get("meny", True):
-        laget.append(meny / "NABE.lnk")
-        snarvei(laget[-1], pyw, "-s nabe_app.py", mappe, ikon, "Not Another BACnet Explorer")
+        lag_snarvei(meny / "NABE.lnk", pyw, "-s nabe_app.py", "Not Another BACnet Explorer")
     if valg.get("skrivebord", True):
-        laget.append(skrivebord / "NABE.lnk")
-        snarvei(laget[-1], pyw, "-s nabe_app.py", mappe, ikon, "Not Another BACnet Explorer")
+        lag_snarvei(skrivebord / "NABE.lnk", pyw, "-s nabe_app.py", "Not Another BACnet Explorer")
     if valg.get("nettleser", False):
-        laget.append(meny / "NABE i nettleser.lnk")
-        snarvei(laget[-1], mappe / "NABE i nettleser.bat", "", mappe, ikon,
-                "NABE i nettleseren din i stedet for eget vindu")
+        lag_snarvei(meny / "NABE i nettleser.lnk", mappe / "NABE i nettleser.bat", "",
+                    "NABE i nettleseren din i stedet for eget vindu")
 
     # Tell Explorer the shortcuts are new, or the desktop and Start menu show a blank icon until the icon cache
     # is rebuilt (SHCNE_ASSOCCHANGED).
     try:
         import ctypes
-        ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
+        if nye_snarveier:
+            ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
     except Exception:
         pass
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, AVINST_NOKKEL) as k:
@@ -237,9 +253,9 @@ def main():
                 # Copying over a program that is still running would break it.
                 logg("NABE ble ikke lukket innen 15 minutter. Oppdateringen er avbrutt og ingenting er endret.")
                 return
-            __import__("time").sleep(1.0)
+            __import__("time").sleep(0.3)
         try:
-            installer(mappe, {"meny": True, "skrivebord": "--uten-skrivebord" not in sys.argv,
+            installer(mappe, {"ventet": bool(pid), "meny": True, "skrivebord": "--uten-skrivebord" not in sys.argv,
                               "nettleser": "--nettleser" in sys.argv})
             logg(f"installert {versjon()} i {mappe}")
         except Exception as e:
