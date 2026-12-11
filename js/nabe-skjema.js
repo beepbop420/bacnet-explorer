@@ -465,7 +465,8 @@
       const v = v1(k);
       if (v === null) continue;
       // far hotter than any air in the unit: it is the water of the coil
-      if (varmest !== null && v > varmest + 7) { k.sted = 'batteriretur'; if (!k.hvor) k.hvor = 'varmebatteri'; ut.delete(k); basis.delete(k); continue; }
+      // (and above what supply air ever is: with only an outdoor sensor placed by words, a plain 19 degrees is not coil water)
+      if (varmest !== null && v > varmest + 7 && v > 32) { k.sted = 'batteriretur'; if (!k.hvor) k.hvor = 'varmebatteri'; ut.delete(k); basis.delete(k); continue; }
       if (k.siffer === '4' && tInn !== null && tTil !== null) {
         const ny = Math.abs(v - tInn) <= 1.5 ? 'inntak' : Math.abs(v - tTil) <= 1.5 ? 'tilluft' : 'etter';
         if (ny !== ut.get(k)) sett(k, ny, 'verdi');
@@ -1239,14 +1240,25 @@
         if (!tegnbare(s)) continue;
         const finn = (art, ...steder) => s.komp.find(k => k.art === art && steder.includes(k.sted) && k.pkt.pv);
         const tall = [];
+        let stor1 = null, stor2 = null;
         if (s.type === 'ventilasjon') {
-          const til = finn('temp', 'tilluft'), avt = finn('temp', 'avtrekk');
+          // The words of the description first. Where there are none (standard tags: RT401 is supply, RT501 is extract),
+          // the drawing's own reading of the stations decides, the same one that places the sensors in the picture.
+          const K = [...s.komp.values()], st = stasjoner(K);
+          const paaSted = (stasjon) => K.filter(k => k.art === 'temp' && k.pkt.pv && st.get(k) === stasjon).sort((a, b) => (parseInt(String(a.kode).replace(/\D/g, ''), 10) || 0) - (parseInt(String(b.kode).replace(/\D/g, ''), 10) || 0))[0];
+          // Last, the number alone, as a technician reads a standard tag: 4xx is the supply side, 5xx the extract side,
+          // and the sensor that has the setpoint is the one that is regulated.
+          const paaSiffer = (siffer) => K.filter(k => k.art === 'temp' && k.pkt.pv && k.sted === siffer)
+            .sort((a, b) => (b.pkt.sp ? 1 : 0) - (a.pkt.sp ? 1 : 0) || (parseInt(String(a.kode).replace(/\D/g, ''), 10) || 0) - (parseInt(String(b.kode).replace(/\D/g, ''), 10) || 0))[0];
+          const til = finn('temp', 'tilluft') || paaSted('tilluft') || paaSiffer('4'), avt = finn('temp', 'avtrekk') || paaSted('avtrekk') || paaSiffer('5');
+          stor1 = storTall(til, T('Tilluft', 'Supply')); stor2 = storTall(avt, T('Avtrekk', 'Extract'));
           if (til) tall.push([T('Tilluft', 'Supply'), verdi(til.pkt.pv), til.pkt.sp ? verdi(til.pkt.sp) : '']);
           if (avt) tall.push([T('Avtrekk', 'Extract'), verdi(avt.pkt.pv), '']);
           const vifter = s.komp.filter(k => k.art === 'vifte');
           if (vifter.length) tall.push([T('Vifter', 'Fans'), `${vifter.filter(iDrift).length} ${T('av', 'of')} ${vifter.length} ${T('i drift', 'running')}`, '']);
         } else {
           const tur = finn('temp', 'tur', '4'), ret = finn('temp', 'retur', '5');
+          stor1 = storTall(tur, T('Tur', 'Flow')); stor2 = storTall(ret, T('Retur', 'Return'));
           if (tur) tall.push([T('Tur', 'Flow'), verdi(tur.pkt.pv), tur.pkt.sp ? verdi(tur.pkt.sp) : '']);
           if (ret) tall.push([T('Retur', 'Return'), verdi(ret.pkt.pv), '']);
           const pumper = s.komp.filter(k => k.art === 'pumpe');
@@ -1257,7 +1269,7 @@
         const likt = S.devices.filter(x => (x.object_name || x.address) === navnet).length > 1;
         ut.push({ip: d.address, enhet: likt ? `${navnet} · ${d.address}` : navnet, s, tall, navn: s.type === 'ventilasjon' ? T('Aggregat', 'Air handling') : (kursNavn(s) || tn({varme: ['Varme', 'Heating'], kjoling: ['Kjøling', 'Cooling']}, s.type)),
           alarm: s.komp.filter(iAlarm).length, haand: s.komp.filter(iHaand).length, rom: s.rom.size,
-          hoved: hovedTall(s, finn), gaar: s.komp.filter(k => (k.art === 'vifte' || k.art === 'pumpe') && iDrift(k)).length,
+          hoved: stor1 || stor2, hoved2: stor1 ? stor2 : null, gaar: s.komp.filter(k => (k.art === 'vifte' || k.art === 'pumpe') && iDrift(k)).length,
           drift: s.komp.filter(k => k.art === 'vifte' || k.art === 'pumpe').length});
       }
     }
@@ -1265,11 +1277,11 @@
   }
   // The one number a system is known by: supply air for an air handling unit, flow temperature for a circuit,
   // with its setpoint when it has one. The home draws it large, with the distance to the setpoint as a short ruler.
-  function hovedTall(s, finn) {
-    const k = s.type === 'ventilasjon' ? finn('temp', 'tilluft') : finn('temp', 'tur', '4');
-    if (!k || typeof k.pkt.pv.value !== 'number') return null;
+  // A reading as the home draws it large: label, value, its setpoint when it has one, and the unit.
+  function storTall(k, navn) {
+    if (!k || !k.pkt.pv || typeof k.pkt.pv.value !== 'number') return null;
     const sp = k.pkt.sp && typeof k.pkt.sp.value === 'number' ? k.pkt.sp.value : null;
-    return {n: s.type === 'ventilasjon' ? T('Tilluft', 'Supply') : T('Tur', 'Flow'), v: k.pkt.pv.value, sp, u: k.pkt.pv.unit_symbol || k.pkt.pv.unit || ''};
+    return {n: navn, v: k.pkt.pv.value, sp, u: k.pkt.pv.unit_symbol || k.pkt.pv.unit || ''};
   }
   function kortGrupper(kort) {
     const grupper = [['ventilasjon', T('Ventilasjon', 'Ventilation')], ['varme', T('Varme', 'Heating')], ['kjoling', T('Kjøling', 'Cooling')]];

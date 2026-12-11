@@ -6939,9 +6939,11 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .hj-str{stroke-width:1.1;stroke-dasharray:2.5 4.5;opacity:.22}
 .hj-str.gaar{opacity:.85;stroke:var(--accent)}
 .hj-navn{display:block;min-height:15px;font-size:12px;color:var(--fg-3);margin:2px 0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hj-hoved{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.hj-par{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.hj-hoved{display:flex;flex-direction:column;gap:5px;min-width:0}
+.hj-hoved.tom{min-height:1px}
 .hj-hoved i{font-style:normal;font-size:11px;color:var(--fg-3)}
-.hj-tall{display:inline-block;font:500 30px/1 var(--mono);letter-spacing:-.03em;color:var(--fg);font-variant-numeric:tabular-nums;transition:opacity .3s}
+.hj-tall{display:inline-block;font:500 28px/1 var(--mono);letter-spacing:-.03em;color:var(--fg);font-variant-numeric:tabular-nums;transition:opacity .3s}
 .hj-tall small{font:500 12px var(--mono);color:var(--fg-3);margin-left:4px;letter-spacing:0}
 .hj-kort.gammel .hj-tall,.hj-rad.gammel .hj-tall{opacity:.42}
 .hj-maal{display:flex;align-items:center;gap:12px;margin:10px 0 14px}
@@ -6965,17 +6967,19 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 
 /* the list */
 .hj-liste{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--bg)}
-.hj-rad{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:96px minmax(80px,1.1fr) minmax(130px,.9fr) minmax(130px,1fr) minmax(90px,.7fr) minmax(120px,1fr);gap:14px;align-items:baseline;padding:11px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--fg-2);transition:background .12s}
+.hj-rad{all:unset;box-sizing:border-box;cursor:pointer;display:grid;grid-template-columns:90px minmax(70px,.8fr) minmax(150px,1.1fr) minmax(150px,1.1fr) minmax(90px,.6fr) minmax(110px,.8fr);gap:14px;align-items:baseline;padding:11px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--fg-2);transition:background .12s}
 .hj-rad:first-child{border-top:0}
 .hj-rad:hover{background:rgba(127,127,127,.08)}
 .hj-rad.alarm{box-shadow:inset 3px 0 0 var(--err)}
 .hj-r-id{font:600 13px var(--mono);color:var(--fg)}
 .hj-r-navn,.hj-r-sted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg-3)}
-.hj-r-sted{text-align:right;font-size:11px}
-.hj-r-tall{display:flex;align-items:baseline;gap:10px}
-.hj-r-tall i{font-style:normal;font-size:11px;color:var(--fg-3);flex:0 0 52px}
-.hj-r-tall .hj-tall{font-size:16px}
-.hj-r-tall .hj-tall small{font-size:11px}
+.hj-r-sted{display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-size:11px;min-width:0}
+.hj-r-sted>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hj-r-v{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 8px;min-width:0}
+.hj-r-v i{flex:0 0 100%;font-style:normal;font-size:10px;color:var(--fg-3)}
+.hj-r-v .hj-tall{font-size:17px}
+.hj-r-v .hj-tall small{font-size:11px}
+.hj-r-v u{text-decoration:none;font-size:11px;color:var(--fg-3);white-space:nowrap}
 .hj-r-st{display:flex;gap:10px}
 
 /* empty and waiting */
@@ -6989,7 +6993,7 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .hj-ulest>span{font-size:12px;color:var(--fg-3);margin-right:6px}
 .tom-hjem .tom-hint{margin-top:26px}
 
-@media (max-width:1100px){.hj-rad{grid-template-columns:84px minmax(60px,1fr) minmax(120px,1fr) minmax(110px,1fr);}.hj-r-st,.hj-r-sted{display:none}}
+@media (max-width:1100px){.hj-rad{grid-template-columns:80px minmax(60px,.8fr) minmax(130px,1fr) minmax(130px,1fr);}.hj-r-st,.hj-r-sted{display:none}}
 
 @media (prefers-reduced-motion:no-preference){
   body.glatt .hj-kort{transition:border-color .18s,box-shadow .22s,transform .22s cubic-bezier(.2,.7,.2,1);animation:hjem-inn .42s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0) * 36ms)}

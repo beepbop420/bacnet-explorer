@@ -37,7 +37,7 @@
     return sk.oversiktKort().map((k) => ({
       key: `${k.ip}|${k.s.type}|${k.s.id || k.navn}`, ip: k.ip, type: k.s.type, id: k.s.id || k.navn,
       fane: k.s.type === 'ventilasjon' ? 'v:' + k.s.id : k.s.type,
-      navn: GENERISK.has(k.navn) ? '' : (k.s.id ? k.navn : ''), enhet: k.enhet, tall: k.tall, hoved: k.hoved,
+      navn: GENERISK.has(k.navn) ? '' : (k.s.id ? k.navn : ''), enhet: k.enhet, tall: k.tall, hoved: k.hoved, hoved2: k.hoved2,
       alarm: k.alarm, haand: k.haand, gaar: k.gaar, drift: k.drift, rom: k.rom, alder: alder(k.ip),
     }));
   }
@@ -74,36 +74,41 @@
     const ord = Math.abs(d) <= 0.5 ? T('på mål', 'on target') : `${fmtT(Math.abs(d))} ${d > 0 ? T('over', 'above') : T('under', 'below')}`;
     return `<span class="hj-maal"><span class="hj-linje${ute ? ' ute' : ''}"><b class="hj-band"></b><i style="left:${(pos * 100).toFixed(1)}%"></i></span><span class="hj-sp">${esc(T('mål', 'target'))} ${esc(fmtT(h.sp))} <em>${esc(ord)}</em></span></span>`;
   }
-  function stor(k) {
-    const h = k.hoved;
-    return h ? `<b class="hj-tall" data-k="${esc(k.key)}" data-v="${h.v}">${esc(fmtT(h.v))}<small>${esc(h.u)}</small></b>` : '';
+  function stor(k, h, del) {
+    return h ? `<b class="hj-tall" data-k="${esc(k.key + del)}" data-v="${h.v}">${esc(fmtT(h.v))}<small>${esc(h.u)}</small></b>` : '';
+  }
+  // «mål 19,0 · 6,4 over»: the setpoint and the distance to it, in words.
+  function maalTekst(h) {
+    if (!h || h.sp === null) return '';
+    const d = h.v - h.sp;
+    return `${T('mål', 'target')} ${fmtT(h.sp)} · ${Math.abs(d) <= 0.5 ? T('på mål', 'on target') : `${fmtT(Math.abs(d))} ${d > 0 ? T('over', 'above') : T('under', 'below')}`}`;
   }
   function tekstLinje(k) { return [k.navn, tilstand(k)].filter(Boolean).join(' · '); }
 
   function kort(k, i, flereEnheter) {
     const gl = k.type === 'ventilasjon' ? 'ventilasjon' : k.type === 'kjoling' ? 'kjoling' : 'varme';
     const h = k.hoved;
-    const rest = k.tall.filter(([n]) => !h || n !== h.n);
+    const h2 = k.hoved2;
+    const rest = k.tall.filter(([n]) => (!h || n !== h.n) && (!h2 || n !== h2.n));
     const gammel = k.alder !== null && k.alder > GAMMEL_S;
     const handlinger = (k.alarm ? `<em class="a"><i class="bjelle" aria-hidden="true"></i> ${k.alarm} ${T('i alarm', 'in alarm')}</em>` : '')
       + (k.haand ? `<em class="h">${k.haand} ${T('i hånd', 'in hand')}</em>` : '');
     return `<button type="button" class="hj-kort${k.alarm ? ' alarm' : ''}${gammel ? ' gammel' : ''}" style="--i:${Math.min(i, 12)}" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}">
       <span class="hj-topp"><b>${esc(k.id)}</b>${GLYF[gl](k.gaar)}</span>
       <span class="hj-navn">${esc(tekstLinje(k))}</span>
-      ${h ? `<span class="hj-hoved"><i>${esc(h.n)}</i>${stor(k)}</span>${linjal(k)}` : ''}
+      ${h ? `<span class="hj-par"><span class="hj-hoved"><i>${esc(h.n)}</i>${stor(k, h, '')}</span>${h2 ? `<span class="hj-hoved"><i>${esc(h2.n)}</i>${stor(k, h2, '|2')}</span>` : ''}</span>${linjal(k)}` : ''}
       ${rest.map(([n, v, sp]) => `<span class="ov-rad"><i>${esc(n)}</i><b>${esc(v)}</b>${sp ? `<u>${esc(sp)}</u>` : ''}</span>`).join('')}
       <span class="hj-fot"><span class="hj-sted">${flereEnheter ? esc(k.enhet) : ''}</span>${handlinger}<span class="hj-alder">${esc(alderTekst(k.alder))}</span></span></button>`;
   }
   function rad(k, flereEnheter) {
-    const h = k.hoved;
-    const d = h && h.sp !== null ? h.v - h.sp : null;
+    const h = k.hoved, h2 = k.hoved2;
     const gammel = k.alder !== null && k.alder > GAMMEL_S;
+    const celle = (x, del) => x ? `<span class="hj-r-v"><i>${esc(x.n)}</i>${stor(k, x, del)}${x.sp !== null ? `<u>${esc(maalTekst(x))}</u>` : ''}</span>` : '<span class="hj-r-v"></span>';
     return `<button type="button" class="hj-rad${k.alarm ? ' alarm' : ''}${gammel ? ' gammel' : ''}" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}">
       <b class="hj-r-id">${esc(k.id)}</b><span class="hj-r-navn">${esc(tekstLinje(k))}</span>
-      <span class="hj-r-tall">${h ? `<i>${esc(h.n)}</i>${stor(k)}` : ''}</span>
-      <span class="hj-r-mal">${d === null ? '' : `${esc(T('mål', 'target'))} ${esc(fmtT(h.sp))} · ${Math.abs(d) <= 0.5 ? esc(T('på mål', 'on target')) : esc(fmtT(Math.abs(d)) + ' ' + (d > 0 ? T('over', 'above') : T('under', 'below')))}`}</span>
+      ${celle(h, '')}${celle(h2, '|2')}
       <span class="hj-r-st">${k.alarm ? `<em class="a"><i class="bjelle" aria-hidden="true"></i> ${k.alarm} ${T('i alarm', 'in alarm')}</em>` : ''}${k.haand ? `<em class="h">${k.haand} ${T('i hånd', 'in hand')}</em>` : ''}</span>
-      <span class="hj-r-sted">${flereEnheter ? esc(k.enhet) + ' · ' : ''}${esc(alderTekst(k.alder))}</span></button>`;
+      <span class="hj-r-sted">${flereEnheter ? `<span>${esc(k.enhet)}</span>` : ''}<span>${esc(alderTekst(k.alder))}</span></span></button>`;
   }
 
   /* ------------------------------------------------------------- the page */
