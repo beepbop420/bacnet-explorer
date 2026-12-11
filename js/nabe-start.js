@@ -206,6 +206,13 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.47': [
+    ['Når du klikker på et punkt, flyr navnet og verdien fra raden til inspektøren. Alle egenskaper kan endres ved å klikke på verdien, med bekreftelse som viser før og etter', 'When you click a point, its name and value fly from the row to the inspector. Every property can be changed by clicking its value, with a confirmation that shows before and after'],
+    ['Enhetsbytte er mykere og raskere: innholdet dempes med en gang, tegnes én gang og leses inn med en skannelinje. Bevegelseslaget er langt lettere, så det hakker ikke lenger', 'Switching device is softer and faster: the content dims at once, is drawn once and read in with a scan line. The motion layer is much lighter, so it no longer stutters'],
+    ['Leverandørgruppene lukkes som en eske: enhetene flyr inn i tallmerket, og ut igjen når du åpner. Lag, menyer og dialoger går ut med en synlig bevegelse', 'The vendor groups close like a box: the devices fly into the count badge and back out when you open. Layers, menus and dialogs leave with a visible motion'],
+    ['Oppdatering i appen er mye raskere: bare det som er endret pakkes ut og kopieres, så den innebygde Python-en røres ikke', 'Updating from inside the app is much faster: only what has changed is unpacked and copied, so the bundled Python is left alone'],
+    ['Søk på én IP-adresse viser bare den enheten. Verdien i inspektøren oppdateres rett etter en skriving, og mobildialogen på PC-en hakker ikke etter at mobiltilgang er slått på', 'Searching a single IP address shows only that device. The value in the inspector updates right after a write, and the mobile dialog on the PC no longer stutters once mobile access is on'],
+  ],
   '2.46': [
     ['Glatt utseende: fanene har en markør som glir, og menyer, dialoger og statuslinje får glass. Kan slås av i Oppsett under Bevegelse', 'Smooth look: the tabs have a gliding marker, and menus, dialogs and the status bar get glass. Can be turned off in Setup under Motion'],
     ['Kopier unntak, kalendere, periode og uke fra ett ur til flere, med forhåndsvisning. Utløpte unntak fjernes med ett trykk. COV-inkrement kan foreslås ut fra hvordan punktet faktisk svinger', 'Copy exceptions, calendars, period and week from one schedule to several, with a preview. Expired exceptions are removed with one click. The COV increment can be suggested from how the point actually moves'],
