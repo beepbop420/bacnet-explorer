@@ -1005,9 +1005,13 @@ def nyhetsbrev():
     import nabe_nyhetsbrev as nb
     tmp = Path(tempfile.mkdtemp(prefix="nabe-nb-"))
     gammel = os.environ.get("NABE_NYHETSBREV_URL")
+    skjema_gammel = nb.SKJEMA_URL
     sendt = []
     try:
         os.environ.pop("NABE_NYHETSBREV_URL", None)
+        sjekk("nyhetsbrev: skjemaadressen som følger med er tjenestens, på https",
+              skjema_gammel.startswith("https://buttondown.com/api/emails/embed-subscribe/"))
+        nb.SKJEMA_URL = ""   # resten av testene gjelder en app uten oppsatt tjeneste
         sjekk("nyhetsbrev: uten oppsett vises ingenting", nb.status(tmp)["oppsatt"] is False)
         sjekk("nyhetsbrev: adresser kontrolleres",
               nb.gyldig("ola.nordmann@firma.no") and not any(nb.gyldig(x) for x in ("", "ola", "ola@", "ola@firma", "a b@c.no", "a@b.c", "<x>@y.no")))
@@ -1042,6 +1046,7 @@ def nyhetsbrev():
             ok = True
         sjekk("nyhetsbrev: feiler tjenesten, lagres ingenting", ok and not nb.status(tmp)["paameldt"])
     finally:
+        nb.SKJEMA_URL = skjema_gammel
         if gammel is None:
             os.environ.pop("NABE_NYHETSBREV_URL", None)
         else:
@@ -1061,6 +1066,44 @@ def nyhetsbrev():
     sjekk("nyhetsbrev: testbrev har testmerking og logo som vedlegg", "testutsendelse" in prove and "cid:att0" in prove)
     sjekk("nyhetsbrev: ren tekst har punktene og knappen", all(x in ln.tekstbrev("9.9", punkter, "x", False) for x in ("01  Første", "02  Andre", "v9.9")))
     sjekk("nyhetsbrev: den offisielle adressen står i bunnteksten", ln.KONTAKT in ekte and f"mailto:{ln.KONTAKT}" in ekte),
+    # Utkastet i Buttondown: lages én gang, aldri to med samme emne, og uten nøkkel skjer ingenting.
+    import nabe_nyhetsbrev_send as ns
+    kall = []
+    lager = []
+
+    def falsk(metode, url, nokkel, data=None):
+        kall.append((metode, url, data))
+        if metode == "GET":
+            return {"results": list(lager), "next": None}
+        lager.append({"id": "em_1", "subject": data["subject"], "status": data["status"]})
+        return {"id": "em_1", "status": data["status"]}
+    ekte_kall = ns._kall
+    ns._kall = falsk
+    try:
+        a = ns.lag_utkast("9.9", punkter, "nokkel")
+        b = ns.lag_utkast("9.9", punkter, "nokkel")
+        sjekk("nyhetsbrev: utkastet lages som utkast, ikke som utsendelse",
+              a["ny"] and [k[2]["status"] for k in kall if k[0] == "POST"] == ["draft"])
+        sjekk("nyhetsbrev: finnes det fra før, lages det ikke et nytt", b["ny"] is False and len([k for k in kall if k[0] == "POST"]) == 1)
+    finally:
+        ns._kall = ekte_kall
+    md = ns.markdown("9.9", punkter)
+    sjekk("nyhetsbrev: Markdown-brevet har begge språk, nummerert liste og lenke til utgivelsen",
+          "1. Første" in md and "1. First" in md and "releases/tag/v9.9" in md and not md.startswith("---"))
+    gammel_nokkel = os.environ.pop("NABE_BUTTONDOWN_NOKKEL", None)
+    gammel_fil = ns.NOKKELFIL
+    ns.NOKKELFIL = Path(tempfile.gettempdir()) / "finnes-ikke-nabe.nokkel"
+    try:
+        try:
+            ns.les_nokkel()
+            ingen = False
+        except ns.Feil:
+            ingen = True
+    finally:
+        ns.NOKKELFIL = gammel_fil
+        if gammel_nokkel is not None:
+            os.environ["NABE_BUTTONDOWN_NOKKEL"] = gammel_nokkel
+    sjekk("nyhetsbrev: uten nøkkel lages ingenting", ingen)
     sjekk("nyhetsbrev: logoen finnes i repoet", (ln.HER / "bilder" / "nabe-logo-nyhetsbrev.png").is_file())
 
 

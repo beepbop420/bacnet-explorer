@@ -54,6 +54,19 @@ def forrige_release() -> str:
         return ""
 
 
+def nyhetsbrev_utkast(versjon: str):
+    """Lager nyhetsbrevet for utgivelsen som utkast i Buttondown. Sendes aldri herfra, og en feil her stopper ikke
+    utgivelsen: den er allerede ute."""
+    try:
+        import lag_nyhetsbrev
+        import nabe_nyhetsbrev_send
+        r = nabe_nyhetsbrev_send.lag_utkast(versjon, lag_nyhetsbrev.les_nytt()[versjon])
+        print(("Nyhetsbrev: utkast lagd" if r["ny"] else "Nyhetsbrev: utkastet fantes fra før")
+              + " i Buttondown. Se over og trykk Send på https://buttondown.com/emails")
+    except Exception as e:
+        print(f"ADVARSEL: ingen nyhetsbrev-utkast ({e}). Kjør nabe_nyhetsbrev_send.py {versjon} når det er rettet.")
+
+
 def main():
     versjon = re.search(r'VERSJON = "([^"]+)"', (HER / "server.py").read_text(encoding="utf-8")).group(1)
     tag = f"v{versjon}"
@@ -85,6 +98,8 @@ def main():
                "--notes", notater(versjon, forrige_release()), "--latest"]
     r = subprocess.run(cmd, cwd=HER, capture_output=True, text=True, encoding="utf-8")
     print(r.stdout.strip() or r.stderr.strip())
+    if r.returncode == 0:
+        nyhetsbrev_utkast(versjon)
     sys.exit(r.returncode)
 
 

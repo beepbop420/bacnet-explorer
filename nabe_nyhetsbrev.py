@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 # Adressen til det åpne påmeldingsskjemaet hos e-posttjenesten (https). Tom: nyhetsbrevet er ikke satt opp.
-SKJEMA_URL = ""
+SKJEMA_URL = "https://buttondown.com/api/emails/embed-subscribe/Bacnnabe"
 FIL = "nyhetsbrev.json"
 EPOST = re.compile(r"^[^@\s,;<>()\[\]\\\"]{1,64}@[A-Za-z0-9.-]{1,200}\.[A-Za-z]{2,}$")
 
