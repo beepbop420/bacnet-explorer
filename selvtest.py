@@ -1060,6 +1060,7 @@ def nyhetsbrev():
           ln.LOGO_URL in ekte and "{{ unsubscribe_url }}" in ekte and "testutsendelse" not in ekte)
     sjekk("nyhetsbrev: testbrev har testmerking og logo som vedlegg", "testutsendelse" in prove and "cid:att0" in prove)
     sjekk("nyhetsbrev: ren tekst har punktene og knappen", all(x in ln.tekstbrev("9.9", punkter, "x", False) for x in ("01  Første", "02  Andre", "v9.9")))
+    sjekk("nyhetsbrev: den offisielle adressen står i bunnteksten", ln.KONTAKT in ekte and f"mailto:{ln.KONTAKT}" in ekte),
     sjekk("nyhetsbrev: logoen finnes i repoet", (ln.HER / "bilder" / "nabe-logo-nyhetsbrev.png").is_file())
 
 

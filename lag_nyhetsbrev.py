@@ -24,6 +24,7 @@ HER = Path(__file__).parent
 LOGO_URL = "https://raw.githubusercontent.com/beepbop420/bacnet-explorer/main/bilder/nabe-logo-nyhetsbrev.png"
 RELEASE_URL = "https://github.com/beepbop420/bacnet-explorer/releases/tag/v{v}"
 NEDLASTING = "https://github.com/beepbop420/bacnet-explorer/releases/latest"
+KONTAKT = "bacnnabe@proton.me"   # offisiell NABE-adresse: svar og spørsmål
 
 # Fargene er appens egne: mørk flate #111113, lys tekst #ececee, aksent #6aa7ff (mørkt) og #0b5cad (lyst).
 MORK, LYS, AKSENT, AKSENT_MORK, LED = "#111113", "#ececee", "#0b5cad", "#6aa7ff", "#ffc900"
@@ -34,13 +35,13 @@ TEKST = {
     "no": dict(
         lang="no", hode="Nytt i denne versjonen", knapp="Oppdater NABE", under="Oppdater fra versjonsknappen nederst i NABE,"
         " eller last ned fra knappen over.", hils="NABO har fått en ny versjon. Slik ser den ut.",
-        avmeld="Du får dette fordi du meldte deg på nyhetsbrevet i NABE.", avmeld_lenke="Meld meg av",
+        avmeld="Du får dette fordi du meldte deg på nyhetsbrevet i NABE.", avmeld_lenke="Meld meg av", kontakt="Spørsmål eller svar:",
         test="Dette er en testutsendelse. Avmeldingslenken legges inn av e-posttjenesten ved ekte utsendelse.",
         emne="NABE {v} er ute"),
     "en": dict(
         lang="en", hode="What is new", knapp="Update NABE", under="Update from the version button at the bottom of NABE,"
         " or download from the button above.", hils="NABO has a new version. Here is what it looks like.",
-        avmeld="You get this because you subscribed to the newsletter in NABE.", avmeld_lenke="Unsubscribe",
+        avmeld="You get this because you subscribed to the newsletter in NABE.", avmeld_lenke="Unsubscribe", kontakt="Questions or replies:",
         test="This is a test send. The unsubscribe link is added by the email service in a real send.",
         emne="NABE {v} is out"),
 }
@@ -125,7 +126,7 @@ def brev(versjon: str, punkter: list, logo: str = LOGO_URL, test: bool = False, 
 {en}
 <tr><td style="padding:22px 32px 30px 32px;font:12px/1.6 {SANS};color:#5d6570">
   <div style="border-top:1px solid #e3e7ec;padding-top:16px">{html.escape(t['avmeld'])}
-  / {html.escape(TEKST['en']['avmeld'])}<br>{bunn_avmeld}</div>
+  / {html.escape(TEKST['en']['avmeld'])}<br>{html.escape(TEKST['no']['kontakt'])} <a href="mailto:{KONTAKT}" style="color:#0b5cad">{KONTAKT}</a><br>{bunn_avmeld}</div>
 </td></tr>
 </table></td></tr></table></body></html>"""
 
@@ -139,7 +140,7 @@ def tekstbrev(versjon: str, punkter: list, avmeld: str, test: bool) -> str:
         deler += [f"NABE {versjon}: {t['hode']}", "", t["hils"], ""]
         deler += [f"{n:02d}  {p[i]}" for n, p in enumerate(punkter, 1)]
         deler += ["", f"{t['knapp']}: {RELEASE_URL.format(v=versjon)}", t["under"], "", "-----", ""]
-    deler += [TEKST["no"]["avmeld"], TEKST["en"]["avmeld"]]
+    deler += [TEKST["no"]["avmeld"], TEKST["en"]["avmeld"], f"{TEKST['no']['kontakt']} {KONTAKT}"]
     if not test:
         deler.append(avmeld)
     return "\n".join(deler) + "\n"
