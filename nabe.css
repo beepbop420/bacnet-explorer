@@ -6559,7 +6559,7 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
 @media (prefers-reduced-motion:no-preference){
   @keyframes gl-spok{to{opacity:0;transform:translateY(-6px) scale(.992)}}
   body.glatt .gl-spok{animation:gl-spok 260ms ease forwards}
-  :where(body.glatt) :where(tbody tr,td,th,.vgroup,.dev-st,.insp-val,.sect,.tab,.chip){
+  :where(body.glatt) :where(.vgroup,.dev-st,.insp-val,.sect,.tab,.chip){
     transition:background-color .2s ease,color .2s ease,border-color .2s ease,box-shadow .22s ease,opacity .2s ease;
   }
 }
@@ -6699,10 +6699,6 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
   body.glatt #pointsWrap.gl-sveip::after{content:"";position:absolute;top:0;bottom:0;width:2px;left:-2px;z-index:6;pointer-events:none;
     background:linear-gradient(to bottom,transparent,var(--sv,var(--accent)) 18%,var(--sv,var(--accent)) 82%,transparent);
     box-shadow:0 0 18px 2px color-mix(in srgb,var(--sv,var(--accent)) 60%,transparent);animation:gl-kant 640ms var(--vf-inn) forwards}
-  body.glatt #pointsWrap.gl-sveip tbody tr{animation:gl-sveip-rad 520ms var(--vf-inn) backwards}
-  body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(2){animation-delay:30ms}body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(3){animation-delay:60ms}
-  body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(4){animation-delay:90ms}body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(5){animation-delay:120ms}
-  body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(6){animation-delay:150ms}body.glatt #pointsWrap.gl-sveip tbody tr:nth-child(n+7){animation-delay:180ms}
 }
 
 .menu-pop .menu-item[hidden],.menu-pop .menu-fot[hidden]{display:none!important}
@@ -6734,13 +6730,10 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 @media (prefers-reduced-motion:no-preference){
   body.glatt #pointsWrap,body.glatt #inspector{transition:opacity 320ms var(--vf-ut),filter 320ms var(--vf-ut)}
   body.glatt #pointsWrap.venter,body.glatt #inspector.venter{opacity:.4;filter:blur(1.5px) saturate(.7)}
-  /* Skannelinja med myk kant i stedet for en hard kant */
-  @property --sv-p{syntax:'<number>';inherits:false;initial-value:100}
-  @keyframes gl-sveip{from{--sv-p:-22}to{--sv-p:100}}
-  body.glatt #pointsWrap.gl-sveip{animation:gl-sveip 820ms var(--vf-ark);
-    -webkit-mask-image:linear-gradient(90deg,#000 calc(var(--sv-p) * 1%),transparent calc(var(--sv-p) * 1% + 22%));
-    mask-image:linear-gradient(90deg,#000 calc(var(--sv-p) * 1%),transparent calc(var(--sv-p) * 1% + 22%))}
-  body.glatt #pointsWrap.gl-sveip::after{animation-duration:820ms}
+  /* Skannelinja: beskjæring og fade, billig å tegne (masken som flyttet seg gjorde hele tabellen tung ved hvert bilde) */
+  @keyframes gl-sveip{from{clip-path:inset(0 100% 0 0);opacity:.55}to{clip-path:inset(0 0 0 0);opacity:1}}
+  body.glatt #pointsWrap.gl-sveip{animation:gl-sveip 760ms var(--vf-ark)}
+  body.glatt #pointsWrap.gl-sveip::after{animation-duration:760ms}
   /* Flyveren fra raden til inspektøren */
   .gl-flyer{position:fixed;left:0;top:0;z-index:9998;pointer-events:none;white-space:nowrap;transform-origin:0 0;padding:2px 9px;
     border-radius:var(--vf-r2,8px);color:var(--fg);background:color-mix(in srgb,var(--accent) 18%,var(--panel));

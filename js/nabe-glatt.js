@@ -6,7 +6,8 @@
 (function glatt() {
   const KEY = 'glatt';
   const paa = () => loadPrefs()[KEY] !== false;
-  const rolig = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const roligMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  const rolig = () => !!(roligMQ && roligMQ.matches);
 
   /* Fanerader som får en markør som glir. 'linje' er streken under en fane, 'pille' er en fylt pille. */
   const RADER = [['.cmd-seg', '.cmd-segk', 'linje'], ['.sett-faner', '.sett-fane', 'linje'], ['.ur-faner', 'button[data-f]', 'pille']];
@@ -48,7 +49,22 @@
   let venter = false;
   const snart = () => { if (venter) return; venter = true; requestAnimationFrame(() => { venter = false; oppdater(); }); };
 
-  const iaktiv = new MutationObserver(snart);
+  /* Bare endringer som angår fanerader eller dialoger setter i gang en ny plassering. Tabellen, enhetslista og inspektøren
+     endrer seg hele tiden og har ingen faner, og hver plassering leser layout (det er det som tok tiden ved enhetsbytte). */
+  const RADVELGER = RADER.map((r) => r[0]).join(',');
+  const VARME = '#pointsWrap,#devList,#inspector,#watchList,.toast,.gl-ghost,.gl-flyer,#filterChips';
+  const iaktiv = new MutationObserver((liste) => {
+    for (const m of liste) {
+      const t = m.target;
+      if (!t || t.nodeType !== 1) continue;
+      if (m.type === 'attributes' && m.attributeName === 'hidden') { snart(); return; }
+      if (t.closest(VARME)) continue;
+      if (t.closest(RADVELGER)) { snart(); return; }
+      if (m.type === 'childList') {
+        for (const n of m.addedNodes) if (n.nodeType === 1 && (n.matches(RADVELGER) || n.querySelector(RADVELGER))) { snart(); return; }
+      } else if (t.querySelector(RADVELGER)) { snart(); return; }
+    }
+  });
   iaktiv.observe(document.body, {subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'aria-selected', 'hidden']});
   addEventListener('resize', snart);
 
@@ -85,19 +101,36 @@
   const synlig = (e) => e.isConnected && (e.offsetWidth || e.offsetHeight || (e.getClientRects && e.getClientRects().length > 0));
 
   const UTVID = !!(window.CSS && CSS.supports && CSS.supports('interpolate-size', 'allow-keywords'));
+  /* Innkomstene samles og gjøres i tre trinn (først alt som leses, så alt som skrives, så starten), slik at ti elementer
+     koster én layout-beregning og ikke ti. */
+  let innKo = [], innPlanlagt = false;
   function inn(el, forsinkelse, utvid) {
     if (!paa() || rolig() || !el.classList) return;
-    /* Har elementet sin egen innkomst, får den stå alene. Legger jeg en klasse på, overstyrer den animasjonen, og når klassen fjernes
-       starter elementets egen på nytt: det var den andre «lastinga» i inspektøren. */
-    const egen = getComputedStyle(el).animationName;
-    if (egen && egen !== 'none' && !/gl-/.test(egen)) return;
-    el.classList.remove('gl-inn', 'gl-inn-o', 'gl-inn-h');
-    el.style.setProperty('--gl-d', (forsinkelse || 0) + 'ms');
-    void el.offsetWidth;
-    el.classList.add(utvid && UTVID ? 'gl-inn-h' : getComputedStyle(el).transform === 'none' ? 'gl-inn' : 'gl-inn-o');
-    const ferdig = () => { el.classList.remove('gl-inn', 'gl-inn-o', 'gl-inn-h'); el.style.removeProperty('--gl-d'); };
-    el.addEventListener('animationend', ferdig, {once: true});
-    setTimeout(ferdig, 900 + (forsinkelse || 0));
+    innKo.push([el, forsinkelse || 0, utvid]);
+    if (innPlanlagt) return;
+    innPlanlagt = true;
+    queueMicrotask(() => {
+      const kø = innKo; innKo = []; innPlanlagt = false;
+      const gjor = [];
+      for (const [el2, d, u] of kø) {
+        if (!el2.isConnected) continue;
+        const cs = getComputedStyle(el2);
+        const egen = cs.animationName;
+        if (egen && egen !== 'none' && !/gl-/.test(egen)) continue;
+        gjor.push([el2, d, u && UTVID ? 'gl-inn-h' : cs.transform === 'none' ? 'gl-inn' : 'gl-inn-o']);
+      }
+      for (const [el2, d] of gjor) {
+        el2.classList.remove('gl-inn', 'gl-inn-o', 'gl-inn-h');
+        el2.style.setProperty('--gl-d', d + 'ms');
+      }
+      if (gjor.length) void document.body.offsetWidth;
+      for (const [el2, d, kl] of gjor) {
+        el2.classList.add(kl);
+        const ferdig = () => { el2.classList.remove('gl-inn', 'gl-inn-o', 'gl-inn-h'); el2.style.removeProperty('--gl-d'); };
+        el2.addEventListener('animationend', ferdig, {once: true});
+        setTimeout(ferdig, 900 + d);
+      }
+    });
   }
 
   const merk = (e) => { if (e.nodeType === 1 && !e.matches(EGEN)) e.classList.add('gl-t'); };
@@ -138,7 +171,8 @@
       const nye = noder.filter((n) => n.nodeType === 1 && !HOPP.includes(n.tagName.toUpperCase()) && !n.matches(EGEN) && n.isConnected);
       if (!nye.length) continue;
       logg.set(mal, [...hist, nu]);
-      nye.slice(0, igjen).forEach((n, i) => { if (synlig(n)) inn(n, Math.min(i, 10) * 22); });
+      const synlige = nye.slice(0, igjen).filter((n) => synlig(n));
+      synlige.forEach((n, i) => inn(n, Math.min(i, 10) * 22));
       igjen -= nye.length;
       if (igjen <= 0) break;
     }

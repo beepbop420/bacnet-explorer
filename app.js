@@ -123,8 +123,17 @@ const TYPE_CLASS = {
 
 /* --------------------------------------------------------- persisted prefs */
 const PREFS_KEY = 'nm-bacnet-prefs';
+/* Innstillingene leses fra localStorage og tolkes bare én gang; de spørres om titt og ofte (bevegelseslaget hver gang noe skal animeres).
+   Kopien gis ut hver gang, så den som endrer den ikke rører det som er lagret. */
+let PREFS_TEKST = null, PREFS_OBJ = null;
 function loadPrefs() {
-  try { return JSON.parse(localStorage.getItem(PREFS_KEY)) || {}; } catch { return {}; }
+  let t = null;
+  try { t = localStorage.getItem(PREFS_KEY); } catch {}
+  if (PREFS_OBJ === null || t !== PREFS_TEKST) {
+    PREFS_TEKST = t;
+    try { PREFS_OBJ = JSON.parse(t) || {}; } catch { PREFS_OBJ = {}; }
+  }
+  return Object.assign({}, PREFS_OBJ);
 }
 function savePrefs(patch) {
   const p = Object.assign(loadPrefs(), patch);
@@ -2262,6 +2271,15 @@ async function selectDevice(ip, opts = {}) {
   // a minute ago - live values are refreshed by polling anyway.
   const cached = S.cache[ip];
   if (cached && cached.length && !opts.force) {
+    /* Bytte til en enhet som allerede er lest: tegningen koster over 200 ms i ett strekk. Først dempes innholdet slik at klikket
+       svarer med en gang, så tegnes delene i hvert sitt bilde, så blir det ikke ett stort hakk. */
+    const myk = window.nabeGlatt && window.nabeGlatt.paa && window.nabeGlatt.paa() && !document.hidden && S.activeDev && S.activeDev.address !== ip && !bevegelseAv();
+    const bilde = () => new Promise(r => requestAnimationFrame(() => r()));
+    if (myk) {
+      venterPaa();
+      await new Promise(r => setTimeout(r, 140));
+      if (!gjelder()) return;
+    }
     S.activeDev = dev;
     S.selected = null; S.detail = null; S.sel.clear();
     S.points = cached;
@@ -2270,7 +2288,11 @@ async function selectDevice(ip, opts = {}) {
     S.typeCounts = S.cacheMeta[ip] ? S.cacheMeta[ip].type_counts : {};
     S.totalObjects = S.cacheMeta[ip] ? S.cacheMeta[ip].total_objects : cached.length;
     fillTypeFilter(S.typeCounts);
-    renderDevices(); renderCtx(); renderPoints(); renderInspector();
+    renderDevices(); renderCtx();
+    if (myk) { await bilde(); if (!gjelder()) return; }
+    renderPoints();
+    if (myk) { await bilde(); if (!gjelder()) return; }
+    renderInspector(); venterAv();
     $('sbDev').textContent = dev.device_instance;
     $('sbPts').textContent = cached.length;
     ['pollBtn', 'expBtn', 'reloadBtn'].forEach(i => $(i).disabled = false);
