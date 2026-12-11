@@ -26,7 +26,7 @@
     ['Enten er alt bra, eller så har noen koblet fra ledningen.', 'Either all is well, or someone has pulled the wire.'],
     ['Jeg sjekket to ganger. Det ene var på liksom.', 'I checked twice. Once was pretend.'],
   ];
-  const FORSLAG = [['Hva burde dette punktet tagges?', 'What should this point be tagged?'], ['Foreslå tagger på alle punkter', 'Suggest tags for all points'], ['Hva er overstyrt?', 'What is overridden?'], ['Er noe i alarm?', 'Is anything in alarm?'], ['Hvor mange punkter?', 'How many points?'], ['Hva betyr prioritet 8?', 'What does priority 8 mean?'], ['Finn RT401', 'Find RT401']];
+  const FORSLAG = [['Hva burde dette punktet tagges?', 'What should this point be tagged?'], ['Foreslå tagger på alle punkter', 'Suggest tags for all points'], ['Hva er overstyrt?', 'What is overridden?'], ['Er noe i alarm?', 'Is anything in alarm?'], ['Hvor mange punkter?', 'How many points?'], ['Hva betyr prioritet 8?', 'What does priority 8 mean?'], ['Finn RT401', 'Find RT401'], ['Hvilke rom er kaldere enn 20 grader?', 'Which rooms are colder than 20 degrees?']];
 
   /* The reference: words of the question against an article's own words,
      title and text. A question that hits nothing strongly gets nothing. */
@@ -153,12 +153,76 @@
       <p>${esc(p.objid)} · ${T('verdi', 'value')} ${esc(String(p.value ?? '–'))}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''} · ${p.writable ? T('skrivbart', 'writable') : T('kun lesing', 'read only')}${fl.length ? ' · ' + esc(fl.join(', ')) : ''}</p>`;
   }
 
+  /* Spørsmål med tall: «hvilke rom er kaldere enn 20 grader», «trykk over 300 Pa», «temperaturer mellom 18 og 24».
+     Setningen deles i tre: en sammenligning (under, over, mellom), et tall, og hva det gjelder (rom, tilluft, trykk, ventil,
+     eller en enhet som grader). Svaret sier alltid hvordan spørsmålet ble tolket, slik at en feiltolkning er lett å se. Bare punkter
+     som har en tallverdi er med, og det sies hvor mange enheter som er lest. */
+  const FEMNE = [
+    [/\brom|\broom/, 'rom', 'room', 'rom'], [/tilluft|supply/, 'tilluft', 'supply air', 'tilluft'], [/avtrekk|extract/, 'avtrekk', 'extract air', 'avtrekk'],
+    [/\bute\b|utetemp|\buteluft|outdoor|outside/, 'ute', 'outdoor', 'ute'], [/temp/, 'temperatur', 'temperature', 'temperatur'],
+    [/trykk|pressure/, 'trykk', 'pressure', 'trykk'], [/fukt|humid/, 'fukt', 'humidity', 'fukt'], [/co2|co₂|luftkvalitet|air quality/, 'co2', 'CO₂', 'co2'],
+    [/ventil|valve/, 'ventil', 'valve', 'ventil'], [/p[åa]drag|output/, 'pådrag', 'output', 'pådrag'], [/settpunkt|setpoint|set point/, 'settpunkt', 'setpoint', 'settpunkt'],
+    [/vifte|fan/, 'vifte', 'fan', 'vifte'], [/pumpe|pump/, 'pumpe', 'pump', 'pumpe'], [/spjeld|damper/, 'spjeld', 'damper', 'spjeld']];
+  const FENHET = [[/°\s*c|grader|celsius|degrees/, /°c|celsius|degrees-celsius/, '°C'], [/prosent|percent|%/, /%|percent/, '%'], [/\bkpa\b/, /^kpa$|kilopascal/, 'kPa'],
+    [/\bpa\b|pascal/, /^pa$|pascal/, 'Pa'], [/\bppm\b/, /ppm/, 'ppm']];
+  const norskTekst = (p) => {
+    let o = `${p.name || ''} ${p.description || ''}`.replace(/([a-zæøå])([A-ZÆØÅ])/g, '$1 $2').replace(/[_.\-/]/g, ' ').toLowerCase();
+    for (const [re, no] of TIL_NORSK) o = o.replace(re, no);
+    return o;
+  };
+  const tallAv = (s) => { const m = /-?\d+(?:[.,]\d+)?/.exec(s); return m ? parseFloat(m[0].replace(',', '.')) : NaN; };
+  function tallSpoersmal(spm) {
+    const s = String(spm).toLowerCase().replace(/[?!]+$/, '');
+    let op = null, a = NaN, b = NaN, hvilken = '', rest = s;
+    const mel = /(?:mellom|between)\s+(-?\d+(?:[.,]\d+)?)\s*(?:og|and|-|–)\s*(-?\d+(?:[.,]\d+)?)/.exec(s);
+    if (mel) { op = 'mellom'; a = tallAv(mel[1]); b = tallAv(mel[2]); if (a > b) [a, b] = [b, a]; rest = s.replace(mel[0], ' '); hvilken = 'mellom'; }
+    else {
+      const lav = /(under|mindre enn|lavere enn|lavere|kaldere enn|kaldere|less than|below|lower than|colder than|lavt enn|<)\s*(-?\d+(?:[.,]\d+)?)/.exec(s);
+      const hoy = /(over|mer enn|høyere enn|høyere|varmere enn|varmere|større enn|more than|above|greater than|higher than|warmer than|>)\s*(-?\d+(?:[.,]\d+)?)/.exec(s);
+      const m = lav || hoy;
+      if (!m) return null;
+      op = lav ? '<' : '>'; a = tallAv(m[2]); rest = s.replace(m[0], ' ');
+      hvilken = m[1];
+    }
+    if (!isFinite(a) || (op === 'mellom' && !isFinite(b))) return null;
+    const emner = FEMNE.filter(([re]) => re.test(rest));
+    let enhet = FENHET.find(([re]) => re.test(s));
+    if (!enhet && /kaldere|varmere|colder|warmer/.test(s)) enhet = FENHET[0];
+    if (!enhet && emner.some((e) => ['rom', 'tilluft', 'avtrekk', 'ute', 'temperatur'].includes(e[1])) && !emner.some((e) => ['trykk', 'fukt', 'co2', 'ventil', 'pådrag', 'vifte', 'pumpe', 'spjeld'].includes(e[1]))) enhet = FENHET[0];
+    if (!emner.length && !enhet) return null;
+    const ok = (n) => op === '<' ? n < a : op === '>' ? n > a : n >= a && n <= b;
+    return {
+      op, a, b, emner: emner.map((e) => T(e[1], e[2])), enhet: enhet ? enhet[2] : '',
+      test: (p) => {
+        if (typeof p.value !== 'number' || !isFinite(p.value) || Math.abs(p.value) >= 1e7) return false;
+        if (enhet && !enhet[1].test(String(p.unit_symbol || p.units || '').toLowerCase())) return false;
+        const t = norskTekst(p);
+        return emner.every((e) => t.includes(e[3])) && ok(p.value);
+      },
+      tekst: () => `${[...emner.map((e) => T(e[1], e[2]))].join(' ')} ${op === 'mellom' ? T(`mellom ${a} og ${b}`, `between ${a} and ${b}`) : `${op} ${a}`}${enhet ? ' ' + enhet[2] : ''}`.trim(),
+    };
+  }
+  function tallSvar(q) {
+    const t = tallSpoersmal(q.toLowerCase());
+    if (!t) return null;
+    const treff = alle().filter(({p}) => t.test(p));
+    treff.sort((x, y) => x.p.value - y.p.value);
+    if (t.op === '>') treff.reverse();
+    const hode = `<p class="sp-tolket">${T('Tolket som', 'Read as')}: <b>${esc(t.tekst())}</b></p>`;
+    if (!Object.keys(S.cache || {}).length) return `${hode}<p>${T('Jeg har ikke lest noen enheter ennå, så jeg har ingenting å se på.', 'I have not read any devices yet, so I have nothing to look at.')}</p>`;
+    return treff.length ? `${hode}<p>${T(`${treff.length} punkter ${lestAv()}:`, `${treff.length} points ${lestAv()}:`)}</p>${liste(treff, 12)}`
+                        : `${hode}<p>${T(`Ingen punkter ${lestAv()}.`, `No points ${lestAv()}.`)} ${pluss(INGEN)}</p>`;
+  }
+  window.nabeTallSpoersmal = {tolk: tallSpoersmal, svar: tallSvar};
+
   async function svar(q) {
     const s = q.toLowerCase().trim();
     const p = punktet();
     if (S.points?.length && /(alle|hele).*(tag|punkt|enhet)|(tag|tagg).*(alle|hele)|all points|tag all/.test(s)) return alleSvar();
     if (p && /tagg|\btag\b|hete|kalle|navngi|rename|what should|hva burde/.test(s)) return tagSvar(p, q);
     if (p && /dette punktet|denne?\b.*punkt|this point|hva er dette|what is this|hva gjør dette/.test(s)) return punktSvar(p);
+    const tall = tallSvar(q);
+    if (tall) return tall;
     const kilder = slaaOpp(s);
     const kilde = () => { kiNeste = {q, kilder}; return `<div class="sp-ki"></div>${kilder.map(artikkel).join('')}`; };
     if (/betyr|hva er|what is|what does|mean|forklar|explain|hvordan|how|forskjell|difference/.test(s) && kilder.length) return kilde();

@@ -18,7 +18,7 @@
 'use strict';
 
 (function besok() {
-  const BES = {forrige: null, naa: null, sendt: '', sendtT: 0, kilde: '', alle: false};
+  const BES = {forrige: null, naa: null, sendt: '', sendtT: 0, kilde: '', alle: false, merker: []};
 
   const rund = (v) => typeof v === 'number' ? Math.round(v * 1000) / 1000
     : v == null || typeof v === 'string' || typeof v === 'boolean' ? (v ?? null)
@@ -130,6 +130,20 @@
   lag.hidden = true;
   document.body.append(lag);
 
+  /* ---------------------------------------------------------------- merker */
+  /* Navngitte øyeblikksbilder på serveren (se /api/merke). Et merke blir stående til du sletter det, til forskjell fra besøkene. */
+  function merkeRad() {
+    if (!BES.merker.length) return '';
+    return `<div class="bs-merker" role="group" aria-label="${esc(T('Merker', 'Marks'))}"><span class="bs-merker-tittel">${T('Sammenlign med merke', 'Compare with a mark')}</span>
+      ${BES.merker.map(m => `<span class="bs-merke${BES.kilde === m.navn ? ' valgt' : ''}"><button type="button" class="bs-merke-k" data-merke="${esc(m.id)}" title="${esc(naar(m.t))} · ${m.punkter} ${T('punkter', 'points')}">${esc(m.navn)}</button><button type="button" class="bs-merke-x" data-merke-slett="${esc(m.id)}" aria-label="${esc(T('Slett merket', 'Delete the mark') + ' ' + m.navn)}">✕</button></span>`).join('')}</div>`;
+  }
+  async function hentMerker() {
+    try {
+      const d = await (await fetch('/api/merke?key=' + encodeURIComponent(asNokkel()), {cache: 'no-store'})).json();
+      BES.merker = d.status === 'done' ? d.merker : [];
+    } catch { BES.merker = []; }
+  }
+
   function tegn() {
     const naa = BES.naa = besokNaa();
     const f = BES.forrige;
@@ -149,8 +163,10 @@
       <div class="sp-kropp">
         <div class="sp-topp"><span>${f ? esc((BES.kilde ? BES.kilde + ' · ' : '') + T('sammenlignet med ', 'compared with ') + naar(f.t)) : esc(asNavn() || '')}</span>
           <label class="tr-feil" title="${esc(T('Tar med målinger som har flyttet seg mye, ikke bare settpunkt', 'Includes measurements that moved a lot, not only setpoints'))}"><input type="checkbox" id="bsAlle"${BES.alle ? ' checked' : ''}> ${T('Alle verdier', 'All values')}</label></div>
+        ${merkeRad()}
         <div class="sp-rull bs-rull">${kropp}</div>
         <div class="op-knapper"><input type="file" id="bsFil" accept=".json" hidden>
+          <button type="button" class="btn" data-bs="merke" title="${esc(T('Husk anlegget slik det er nå. Ta det før du endrer noe, og sammenlign etterpå.', 'Remember the plant as it is now. Take it before you change anything, and compare afterwards.'))}">${T('Sett merke nå…', 'Set a mark now…')}</button>
           <button type="button" class="btn" data-bs="fil" title="${esc(T('Sammenlign anlegget slik det er nå med en fil du lagret tidligere', 'Compare the plant as it is now with a file you saved earlier'))}">${T('Sammenlign med fil…', 'Compare with file…')}</button>
           <button type="button" class="btn" data-bs="lagre" title="${esc(T('Alle leste verdier til en fil. Ta den før du endrer noe.', 'Every value read, to a file. Take it before you change anything.'))}">${T('Lagre verdiene til fil', 'Save the values to a file')}</button>
           <button type="button" class="btn" data-bs="rapport">${T('Besøksrapport…', 'Visit report…')}</button></div>
@@ -170,8 +186,36 @@
       }
       return;
     }
+    const mk = e.target.closest('[data-merke]');
+    if (mk) {
+      const d = await (await fetch('/api/merke/hent?key=' + encodeURIComponent(asNokkel()) + '&id=' + encodeURIComponent(mk.dataset.merke), {cache: 'no-store'})).json().catch(() => ({}));
+      if (d.status !== 'done') { toast(d.error || T('Fant ikke merket', 'Could not find the mark'), true); await hentMerker(); tegn(); return; }
+      BES.forrige = d.data; BES.kilde = d.navn;
+      tegn();
+      return;
+    }
+    const sl = e.target.closest('[data-merke-slett]');
+    if (sl) {
+      const m = BES.merker.find(x => x.id === sl.dataset.merkeSlett);
+      if (!m || !await nabeBekreft(T(`Slette merket «${m.navn}»? Det kan ikke angres.`, `Delete the mark "${m.navn}"? It cannot be undone.`))) return;
+      await api('/api/merke/slett', {key: asNokkel(), id: m.id}).catch(() => ({}));
+      if (BES.kilde === m.navn) { BES.kilde = ''; }
+      await hentMerker(); tegn();
+      return;
+    }
     const b = e.target.closest('[data-bs]');
     if (!b) return;
+    if (b.dataset.bs === 'merke') {
+      const standard = new Date().toLocaleTimeString(T('no', 'en-GB'), {hour: '2-digit', minute: '2-digit'});
+      const navn = typeof nabeSpor === 'function' ? await nabeSpor(T('Hva skal merket hete?', 'What should the mark be called?'), T('Før jobben ', 'Before the job ') + standard) : T('Før jobben ', 'Before the job ') + standard;
+      if (navn === null) return;
+      const n = besokNaa();
+      const d = await api('/api/merke', {key: asNokkel(), navn, data: n}).catch((x) => ({status: 'error', error: String(x.message || x)}));
+      if (d.status !== 'done') { toast(d.error || T('Kunne ikke lagre merket', 'Could not save the mark'), true); return; }
+      toast(T('Merket er satt. Sammenlign med det når jobben er gjort.', 'The mark is set. Compare with it when the job is done.'));
+      await hentMerker(); tegn();
+      return;
+    }
     if (b.dataset.bs === 'lagre') {
       const n = besokNaa();
       const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
@@ -202,6 +246,7 @@
     if (!S.devices.length) { toast(T('Skann et anlegg først', 'Scan a plant first')); return; }
     tegn();
     lag.hidden = false;
+    hentMerker().then(() => { if (!lag.hidden) tegn(); });
   };
   window.besokDiff = besokDiff;
   window.besokNaa = besokNaa;

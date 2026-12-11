@@ -28,6 +28,7 @@ import bisect
 import collections
 import errno
 import hashlib
+import uuid
 import shutil
 import sys
 import threading
@@ -5262,6 +5263,91 @@ def lagre_besok(body: BesokBody):
     except OSError as e:
         return {"status": "error", "error": f"{type(e).__name__}: {e}", "forrige": forrige}
     return {"status": "done", "forrige": forrige, "antall": len(liste)}
+
+
+# Merker: et navngitt øyeblikksbilde av alle leste verdier, tatt før en jobb og sammenlignet med etterpå. I motsetning til besøkene
+# (høyst ett i timen, de eldste forsvinner) blir et merke stående til du sletter det. Bare lesing: ingenting skrives til anlegget.
+MERKE_DIR = DATA_DIR / "merker"
+MERKE_MAKS = 12
+
+
+class MerkeBody(BaseModel):
+    key: str
+    navn: str = ""
+    data: dict = {}
+
+
+class MerkeSlett(BaseModel):
+    key: str
+    id: str
+
+
+def _merke_fil(key: str) -> Path:
+    return MERKE_DIR / (hashlib.sha256(key.encode("utf-8")).hexdigest()[:24] + ".json")
+
+
+def _merker(key: str) -> list:
+    try:
+        liste = json.loads(_merke_fil(key).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [m for m in liste if isinstance(m, dict) and m.get("id")] if isinstance(liste, list) else []
+
+
+def _merker_lagre(key: str, liste: list):
+    MERKE_DIR.mkdir(parents=True, exist_ok=True)
+    fil = _merke_fil(key)
+    tmp = fil.with_suffix(".tmp")
+    tmp.write_text(json.dumps(liste, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    tmp.replace(fil)
+
+
+@app.post("/api/merke")
+def merke_lag(body: MerkeBody):
+    key = body.key.strip()
+    if not key or not isinstance(body.data.get("enheter"), dict) or not body.data["enheter"]:
+        return {"status": "error", "error": t("Mangler anlegg eller leste enheter.", "Plant or devices read missing.")}
+    navn = " ".join(body.navn.split())[:60] or time.strftime("%d.%m. %H:%M")
+    liste = _merker(key)
+    ny = {"id": uuid.uuid4().hex[:10], "navn": navn, "t": time.time(), "data": body.data}
+    liste.append(ny)
+    liste = liste[-MERKE_MAKS:]
+    try:
+        _merker_lagre(key, liste)
+    except OSError as e:
+        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+    return {"status": "done", "id": ny["id"], "antall": len(liste)}
+
+
+@app.get("/api/merke")
+def merke_liste(key: str):
+    ut = []
+    for m in _merker(key.strip()):
+        punkter = sum(len((e or {}).get("p") or {}) for e in ((m.get("data") or {}).get("enheter") or {}).values())
+        ut.append({"id": m["id"], "navn": m.get("navn", ""), "t": m.get("t"), "enheter": len((m.get("data") or {}).get("enheter") or {}), "punkter": punkter})
+    return {"status": "done", "merker": list(reversed(ut))}
+
+
+@app.get("/api/merke/hent")
+def merke_hent(key: str, id: str):
+    for m in _merker(key.strip()):
+        if m["id"] == id:
+            return {"status": "done", "navn": m.get("navn", ""), "data": dict(m.get("data") or {}, t=m.get("t"))}
+    return {"status": "error", "error": t("Merket finnes ikke lenger.", "That mark no longer exists.")}
+
+
+@app.post("/api/merke/slett")
+def merke_slett(body: MerkeSlett):
+    key = body.key.strip()
+    liste = _merker(key)
+    rest = [m for m in liste if m["id"] != body.id]
+    if len(rest) == len(liste):
+        return {"status": "error", "error": t("Merket finnes ikke lenger.", "That mark no longer exists.")}
+    try:
+        _merker_lagre(key, rest)
+    except OSError as e:
+        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+    return {"status": "done", "antall": len(rest)}
 
 
 @app.get("/api/besok/overstyrt")

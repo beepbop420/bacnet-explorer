@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -733,6 +734,32 @@ def tilkobling():
     sjekk("besøk lagres, samme time er samme besøk, tom nøkkel avvises",
           b1.get("status") == "done" and b1.get("forrige") is None and b2.get("antall") == 1
           and b2.get("forrige") is None and b3.get("status") == "error", f"{b1.get('status')} {b2.get('antall')} {b3.get('status')}")
+    # Merker: navngitte øyeblikksbilder som blir stående til de slettes.
+    mk = "selvtest merker 127.0.0.0/8"
+    kall("/api/merke/slett", {"key": mk, "id": "finnes-ikke"})
+    data = {"t": 1.0, "enheter": {"127.0.0.2": {"n": "X", "i": 1, "p": {"analog-input,1": ["RT401", 21.5, "", "°C"]}}}}
+    m1 = kall("/api/merke", {"key": mk, "navn": "  Før   jobben  ", "data": data})
+    m2 = kall("/api/merke", {"key": mk, "navn": "", "data": data})
+    liste = kall("/api/merke?key=" + urllib.parse.quote(mk))
+    sjekk("merker: lagres, navnet ryddes, tomt navn får klokkeslett, nyeste står først",
+          m1.get("status") == "done" and m2.get("status") == "done" and [m["navn"] for m in liste["merker"]][1] == "Før jobben"
+          and liste["merker"][0]["navn"] and liste["merker"][0]["punkter"] == 1, str(liste)[:260])
+    h = kall("/api/merke/hent?key=" + urllib.parse.quote(mk) + "&id=" + m1["id"])
+    sjekk("merker: det som ble lagret kommer tilbake uendret, med tidspunkt",
+          h.get("status") == "done" and h["data"]["enheter"] == data["enheter"] and h["data"].get("t"), str(h)[:200])
+    sjekk("merker: tom nøkkel og tomme enheter avvises",
+          kall("/api/merke", {"key": "", "navn": "x", "data": data}).get("status") == "error"
+          and kall("/api/merke", {"key": mk, "navn": "x", "data": {"enheter": {}}}).get("status") == "error")
+    for _ in range(14):
+        kall("/api/merke", {"key": mk, "navn": "fyll", "data": data})
+    sjekk("merker: bare de siste tolv beholdes", len(kall("/api/merke?key=" + urllib.parse.quote(mk))["merker"]) == 12)
+    forste = kall("/api/merke?key=" + urllib.parse.quote(mk))["merker"][0]["id"]
+    sl = kall("/api/merke/slett", {"key": mk, "id": forste})
+    sjekk("merker: slett fjerner ett merke, et ukjent merke gir feil",
+          sl.get("status") == "done" and sl.get("antall") == 11 and kall("/api/merke/slett", {"key": mk, "id": forste}).get("status") == "error")
+    for m in kall("/api/merke?key=" + urllib.parse.quote(mk))["merker"]:
+        kall("/api/merke/slett", {"key": mk, "id": m["id"]})
+    sjekk("merker: ryddet etter testen", kall("/api/merke?key=" + urllib.parse.quote(mk))["merker"] == [])
     r = kall("/api/reconnect", {})
     sjekk("koble til på nytt: hvert kort i bruk bindes på nytt", r.get("status") == "done" and bool(r.get("kort"))
           and all(k.get("ok") for k in r["kort"]), str(r))
