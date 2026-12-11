@@ -426,7 +426,7 @@ function aapneValg(anker, valg, naa, velg) {
   const h = pop.offsetHeight, b = pop.offsetWidth;
   pop.style.left = Math.max(8, Math.min(window.innerWidth - b - 8, Math.round(r.right - b))) + 'px';
   pop.style.top = (r.bottom + 6 + h > window.innerHeight - 8 ? Math.max(8, Math.round(r.top - h - 6)) : Math.round(r.bottom + 6)) + 'px';
-  const lukk = () => { pop.remove(); document.removeEventListener('mousedown', ute, true); document.removeEventListener('keydown', tast, true); try { anker.focus(); } catch {} };
+  const lukk = () => { (window.nabeGlatt && window.nabeGlatt.ut ? window.nabeGlatt.ut(pop) : pop.remove()); document.removeEventListener('mousedown', ute, true); document.removeEventListener('keydown', tast, true); try { anker.focus(); } catch {} };
   const ute = (e) => { if (!pop.contains(e.target)) lukk(); };
   const knapper = [...pop.querySelectorAll('button')];
   const tast = (e) => {

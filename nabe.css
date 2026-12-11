@@ -6717,3 +6717,14 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
 body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128,128,.14)) 30%,color-mix(in srgb,var(--fg) 14%,transparent) 50%,var(--bg-3,rgba(128,128,128,.14)) 70%);background-size:220% 100%;animation:gl-skimmer 1.3s linear infinite}
 }
 @keyframes gl-skimmer{from{background-position:120% 0}to{background-position:-120% 0}}
+
+/* Hjelp og varselgrenser gikk bort uten bevegelse: de får samme inn- og utgang som menyene */
+@media (prefers-reduced-motion:no-preference){
+  body.glatt .help-pop,body.glatt .gr-pop{transform-origin:top right;transition:opacity 340ms var(--vf-ut),transform 420ms var(--vf-ark),display 420ms allow-discrete}
+  body.glatt .help-pop[hidden],body.glatt .gr-pop[hidden]{display:none;opacity:0;transform:translateY(-10px) scale(.92);pointer-events:none}
+  @starting-style{ body.glatt .help-pop:not([hidden]),body.glatt .gr-pop:not([hidden]){opacity:0;transform:translateY(-8px) scale(.94)} }
+  /* Lukking som kan sees: dialogen synker og blir uskarp mens skjermen lysner, litt lengre enn før */
+  body.glatt .gs-overlay{transition:opacity 540ms var(--vf-ut),backdrop-filter 540ms ease,display 540ms allow-discrete,overlay 540ms allow-discrete}
+  body.glatt .gs-overlay[hidden] .gs-modal{opacity:0;transform:translateY(44px) scale(.88);filter:blur(6px);transition:transform 540ms var(--vf-ut),opacity 420ms ease-in 40ms,filter 420ms ease-in}
+  body.glatt .gs-modal{transition:transform 520ms var(--vf-ark),opacity var(--vf-t3) ease,filter 320ms ease}
+}

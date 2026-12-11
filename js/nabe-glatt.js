@@ -540,5 +540,17 @@
   }
   FLETT.forEach((x) => flett(...x));
 
-  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk};
+  /* Et element som skal bort får en utgang først: det glir og toner ut, og blir fjernet når det er borte. */
+  function ut(el) {
+    if (!el || !el.isConnected) return;
+    if (!paa() || rolig() || document.visibilityState !== 'visible') { el.remove(); return; }
+    el.style.pointerEvents = 'none';
+    el.setAttribute('aria-hidden', 'true');
+    const an = el.animate([{opacity: 1, transform: getComputedStyle(el).transform === 'none' ? 'none' : getComputedStyle(el).transform}, {opacity: 0, transform: 'translateY(-10px) scale(.92)'}],
+      {duration: 340, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards'});
+    an.onfinish = () => el.remove();
+    setTimeout(() => el.remove(), 700);
+  }
+
+  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk, ut};
 })();
