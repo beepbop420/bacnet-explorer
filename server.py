@@ -735,6 +735,35 @@ def mobil_stopp():
     return nmo.stopp()
 
 
+class DelStartBody(BaseModel):
+    navn: str = ""
+
+
+class DelPushBody(BaseModel):
+    snap: Dict[str, Any]
+
+
+# Delt visning: PC-en sender et øyeblikksbilde, kollegaen leser det på mobilporten. Ingen av disse er på hvitelista.
+@app.get("/api/del")
+def del_status():
+    return nmo.del_status()
+
+
+@app.post("/api/del/start")
+def del_start(body: DelStartBody):
+    return nmo.del_start(body.navn)
+
+
+@app.post("/api/del/stopp")
+def del_stopp():
+    return nmo.del_stopp()
+
+
+@app.post("/api/del/push")
+def del_push(body: DelPushBody):
+    return nmo.del_push(body.snap)
+
+
 @app.post("/api/mobil/skriv")
 def mobil_skriv(body: MobilSkrivBody):
     nmo.M["skriv"] = bool(body.tillat)

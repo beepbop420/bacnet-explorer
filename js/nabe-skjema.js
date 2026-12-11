@@ -1246,33 +1246,48 @@
     }
     return ut;
   }
-  function tegnOversikt() {
-    const kort = oversiktKort();
-    const lest = S.devices.filter(d => S.cache[d.address]).length;
+  function kortGrupper(kort) {
     const grupper = [['ventilasjon', T('Ventilasjon', 'Ventilation')], ['varme', T('Varme', 'Heating')], ['kjoling', T('Kjøling', 'Cooling')]];
-    const kropp = !kort.length
-      ? `<div class="gs-empty">${T('Fant ingen aggregater eller varmekurser i navnene på punktene som er lest. Åpne en enhet for å lese den.', 'Found no air handling units or heating circuits in the names of the points that have been read. Open a device to read it.')}</div>`
-      : grupper.filter(([t]) => kort.some(k => k.s.type === t)).map(([t, navn]) => `<div class="ov-gruppe"><div class="ov-t">${navn}<small>${kort.filter(k => k.s.type === t).length}</small></div>
+    return grupper.filter(([t]) => kort.some(k => k.s.type === t)).map(([t, navn]) => `<div class="ov-gruppe"><div class="ov-t">${navn}<small>${kort.filter(k => k.s.type === t).length}</small></div>
           <div class="ov-gitter">${kort.filter(k => k.s.type === t).map(k => `<button type="button" class="ov-kort${k.alarm ? ' alarm' : ''}" data-ip="${esc(k.ip)}" data-fane="${esc(t === 'ventilasjon' ? 'v:' + k.s.id : t)}">
             <span class="ov-topp"><b>${esc(k.s.id || k.navn)}</b>${k.alarm ? `<em class="a"><i class="bjelle" aria-hidden="true"></i> ${k.alarm}</em>` : ''}${k.haand ? `<em class="h">${k.haand} ${T('i hånd', 'in hand')}</em>` : ''}</span>
             <span class="ov-navn">${esc(k.s.id ? k.navn : '')}</span>
             ${k.tall.map(([n, v, sp]) => `<span class="ov-rad"><i>${esc(n)}</i><b>${esc(v)}</b>${sp ? `<u>${esc(sp)}</u>` : ''}</span>`).join('')}
             <span class="ov-enhet">${esc(k.enhet)}${k.rom ? ` · ${k.rom} ${k.rom === 1 ? T('rom', 'room') : T('rom', 'rooms')}` : ''}</span></button>`).join('')}</div></div>`).join('');
+  }
+  function tegnOversikt() {
+    const kort = oversiktKort();
+    const lest = S.devices.filter(d => S.cache[d.address]).length;
+    const kropp = !kort.length
+      ? `<div class="gs-empty">${T('Fant ingen aggregater eller varmekurser i navnene på punktene som er lest. Åpne en enhet for å lese den.', 'Found no air handling units or heating circuits in the names of the points that have been read. Open a device to read it.')}</div>`
+      : kortGrupper(kort);
     lag.innerHTML = `<div class="gs-modal ov-modal"><div class="gs-head"><span class="gd-tittel">${T('Anleggsoversikt', 'Plant overview')}</span>
       <span class="ov-meta">${T(`${kort.length} systemer på ${lest} leste enheter av ${S.devices.length}`, `${kort.length} systems on ${lest} devices read of ${S.devices.length}`)}</span>
       <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ov-kropp">${kropp}</div></div>`;
   }
-  lag.addEventListener('click', async (e) => {
-    if (e.target === lag || e.target.closest('.gs-close')) { lag.hidden = true; return; }
-    const k = e.target.closest('.ov-kort');
-    if (!k) return;
-    lag.hidden = true;
+  async function aapneKort(k) {
     SK.vis = true; savePrefs({skjemaVis: true});
     SK.valgt[k.dataset.ip] = k.dataset.fane;
     if (!S.activeDev || S.activeDev.address !== k.dataset.ip) await selectDevice(k.dataset.ip);
     else oppdater();
+  }
+  lag.addEventListener('click', (e) => {
+    if (e.target === lag || e.target.closest('.gs-close')) { lag.hidden = true; return; }
+    const k = e.target.closest('.ov-kort');
+    if (!k) return;
+    lag.hidden = true;
+    aapneKort(k);
   });
+  /* Home: the same cards, in the middle of the screen when nothing is open. */
+  document.addEventListener('click', (e) => {
+    const k = e.target.closest && e.target.closest('.tom-midt .ov-kort');
+    if (k) aapneKort(k);
+  });
+  window.nabeHjem = function () {
+    const kort = oversiktKort();
+    return kort.length ? {antall: kort.length, html: kortGrupper(kort), alarm: kort.reduce((n, k) => n + k.alarm, 0)} : null;
+  };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; e.stopPropagation(); } }, true);
   window.aapneOversikt = function () {
     if (!S.devices.length) { toast(T('Skann et anlegg først', 'Scan a plant first')); return; }

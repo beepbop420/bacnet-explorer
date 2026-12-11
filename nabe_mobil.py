@@ -600,6 +600,95 @@ def okt_for(token: Optional[str]) -> Optional[Dict[str, Any]]:
         return o
 
 
+# ------------------------------------------------------------ delt visning
+# En kollega kan se det samme du ser, uten å kunne røre noe. Ingen API-kall går via lenken: NABE på PC-en
+# sender et øyeblikksbilde av det som står på skjermen (systemkort, festede punkter, alarmer, valgt punkt),
+# og lenken leser bare det bildet. Lenken er en lang tilfeldig nøkkel i adressen, varer fire timer og dør
+# når mobiltilgangen slås av. Feil nøkkel gjentatte ganger fra samme adresse sperrer den adressen en stund.
+DEL_LEVETID = 4 * 3600
+DEL_MAKS_BYTE = 300_000
+DEL_SER_S = 20                  # så lenge etter siste henting en tilskuer regnes som til stede
+DEL_FEIL_VINDU = 60
+DEL_FEIL_MAKS = 12
+D: Dict[str, Any] = {"token": None, "til": 0.0, "snap": None, "sist": 0.0, "ser": {}, "feil": {}, "navn": ""}
+
+
+def del_start(navn: str = "") -> Dict[str, Any]:
+    """Slår delingen på (eller fornyer tiden hvis den allerede er på). Krever at mobiltilgangen er oppe."""
+    if not M["server"]:
+        return {"status": "error", "error": "Slå på mobiltilgang først. Den delte visningen åpnes på samme port."}
+    naa = time.time()
+    if not D["token"] or D["til"] < naa:
+        D["token"] = secrets.token_urlsafe(18)
+        D["snap"], D["sist"] = None, 0.0
+        D["ser"], D["feil"] = {}, {}
+        logg("pc", "Delt visning slått på")
+    D["til"] = min(naa + DEL_LEVETID, (M.get("start") or naa) + MAKS_PAA)
+    D["navn"] = str(navn or "")[:60]
+    return del_status()
+
+
+def del_stopp() -> Dict[str, Any]:
+    if D["token"]:
+        logg("pc", "Delt visning slått av")
+    D.update({"token": None, "til": 0.0, "snap": None, "sist": 0.0, "ser": {}, "feil": {}})
+    return del_status()
+
+
+def del_push(snap: Any) -> Dict[str, Any]:
+    """Tar imot øyeblikksbildet fra PC-en. Bare ren data av begrenset størrelse blir liggende."""
+    naa = time.time()
+    if not D["token"] or D["til"] < naa:
+        return {"status": "error", "error": "Delingen er ikke på"}
+    if not isinstance(snap, dict):
+        return {"status": "error", "error": "Ugyldig bilde"}
+    try:
+        tekst = json.dumps(snap, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return {"status": "error", "error": "Ugyldig bilde"}
+    if len(tekst.encode("utf-8")) > DEL_MAKS_BYTE:
+        return {"status": "error", "error": "Bildet er for stort"}
+    D["snap"], D["sist"] = json.loads(tekst), naa
+    return {"status": "done", "ser": _ser(naa)}
+
+
+def _ser(naa: float) -> int:
+    return sum(1 for t in D["ser"].values() if naa - t <= DEL_SER_S)
+
+
+def del_status() -> Dict[str, Any]:
+    naa = time.time()
+    paa = bool(D["token"]) and D["til"] > naa and bool(M["server"])
+    ut: Dict[str, Any] = {"status": "done", "paa": paa, "rest_s": max(0, int(D["til"] - naa)) if paa else 0,
+                          "ser": _ser(naa) if paa else 0, "sist_s": int(naa - D["sist"]) if paa and D["sist"] else None,
+                          "lenker": []}
+    if paa:
+        ut["token"] = D["token"]
+        for a in adresser(M["port"]):
+            ut["lenker"].append({"type": a["type"], "kort": a["kort"], "url": f"{a['url']}/d/{D['token']}"})
+    return ut
+
+
+def del_les(token: str, ip: str) -> Optional[Dict[str, Any]]:
+    """Det tilskueren får se. None hvis nøkkelen er feil, utløpt, eller adressen er sperret."""
+    naa = time.time()
+    feil = [t for t in D["feil"].get(ip, []) if naa - t < DEL_FEIL_VINDU]
+    if len(feil) >= DEL_FEIL_MAKS:
+        D["feil"][ip] = feil
+        return None
+    ok = bool(D["token"]) and D["til"] > naa and bool(M["server"]) and secrets.compare_digest(str(token), str(D["token"]))
+    if not ok:
+        feil.append(naa)
+        D["feil"][ip] = feil
+        if len(D["feil"]) > 200:
+            D["feil"].pop(next(iter(D["feil"])), None)
+        return None
+    if ip not in D["ser"]:
+        logg("del", "Noen åpnet den delte visningen", ip=ip)
+    D["ser"][ip] = naa
+    return {"snap": D["snap"], "alder_s": int(naa - D["sist"]) if D["sist"] else None, "navn": D["navn"], "rest_s": int(D["til"] - naa)}
+
+
 # ----------------------------------------------------------------- serveren
 
 def _hent(metode: str, sti: str, body: Optional[bytes], sprak: str) -> Tuple[int, bytes, str]:
@@ -775,6 +864,24 @@ def lag_app():
         r.headers["Cache-Control"] = "public, max-age=86400"
         return r
 
+    # Delt visning: bare lesing av øyeblikksbildet, ingen innlogging og ingen vei videre til NABE.
+    @app.get("/d/{token}")
+    def del_side(token: str, request: Request):
+        if del_les(token, klient(request)) is None:
+            return hode(Response(content="Lenken er utløpt eller ugyldig.", status_code=404, media_type="text/plain; charset=utf-8"))
+        try:
+            html = (HER / "nabe_del.html").read_text(encoding="utf-8")
+        except OSError:
+            html = "<p>nabe_del.html mangler</p>"
+        return hode(HTMLResponse(html))
+
+    @app.get("/d/{token}/state")
+    def del_tilstand(token: str, request: Request):
+        d = del_les(token, klient(request))
+        if d is None:
+            return hode(JSONResponse({"ok": False}, status_code=404))
+        return hode(JSONResponse({"ok": True, **d}))
+
     @app.post("/m/logginn")
     async def logginn(request: Request):
         if request.headers.get("x-nabe") != "1":
@@ -899,6 +1006,7 @@ def stopp() -> Dict[str, Any]:
             tr.join(timeout=5)
     M["server"] = M["tradd"] = None
     M["kode"] = None
+    del_stopp()
     M["okter"].clear()
     M["skriv"] = False
     if M.get("hotspot_vaar"):

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>NABE, delt visning</title>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--line:#e3e2dd;--fg:#1d1d1b;--fg2:#55544f;--fg3:#8a8982;--acc:#1a5fb4;--err:#b3261e;--warn:#8a5a00;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1d;--line:#33332f;--fg:#ecebe6;--fg2:#b5b4ad;--fg3:#85847d;--acc:#7fb0f0;--err:#ff8a80;--warn:#e0b050}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 0 40px}
+main{max-width:1040px;margin:0 auto;padding:20px 18px}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:26px}
+header b.logo{font-size:13px;letter-spacing:.14em;font-weight:700}
+header h1{font-size:19px;font-weight:600;margin:0}
+header .les{font-size:12px;color:var(--fg3);border:1px solid var(--line);border-radius:99px;padding:2px 10px}
+header .fersk{margin-left:auto;font-size:12px;color:var(--fg3)}
+header .fersk.gammel{color:var(--warn)}
+section{margin-bottom:30px}
+h2{font-size:12px;font-weight:600;color:var(--fg2);text-transform:none;margin:0 0 12px;display:flex;gap:8px;align-items:baseline}
+h2 small{font:500 11px var(--mono);color:var(--fg3)}
+.na{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+.na .enhet{font-size:12px;color:var(--fg3)}
+.na .punkt{font-size:17px;font-weight:600;margin:2px 0 2px;word-break:break-word}
+.na .beskr{font-size:13px;color:var(--fg2)}
+.na .verdi{font:600 34px var(--mono);margin-top:10px}
+.na .verdi small{font-size:15px;color:var(--fg3);font-weight:500;margin-left:6px}
+.gitter{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.kort{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:5px}
+.kort.alarm{border-color:var(--err)}
+.kort .topp{display:flex;align-items:baseline;gap:8px}
+.kort .topp b{font:600 14px var(--mono)}
+.kort .topp em{font-style:normal;font-size:11px;margin-left:auto;color:var(--err)}
+.kort .topp em.h{color:var(--warn);margin-left:8px}
+.kort .navn{font-size:12px;color:var(--fg3);min-height:16px;margin-bottom:8px}
+.kort .rad{display:flex;align-items:baseline;gap:8px;font-size:13px}
+.kort .rad i{font-style:normal;color:var(--fg3);flex:0 0 62px}
+.kort .rad b{font:500 12px var(--mono)}
+.kort .rad u{text-decoration:none;font:500 12px var(--mono);color:var(--acc)}
+.kort .sted{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:11px;color:var(--fg3)}
+.liste{background:var(--card);border:1px solid var(--line);border-radius:14px}
+.liste .r{display:flex;gap:12px;align-items:baseline;padding:10px 16px;border-top:1px solid var(--line);font-size:13px}
+.liste .r:first-child{border-top:0}
+.liste .r span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.liste .r small{color:var(--fg3);font-size:11px;flex:0 0 auto}
+.liste .r b{font:500 13px var(--mono);flex:0 0 auto}
+.liste .r.a b{color:var(--err)}
+.tom{color:var(--fg3);font-size:13px;padding:6px 2px}
+.slutt{text-align:center;padding:90px 20px;color:var(--fg2)}
+</style>
+</head>
+<body>
+<main id="app"><div class="slutt">Henter visningen…</div></main>
+<script>
+'use strict';
+(function () {
+  const token = location.pathname.split('/')[2] || '';
+  const app = document.getElementById('app');
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const TYPER = [['ventilasjon', 'Ventilasjon'], ['varme', 'Varme'], ['kjoling', 'Kjøling']];
+  let ferdig = false;
+
+  function kort(k) {
+    return `<div class="kort${k.alarm ? ' alarm' : ''}"><div class="topp"><b>${esc(k.id)}</b>${k.alarm ? `<em>${esc(k.alarm)} i alarm</em>` : ''}${k.haand ? `<em class="h">${esc(k.haand)} i hånd</em>` : ''}</div>
+      <div class="navn">${esc(k.navn)}</div>
+      ${(k.tall || []).map(([n, v, sp]) => `<div class="rad"><i>${esc(n)}</i><b>${esc(v)}</b>${sp ? `<u>${esc(sp)}</u>` : ''}</div>`).join('')}
+      <div class="sted">${esc(k.enhet)}</div></div>`;
+  }
+
+  function tegn(d) {
+    const s = d.snap;
+    if (!s) {
+      app.innerHTML = `<header><b class="logo">NABE</b><h1>${esc(d.navn || 'Delt visning')}</h1><span class="les">bare lesing</span></header><div class="slutt">Avsenderen har ikke sendt noe ennå.</div>`;
+      return;
+    }
+    const gamle = d.alder_s != null && d.alder_s > 30;
+    const fersk = d.alder_s == null ? '' : gamle ? `Stille i ${d.alder_s} s. Avsenderen kan ha lukket vinduet.` : `Oppdatert for ${d.alder_s} s siden`;
+    const a = s.aktiv;
+    let ut = `<header><b class="logo">NABE</b><h1>${esc(s.navn || d.navn || 'Delt visning')}</h1><span class="les">bare lesing</span><span class="fersk${gamle ? ' gammel' : ''}">${esc(fersk)}</span></header>`;
+    if (a && a.enhet) {
+      ut += `<section><h2>Avsenderen ser på nå</h2><div class="na"><div class="enhet">${esc(a.enhet)}${a.punkter ? ` · ${esc(a.punkter)} punkter` : ''}${a.alarmer ? ` · ${esc(a.alarmer)} i alarm` : ''}</div>`;
+      if (a.punkt) ut += `<div class="punkt">${esc(a.punkt.navn)}</div><div class="beskr">${esc(a.punkt.beskr || '')}</div><div class="verdi">${esc(a.punkt.verdi)}<small>${esc(a.punkt.enhet || '')}</small></div>`;
+      ut += '</div></section>';
+    }
+    const ks = s.kort || [];
+    if (ks.length) {
+      ut += TYPER.filter(([t]) => ks.some((k) => k.type === t)).map(([t, n]) => `<section><h2>${n}<small>${ks.filter((k) => k.type === t).length}</small></h2><div class="gitter">${ks.filter((k) => k.type === t).map(kort).join('')}</div></section>`).join('');
+    }
+    ut += `<section><h2>Alarmer<small>${(s.alarmer || []).length}</small></h2>` + ((s.alarmer || []).length
+      ? `<div class="liste">${s.alarmer.map((x) => `<div class="r a"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}</small><b>${esc(x.verdi)}</b></div>`).join('')}</div>` : '<div class="tom">Ingen alarmer i det som er lest.</div>') + '</section>';
+    if ((s.fest || []).length) {
+      ut += `<section><h2>Festede punkter<small>${s.fest.length}</small></h2><div class="liste">${s.fest.map((x) => `<div class="r"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}</small><b>${esc(x.verdi)}${x.e ? ' ' + esc(x.e) : ''}</b></div>`).join('')}</div></section>`;
+    }
+    app.innerHTML = ut;
+  }
+
+  async function hent() {
+    if (ferdig || document.hidden) return;
+    try {
+      const r = await fetch(`/d/${encodeURIComponent(token)}/state`, {cache: 'no-store'});
+      if (!r.ok) { ferdig = true; app.innerHTML = '<div class="slutt"><b>Delingen er avsluttet.</b><br>Be avsenderen om en ny lenke.</div>'; return; }
+      tegn(await r.json());
+    } catch (e) { /* nettet blunket: neste runde prøver igjen */ }
+  }
+  hent();
+  setInterval(hent, 3000);
+  document.addEventListener('visibilitychange', hent);
+})();
+</script>
+</body>
+</html>

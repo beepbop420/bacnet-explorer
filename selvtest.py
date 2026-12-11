@@ -1577,6 +1577,74 @@ def mobil_fil():
     sjekk("mobil: en test som tar lengre enn slippetiden avvises", not nm.regler("POST", "/api/test/svar", {"trinn": [0, 50, 100], "pause_s": 120}, True, 5)["ok"]
           and nm.regler("POST", "/api/test/svar", {"trinn": [0, 50, 100], "pause_s": 30, "prioritet": 2}, True, 10)["body"]["prioritet"] == 8)
 
+    # Delt visning: tilskueren leser bare et øyeblikksbilde, og kommer aldri videre til NABE
+    sjekk("delt visning: styringen av delingen er ikke på hvitelista, hverken for lesing eller skriving",
+          all(not nm.regler("POST", s, {}, True, 10)["ok"] for s in ("/api/del/start", "/api/del/stopp", "/api/del/push"))
+          and not nm.regler("GET", "/api/del", None, True, 10)["ok"])
+    import asyncio as _aio
+    _gml = nm.M["server"]
+    try:
+        nm.D.update({"token": None, "til": 0.0, "snap": None, "sist": 0.0, "ser": {}, "feil": {}})
+        nm.M["server"] = None
+        sjekk("delt visning: kan ikke slås på uten mobiltilgang", nm.del_start("x")["status"] == "error" and not nm.del_status()["paa"])
+        nm.M["server"] = object()
+        nm.M["start"] = time.time()
+        st = nm.del_start("Testanlegg")
+        tok = st["token"]
+        sjekk("delt visning: på med lang tilfeldig nøkkel og fire timer", st["paa"] and len(tok) >= 20 and 3 * 3600 < st["rest_s"] <= 4 * 3600, str(st)[:200])
+        sjekk("delt visning: to starter gir ikke ny nøkkel", nm.del_start("x")["token"] == tok)
+        sjekk("delt visning: bildet tas imot, men ikke rot og ikke noe for stort",
+              nm.del_push({"kort": [1]})["status"] == "done" and nm.del_push([1])["status"] == "error"
+              and nm.del_push({"x": "a" * 400_000})["status"] == "error")
+        les = nm.del_les(tok, "10.0.0.5")
+        sjekk("delt visning: riktig nøkkel gir bildet og teller tilskueren", bool(les) and les["snap"] == {"kort": [1]} and nm.del_status()["ser"] == 1)
+        sjekk("delt visning: feil nøkkel gir ingenting", nm.del_les(tok[:-1] + ("a" if tok[-1] != "a" else "b"), "10.0.0.6") is None and nm.del_les("", "10.0.0.6") is None)
+        for _ in range(14):
+            nm.del_les("feil", "10.0.0.9")
+        sjekk("delt visning: mange feil sperrer adressen, også for riktig nøkkel", nm.del_les(tok, "10.0.0.9") is None and nm.del_les(tok, "10.0.0.5") is not None)
+
+        async def _asgi(app, sti, ip="10.0.0.5"):
+            ut = {"status": None, "body": b"", "headers": {}}
+            sendt = {"gjort": False}
+
+            async def motta():
+                if sendt["gjort"]:
+                    await _aio.sleep(3600)
+                sendt["gjort"] = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+
+            async def send(m):
+                if m["type"] == "http.response.start":
+                    ut["status"] = m["status"]
+                    ut["headers"] = {k.decode().lower(): v.decode() for k, v in m["headers"]}
+                elif m["type"] == "http.response.body":
+                    ut["body"] += m.get("body", b"")
+            await app({"type": "http", "method": "GET", "path": sti, "raw_path": sti.encode(), "query_string": b"", "headers": [],
+                       "client": (ip, 5000), "server": ("x", 80), "scheme": "http", "http_version": "1.1", "root_path": ""}, motta, send)
+            return ut
+        app = nm.lag_app()
+        side = _aio.run(_asgi(app, f"/d/{tok}"))
+        sjekk("delt visning: siden åpnes med nøkkelen, stengt for omverdenen",
+              side["status"] == 200 and b"bare lesing" in side["body"] and side["headers"].get("x-frame-options") == "DENY"
+              and "no-store" in side["headers"].get("cache-control", ""), str(side["status"]))
+        til = _aio.run(_asgi(app, f"/d/{tok}/state"))
+        sjekk("delt visning: tilstanden er bildet og ingenting annet", til["status"] == 200 and json.loads(til["body"])["snap"] == {"kort": [1]}
+              and set(json.loads(til["body"])) == {"ok", "snap", "alder_s", "navn", "rest_s"}, str(til["body"])[:200])
+        feil = _aio.run(_asgi(app, "/d/ikke-riktig/state", "10.0.0.7"))
+        sjekk("delt visning: feil nøkkel gir 404, uten forklaring", feil["status"] == 404 and b"snap" not in feil["body"])
+        proxy = _aio.run(_asgi(app, "/api/status", "10.0.0.5"))
+        sjekk("delt visning: nøkkelen åpner ikke API-et", proxy["status"] == 401)
+        nm.del_stopp()
+        borte = _aio.run(_asgi(app, f"/d/{tok}/state", "10.0.0.5"))
+        sjekk("delt visning: etter stopp er lenken død", borte["status"] == 404 and not nm.del_status()["paa"])
+        nm.del_start("y")
+        nm.M["til"] = 0
+        nm.del_stopp()
+        sjekk("delt visning: ny deling får ny nøkkel", nm.del_start("z")["token"] != tok)
+    finally:
+        nm.del_stopp()
+        nm.M["server"] = _gml
+
     # Sperre mot gjetting: fem feil fra én adresse sperrer den, femten feil fra mange gjør koden ugyldig
     nm.M["kode"], nm.M["kode_til"] = "123456", time.time() + 600
     nm.M["feil_ip"], nm.M["feil_alle"] = {}, []
@@ -2900,7 +2968,7 @@ def kjor_tester():
     # Last: it silences the simulated device on 127.0.0.6.
     mine_uten_kontakt()
 
-    for fil in ("nabe-start", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor"):
+    for fil in ("nabe-start", "nabe-del", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor"):
         try:
             with urllib.request.urlopen(f"{BASE}/js/{fil}.js", timeout=5) as rr:
                 ok = rr.status == 200

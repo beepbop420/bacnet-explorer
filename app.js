@@ -4928,6 +4928,7 @@ function commands() {
   add('Handling', 'Skjema: aggregat og varmekurser', () => { closeCmd(); aapneSkjema(); }, {when: harEnhet});
   add('Handling', 'Anleggsoversikt…', () => { closeCmd(); aapneOversikt(); }, {when: () => S.devices.length > 0});
   add('Handling', 'Siden sist…', () => { closeCmd(); aapneBesok(); }, {when: () => S.devices.length > 0});
+  add('Handling', 'Del visningen…', () => { closeCmd(); aapneDeling(); }, {when: () => S.devices.length > 0});
   add('Handling', 'Besøksrapport…', () => { closeCmd(); aapneRapport(); }, {when: () => S.devices.length > 0});
   add('Handling', 'Topologi…', () => { closeCmd(); aapneKart(); });
   add('Handling', 'Åpne lagret overvåkingsliste', () => { closeCmd(); fortsettHent(); });
@@ -7044,9 +7045,54 @@ function tomMidtHtml() {
   const ds = (S.devices || []).filter(d => d && d.address).slice(0, 4);
   const valg = ds.map(d => `<button type="button" class="tom-valg" data-adr="${esc(d.address)}">
       <b>${esc(d.object_name || ('Enhet ' + d.device_instance))}</b><small>${esc(String(d.address).replace(/^mb:|^kx:/, ''))}</small></button>`).join('');
+  // Where the names of the points read so far tell what the plant is made of, the empty middle is the plant itself:
+  // the air handling units and heating circuits as cards with their numbers, a click opens the drawing.
+  const hjem = typeof nabeHjem === 'function' && !S.activeDev ? nabeHjem() : null;
+  if (hjem) {
+    const lest = (S.devices || []).filter(d => S.cache[d.address]).length;
+    return `<div class="empty tom-midt tom-hjem"><div class="tom-hjem-topp"><b>${esc(T('Anlegget nå', 'The plant now'))}</b>
+      <small>${esc(T(`${hjem.antall} systemer, ${lest} av ${S.devices.length} enheter lest`, `${hjem.antall} systems, ${lest} of ${S.devices.length} devices read`))}${hjem.alarm ? ` · ${hjem.alarm} ${esc(T('i alarm', 'in alarm'))}` : ''}</small></div>
+      <div class="ov-kropp tom-hjem-kropp">${hjem.html}</div>
+      ${valg ? `<div class="tom-hjem-enheter"><span>${esc(T('Eller åpne en enhet', 'Or open a device'))}</span>${valg}</div>` : ''}
+      <div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div></div>`;
+  }
   return `<div class="empty tom-midt"><div class="tom-linje">Velg en enhet for å laste punkter</div>${valg ? `<div class="tom-valgrad">${valg}</div>` : ''}
     <div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div></div>`;
 }
+// The home keeps up with what is read: a device finishing in the background adds its cards, values follow the cache.
+// Only the text is swapped, and only when it changed, so nothing flickers and nothing runs while the window is hidden.
+function hjemOppdater() {
+  const m = document.querySelector('#pointsWrap .tom-midt');
+  if (!m || document.hidden || S.activeDev) return;
+  const ny = tomMidtHtml();
+  const tmp = document.createElement('div');
+  tmp.innerHTML = ny;
+  const nyEl = tmp.firstElementChild;
+  if (nyEl && nyEl.innerHTML !== m.innerHTML) {
+    const y = m.scrollTop;
+    m.className = nyEl.className + ' ro';
+    m.innerHTML = nyEl.innerHTML;
+    m.scrollTop = y;
+  }
+}
+let hjemTid = null;
+etter('cachePoints', () => { clearTimeout(hjemTid); hjemTid = setTimeout(hjemOppdater, 500); });
+setInterval(hjemOppdater, 6000);
+// The logo is the way back: to the plant as a whole, where no device is open.
+(function () {
+  const b = $('brandLink');
+  if (!b) return;
+  b.setAttribute('role', 'button');
+  b.setAttribute('tabindex', '0');
+  b.style.cursor = 'pointer';
+  const hjem = () => {
+    if (!(S.devices || []).length || !S.activeDev) return;
+    S.activeDev = null; S.points = []; S.pointIndex = new Map(); S.selected = null;
+    renderCtx(); renderPoints(); renderInspector();
+  };
+  b.addEventListener('click', hjem);
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hjem(); } });
+})();
 // Kommer det en enhet til mens midten er tom, får den knappen sin med en gang.
 etter('renderDevices', () => {
   const m = document.querySelector('#pointsWrap .tom-midt');
@@ -11469,6 +11515,7 @@ const ORDBOK = {
   'Modbus…': 'Modbus…',
   'KNX…': 'KNX…',
   'Siden sist…': 'Since last visit…',
+  'Del visningen…': 'Share the view…',
   'Anleggsoversikt…': 'Plant overview…',
   'Skjema: aggregat og varmekurser': 'Schematic: air handling and heating circuits',
   'Besøksrapport…': 'Visit report…',

@@ -6860,3 +6860,30 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .bs-merke button{font:inherit;font-size:12px;color:var(--fg);background:none;border:0;padding:6px 10px;cursor:pointer}
 .bs-merke .bs-merke-x{padding:6px 8px;color:var(--fg-3);border-left:1px solid var(--line)}
 .bs-merke button:hover{background:var(--accent-dim)}
+
+/* Skjemaet som hjem: midten uten valgt enhet viser anlegget selv, ikke en oppfordring. */
+.tom-hjem{padding:28px 28px 36px;text-align:left;overflow:auto}
+.tom-hjem-topp{display:flex;align-items:baseline;gap:12px;margin-bottom:22px}
+.tom-hjem-topp b{font-size:15px;font-weight:600;color:var(--fg)}
+.tom-hjem-topp small{font-size:12px;color:var(--fg-3)}
+.tom-hjem .tom-hjem-kropp{padding:0;max-height:none;overflow:visible}
+.tom-hjem .ov-gitter{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.tom-hjem-enheter{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:32px;padding-top:20px;border-top:1px solid var(--line)}
+.tom-hjem-enheter>span{font-size:12px;color:var(--fg-3);margin-right:4px}
+.tom-hjem .tom-hint{margin-top:22px}
+@media (prefers-reduced-motion:no-preference){
+  body.glatt .tom-hjem:not(.ro) .ov-kort{animation:hjem-inn .32s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i,0) * 28ms)}
+  @keyframes hjem-inn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+}
+
+/* Del visningen */
+.dl-modal{width:min(560px,94vw)}
+.dl-kropp{padding:18px 22px 24px;display:flex;flex-direction:column;gap:16px}
+.dl-tekst{margin:0;font-size:13px;line-height:1.55;color:var(--fg-2)}
+.dl-liten{margin:12px 0 0;font-size:12px;color:var(--fg-3)}
+.dl-grid{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+.dl-qr{flex:0 0 auto;line-height:0}
+.dl-qr svg{border-radius:8px;border:1px solid var(--line)}
+.dl-lenke{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.dl-lenke code{flex:1;min-width:0;font:12px var(--mono);word-break:break-all;color:var(--fg)}
+.dl-knapper{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
