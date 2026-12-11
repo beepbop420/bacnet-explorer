@@ -87,6 +87,10 @@
   const UTVID = !!(window.CSS && CSS.supports && CSS.supports('interpolate-size', 'allow-keywords'));
   function inn(el, forsinkelse, utvid) {
     if (!paa() || rolig() || !el.classList) return;
+    /* Har elementet sin egen innkomst, får den stå alene. Legger jeg en klasse på, overstyrer den animasjonen, og når klassen fjernes
+       starter elementets egen på nytt: det var den andre «lastinga» i inspektøren. */
+    const egen = getComputedStyle(el).animationName;
+    if (egen && egen !== 'none' && !/gl-/.test(egen)) return;
     el.classList.remove('gl-inn', 'gl-inn-o', 'gl-inn-h');
     el.style.setProperty('--gl-d', (forsinkelse || 0) + 'ms');
     void el.offsetWidth;
@@ -120,10 +124,10 @@
     const nu = performance.now(), grupper = new Map();
     for (const m of liste) {
       if (!m.addedNodes.length || m.target === document.body || m.target === document.documentElement) continue;
-      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,#skjemaWrap,.trend-wrap,.trend-meta,.watch-val,.watch-r2,.watch-row,#watchList,.insp-val,.insp-sub,.hist-wrap,.logg,[data-live],[data-ingen-flyt],#anleggStatus,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
+      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,#skjemaWrap,#ctxBar,.ctx-bar,.filterbar,.trend-wrap,.trend-meta,.watch-val,.watch-r2,.watch-row,#watchList,.insp-val,.insp-sub,.hist-wrap,.logg,[data-live],[data-ingen-flyt],#anleggStatus,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
       /* Enhetslista tegnes på nytt hele tiden og animerer selv. Bare veiledningen og forklaringene når den er tom, animeres her. */
       const liste = m.target.id === 'devList' || (m.target.closest && m.target.closest('#devList'));
-      const noder = liste ? [...m.addedNodes].filter((n) => n.nodeType === 1 && n.matches && n.matches('.guide,.tomt-skann,.ctx-empty')) : [...m.addedNodes];
+      const noder = liste ? [...m.addedNodes].filter((n) => n.nodeType === 1 && n.matches && n.matches('.tomt-skann,.ctx-empty')) : [...m.addedNodes];
       if (!noder.length) continue;
       (grupper.get(m.target) || grupper.set(m.target, []).get(m.target)).push(...noder);
     }
@@ -179,7 +183,7 @@
     Object.assign(g.style, {position: 'absolute', left: (r.left - pr.left + p.scrollLeft) + 'px', top: (r.top - pr.top + p.scrollTop) + 'px',
       width: r.width + 'px', height: r.height + 'px', margin: '0', pointerEvents: 'none', zIndex: '5', overflow: 'hidden'});
     g.setAttribute('aria-hidden', 'true');
-    g.classList.add('gl-spok');
+    g.classList.add('gl-spok', 'gl-ghost');
     if (el.matches('.fchip,.watch-row,.vis-rad')) g.classList.add('gl-bort');
     p.appendChild(g);
     g.scrollTop = el.scrollTop;
@@ -205,7 +209,8 @@
       const skiftet = paa() && !rolig() && sist !== null && k !== sist && !document.body.classList.contains('har-popup');
       if (skiftet) {
         const el = document.querySelector(velger);
-        if (el && (el.offsetWidth || el.offsetHeight) && el.children.length) { try { spokelse(el); } catch (e) { /* pynt */ } }
+        /* Tabellen har skannelinja som overgang. Et spøkelse i tillegg ga to overgangsbilder på rad, som så ut som at den lastet to ganger. */
+        if (el && navn !== 'renderPoints' && (el.offsetWidth || el.offsetHeight) && el.children.length) { try { spokelse(el); } catch (e) { /* pynt */ } }
       }
       sist = k;
       const ut = f.apply(this, a);
@@ -459,6 +464,62 @@
   }, true);
   window.addEventListener('blur', () => lukkSel(true));
   window.addEventListener('resize', () => lukkSel(true));
+
+  /* ---------------------------------------------------------- lister som flettes
+     Enhetslista og overvåkingen tegnes på nytt. Før så en ny liste ut som en ny side: alt hoppet. Nå sammenlignes den gamle og den nye,
+     element for element etter nøkkel: det som er nytt kommer inn med fjær og forskyvning, det som var der glir til sin nye plass, og det som
+     forsvant blir stående et øyeblikk og glir ut. Veiledningen i en tom liste regnes som ett element den også. */
+  const FLETT = [
+    ['renderDevices', '#devList', '.dev,.guide', (e) => (e.dataset.ip ? 'd:' + e.dataset.ip : 'g:' + String(e.className).split(' ')[0])],
+    ['renderWatch', '#watchList', '.watch-row,.watch-tom', (e) => (e.classList.contains('watch-tom') ? 't' : 'w:' + ((e.querySelector('.watch-name') || {}).title || '') + '|' + ((e.querySelector('.watch-ip') || {}).textContent || ''))],
+  ];
+  const FJAER = 'cubic-bezier(.32,.72,0,1)';
+  function flett(navn, velger, deler, nokkel) {
+    const f = window[navn];
+    if (typeof f !== 'function') return;
+    window[navn] = function (...a) {
+      const c0 = document.querySelector(velger);
+      if (!paa() || rolig() || !c0 || !synlig(c0) || document.visibilityState !== 'visible') return f.apply(this, a);
+      const fer = new Map();
+      const els = [...c0.querySelectorAll(deler)];
+      if (els.length > 120) return f.apply(this, a);
+      for (const e of els) { const k = nokkel(e); if (k && !fer.has(k)) fer.set(k, {r: e.getBoundingClientRect(), kl: e.cloneNode(true)}); }
+      const ut = f.apply(this, a);
+      const c1 = document.querySelector(velger);
+      if (!c1) return ut;
+      const brukt = new Set();
+      let n = 0;
+      for (const e of c1.querySelectorAll(deler)) {
+        const k = nokkel(e);
+        if (!k) continue;
+        brukt.add(k);
+        const g = fer.get(k);
+        if (g) {
+          const r1 = e.getBoundingClientRect(), dx = g.r.left - r1.left, dy = g.r.top - r1.top;
+          if (Math.abs(dx) > 1 || Math.abs(dy) > 1) e.animate([{transform: 'translate(' + dx + 'px,' + dy + 'px)'}, {transform: 'none'}], {duration: 520, easing: FJAER});
+        } else if (n < 12) {
+          e.animate([{opacity: 0, transform: 'translateX(-18px) scale(.97)', filter: 'blur(5px)'}, {opacity: 1, transform: 'none', filter: 'blur(0)'}],
+            {duration: 560, delay: n * 45, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards'});
+          n++;
+        }
+      }
+      let m = 0;
+      for (const [k, g] of fer) {
+        if (brukt.has(k) || m >= 12 || !g.r.width || !g.r.height) continue;
+        m++;
+        const sp = g.kl;
+        sp.removeAttribute('id'); sp.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+        Object.assign(sp.style, {position: 'fixed', left: g.r.left + 'px', top: g.r.top + 'px', width: g.r.width + 'px', height: g.r.height + 'px', margin: '0', zIndex: '4', pointerEvents: 'none', overflow: 'hidden'});
+        sp.setAttribute('aria-hidden', 'true'); sp.classList.add('gl-ghost');
+        document.body.appendChild(sp);
+        const an = sp.animate([{opacity: 1, transform: 'none', filter: 'blur(0)'}, {opacity: 0, transform: 'translateX(22px) scale(.97)', filter: 'blur(5px)'}], {duration: 380, easing: 'cubic-bezier(.65,0,.35,1)', fill: 'forwards'});
+        an.onfinish = () => sp.remove();
+        setTimeout(() => sp.remove(), 900);
+      }
+      return ut;
+    };
+  }
+  FLETT.forEach((x) => flett(...x));
 
   window.nabeGlatt = {paa, oppdater, bruk, inn, tikk};
 })();

@@ -6706,3 +6706,6 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
 }
 
 .menu-pop .menu-item[hidden],.menu-pop .menu-fot[hidden]{display:none!important}
+
+/* Et spøkelse er et stilbilde av det som gikk: dets egne innkomstanimasjoner skal ikke spilles av på nytt */
+.gl-ghost *{animation:none!important;transition:none!important}

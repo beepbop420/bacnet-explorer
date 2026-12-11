@@ -28,6 +28,36 @@ function etter(navn, fn) {
     return r;
   };
 }
+/* Flett ny HTML inn i det som står der i stedet for å bytte det ut. Det som er likt blir stående urørt (fokus, rulling,
+   tegnede kurver, løpende animasjoner), og bare det som faktisk er nytt endres. Brukes når samme innhold oppdateres. */
+function morfInn(el, html) {
+  const mal = document.createElement('template');
+  mal.innerHTML = html;
+  const hopp = (x) => x.nodeType === 1 && (x.matches('.insp-val,.trend-wrap') );
+  (function morf(a, b) {
+    const bk = b.childNodes;
+    for (let i = 0; i < bk.length; i++) {
+      const x = a.childNodes[i], y = bk[i];
+      if (!x) { a.appendChild(y.cloneNode(true)); continue; }
+      if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { x.replaceWith(y.cloneNode(true)); continue; }
+      if (y.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
+      for (const at of [...x.attributes]) if (!y.hasAttribute(at.name) && at.name !== 'style' && at.name !== 'class') x.removeAttribute(at.name);
+      for (const at of [...y.attributes]) {
+        if (at.name === 'class') {
+          // Klassene bevegelseslaget la på underveis (gl-...) står; fjernes de, starter en annen animasjon forfra.
+          const gl = [...x.classList].filter((c) => c.startsWith('gl-')).join(' ');
+          const ny = (at.value + ' ' + gl).trim();
+          if (x.getAttribute('class') !== ny) x.setAttribute('class', ny);
+        } else if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+      }
+      if (x.nodeName === 'TEXTAREA' || x.nodeName === 'INPUT' || x.nodeName === 'SELECT') continue;
+      if (hopp(x)) continue;
+      morf(x, y);
+    }
+    while (a.childNodes.length > bk.length) a.lastChild.remove();
+  })(el, mal.content);
+}
+
 /* One collator, made once. localeCompare with a locale argument builds a new
    one for every comparison - measured at 22 ms to sort 528 points, most of the
    time it took to redraw the table. */
@@ -7111,7 +7141,10 @@ function renderInspector() {
     ? `<div class="sect-body"><div class="warn-box" style="color:var(--err);background:color-mix(in srgb,var(--err) 8%,transparent);border-color:color-mix(in srgb,var(--err) 25%,transparent)">${esc(p.status.join(', '))}${flaggArsak(p) ? `<div class="flagg-ars">${esc(flaggArsak(p))}</div>` : ''}</div></div>`
     : '';
 
-  el.innerHTML = `
+  const innKey = (S.activeDev ? S.activeDev.address : '') + '|' + S.selected;
+  const sammePunkt = el._innKey === innKey && el.firstElementChild && el.querySelector('.insp-title');
+  el._innKey = innKey;
+  const innHtml = `
     <div class="insp-title">
       <span>${esc(p.name || p.objid)}</span>
       <button class="cp" data-cp="${esc(p.name || p.objid)}" title="Kopier navn">⧉</button>
@@ -7135,6 +7168,8 @@ function renderInspector() {
     ${paHtml}
     ${p.writable ? (S.readOnly ? roNotice() : writeForm(p, d)) : ''}
   `;
+  // Samme punkt, nye opplysninger (egenskapene kom): flettes inn uten at alt tegnes og animeres på nytt.
+  if (sammePunkt) morfInn(el, innHtml); else el.innerHTML = innHtml;
   el.querySelectorAll('[data-cp]').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     navigator.clipboard.writeText(b.dataset.cp)
