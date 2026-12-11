@@ -1242,7 +1242,8 @@
         const likt = S.devices.filter(x => (x.object_name || x.address) === navnet).length > 1;
         ut.push({ip: d.address, enhet: likt ? `${navnet} · ${d.address}` : navnet, s, tall, navn: s.type === 'ventilasjon' ? T('Aggregat', 'Air handling') : (kursNavn(s) || tn({varme: ['Varme', 'Heating'], kjoling: ['Kjøling', 'Cooling']}, s.type)),
           alarm: s.komp.filter(iAlarm).length, haand: s.komp.filter(iHaand).length, rom: s.rom.size,
-          hoved: hovedTall(s, finn), gaar: s.komp.filter(k => (k.art === 'vifte' || k.art === 'pumpe') && iDrift(k)).length});
+          hoved: hovedTall(s, finn), gaar: s.komp.filter(k => (k.art === 'vifte' || k.art === 'pumpe') && iDrift(k)).length,
+          drift: s.komp.filter(k => k.art === 'vifte' || k.art === 'pumpe').length});
       }
     }
     return ut;
@@ -1254,36 +1255,6 @@
     if (!k || typeof k.pkt.pv.value !== 'number') return null;
     const sp = k.pkt.sp && typeof k.pkt.sp.value === 'number' ? k.pkt.sp.value : null;
     return {n: s.type === 'ventilasjon' ? T('Tilluft', 'Supply') : T('Tur', 'Flow'), v: k.pkt.pv.value, sp, u: k.pkt.pv.unit_symbol || k.pkt.pv.unit || ''};
-  }
-  const fmtT = (v) => (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)).replace(/\.0$/, '').replace('.', T(',', '.'));
-  // Small line drawings of what the system is. The fan or the pump turns while something in the system runs.
-  const GLYF = {
-    ventilasjon: (gaar) => `<svg class="hj-glyf" viewBox="0 0 60 34" aria-hidden="true"><rect x="1.5" y="5.5" width="57" height="23" rx="3.5"/><path d="M13 5.5v23M18 5.5v23"/><path d="M26 9.5l5 5-5 5 5 5"/><g class="hj-snurr${gaar ? ' gaar' : ''}" style="transform-origin:46px 17px"><circle cx="46" cy="17" r="8.5"/><path d="M46 17v-7M46 17l6 3.5M46 17l-6 3.5"/></g></svg>`,
-    krets: (gaar) => `<svg class="hj-glyf" viewBox="0 0 60 34" aria-hidden="true"><path d="M8 7h44a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z"/><g class="hj-snurr${gaar ? ' gaar' : ''}" style="transform-origin:30px 27px"><circle cx="30" cy="27" r="6.5" class="hj-fyll"/><path d="M30 27v-5M30 27l4.3 2.5M30 27l-4.3 2.5"/></g><path d="M10 14l3 3-3 3 3 3M17 14l3 3-3 3 3 3" /></svg>`,
-  };
-  function hjemKort(k, i) {
-    const h = k.hoved;
-    let maal = '';
-    if (h && h.sp !== null) {
-      const d = h.v - h.sp;
-      const pos = Math.max(0, Math.min(1, 0.5 + d / 8));
-      maal = `<span class="hj-maal"><span class="hj-linje"><i style="left:${(pos * 100).toFixed(1)}%"></i></span><span class="hj-sp">${esc(T('mål', 'target'))} ${esc(fmtT(h.sp))} ${esc(h.u)} <em>${d >= 0 ? '+' : '−'}${esc(fmtT(Math.abs(d)))}</em></span></span>`;
-    }
-    const rest = k.tall.filter(([n]) => !h || n !== h.n);
-    return `<button type="button" class="ov-kort hj-kort${k.alarm ? ' alarm' : ''}" style="--i:${i}" data-ip="${esc(k.ip)}" data-fane="${esc(k.s.type === 'ventilasjon' ? 'v:' + k.s.id : k.s.type)}">
-      <span class="hj-topp"><b>${esc(k.s.id || k.navn)}</b>${GLYF[k.s.type === 'ventilasjon' ? 'ventilasjon' : 'krets'](k.gaar)}</span>
-      <span class="hj-navn">${esc(k.s.id ? k.navn : '')}</span>
-      ${h ? `<span class="hj-hoved"><i>${esc(h.n)}</i><b>${esc(fmtT(h.v))}<small>${esc(h.u)}</small></b></span>${maal}` : ''}
-      ${rest.map(([n, v, sp]) => `<span class="ov-rad"><i>${esc(n)}</i><b>${esc(v)}</b>${sp ? `<u>${esc(sp)}</u>` : ''}</span>`).join('')}
-      <span class="hj-fot"><span class="hj-sted">${esc(k.enhet)}</span>${k.alarm ? `<em class="a"><i class="bjelle" aria-hidden="true"></i> ${k.alarm} ${T('i alarm', 'in alarm')}</em>` : ''}${k.haand ? `<em class="h">${k.haand} ${T('i hånd', 'in hand')}</em>` : ''}</span></button>`;
-  }
-  function hjemGrupper(kort) {
-    const grupper = [['ventilasjon', T('Ventilasjon', 'Ventilation')], ['varme', T('Varme', 'Heating')], ['kjoling', T('Kjøling', 'Cooling')]];
-    let i = 0;
-    return grupper.filter(([t]) => kort.some(k => k.s.type === t)).map(([t, navn]) => {
-      const liste = kort.filter(k => k.s.type === t).sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand));
-      return `<div class="ov-gruppe"><div class="hj-gt"><span>${navn}</span><small>${liste.length}</small></div><div class="ov-gitter">${liste.map(k => hjemKort(k, i++)).join('')}</div></div>`;
-    }).join('');
   }
   function kortGrupper(kort) {
     const grupper = [['ventilasjon', T('Ventilasjon', 'Ventilation')], ['varme', T('Varme', 'Heating')], ['kjoling', T('Kjøling', 'Cooling')]];
@@ -1318,15 +1289,6 @@
     lag.hidden = true;
     aapneKort(k);
   });
-  /* Home: the same cards, in the middle of the screen when nothing is open. */
-  document.addEventListener('click', (e) => {
-    const k = e.target.closest && e.target.closest('.tom-midt .ov-kort');
-    if (k) aapneKort(k);
-  });
-  window.nabeHjem = function () {
-    const kort = oversiktKort();
-    return kort.length ? {antall: kort.length, html: hjemGrupper(kort), alarm: kort.reduce((n, k) => n + k.alarm, 0), haand: kort.reduce((n, k) => n + k.haand, 0)} : null;
-  };
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; e.stopPropagation(); } }, true);
   window.aapneOversikt = function () {
     if (!S.devices.length) { toast(T('Skann et anlegg først', 'Scan a plant first')); return; }
@@ -1340,5 +1302,5 @@
     if (!SK.systemer.length) { toast(T('Fant ikke noe aggregat eller noen varmekurs i navnene på denne enheten', 'Found no air handling unit or heating circuit in the names on this device')); return; }
     SK.vis = true; savePrefs({skjemaVis: true}); oppdater();
   };
-  window.nabeSkjema = {tolkNavn, tolkPunkt, byggSystemer, sideAv, stasjoner, tegnAggregat, tegnKurser, tegnSprinkler, romHtml, oversiktKort, tilstand: SK};
+  window.nabeSkjema = {aapneKort, tolkNavn, tolkPunkt, byggSystemer, sideAv, stasjoner, tegnAggregat, tegnKurser, tegnSprinkler, romHtml, oversiktKort, tilstand: SK};
 })();

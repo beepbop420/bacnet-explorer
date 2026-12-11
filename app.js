@@ -7042,52 +7042,14 @@ function tellSammendrag(rot) {
 
 /* Midten uten valgt enhet: i stedet for en grå setning, de enhetene som er funnet, klare til å åpnes med ett trykk. */
 function tomMidtHtml() {
+  // Where a plant is found, the empty middle is the plant itself (nabe-hjem.js). Otherwise the old invitation.
+  if (typeof nabeHjemSide === 'function' && !S.activeDev && (S.devices || []).length) { const h = nabeHjemSide(); if (h) return h; }
   const ds = (S.devices || []).filter(d => d && d.address).slice(0, 4);
   const valg = ds.map(d => `<button type="button" class="tom-valg" data-adr="${esc(d.address)}">
       <b>${esc(d.object_name || ('Enhet ' + d.device_instance))}</b><small>${esc(String(d.address).replace(/^mb:|^kx:/, ''))}</small></button>`).join('');
-  // Where the names of the points read so far tell what the plant is made of, the empty middle is the plant itself:
-  // the air handling units and heating circuits as cards with their numbers, a click opens the drawing.
-  const hjem = typeof nabeHjem === 'function' && !S.activeDev ? nabeHjem() : null;
-  if (hjem) {
-    const lest = (S.devices || []).filter(d => S.cache[d.address]).length;
-    const ulest = (S.devices || []).filter(d => d && d.address && !S.cache[d.address]).slice(0, 6);
-    const ulestHtml = ulest.map(d => `<button type="button" class="tom-valg" data-adr="${esc(d.address)}"><b>${esc(d.object_name || ('Enhet ' + d.device_instance))}</b><small>${esc(String(d.address).replace(/^mb:|^kx:/, ''))}</small></button>`).join('');
-    // A name the technician gave stands as it is. Without one, the controllers' names in a row say less than the range does.
-    let navn = typeof asNavn === 'function' ? asNavn() : '';
-    const nokkel = typeof asNokkel === 'function' ? asNokkel() : '';
-    if (nokkel && navn.endsWith(`(${nokkel})`)) navn = nokkel;
-    const del = [];
-    del.push(`${hjem.antall} ${T(hjem.antall === 1 ? 'system' : 'systemer', hjem.antall === 1 ? 'system' : 'systems')}`);
-    if (hjem.alarm) del.push(`<span class="hj-alarm"><i class="bjelle" aria-hidden="true"></i> ${hjem.alarm} ${esc(T('i alarm', 'in alarm'))}</span>`);
-    if (hjem.haand) del.push(`<span class="hj-haand">${hjem.haand} ${esc(T('i hånd', 'in hand'))}</span>`);
-    del.push(esc(T(`${lest} av ${S.devices.length} enheter lest`, `${lest} of ${S.devices.length} devices read`)));
-    return `<div class="empty tom-midt tom-hjem"><div class="hj-hode"><h2>${esc(navn || T('Anlegget nå', 'The plant now'))}</h2><p>${del.join('<span class="hj-skille"></span>')}</p></div>
-      <div class="ov-kropp tom-hjem-kropp">${hjem.html}</div>
-      ${ulestHtml ? `<div class="tom-hjem-enheter"><span>${esc(T('Ikke lest ennå', 'Not read yet'))}</span>${ulestHtml}</div>` : ''}
-      <div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div></div>`;
-  }
   return `<div class="empty tom-midt"><div class="tom-linje">Velg en enhet for å laste punkter</div>${valg ? `<div class="tom-valgrad">${valg}</div>` : ''}
     <div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div></div>`;
 }
-// The home keeps up with what is read: a device finishing in the background adds its cards, values follow the cache.
-// Only the text is swapped, and only when it changed, so nothing flickers and nothing runs while the window is hidden.
-function hjemOppdater() {
-  const m = document.querySelector('#pointsWrap .tom-midt');
-  if (!m || document.hidden || S.activeDev) return;
-  const ny = tomMidtHtml();
-  const tmp = document.createElement('div');
-  tmp.innerHTML = ny;
-  const nyEl = tmp.firstElementChild;
-  if (nyEl && nyEl.innerHTML !== m.innerHTML) {
-    const y = m.scrollTop;
-    m.className = nyEl.className + ' ro';
-    m.innerHTML = nyEl.innerHTML;
-    m.scrollTop = y;
-  }
-}
-let hjemTid = null;
-etter('cachePoints', () => { clearTimeout(hjemTid); hjemTid = setTimeout(hjemOppdater, 500); });
-setInterval(hjemOppdater, 6000);
 // The logo is the way back: to the plant as a whole, where no device is open.
 (function () {
   const b = $('brandLink');
