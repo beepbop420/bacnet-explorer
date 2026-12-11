@@ -1041,6 +1041,21 @@
   }
 
   /* Rooms: one card each, the ones furthest from their setpoint first. */
+  /* How the rooms lie around their setpoints, on one line: a dot per room, the middle band is within half a degree.
+     The words next to it say the same thing, so nothing depends on seeing the dots. */
+  function romSpredning(rom) {
+    const a = rom.map((r) => ({r, d: r.temp && r.tempSp && typeof r.temp.value === 'number' && typeof r.tempSp.value === 'number' ? r.temp.value - r.tempSp.value : null})).filter((x) => x.d !== null);
+    if (a.length < 3) return '';
+    const inne = a.filter((x) => Math.abs(x.d) <= 0.5).length;
+    const over = a.filter((x) => x.d > 0.5).length, under = a.filter((x) => x.d < -0.5).length;
+    const pos = (d) => 50 + Math.max(-2, Math.min(2, d)) / 2 * 46;
+    const dotter = a.map((x) => `<i style="left:${pos(x.d).toFixed(1)}%" title="${esc(x.r.rom)} ${x.d > 0 ? '+' : '−'}${Math.abs(x.d).toFixed(1)}"></i>`).join('');
+    const ord = [T(`${inne} av ${a.length} rom innenfor ±0,5 grader`, `${inne} of ${a.length} rooms within ±0.5 degrees`)];
+    if (over) ord.push(T(`${over} varmere`, `${over} warmer`));
+    if (under) ord.push(T(`${under} kaldere`, `${under} colder`));
+    return `<div class="sk-spredning"><span class="sp-skala"><b class="sp-band"></b>${dotter}</span><span class="sp-ord">${ord.join(' · ')}</span><span class="sp-akse"><i>−2</i><i>${esc(T('settpunkt', 'setpoint'))}</i><i>+2</i></span></div>`;
+  }
+
   function romHtml(rom) {
     const tall = (p) => p && typeof p.value === 'number' ? p.value : null;
     const avvik = (r) => tall(r.temp) !== null && tall(r.tempSp) !== null ? tall(r.temp) - tall(r.tempSp) : null;
@@ -1061,7 +1076,7 @@
         ${r.lux && tall(r.lux) !== null ? `<span class="rk-co2"><i>lux</i>${esc(verdi(r.lux))}${r.luxSp ? ` <small>/ ${esc(verdi(r.luxSp))}</small>` : ''}</span>` : ''}
         ${r.co2 ? `<span class="rk-co2${over ? ' over' : ''}"><i>CO2</i>${esc(verdi(r.co2))}${r.co2Sp ? ` <small>/ ${esc(verdi(r.co2Sp))}</small>` : ''}</span>` : ''}
       </button>`;
-    }).join('')}</div>
+    }).join('')}</div>${romSpredning(sortert)}
     <div class="sk-fot">${T('Rommene er funnet i navnene på punktene (A109, C126). Sortert etter avstand til settpunkt. Klikk et rom for å se temperaturpunktet.', 'The rooms are found in the names of the points (A109, C126). Sorted by distance from the setpoint. Click a room to see its temperature point.')}</div>`;
   }
 

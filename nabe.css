@@ -4051,9 +4051,9 @@ td.c-val.ned{animation:verdi-lb-ned 700ms var(--mot-kurve)}
 :root.levfarge .vgroup-bar{width:8px;height:8px;flex:0 0 8px;opacity:1;background:var(--vc)}
 :root.levfarge .vgroup-name{color:var(--fg)}
 /* Each card carries its maker as a thin bar down the left edge. */
-:root.levfarge .dev{box-shadow:inset 3px 0 0 color-mix(in srgb,var(--vc) 55%,transparent)}
-:root.levfarge .dev:hover{box-shadow:inset 3px 0 0 color-mix(in srgb,var(--vc) 80%,transparent)}
-:root.levfarge .dev.sel{background:color-mix(in srgb,var(--vc) 10%,var(--hover));box-shadow:inset 3px 0 0 var(--vc)}
+:root.levfarge .dev{box-shadow:inset -3px 0 0 color-mix(in srgb,var(--vc) 55%,transparent)}
+:root.levfarge .dev:hover{box-shadow:inset -3px 0 0 color-mix(in srgb,var(--vc) 80%,transparent)}
+:root.levfarge .dev.sel{background:color-mix(in srgb,var(--vc) 10%,var(--hover));box-shadow:inset 2px 0 0 var(--fg),inset -3px 0 0 var(--vc)}
 /* Reading a device: the hairline is in its maker's colour. */
 :root.levfarge .dev.laster::before{background:var(--vc)}
 /* The card gliding in carries the same bar, so it lands already belonging. */
@@ -4921,8 +4921,8 @@ html.mini .ki-gruppe,html.mini .sb-oppd{display:none !important}
    colour is pulled a little toward the grey of the page for the same reason. */
 :root.levfarge .vgroup-bar{width:3px;height:12px;flex:0 0 3px;border-radius:2px;background:color-mix(in oklab,var(--vc) 80%,var(--fg-3))}
 :root.levfarge .ctx-under .vendor i,:root.levfarge .insp-sub .vendor i{width:3px;height:10px;flex:0 0 3px;border-radius:2px}
-:root.levfarge .dev{box-shadow:inset 3px 0 0 color-mix(in srgb,var(--vc) 50%,transparent)}
-:root.levfarge .dev.sel{box-shadow:inset 3px 0 0 color-mix(in srgb,var(--vc) 85%,var(--fg-3))}
+:root.levfarge .dev{box-shadow:inset -3px 0 0 color-mix(in srgb,var(--vc) 50%,transparent)}
+:root.levfarge .dev.sel{box-shadow:inset 2px 0 0 var(--fg),inset -3px 0 0 color-mix(in srgb,var(--vc) 85%,var(--fg-3))}
 .kort-brikke{display:inline-flex;flex:0 1 auto;min-width:0;align-items:center;gap:6px;height:20px;padding:0 8px;border:1px solid var(--line-2);border-radius:var(--r-pill);background:transparent;color:var(--fg-2);font:inherit;font-size:11px;cursor:pointer;max-width:100%}
 .kort-brikke span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kort-brikke:hover,.kort-brikke:focus-visible{border-color:var(--fg-3);color:var(--fg)}
@@ -6797,7 +6797,7 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .maaler-fyll{stroke:var(--live);stroke-dasharray:1;stroke-dashoffset:calc(1 - var(--p,0));transition:stroke-dashoffset 640ms var(--bev-ut,cubic-bezier(.22,.8,.3,1)),stroke 300ms}
 .insp-maaler.ute .maaler-fyll{stroke:var(--warn)}
 .maaler-tikk{stroke:var(--fg);stroke-width:1.6;stroke-linecap:round}
-.maaler-tekst{display:flex;justify-content:space-between;gap:8px;font-size:10px;color:var(--fg-3);margin-top:-2px;font-variant-numeric:tabular-nums}
+.maaler-tekst{display:flex;justify-content:space-between;gap:8px;padding:0 6px;font-size:10px;color:var(--fg-3);margin-top:-2px;font-variant-numeric:tabular-nums}
 .maaler-midt{font-weight:500;color:var(--fg-2);text-align:center;flex:1}
 .insp-maaler.ute .maaler-midt{color:var(--warn)}
 @keyframes rist{0%,100%{transform:translateX(0)}18%{transform:translateX(-5px)}36%{transform:translateX(4px)}54%{transform:translateX(-3px)}72%{transform:translateX(2px)}}
@@ -7028,3 +7028,41 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .dl-fil .dl-tekst,.dl-live>.dl-tekst{margin:4px 0 12px}
 .dl-fil .dl-tekst{margin-bottom:0}
 .dl-fil .btn{flex:0 0 auto}
+
+/* Venstre kant i enhetslisten er forbeholdt tilstand (alarm, advarsel, valgt). Produsentfargen ligger på høyre kant,
+   så en rød produsent ikke ser ut som en alarm på hver rad. */
+
+/* Enhetshodet: vei tilbake, tegninger, tilstand i ord. Forrige lesning i inspektøren. Romspredning i skjemaet. */
+.ctx-sti{margin:0 0 -2px}
+.ctx-sti-a{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--fg-3);padding:2px 8px 2px 4px;margin-left:-4px;border-radius:99px;transition:color .15s,background .15s}
+.ctx-sti-a svg{width:9px;height:9px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.ctx-sti-a:hover,.ctx-sti-a:focus-visible{color:var(--fg);background:rgba(127,127,127,.12)}
+.ctx-sti-a:hover svg{transform:translateX(-2px)}
+.ctx-sti-a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ctx-sys{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:2px}
+.ctx-sys>span{font-size:11px;color:var(--fg-3);margin-right:4px}
+.ctx-sys-k{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;padding:2px 10px;border:1px solid var(--line);border-radius:99px;font-size:11px;color:var(--fg-2);transition:border-color .15s,background .15s}
+.ctx-sys-k b{font:600 11px var(--mono);color:var(--fg)}
+.ctx-sys-k em{font-style:normal;color:var(--err);font-weight:500}
+.ctx-sys-k .bjelle{width:.95em;height:.95em;color:var(--err)}
+.ctx-sys-k.alarm{border-color:color-mix(in srgb,var(--err) 45%,var(--line))}
+.ctx-sys-k:hover,.ctx-sys-k:focus-visible{border-color:var(--fg-3);background:rgba(127,127,127,.1)}
+.ctx-sys-k:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ctx-ingen b{font-weight:500;color:var(--fg-2)}
+.insp-forrige{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:-2px 0 10px;font-size:11px;color:var(--fg-3)}
+.insp-forrige b{font:500 11px var(--mono);color:var(--fg-2)}
+.insp-forrige em{font:500 11px var(--mono);font-style:normal;color:var(--fg-2)}
+.sk-spredning{display:grid;grid-template-columns:minmax(160px,320px) 1fr;grid-template-areas:"skala ord" "akse .";gap:6px 18px;align-items:center;margin:26px 0 4px;font-size:12px;color:var(--fg-2)}
+.sp-skala{grid-area:skala;position:relative;height:14px}
+.sp-skala::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--line)}
+.sp-band{position:absolute;left:38.5%;width:23%;top:2px;bottom:2px;border-radius:3px;background:rgba(127,127,127,.18)}
+.sp-skala i{position:absolute;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}
+.sp-ord{grid-area:ord}
+.sp-akse{grid-area:akse;display:flex;justify-content:space-between;font:500 10px var(--mono);color:var(--fg-3)}
+.sp-akse i{font-style:normal}
+.pane-devices .scanbox{row-gap:10px;padding-bottom:14px}
+.pane-devices .pane-head{margin-top:6px}
+@media (prefers-reduced-motion:no-preference){
+  body.glatt .insp-forrige{animation:hjem-inn .3s cubic-bezier(.2,.7,.2,1) both}
+  body.glatt .sp-skala i{transition:left .7s cubic-bezier(.2,.7,.2,1)}
+}

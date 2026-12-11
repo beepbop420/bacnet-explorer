@@ -12,6 +12,9 @@ const T = (nb, en) => {
   }
   try { return SPRAAK === 'en' ? en : nb; } catch { return nb; }
 };
+/* The other scripts reach T through window: a top-level const is not a property of it, so without this line
+   nabe-meny.js and nabe-tilgang.js fell back to Norwegian text for good. */
+window.T = T;
 // The modules add to the core functions (scan, the device list, a poll) by
 // name, so each one wraps whatever is there by then. Buttons call the global
 // by name too (() => runScan()), so they always get the newest wrapping.
@@ -3058,7 +3061,7 @@ function renderRescanStatus() {
   if (!el) return;
   if (!RESCAN.on) { el.hidden = true; return; }
   const borte = S.devices.filter(d => { const p = presence(d); return p && !p.naa; }).length;
-  const html = T(`overvåker · ${RESCAN.runs} runder`, `watching · ${RESCAN.runs} rounds`) + (borte ? T(` · <b>${borte}</b> svarer ikke`, ` · <b>${borte}</b> not answering`) : '');
+  const html = T(`overvåker · ${RESCAN.runs} ${RESCAN.runs === 1 ? 'runde' : 'runder'}`, `watching · ${RESCAN.runs} ${RESCAN.runs === 1 ? 'round' : 'rounds'}`) + (borte ? T(` · <b>${borte}</b> svarer ikke`, ` · <b>${borte}</b> not answering`) : '');
   el.hidden = false;
   el.classList.toggle('stale', borte > 0);
   if (el.innerHTML !== html) el.innerHTML = html;
@@ -7253,7 +7256,7 @@ function renderInspector() {
     ${ukeBlock(p)}
     ${loggBlock(p)}
     ${alarmHtml}
-    <div class="sect"><div class="sect-head">Egenskaper</div><div class="sect-body data-verdier">${propsBody}</div></div>
+    <div class="sect"><div class="sect-head">${T('Egenskaper', 'Properties')}</div><div class="sect-body data-verdier">${propsBody}</div></div>
     <div class="sect alle-sect" id="alleSect">${alleBlock(p, d)}</div>
     ${paHtml}
     ${p.writable ? (S.readOnly ? roNotice() : writeForm(p, d)) : ''}
@@ -11984,6 +11987,7 @@ function startSprakObs() {
       const en = SPRAAK === 'en';
       for (const m of muts) {
         if (m.type === 'attributes') { oversettAttr(m.target, m.attributeName, en, !en); continue; }
+        if (m.type === 'characterData') { sveipSprak(m.target, en, !en); continue; }
         for (const n of m.addedNodes) sveipSprak(n, en, !en);
       }
     } finally { SKRIVER = false; }
@@ -11993,7 +11997,7 @@ function startSprakObs() {
      otherwise stay Norwegian for the rest of the session. SKRIVER stops the
      write from being read back as a new mutation. */
   SPRAAK_OBS.observe(document.body, {
-    childList: true, subtree: true,
+    childList: true, subtree: true, characterData: true,
     attributes: true, attributeFilter: ATTR_SPRAAK,
   });
 }

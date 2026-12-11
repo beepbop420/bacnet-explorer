@@ -278,5 +278,5 @@
     felt.addEventListener('blur', () => slutt(true));
   }
 
-  window.nabeHjem = {tilstand: HJ, side, systemer, alderTekst};
+  window.nabeHjem = {tilstand: HJ, side, systemer, alderTekst, tittel};
 })();
