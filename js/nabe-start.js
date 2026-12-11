@@ -206,6 +206,12 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.49': [
+    ['Punktet du velger sendes nå på en tynn ledning fra raden til inspektøren, med en puls langs ledningen. Turen tar en tredjedel av tiden, og et nytt valg avbryter den forrige', 'The point you pick now travels on a thin wire from the row to the inspector, with a pulse along the wire. The trip takes a third of the time, and a new pick cancels the previous one'],
+    ['Verdier som endrer seg ruller inn fra den retningen de beveget seg. Når en skriving har gått gjennom, tegnes en hake ved verdien. Formen sier at det gikk bra, ikke fargen', 'Values that change roll in from the direction they moved. When a write has gone through, a check mark is drawn by the value. The shape says it went well, not the colour'],
+    ['Midten uten valgt enhet viser de funne enhetene som knapper. Skannevalget sier «innen rekkevidde» i tekst i stedet for en grønn prikk, og rapporten har fått NABE-merke', 'The middle without a selected device shows the found devices as buttons. The scan choice says «in reach» in text instead of a green dot, and the report has the NABE mark'],
+    ['Menyene kan brukes med tastaturet: piltaster, Home, End og Esc, og en hopp-lenke tar deg rett til punkttabellen', 'The menus work with the keyboard: arrow keys, Home, End and Esc, and a skip link takes you straight to the point table'],
+  ],
   '2.48': [
     ['Halvmåler i inspektøren viser verdien mot området og grensene, og sier «over øvre grense» eller «under nedre grense» i tekst', 'A half gauge in the inspector shows the value against its range and limits, and says «above the high limit» or «below the low limit» in words'],
     ['Trenden har toning under kurven, og menyene vokser ut fra knappen de åpnes fra', 'The trend has a fade under the curve, and menus grow out of the button they open from'],
