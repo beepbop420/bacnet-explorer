@@ -1075,8 +1075,14 @@ def nyhetsbrev():
         kall.append((metode, url, data))
         if metode == "GET":
             return {"results": list(lager), "next": None}
-        lager.append({"id": "em_1", "subject": data["subject"], "status": data["status"]})
-        return {"id": "em_1", "status": data["status"]}
+        if metode == "PATCH":
+            for e in lager:
+                if url.endswith("/" + e["id"]):
+                    e["status"] = data["status"]
+                    return dict(e)
+            return {}
+        lager.append({"id": "em_" + str(len(lager) + 1), "subject": data["subject"], "status": data["status"]})
+        return dict(lager[-1])
     ekte_kall = ns._kall
     ns._kall = falsk
     try:
@@ -1085,6 +1091,15 @@ def nyhetsbrev():
         sjekk("nyhetsbrev: utkastet lages som utkast, ikke som utsendelse",
               a["ny"] and [k[2]["status"] for k in kall if k[0] == "POST"] == ["draft"])
         sjekk("nyhetsbrev: finnes det fra før, lages det ikke et nytt", b["ny"] is False and len([k for k in kall if k[0] == "POST"]) == 1)
+        sjekk("nyhetsbrev: uten send-flagget sendes ingenting", not [k for k in kall if k[0] == "PATCH"] and not a["sendt"])
+        c = ns.lag_utkast("9.8", punkter, "nokkel", send=True)
+        d = ns.lag_utkast("9.8", punkter, "nokkel", send=True)
+        patcher = [k for k in kall if k[0] == "PATCH"]
+        sjekk("nyhetsbrev: med send-flagget settes brevet til utsendelse", c["sendt"] and len(patcher) == 1
+              and patcher[0][2] == {"status": "about_to_send"})
+        sjekk("nyhetsbrev: et brev som allerede er sendt sendes ikke igjen", d["sendt"] is False and len([k for k in kall if k[0] == "PATCH"]) == 1)
+        e = ns.lag_utkast("9.9", punkter, "nokkel", send=True)   # utkastet fra før sendes når det ber om det
+        sjekk("nyhetsbrev: et utkast som fantes fra før kan sendes etterpå", e["ny"] is False and e["sendt"] is True)
     finally:
         ns._kall = ekte_kall
     md = ns.markdown("9.9", punkter)

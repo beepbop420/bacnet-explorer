@@ -1,12 +1,14 @@
 """
-Lager nyhetsbrevet for en versjon som UTKAST i Buttondown, fylt ut fra «Nytt i denne versjonen» i js/nabe-start.js.
+Lager nyhetsbrevet for en versjon i Buttondown, fylt ut fra «Nytt i denne versjonen» i js/nabe-start.js, og
+sender det til abonnentene.
 
-    venv\\Scripts\\python.exe nabe_nyhetsbrev_send.py            siste versjon
+    venv\\Scripts\\python.exe nabe_nyhetsbrev_send.py            siste versjon, lages og sendes
     venv\\Scripts\\python.exe nabe_nyhetsbrev_send.py 2.48       en bestemt versjon
+    venv\\Scripts\\python.exe nabe_nyhetsbrev_send.py --utkast   lages bare som utkast, sendes ikke
 
-Kalles også av lag_release.py etter en utgivelse. Utkastet sendes aldri herfra: nøkkelen har bare lov til å lese og
-skrive brev, ikke til å sende (Sending er slått av på nøkkelen). Du åpner utkastet i Buttondown, ser over og trykker
-Send. Finnes det et brev med samme emne fra før, lages det ikke et nytt.
+Kalles også av lag_release.py etter en utgivelse. Hver versjon sendes én gang: finnes det et brev med samme emne
+fra før, lages det ikke et nytt, og et brev som allerede er sendt sendes ikke igjen. Nøkkelen trenger «Emails: Read &
+write» og «Sending: Enabled» i Buttondown.
 
 Nøkkelen står i miljøvariabelen NABE_BUTTONDOWN_NOKKEL, eller i filen ~/.nabe/buttondown.nokkel (utenfor repoet).
 """
@@ -78,14 +80,22 @@ def finnes(emnet: str, nokkel: str) -> dict:
     return {}
 
 
-def lag_utkast(versjon: str, punkter: list, nokkel: str = "") -> dict:
-    """Lager utkastet, eller returnerer det som finnes. {'ny': bool, 'id': ..., 'url': ...}"""
+def lag_utkast(versjon: str, punkter: list, nokkel: str = "", send: bool = False) -> dict:
+    """Lager brevet som utkast, eller finner det som finnes. Med send=True sendes et utkast til abonnentene.
+    {'ny': bool, 'id': ..., 'status': ..., 'sendt': bool}"""
     nokkel = nokkel or les_nokkel()
     gammel = finnes(emne(versjon), nokkel)
     if gammel:
-        return {"ny": False, "id": gammel.get("id", ""), "status": gammel.get("status", "")}
-    ny = _kall("POST", API, nokkel, {"subject": emne(versjon), "body": markdown(versjon, punkter), "status": "draft"})
-    return {"ny": True, "id": ny.get("id", ""), "status": ny.get("status", "")}
+        brev, ny = gammel, False
+    else:
+        brev = _kall("POST", API, nokkel, {"subject": emne(versjon), "body": markdown(versjon, punkter), "status": "draft"})
+        ny = True
+    sendt = False
+    if send and brev.get("status") == "draft" and brev.get("id"):
+        # Bare et utkast sendes. Et brev som alt er sendt, planlagt eller på vei røres ikke.
+        brev = _kall("PATCH", f"{API}/{brev['id']}", nokkel, {"status": "about_to_send"})
+        sendt = True
+    return {"ny": ny, "id": brev.get("id", ""), "status": brev.get("status", ""), "sendt": sendt}
 
 
 def main():
@@ -94,11 +104,11 @@ def main():
     if v not in nytt:
         sys.exit(f"Ingen notater for {v}")
     try:
-        r = lag_utkast(v, nytt[v])
+        r = lag_utkast(v, nytt[v], send="--utkast" not in sys.argv)
     except Feil as e:
         sys.exit(str(e))
-    print(("Utkast lagd" if r["ny"] else "Fantes fra før") + f" i Buttondown: {emne(v)} ({r['status']}). "
-          "Åpne https://buttondown.com/emails, se over og trykk Send.")
+    print(("Brevet er lagd" if r["ny"] else "Brevet fantes fra før") + f" i Buttondown: {emne(v)}. "
+          + ("Sendes til abonnentene nå." if r["sendt"] else f"Ikke sendt (status: {r['status']})."))
 
 
 if __name__ == "__main__":
