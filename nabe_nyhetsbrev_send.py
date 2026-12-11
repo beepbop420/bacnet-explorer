@@ -22,6 +22,9 @@ from pathlib import Path
 import lag_nyhetsbrev as ln
 
 API = "https://api.buttondown.com/v1/emails"
+# En utgivelse sendes automatisk når «Nytt i denne versjonen» har minst så mange punkter. Mindre utgivelser lages som
+# utkast i Buttondown, så ingenting går tapt og du kan sende dem selv med ett trykk.
+STOR_GRENSE = 4
 NOKKELFIL = Path.home() / ".nabe" / "buttondown.nokkel"
 
 
@@ -36,6 +39,10 @@ def les_nokkel() -> str:
     if not nokkel:
         raise Feil("Ingen Buttondown-nøkkel (NABE_BUTTONDOWN_NOKKEL eller ~/.nabe/buttondown.nokkel)")
     return nokkel
+
+
+def er_stor(punkter: list) -> bool:
+    return len(punkter) >= STOR_GRENSE
 
 
 def emne(versjon: str) -> str:

@@ -60,10 +60,14 @@ def nyhetsbrev(versjon: str, send: bool = True):
     try:
         import lag_nyhetsbrev
         import nabe_nyhetsbrev_send
-        r = nabe_nyhetsbrev_send.lag_utkast(versjon, lag_nyhetsbrev.les_nytt()[versjon], send=send)
+        punkter = lag_nyhetsbrev.les_nytt()[versjon]
+        stor = nabe_nyhetsbrev_send.er_stor(punkter)
+        r = nabe_nyhetsbrev_send.lag_utkast(versjon, punkter, send=send and stor)
         print(("Nyhetsbrev: lagd" if r["ny"] else "Nyhetsbrev: fantes fra før")
-              + (" og sendt til abonnentene." if r["sendt"] else f", ikke sendt (status: {r['status']}). "
-                 "Se https://buttondown.com/emails"))
+              + (" og sendt til abonnentene." if r["sendt"] else
+                 (f", ikke sendt: bare {len(punkter)} punkter, grensen er {nabe_nyhetsbrev_send.STOR_GRENSE}. "
+                  if send and not stor else f", ikke sendt (status: {r['status']}). ")
+                 + "Utkastet ligger på https://buttondown.com/emails"))
     except Exception as e:
         print(f"ADVARSEL: nyhetsbrevet ble ikke sendt ({e}). Kjør nabe_nyhetsbrev_send.py {versjon} når det er rettet.")
 

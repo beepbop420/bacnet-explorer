@@ -1102,6 +1102,8 @@ def nyhetsbrev():
         sjekk("nyhetsbrev: et utkast som fantes fra før kan sendes etterpå", e["ny"] is False and e["sendt"] is True)
     finally:
         ns._kall = ekte_kall
+    sjekk("nyhetsbrev: tre punkter er en liten utgivelse, fire er en stor",
+          ns.er_stor([["a", "a"]] * 3) is False and ns.er_stor([["a", "a"]] * 4) is True and ns.STOR_GRENSE == 4)
     md = ns.markdown("9.9", punkter)
     sjekk("nyhetsbrev: Markdown-brevet har begge språk, nummerert liste og lenke til utgivelsen",
           "1. Første" in md and "1. First" in md and "releases/tag/v9.9" in md and not md.startswith("---"))
