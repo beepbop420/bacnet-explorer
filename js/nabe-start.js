@@ -1112,7 +1112,7 @@ async function visStartskjerm(igjen = false) {
         <span class="ss-hake" role="checkbox" aria-checked="false" aria-label="${esc(T('Velg for felles skann', 'Select for a joint scan'))}"><i class="ss-dot${naabar ? ' paa' : ''}" title="${naabar ? T('Nåbar nå', 'In reach now') : T('Ingen vei dit nå', 'No route there now')}"></i></span>
         <span class="ss-rad-tekst">
           <span class="ss-rad-navn">${esc(tittel)}</span>
-          <span class="ss-rad-meta"><span class="ss-ip">${esc(key)}</span> · ${n} ${n === 1 ? T('enhet', 'device') : T('enheter', 'devices')}${leverandorer(s)}${s.modus === 'bbmd' ? ' · BBMD' : ''}${naabar ? ` · via ${esc(via[key])}` : ''}</span>
+          <span class="ss-rad-meta"><span class="ss-ip">${esc(key)}</span> · ${n} ${n === 1 ? T('enhet', 'device') : T('enheter', 'devices')}${leverandorer(s)}${s.modus === 'bbmd' ? ' · BBMD' : ''}${naabar ? ` · <b class="ss-na">${T('innen rekkevidde', 'in reach')}</b> via ${esc(via[key])}` : ''}</span>
           ${fl ? `<span class="ss-funn ${fl.klasse}" title="${esc(fl.tittel)}">${fl.html}</span>` : ''}
           ${b && b.over ? `<span class="ss-over">${b.over} ${T('overstyrt da du gikk', 'overridden when you left')}</span>` : ''}
         </span>

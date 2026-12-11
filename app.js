@@ -6338,7 +6338,7 @@ function renderPoints() {
      raden tom i det ene tilfellet den fantes for. */
   tegnFilterChips();
   if (!S.points.length) {
-    wrap.innerHTML = '<div class="empty">Velg en enhet for å laste punkter</div>';
+    wrap.innerHTML = tomMidtHtml();
     $('sbShown').textContent = '0';
     return;
   }
@@ -7038,6 +7038,24 @@ function tellSammendrag(rot) {
   }
   ALARM_TALL = naa;
 }
+
+/* Midten uten valgt enhet: i stedet for en grå setning, de enhetene som er funnet, klare til å åpnes med ett trykk. */
+function tomMidtHtml() {
+  const ds = (S.devices || []).filter(d => d && d.address).slice(0, 4);
+  const valg = ds.map(d => `<button type="button" class="tom-valg" data-adr="${esc(d.address)}">
+      <b>${esc(d.object_name || ('Enhet ' + d.device_instance))}</b><small>${esc(String(d.address).replace(/^mb:|^kx:/, ''))}</small></button>`).join('');
+  return `<div class="empty tom-midt"><div class="tom-linje">Velg en enhet for å laste punkter</div>${valg ? `<div class="tom-valgrad">${valg}</div>` : ''}
+    <div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div></div>`;
+}
+// Kommer det en enhet til mens midten er tom, får den knappen sin med en gang.
+etter('renderDevices', () => {
+  const m = document.querySelector('#pointsWrap .tom-midt');
+  if (m && m.querySelectorAll('.tom-valg').length < Math.min(4, (S.devices || []).length)) renderPoints();
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('.tom-valg');
+  if (b && b.dataset.adr) selectDevice(b.dataset.adr);
+});
 
 function renderDeviceSummary() {
   const d = S.activeDev;

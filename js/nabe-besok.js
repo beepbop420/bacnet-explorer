@@ -332,11 +332,12 @@
   });
   /* The sheet as one file that opens in any browser, with nothing else needed. It is what the customer gets. */
   const RAP_CSS = 'body{font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:820px;margin:32px auto;padding:0 20px;color:#1b1f24;background:#fff}'
-    + '.rap-hode{padding-bottom:10px;border-bottom:1px solid #d8dde3;font-size:13px;color:#5b6570;line-height:1.6}.rap-hode h1{margin:0 0 2px;font-size:22px;font-weight:600;color:#1b1f24}'
+    + '.rap-hode{position:relative;border-top:4px solid #ffc900;padding-top:14px;padding-bottom:10px;border-bottom:1px solid #d8dde3;font-size:13px;color:#5b6570;line-height:1.6}.rap-hode h1{margin:0 0 2px;font-size:22px;font-weight:600;color:#1b1f24}'
     + 'h2{margin:22px 0 4px;font-size:13px;font-weight:600;color:#38414a}h2 small{margin-left:6px;font-weight:500;color:#7a858f}'
     + 'table{width:100%;border-collapse:collapse;font-size:13px}td{padding:5px 8px 5px 0;border-bottom:1px solid #e6e9ed;vertical-align:top}td:first-child{width:30%;color:#38414a}td:last-child{text-align:right;white-space:nowrap}'
+    + '.rap-hode::after{content:"NABE";position:absolute;right:0;top:14px;font-size:12px;font-weight:700;letter-spacing:.18em;color:#1b1f24}'
     + '.rap-fot{margin-top:28px;font-size:12px;color:#7a858f}.bs-mer{font-size:12px;color:#7a858f;padding:4px 0}'
-    + '@media (prefers-color-scheme:dark){body{background:#14171a;color:#e3e7eb}.rap-hode{border-color:#2d343a;color:#9aa5af}.rap-hode h1{color:#e3e7eb}h2{color:#c5ccd3}td{border-color:#262c31}td:first-child{color:#c5ccd3}}'
+    + '@media (prefers-color-scheme:dark){.rap-hode::after{color:#e3e7eb}body{background:#14171a;color:#e3e7eb}.rap-hode{border-color:#2d343a;color:#9aa5af}.rap-hode h1{color:#e3e7eb}h2{color:#c5ccd3}td{border-color:#262c31}td:first-child{color:#c5ccd3}}'
     + '@media print{body{margin:0;max-width:none}}';
   function rapportHtml() {
     const ark = document.getElementById('rapArk');

@@ -535,8 +535,7 @@
      element for element etter nøkkel: det som er nytt kommer inn med fjær og forskyvning, det som var der glir til sin nye plass, og det som
      forsvant blir stående et øyeblikk og glir ut. Veiledningen i en tom liste regnes som ett element den også. */
   /* ---------------------------------------------------------- delt element
-     Punktet du klikker på løfter seg ut av raden og flyr over til inspektøren: navnet først, verdien like etter. Det er selve punktet
-     du ser reise, ikke bare en markering som skifter plass. */
+     Punktet du klikker på reiser fra raden til inspektøren. Det er selve punktet du ser reise, ikke bare en markering som skifter plass. */
   let sistRad = null;
   document.addEventListener('click', (ev) => {
     const tr = ev.target.closest && ev.target.closest('#pointsWrap tbody tr');
@@ -545,7 +544,13 @@
     const info = (c) => c && {r: c.getBoundingClientRect(), t: c.textContent.trim(), fs: getComputedStyle(c).fontSize};
     sistRad = {t: performance.now(), n: info(n), v: info(v)};
   }, true);
-  function flyg(fra, til, klasse, forsinkelse) {
+  /* Signalet: punktet du velger sendes som en pakke på en ledning fra raden til inspektøren. En tynn linje trekkes mellom dem,
+     en kort puls løper langs den, og navn og verdi følger rett etter (ikke først det ene og så det andre). Hele turen tar ca. 340 ms:
+     inspektøren venter ikke på animasjonen, den er allerede tegnet, og det som lander tones inn akkurat når pakken er framme.
+     Et nytt valg midt i turen avbryter den forrige i stedet for å stable dem. */
+  let flyAktiv = [];
+  function avbrytFly() { flyAktiv.forEach((e) => { try { e.remove(); } catch (x) {} }); flyAktiv = []; }
+  function flyg(fra, til, klasse, forsinkelse, D) {
     if (!fra || !fra.t || !til || !synlig(til)) return 0;
     const rt = til.getBoundingClientRect();
     if (!rt.width || !fra.r.width) return 0;
@@ -555,33 +560,110 @@
     f.setAttribute('aria-hidden', 'true');
     f.style.fontSize = fra.fs;
     document.body.appendChild(f);
+    flyAktiv.push(f);
     const fb = f.getBoundingClientRect();
     const s = Math.max(0.8, Math.min(1.7, rt.height / (fb.height || rt.height)));
     const x0 = fra.r.left, y0 = fra.r.top + (fra.r.height - fb.height) / 2;
     const x1 = rt.left, y1 = rt.top + (rt.height - fb.height * s) / 2;
-    const xm = x0 + (x1 - x0) * 0.5, ym = Math.min(y0, y1) - 46;
     const T = (x, y, k) => 'translate(' + x + 'px,' + y + 'px) scale(' + k + ')';
+    const del = forsinkelse || 0;
     const an = f.animate([
-      {transform: T(x0, y0, 1), opacity: 0.0, offset: 0, easing: 'cubic-bezier(.2,.7,.3,1)'},
-      {transform: T(x0, y0 - 6, 1.04), opacity: 1, offset: 0.12, easing: 'cubic-bezier(.45,0,.2,1)'},
-      {transform: T(xm, ym, 1.1), opacity: 1, offset: 0.55, easing: 'cubic-bezier(.3,0,.2,1)'},
-      {transform: T(x1, y1, s), opacity: 1, offset: 0.9},
+      {transform: T(x0, y0, 1), opacity: 0, offset: 0},
+      {transform: T(x0 + (x1 - x0) * 0.08, y0 + (y1 - y0) * 0.08, 1.02), opacity: 1, offset: 0.14, easing: 'cubic-bezier(.16,.84,.24,1)'},
+      {transform: T(x1, y1, s), opacity: 1, offset: 0.8},
       {transform: T(x1, y1, s), opacity: 0, offset: 1},
-    ], {duration: 760, delay: forsinkelse || 0, easing: 'linear', fill: 'both'});
+    ], {duration: D, delay: del, easing: 'linear', fill: 'both'});
     an.onfinish = () => f.remove();
-    setTimeout(() => f.remove(), 1800 + (forsinkelse || 0));
-    return 760 * 0.8 + (forsinkelse || 0);
+    setTimeout(() => f.remove(), D + del + 600);
+    return D * 0.78 + del;
+  }
+  /* Ledningen: en bue fra verdicellen til verdien i inspektøren, med en puls som løper langs den og blekner. */
+  function ledning(fra, til, D) {
+    if (!fra || !til || !synlig(til)) return;
+    const rt = til.getBoundingClientRect();
+    const x0 = fra.r.right, y0 = fra.r.top + fra.r.height / 2;
+    const x1 = rt.left - 4, y1 = rt.top + rt.height / 2;
+    if (x1 <= x0 + 8) return;
+    const dx = (x1 - x0) * 0.55;
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'gl-ledning');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('width', innerWidth); svg.setAttribute('height', innerHeight);
+    const sti = document.createElementNS(NS, 'path');
+    sti.setAttribute('d', 'M' + x0 + ' ' + y0 + ' C' + (x0 + dx) + ' ' + y0 + ' ' + (x1 - dx) + ' ' + y1 + ' ' + x1 + ' ' + y1);
+    svg.appendChild(sti);
+    document.body.appendChild(svg);
+    flyAktiv.push(svg);
+    const L = sti.getTotalLength() || 1, P = Math.min(90, L * 0.35);
+    sti.style.strokeDasharray = P + ' ' + (L + P);
+    const an = sti.animate([
+      {strokeDashoffset: P, opacity: 0, offset: 0},
+      {strokeDashoffset: P, opacity: 1, offset: 0.08},
+      {strokeDashoffset: -L, opacity: 1, offset: 0.85},
+      {strokeDashoffset: -L, opacity: 0, offset: 1},
+    ], {duration: D, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both'});
+    // Selve sporet, svakt, så ledningen leses som en forbindelse også etter at pulsen er forbi.
+    const spor = sti.cloneNode();
+    spor.setAttribute('class', 'spor');
+    spor.style.strokeDasharray = 'none';
+    svg.insertBefore(spor, sti);
+    spor.animate([{opacity: 0}, {opacity: 0.5, offset: 0.2}, {opacity: 0}], {duration: D * 1.1, easing: 'ease-out', fill: 'both'});
+    an.onfinish = () => svg.remove();
+    setTimeout(() => svg.remove(), D + 600);
   }
   etter('renderInspector', () => {
     if (!paa() || rolig() || !sistRad || performance.now() - sistRad.t > 700) return;
     const g = sistRad; sistRad = null;
+    avbrytFly();
+    const D = 300;
     const ti = document.querySelector('#inspector .insp-title span');
     const vi = document.querySelector('#inspector .insp-val');
-    const t1 = flyg(g.n, ti, 'gl-flyer-n', 0);
-    const t2 = flyg(g.v, vi, 'gl-flyer-v', 110);
-    // Det som lander kommer til syne akkurat når flyveren er framme.
-    if (t1 && ti) ti.animate([{opacity: 0}, {opacity: 1}], {duration: 260, delay: t1, fill: 'backwards', easing: 'ease-out'});
-    if (t2 && vi) vi.animate([{opacity: 0}, {opacity: 1}], {duration: 260, delay: t2, fill: 'backwards', easing: 'ease-out'});
+    ledning(g.v || g.n, vi || ti, D + 40);
+    const t1 = flyg(g.n, ti, 'gl-flyer-n', 0, D);
+    const t2 = flyg(g.v, vi, 'gl-flyer-v', 40, D);
+    // Det som lander kommer til syne akkurat når pakken er framme.
+    if (t1 && ti) ti.animate([{opacity: 0}, {opacity: 1}], {duration: 180, delay: t1, fill: 'backwards', easing: 'ease-out'});
+    if (t2 && vi) vi.animate([{opacity: 0}, {opacity: 1}], {duration: 180, delay: t2, fill: 'backwards', easing: 'ease-out'});
+    // Resten av inspektøren kommer inn etter hverandre, tett, slik at øyet følger pakken nedover.
+    const resten = [...document.querySelectorAll('#inspector > *')].filter((e) => e !== ti && !e.contains(ti) && !e.contains(vi) && e !== vi);
+    resten.slice(0, 8).forEach((e, i) => e.animate([{opacity: 0, transform: 'translateY(5px)'}, {opacity: 1, transform: 'none'}],
+      {duration: 200, delay: 120 + i * 32, fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)'}));
+  });
+
+  /* Kvitteringen: når en skriving har gått gjennom, tegnes en hake med én strek ved siden av verdien, og en linje trekkes under den.
+     Formen sier at det gikk bra, ikke fargen, så den leses likt av alle. Den dukker opp etter at inspektøren har lest tilbake
+     det enheten faktisk har, ikke når knappen trykkes. */
+  const SKREVET = /(er endret| changed$|er skrevet|is written|er frigitt| released$|frigitt)/i;
+  foer('toast', (msg, feil) => {
+    if (feil || !paa() || rolig() || document.visibilityState !== 'visible' || typeof msg !== 'string' || !SKREVET.test(msg)) return;
+    setTimeout(() => {
+      const v = document.querySelector('#inspector .insp-val');
+      if (!v || !synlig(v)) return;
+      const r = v.getBoundingClientRect();
+      const NS = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('class', 'gl-kvitt'); svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('width', 26); svg.setAttribute('height', 26); svg.setAttribute('viewBox', '0 0 26 26');
+      svg.style.left = Math.min(innerWidth - 34, r.right - 30) + 'px'; svg.style.top = (r.top + r.height / 2 - 13) + 'px';
+      const hake = document.createElementNS(NS, 'path');
+      hake.setAttribute('d', 'M5 14 L11 20 L21 7');
+      svg.appendChild(hake);
+      document.body.appendChild(svg);
+      hake.style.strokeDasharray = 30;
+      const an = hake.animate([{strokeDashoffset: 30, opacity: 1}, {strokeDashoffset: 0, opacity: 1, offset: 0.4}, {strokeDashoffset: 0, opacity: 1, offset: 0.78}, {strokeDashoffset: 0, opacity: 0}],
+        {duration: 1100, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'both'});
+      an.onfinish = () => svg.remove();
+      setTimeout(() => svg.remove(), 2000);
+      const linje = document.createElement('i');
+      linje.className = 'gl-kvitt-linje'; linje.setAttribute('aria-hidden', 'true');
+      linje.style.left = r.left + 'px'; linje.style.top = (r.bottom + 1) + 'px'; linje.style.width = r.width + 'px';
+      document.body.appendChild(linje);
+      const a2 = linje.animate([{transform: 'scaleX(0)', opacity: 1}, {transform: 'scaleX(1)', opacity: 1, offset: 0.4}, {transform: 'scaleX(1)', opacity: 0}],
+        {duration: 900, easing: 'cubic-bezier(.3,0,.2,1)', fill: 'both'});
+      a2.onfinish = () => linje.remove();
+      setTimeout(() => linje.remove(), 1800);
+    }, 380);
   });
 
   /* ---------------------------------------------------------- leverandøresken

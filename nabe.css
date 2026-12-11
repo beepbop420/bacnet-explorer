@@ -4538,7 +4538,8 @@ button:focus:not(:focus-visible){outline:none;box-shadow:none}
 .ss-over{font-size:11px;color:var(--warn)}
 .ss-naar{font-size:11px;color:var(--fg-3);white-space:nowrap;padding-top:1px;font-variant-numeric:tabular-nums}
 .ss-dot{width:7px;height:7px;margin-top:5px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--fg-3);opacity:.7}
-.ss-dot.paa{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 18%,transparent);opacity:1}
+.ss-dot.paa{opacity:.7}
+.ss-na{font-weight:500;color:var(--fg-2)}
 .ss-dot.nett{border-radius:2px;opacity:.5}
 /* The row being scanned by the search on start: its dot breathes, and the
    time becomes the count of replies. */
@@ -6739,8 +6740,19 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
   .gl-flyer{position:fixed;left:0;top:0;z-index:9998;pointer-events:none;white-space:nowrap;transform-origin:0 0;padding:2px 9px;
     border-radius:var(--vf-r2,8px);color:var(--fg);background:color-mix(in srgb,var(--accent) 18%,var(--panel));
     border:1px solid color-mix(in srgb,var(--accent) 60%,transparent);
-    box-shadow:0 10px 28px rgba(0,0,0,.3),0 0 20px color-mix(in srgb,var(--accent) 45%,transparent)}
+    box-shadow:0 4px 14px rgba(0,0,0,.18)}
   .gl-flyer-v{font-family:var(--mono)}
+  /* Tallrulle: en verdi som endrer seg ruller inn fra den retningen den beveget seg, i stedet for å bytte ut på stedet. */
+  @keyframes verdi-rull-opp{0%{background:color-mix(in srgb,var(--fg) 12%,transparent);transform:translateY(42%);opacity:.3}55%{opacity:1}100%{background:transparent;transform:none;opacity:1}}
+  @keyframes verdi-rull-ned{0%{background:color-mix(in srgb,var(--fg) 12%,transparent);transform:translateY(-42%);opacity:.3}55%{opacity:1}100%{background:transparent;transform:none;opacity:1}}
+  body.glatt td.c-val.opp{animation:verdi-rull-opp 360ms cubic-bezier(.2,.8,.2,1)}
+  body.glatt td.c-val.ned{animation:verdi-rull-ned 360ms cubic-bezier(.2,.8,.2,1)}
+  .gl-kvitt{position:fixed;z-index:9998;pointer-events:none;overflow:visible}
+  .gl-kvitt path{fill:none;stroke:var(--accent);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  .gl-kvitt-linje{position:fixed;z-index:9998;pointer-events:none;height:2px;background:var(--accent);transform-origin:0 50%;border-radius:1px}
+  .gl-ledning{position:fixed;left:0;top:0;z-index:9997;pointer-events:none;overflow:visible}
+  .gl-ledning path{fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round}
+  .gl-ledning path.spor{stroke-width:1;stroke-dasharray:2 4}
   /* Leverandøresken */
   .vgroup.eske .vgroup-inner{overflow:visible}
   .vgroup.eske .vgroup-head{position:relative;z-index:3}
@@ -6799,4 +6811,34 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
   body.glatt .oppd-stolpe b::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.42),transparent);transform:translateX(-100%);animation:oppd-glans 1.6s ease-in-out infinite}
   body.glatt #inspector:has(.skjelett){position:relative}
   body.glatt #inspector:has(.skjelett)::before{content:"";position:absolute;left:0;top:0;height:2px;width:38%;background:linear-gradient(90deg,transparent,var(--accent),transparent);animation:leser-kant 1.2s ease-in-out infinite;pointer-events:none;z-index:3}
+}
+
+/* Midten uten valgt enhet */
+.tom-midt{padding:64px 24px 40px}
+.tom-midt .tom-linje{font-size:13px;color:var(--fg-2)}
+.tom-valgrad{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin:28px auto 0;max-width:640px}
+.tom-valg{display:flex;flex-direction:column;gap:3px;align-items:flex-start;text-align:left;padding:12px 16px;min-width:180px;max-width:240px;
+  background:var(--panel);border:1px solid var(--line);border-radius:var(--r-sm,4px);color:var(--fg);font:inherit;cursor:pointer}
+.tom-valg b{font-weight:500;font-size:12.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tom-valg small{font-family:var(--mono);font-size:11px;color:var(--fg-3)}
+.tom-valg:hover{border-color:var(--accent)}
+.tom-hint{margin-top:30px;font-size:11px;color:var(--fg-3)}
+@media (prefers-reduced-motion:no-preference){
+  body.glatt .tom-valg{transition:border-color 160ms ease,transform 160ms cubic-bezier(.2,.8,.2,1)}
+  body.glatt .tom-valg:hover{transform:translateY(-2px)}
+  body.glatt .tom-valg:active{transform:translateY(0) scale(.985);transition-duration:60ms}
+  body.glatt .tom-valg{animation:tom-inn 320ms var(--mot-kurve) both}
+  body.glatt .tom-valg:nth-child(2){animation-delay:50ms}body.glatt .tom-valg:nth-child(3){animation-delay:100ms}body.glatt .tom-valg:nth-child(4){animation-delay:150ms}
+}
+
+/* ---- finish: tall som står stille, trykk på knapper, trangere vinduer ---- */
+.insp-val,.watch-val,.data-verdier,.cmp-v,.as-tall,.sum-grid b{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:no-preference){
+  /* Lavt vektet, så alt som har sin egen trykkeffekt beholder den. Én til to piksler ned, rask, slik at knapper kjennes som noe fysisk. */
+  body.glatt :where(button:not(:disabled),.btn,[role="button"]):active{transform:translateY(1px);transition-duration:60ms}
+}
+/* Mellomstore vinduer (bærbar, fjernskrivebord): sidekolonnene gir etter før tabellen blir trang. Har brukeren dratt dem til en egen bredde, vinner den smaleste. */
+@media (max-width:1180px) and (min-width:821px){
+  .pane-devices{flex-basis:min(var(--w-devices,300px),240px)}
+  .pane-side{flex-basis:min(var(--w-side,400px),330px)}
 }
