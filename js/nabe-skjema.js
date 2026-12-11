@@ -225,6 +225,9 @@
         continue;
       }
       const maaling = ['temp', 'trykk', 'difftrykk', 'mengde', 'fukt', 'co2'].includes(x.art);
+      // The calculated flow setpoint of a circuit (Utekomp.rAkt) is a setting read as a value; it is kept for the flow sensor.
+      if (!s.beregnetSp && typeof p.value === 'number' && /celsius|kelvin|fahrenheit/i.test(String(p.units || ''))
+        && /(^|[._])rAkt$|utregnet\s+(settpunkt|setpoint)|calculated\s+setpoint|beregnet\s+settpunkt/i.test(`${p.name || ''} ${p.description || ''}`)) s.beregnetSp = p;
       // A device that names its points in words has hundreds of settings for every reading. Only a point that
       // is read live is a part of the plant, and each one is a part of its own.
       const uten = !x.kode && !x.under;
@@ -298,6 +301,14 @@
       // program, not a part of the plant: it has given away its setpoint above and is left out.
       s.komp = alle.filter(k => k.art !== 'system' && !k.sluk && (!kodet || k.kode || k.eier || k.nokkel.startsWith('p:'))
         && !(String(k.nokkel).startsWith('p:') && k.pkt.sp && !k.pkt.pv && !k.pkt.paadrag && !k.pkt.drift && !k.pkt.start && !k.pkt.alarm.length));
+      // A heating or cooling circuit's valve often carries the calculated flow setpoint (Utekomp.rAkt, "Utregnet settpunkt"):
+      // it is the setpoint of the flow sensor, so the flow sensor shows it.
+      if (s.type === 'varme' || s.type === 'kjoling') {
+        const beregnet = s.beregnetSp;
+        const turK = s.komp.filter(k => k.art === 'temp' && k.pkt.pv && !k.pkt.sp && retningAv(k) === 'tur' && k.sted !== 'rom')
+          .sort((a, b) => (b.kode ? 1 : 0) - (a.kode ? 1 : 0))[0];
+        if (beregnet && turK) turK.pkt.sp = beregnet;
+      }
       if (s.komp.length || s.rom.size) ut.push(s);
     }
     return ut.sort((a, b) => a.id.localeCompare(b.id, 'no', {numeric: true}));
@@ -1238,7 +1249,9 @@
       if (!pkt) continue;
       for (const s of byggSystemer(pkt)) {
         if (!tegnbare(s)) continue;
-        const finn = (art, ...steder) => s.komp.find(k => k.art === art && steder.includes(k.sted) && k.pkt.pv);
+        // A part with a code (RT401) is a sensor; a loose point whose description happens to say «avtrekk» can be a setting.
+        const kodet = (a, b) => (b.kode ? 1 : 0) - (a.kode ? 1 : 0);
+        const finn = (art, ...steder) => [...s.komp.values()].filter(k => k.art === art && steder.includes(k.sted) && k.pkt.pv).sort(kodet)[0];
         const tall = [];
         let stor1 = null, stor2 = null;
         if (s.type === 'ventilasjon') {
@@ -1259,6 +1272,19 @@
         } else {
           const tur = finn('temp', 'tur', '4'), ret = finn('temp', 'retur', '5');
           stor1 = storTall(tur, T('Tur', 'Flow')); stor2 = storTall(ret, T('Retur', 'Return'));
+          // A circuit without a flow and return sensor is known by what it does have: the first coded temperature, then a second one.
+          const andre = [...s.komp.values()].filter(k => k.art === 'temp' && k.kode && k.pkt.pv && k.sted !== 'rom' && k !== tur && k !== ret).sort((a, b) => (a.kode > b.kode ? 1 : -1));
+          const navnFra = (k) => k.sted === 'ute' ? T('Ute', 'Outdoor') : (k.beskr || k.kode || '').replace(/^(temperaturføler|temp\.?|føler|sensor|temperature sensor)\s+/i, '').slice(0, 16);
+          if (!stor1 && andre[0]) stor1 = storTall(andre[0], navnFra(andre[0]));
+          if (stor1 && !stor2) { const a2 = andre.find(k => storTall(k, '') && storTall(k, '').v !== stor1.v); if (a2) stor2 = storTall(a2, navnFra(a2)); }
+          // A system of room sensors only (320.045): the rooms are the numbers.
+          const romK = [...s.komp.values()].filter(k => k.art === 'temp' && k.sted === 'rom' && k.pkt.pv && typeof k.pkt.pv.value === 'number');
+          const romT = romK.map(k => k.pkt.pv.value);
+          if (!stor1 && romT.length) {
+            const snitt = romT.reduce((x, y) => x + y, 0) / romT.length, enh = romK[0].pkt.pv;
+            stor1 = {n: T('Rom', 'Rooms') + ` (${romT.length})`, v: snitt, sp: null, u: enh.unit_symbol || enh.unit || '°C'};
+            tall.push([T('Spredning', 'Range'), `${Math.min(...romT).toFixed(1)} – ${Math.max(...romT).toFixed(1)}`, '']);
+          }
           if (tur) tall.push([T('Tur', 'Flow'), verdi(tur.pkt.pv), tur.pkt.sp ? verdi(tur.pkt.sp) : '']);
           if (ret) tall.push([T('Retur', 'Return'), verdi(ret.pkt.pv), '']);
           const pumper = s.komp.filter(k => k.art === 'pumpe');
@@ -1281,6 +1307,9 @@
   function storTall(k, navn) {
     if (!k || !k.pkt.pv || typeof k.pkt.pv.value !== 'number') return null;
     const sp = k.pkt.sp && typeof k.pkt.sp.value === 'number' ? k.pkt.sp.value : null;
+    // A number that is not a temperature (a mode, a counter) is not what a card is known by.
+    const enh = String(k.pkt.pv.units || k.pkt.pv.unit || k.pkt.pv.unit_symbol || '');
+    if (enh && !/celsius|kelvin|fahrenheit|°|degrees/i.test(enh)) return null;
     return {n: navn, v: k.pkt.pv.value, sp, u: k.pkt.pv.unit_symbol || k.pkt.pv.unit || ''};
   }
   function kortGrupper(kort) {

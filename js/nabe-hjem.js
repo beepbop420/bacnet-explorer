@@ -30,6 +30,15 @@
   }
 
   /* ---------------------------------------------------------------- the data */
+  /* Controllers often carry the same name (Beckhoff_0): then the last part of the address tells them apart. */
+  function merke(ip) {
+    const d = S.devices.find((x) => x.address === ip);
+    const navn = (d && d.object_name) || '';
+    const likt = S.devices.filter((x) => (x.object_name || '') === navn).length > 1;
+    const adr = String(ip).replace(/^(mb|kx):/, '');
+    const m = /^\d+\.\d+\.\d+\.(\d+)/.exec(adr);
+    return likt || !navn ? `${navn || T('Enhet', 'Device')} ${m ? '.' + m[1] : adr}` : navn;
+  }
   const GENERISK = new Set(['Aggregat', 'Air handling', 'Varme', 'Heating', 'Kjøling', 'Cooling']);
   function systemer() {
     const sk = window.nabeSkjema;
@@ -37,7 +46,7 @@
     return sk.oversiktKort().map((k) => ({
       key: `${k.ip}|${k.s.type}|${k.s.id || k.navn}`, ip: k.ip, type: k.s.type, id: k.s.id || k.navn,
       fane: k.s.type === 'ventilasjon' ? 'v:' + k.s.id : k.s.type,
-      navn: GENERISK.has(k.navn) ? '' : (k.s.id ? k.navn : ''), enhet: k.enhet, tall: k.tall, hoved: k.hoved, hoved2: k.hoved2,
+      navn: GENERISK.has(k.navn) ? '' : (k.s.id ? k.navn : ''), enhet: merke(k.ip), tall: k.tall, hoved: k.hoved, hoved2: k.hoved2,
       alarm: k.alarm, haand: k.haand, gaar: k.gaar, drift: k.drift, rom: k.rom, alder: alder(k.ip),
     }));
   }
@@ -98,7 +107,7 @@
       <span class="hj-navn">${esc(tekstLinje(k))}</span>
       ${h ? `<span class="hj-par"><span class="hj-hoved"><i>${esc(h.n)}</i>${stor(k, h, '')}</span>${h2 ? `<span class="hj-hoved"><i>${esc(h2.n)}</i>${stor(k, h2, '|2')}</span>` : ''}</span>${linjal(k)}` : ''}
       ${rest.map(([n, v, sp]) => `<span class="ov-rad"><i>${esc(n)}</i><b>${esc(v)}</b>${sp ? `<u>${esc(sp)}</u>` : ''}</span>`).join('')}
-      <span class="hj-fot"><span class="hj-sted">${flereEnheter ? esc(k.enhet) : ''}</span>${handlinger}<span class="hj-alder">${esc(alderTekst(k.alder))}</span></span></button>`;
+      <span class="hj-fot"><span class="hj-merk">${handlinger}</span><span class="hj-sted">${flereEnheter ? esc(k.enhet) : ''}</span><span class="hj-alder">${esc(alderTekst(k.alder))}</span></span></button>`;
   }
   function rad(k, flereEnheter) {
     const h = k.hoved, h2 = k.hoved2;
@@ -136,19 +145,20 @@
     deler.push(`<span>${T(`${les.lest} av ${les.total} enheter lest`, `${les.lest} of ${les.total} devices read`)}</span>`);
     const bar = les.leser ? `<span class="hj-lese" role="progressbar" aria-valuemin="0" aria-valuemax="${les.total}" aria-valuenow="${les.lest}"><span><i style="width:${Math.round(100 * les.lest / Math.max(1, les.total))}%"></i></span>${T('leser anlegget', 'reading the plant')}</span>` : '';
     const hode = `<div class="hj-hode">
-      <h2><button type="button" class="hj-navnknapp" data-rediger="1" title="${esc(T('Gi anlegget et navn', 'Give the plant a name'))}">${esc(tittel())}</button></h2>
+      <h2><button type="button" class="hj-navnknapp" data-rediger="1" title="${esc(T('Gi anlegget et navn', 'Give the plant a name'))}">${esc(tittel())}</button>${tittel() === (typeof asNokkel === 'function' ? asNokkel() : '') ? `<button type="button" class="hj-gi" data-rediger="1">${esc(T('Gi navn', 'Name it'))}</button>` : ''}</h2>
       <p>${deler.join('<span class="hj-skille"></span>')}</p>${bar}</div>`;
 
     // What needs a hand: first, before anything is sorted into groups.
-    const trenger = alle.filter((k) => k.alarm || k.haand).sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand));
+    const trenger = alle.filter((k) => k.alarm || k.haand).sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand) || NORSK.compare(a.id, b.id) || NORSK.compare(a.ip, b.ip));
+    const idTall = new Map(); alle.forEach((k) => idTall.set(k.id, (idTall.get(k.id) || 0) + 1));
     const opp = trenger.length && !HJ.filter && !sok
-      ? `<div class="hj-opp"><span class="hj-opp-t">${T('Trenger oppmerksomhet', 'Needs attention')}</span><div class="hj-opp-liste">${trenger.slice(0, 8).map((k) => `<button type="button" class="hj-chip${k.alarm ? ' a' : ' h'}" title="${esc(k.enhet)}" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}"><b>${esc(k.id)}</b><em>${k.alarm ? `<i class="bjelle" aria-hidden="true"></i> ${k.alarm} ${T('i alarm', 'in alarm')}` : `${k.haand} ${T('i hånd', 'in hand')}`}</em></button>`).join('')}${trenger.length > 8 ? `<span class="hj-opp-mer">+${trenger.length - 8}</span>` : ''}</div></div>` : '';
+      ? `<div class="hj-opp"><span class="hj-opp-t">${T('Trenger oppmerksomhet', 'Needs attention')}</span><div class="hj-opp-liste">${trenger.slice(0, 8).map((k) => `<button type="button" class="hj-chip${k.alarm ? ' a' : ' h'}" title="${esc(k.enhet)}" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}"><b>${esc(k.id)}</b>${idTall.get(k.id) > 1 ? `<small>${esc(k.enhet)}</small>` : ''}<em>${k.alarm ? `<i class="bjelle" aria-hidden="true"></i> ${k.alarm} ${T('i alarm', 'in alarm')}` : `${k.haand} ${T('i hånd', 'in hand')}`}</em></button>`).join('')}${trenger.length > 8 ? `<span class="hj-opp-mer">+${trenger.length - 8}</span>` : ''}</div></div>` : '';
 
     // The groups.
     const GRUPPER = [['ventilasjon', T('Ventilasjon', 'Ventilation')], ['varme', T('Varme', 'Heating')], ['kjoling', T('Kjøling', 'Cooling')]];
     let i = 0, vist = 0;
     const grupper = GRUPPER.filter(([t]) => alle.some((k) => k.type === t)).map(([t, navn]) => {
-      const liste = alle.filter((k) => k.type === t).sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand) || NORSK.compare(a.id, b.id));
+      const liste = alle.filter((k) => k.type === t).sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand) || NORSK.compare(a.id, b.id) || NORSK.compare(a.ip, b.ip));
       const synlige = liste.filter(treff);
       if (!synlige.length) return '';
       vist += synlige.length;
