@@ -206,6 +206,11 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.52': [
+    ['Mens anlegget leses viser anleggssiden en stegliste: hver enhet står som venter, leser, lest eller svarte ikke, med antall punkter og tid. «Prøv igjen» står på dem som ikke svarte, og et klikk åpner enheten', 'While the plant is read, the plant page shows a step list: each device reads waiting, reading, read or no answer, with point count and time. Try again sits on those that did not answer, and a click opens the device'],
+    ['Tegningene tegner seg selv når du åpner dem: rørene først, så det som sitter på dem. Det følger Glatt utseende og redusert bevegelse', 'The drawings draw themselves when you open them: pipes first, then what sits on them. It follows Smooth look and reduced motion'],
+    ['Roligere utseende: et strekikon i stedet for klokke-emojien, og ingen glød på linjen som sveiper ved bytte av enhet', 'A calmer look: a line icon instead of the clock emoji, and no glow on the line that sweeps when you switch device'],
+  ],
   '2.51': [
     ['Anleggssiden: varme- og kjølekurser viser tur og retur som store tall, med settpunkt der anlegget har et utregnet settpunkt. Ventilasjon viser tilluft og avtrekk på samme måte, også med standard tagger (RT401, RT501) uten beskrivelse. Listene har de samme tallene', 'The plant page: heating and cooling circuits show flow and return as big numbers, with a setpoint where the plant has a calculated one. Ventilation shows supply and extract the same way, also with standard tags (RT401, RT501) without a description. The lists carry the same numbers'],
     ['Anlegg uten tur og retur vises med det de har: ute, en annen føler, eller snitt og spredning for rommene. Et modus-punkt blir ikke lenger lest som avtrekk', 'Circuits without flow and return are shown by what they have: outdoor, another sensor, or the average and spread of the rooms. A mode point is no longer read as extract'],
