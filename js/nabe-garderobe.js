@@ -510,8 +510,8 @@ function aktivitet(navn, ms) {
   let ventende = 0;
   new MutationObserver(() => { if (!ventende) ventende = setTimeout(() => { ventende = 0; kleAlle(true); }, 120); })
     .observe(document.body, {childList: true, subtree: true});
-  setInterval(() => kleAlle(true), 1000);
-  setInterval(sjekkNye, 5000);
+  setInterval(() => { if (!document.hidden) kleAlle(true); }, 1000);
+  setInterval(() => { if (!document.hidden) sjekkNye(); }, 5000);
   setTimeout(sjekkNye, 3000);
   kleAlle();
 

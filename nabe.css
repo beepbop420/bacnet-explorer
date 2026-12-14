@@ -3240,14 +3240,6 @@ body.uten-bevegelse .scanbox *,body.uten-bevegelse .nabe-mark.nikk{animation:non
 .omr-brikke.valgt{border-color:var(--accent-edge);color:var(--fg)}
 .omr-ip{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .omr-merke{color:var(--fg-3);font-size:10px;white-space:nowrap}
-/* Find a device in the list */
-.dev-sok{margin-left:auto;flex:0 1 130px;min-width:0;height:22px;padding:0 6px;font:inherit;font-size:11px;
-  text-transform:none;letter-spacing:0;font-weight:400;color:var(--fg);background:var(--sunken);
-  border:1px solid var(--line);border-radius:var(--r-sm)}
-.dev-sok:focus{outline:none;border-color:var(--accent-edge)}
-.dev-sok[hidden]{display:none}
-#devList .dev[hidden],#devList .vgroup[hidden]{display:none!important}
-#devList.sok-aktiv .vgroup.av .vgroup-body{grid-template-rows:1fr}
 /* "40 shown of 2378" clears the filter */
 .sb-vist.kan-nullstilles{cursor:pointer}
 .sb-vist.kan-nullstilles:hover{color:var(--fg);text-decoration:underline dotted}
@@ -6904,13 +6896,8 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .hj-chip .bjelle{width:.95em;height:.95em}
 
 /* search and view */
-.hj-verktoy{display:flex;align-items:center;gap:14px;margin:0 0 22px;padding:10px 0;position:sticky;top:-1px;z-index:3;background:var(--bg)}
+.hj-verktoy{display:flex;align-items:center;justify-content:flex-end;gap:14px;margin:0 0 22px;padding:10px 0;position:sticky;top:-1px;z-index:3;background:var(--bg)}
 .hj-verktoy::after{content:"";position:absolute;left:0;right:0;bottom:-16px;height:16px;background:linear-gradient(var(--bg),transparent);pointer-events:none}
-.hj-sok{flex:1;max-width:340px;display:flex;align-items:center;gap:9px;padding:0 12px;height:34px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg-3);transition:border-color .15s}
-.hj-sok:focus-within{border-color:var(--accent);color:var(--fg-2)}
-.hj-sok svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;flex:0 0 auto}
-.hj-sok input{all:unset;flex:1;min-width:0;font-size:13px;color:var(--fg)}
-.hj-sok input::placeholder{color:var(--fg-3)}
 .hj-veksle{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:10px}
 .hj-veksle button{all:unset;cursor:pointer;font-size:12px;padding:5px 12px;border-radius:8px;color:var(--fg-3);transition:background .15s,color .15s}
 .hj-veksle button[aria-pressed="true"]{background:rgba(127,127,127,.15);color:var(--fg)}
@@ -7124,3 +7111,97 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 @keyframes ls-hake{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes sk-tegn{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes sk-inn{from{opacity:0}to{opacity:1}}
+
+/* ---------- trend i kortet, romveggen og overgangen til tegningen (nabe-moderne.js) ---------- */
+.tr-rot{display:block;margin-top:10px}
+.tr-rot svg{display:block;width:100%;height:44px;opacity:1;margin:0}
+.tom-hjem .tr-rot svg{opacity:1;margin:0}
+.tr-rot path{fill:none;stroke-width:1.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.tr-a{stroke:var(--fg-2)}
+.tr-b{stroke:var(--fg-3);stroke-dasharray:4 3}
+.tr-rot small{display:block;margin-top:4px;font-size:11px;color:var(--fg-3);text-align:left}
+.tr-rot.tom{height:61px;display:flex;align-items:flex-end}
+.rv-vegg{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px}
+.rv-flis{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;padding:9px 4px;border:1px solid var(--line);border-radius:8px}
+.rv-flis b{font:500 15px var(--mono);color:var(--fg-2);white-space:nowrap}
+.rv-flis b i{font-style:normal;font-size:10px;margin-right:3px;vertical-align:2px}
+.rv-flis small{font:11px var(--mono);color:var(--fg-3);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-flis.avvik{border:2px solid var(--fg-2);padding:8px 3px}
+.rv-flis.avvik b{font-weight:700}
+.rv-flis:hover{background:rgba(127,127,127,.09)}
+.rv-flis:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Bare kortet flytter seg. Resten av siden bytter rett over og toner inn, uten temabyttets gardin. */
+:root.nb-overgang.nb-overgang::view-transition-old(root){animation:none;opacity:0}
+:root.nb-overgang.nb-overgang::view-transition-new(root){animation:nb-inn .3s ease-out both}
+::view-transition-group(nb-kort){z-index:3;animation-duration:.4s;animation-timing-function:cubic-bezier(.3,.7,.15,1)}
+::view-transition-old(nb-kort),::view-transition-new(nb-kort){height:100%;object-fit:cover;object-position:top left;mix-blend-mode:normal}
+::view-transition-old(nb-kort){animation:nb-ut .14s linear both}
+::view-transition-new(nb-kort){animation:nb-inn .32s .08s ease-out both}
+@keyframes nb-inn{from{opacity:0}to{opacity:1}}
+@keyframes nb-ut{from{opacity:1}to{opacity:0}}
+
+/* Hold for å skrive: fyllet går over knappen mens den holdes, og teksten står stille. */
+.dlg-modal .btn.dlg-hold{position:relative;overflow:hidden;touch-action:none;user-select:none;min-width:170px}
+.dlg-hold span{position:relative;z-index:1}
+.dlg-hold::before{content:'';position:absolute;inset:0;background:rgba(0,0,0,.28);transform:scaleX(0);transform-origin:left;transition:transform .16s ease-out}
+.dlg-hold.holdes::before{transform:scaleX(1);transition:transform .9s linear}
+
+/* Pek og les i trenden */
+.tr-mark{stroke:currentColor;stroke-width:1;vector-effect:non-scaling-stroke;opacity:.55}
+.tr-rot svg{cursor:crosshair}
+/* Dagsbånd: hva ukeprogrammet sier i dag, med en strek for nå */
+.db-rot{display:block;margin:8px 0 2px;text-align:left}
+.db-rot svg{display:block;width:100%;height:14px}
+.db-felt rect{fill:currentColor;opacity:.42}
+.db-bunn{stroke:currentColor;stroke-width:1;opacity:.3;vector-effect:non-scaling-stroke}
+.db-naa{stroke:currentColor;stroke-width:2;vector-effect:non-scaling-stroke}
+.db-rot small{display:block;margin-top:4px;font-size:11px;opacity:.75}
+.db-rot em{font-style:normal;font-weight:700;opacity:1;text-decoration:underline;text-underline-offset:3px}
+/* Siden du var her sist */
+.sd-rot{width:100%;max-width:640px;margin:0 auto 18px;padding:14px 18px;border:1px solid var(--line,rgba(128,128,128,.25));border-radius:12px;text-align:left;box-sizing:border-box}
+.sd-rot.tom{display:none}
+.sd-hode{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.sd-hode span{font-weight:600}
+.sd-hode small{opacity:.65}
+.sd-lukk{margin-left:auto;background:none;border:0;color:inherit;cursor:pointer;opacity:.6;padding:2px 6px}
+.sd-rad{display:flex;align-items:baseline;gap:10px;padding:3px 0}
+.sd-rad b{min-width:24px;text-align:right;font-variant-numeric:tabular-nums}
+.sd-rad u{text-decoration:none;opacity:.65;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:55%}
+.sd-alt{margin-top:8px;background:none;border:0;padding:0;color:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+
+/* Pendling: i ord, med strek under */
+.pd-rad{display:block;margin:6px 0 0;font-size:11.5px;text-align:left}
+.pd-rad em{font-style:normal;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+/* Utekompenseringskurven */
+.kv-rot{display:block;margin:10px 0 2px;text-align:left}
+.kv-rot svg{display:block;width:100%;height:auto}
+.kv-linje{fill:none;stroke:currentColor;stroke-width:1.4;opacity:.85}
+.kv-pkt{fill:currentColor;opacity:.55}
+.kv-na{fill:currentColor;stroke:var(--panel);stroke-width:1.5}
+.kv-ned{stroke:currentColor;stroke-width:1;stroke-dasharray:2 3;opacity:.45}
+.kv-rot small{display:block;margin-top:4px;font-size:11px;opacity:.75}
+/* Søsken side om side */
+.hj-gruppe{position:relative}
+.sm-knapp,.vf-start{background:none;border:0;padding:2px 0;color:inherit;font-size:11.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;opacity:.75}
+.sm-knapp{display:block;margin:0 0 8px auto}
+.sm-knapp[aria-pressed="true"]{opacity:1;font-weight:700}
+.vf-start{margin-left:18px}
+.sm-rot{margin-bottom:14px;overflow-x:auto;text-align:left}
+.sm-tab{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.sm-tab th,.sm-tab td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line)}
+.sm-tab thead th{font-size:11px;font-weight:500;opacity:.7}
+.sm-tab tbody th{text-align:left}
+.sm-tab tbody th small{display:block;font-weight:400;opacity:.65}
+.sm-apne{background:none;border:0;padding:0;color:inherit;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.sm-tab td.sm-ut{font-weight:700;box-shadow:inset 0 0 0 2px currentColor;border-radius:4px}
+.sm-tab td.sm-ord{font-size:11.5px;text-align:left;white-space:nowrap}
+.sm-rot small{display:block;margin-top:6px;opacity:.65}
+/* Vis fram: bare anlegget, større */
+body.visfram .topbar,body.visfram .pane-devices,body.visfram .pane-side,body.visfram .splitter,body.visfram .statusbar,body.visfram .vf-start,body.visfram .tom-hint,body.visfram .hj-verktoy,body.visfram .ls-rot,body.visfram .hj-gi,
+body.visfram .pane-main>:has(.ctx-empty){display:none!important}
+body.visfram #pointsWrap .tom-hjem{zoom:1.3}
+.vf-linje{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;gap:8px;padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+.vf-linje small{opacity:.6}
+
+/* Funn anlegget ikke melder selv: ord, en tykk kant, ingen prikk. */
+.hj-funn{display:block;margin-top:6px;padding:2px 0 2px 9px;border-left:3px solid var(--warn);font-size:12px;font-weight:500;color:var(--fg)}

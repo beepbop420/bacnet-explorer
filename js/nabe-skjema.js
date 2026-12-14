@@ -345,6 +345,8 @@
 
   /* --- reading a component's state from its points --- */
   const paa = (p) => !!p && (p.value === 'active' || p.value === true || p.value === 1 || (typeof p.value === 'number' && p.value > 0.5 && !String(p.type).startsWith('multi')));
+  // Samme desimaltegn som på kortene: komma på norsk, punktum på engelsk.
+  const des = (s) => T(String(s).replace('.', ','), String(s));
   function verdi(p) {
     if (!p) return '';
     const v = p.value;
@@ -355,7 +357,7 @@
     if (String(p.type).startsWith('multi') && Array.isArray(p.state_text) && typeof v === 'number') return p.state_text[v - 1] || String(v);
     if (v === null || v === undefined) return '—';
     const u = p.unit_symbol || p.unit || '';
-    const tall = typeof v === 'number' ? (Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, '')) : String(v);
+    const tall = typeof v === 'number' ? des(Math.abs(v) >= 1000 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, '')) : String(v);
     return tall + (u ? ' ' + u : '');
   }
   function iHaand(k) {
@@ -1074,7 +1076,7 @@
     const inne = a.filter((x) => Math.abs(x.d) <= 0.5).length;
     const over = a.filter((x) => x.d > 0.5).length, under = a.filter((x) => x.d < -0.5).length;
     const pos = (d) => 50 + Math.max(-2, Math.min(2, d)) / 2 * 46;
-    const dotter = a.map((x) => `<i style="left:${pos(x.d).toFixed(1)}%" title="${esc(x.r.rom)} ${x.d > 0 ? '+' : '−'}${Math.abs(x.d).toFixed(1)}"></i>`).join('');
+    const dotter = a.map((x) => `<i style="left:${pos(x.d).toFixed(1)}%" title="${esc(x.r.rom)} ${x.d > 0 ? '+' : '−'}${des(Math.abs(x.d).toFixed(1))}"></i>`).join('');
     const ord = [T(`${inne} av ${a.length} rom innenfor ±0,5 grader`, `${inne} of ${a.length} rooms within ±0.5 degrees`)];
     if (over) ord.push(T(`${over} varmere`, `${over} warmer`));
     if (under) ord.push(T(`${under} kaldere`, `${under} colder`));
@@ -1095,7 +1097,7 @@
       return `<button type="button" class="sk-romkort${SK.klikket === h.objid ? ' valgt' : ''}" data-rom="${esc(r.rom)}" data-o="${esc(h.objid)}">
         <span class="rk-topp"><b>${esc(r.rom)}</b><i>${esc(r.sys)}</i></span>
         <span class="rk-temp">${r.temp ? esc(verdi(r.temp)) : '—'}</span>
-        <span class="rk-sp">${r.tempSp ? `${T('settpunkt', 'setpoint')} ${esc(verdi(r.tempSp))}` : '&nbsp;'}${a !== null && Math.abs(a) >= 0.05 ? `<em>${a > 0 ? '+' : '−'}${Math.abs(a).toFixed(1)}</em>` : ''}</span>
+        <span class="rk-sp">${r.tempSp ? `${T('settpunkt', 'setpoint')} ${esc(verdi(r.tempSp))}` : '&nbsp;'}${a !== null && Math.abs(a) >= 0.05 ? `<em>${a > 0 ? '+' : '−'}${des(Math.abs(a).toFixed(1))}</em>` : ''}</span>
         ${bar(T('Varme', 'Heating'), r.varme)}${bar(T('Luft', 'Air'), r.luft)}
         ${r.bevegelse ? `<span class="rk-co2"><i>${T('Nærvær', 'Presence')}</i>${esc(verdi(r.bevegelse))}</span>` : ''}${r.lys ? `<span class="rk-co2"><i>${T('Lys', 'Light')}</i>${esc(verdi(r.lys))}</span>` : ''}${r.mengde && tall(r.mengde) !== null ? `<span class="rk-co2"><i>${T('Luft', 'Air')}</i>${esc(verdi(r.mengde))}</span>` : ''}
         ${r.lux && tall(r.lux) !== null ? `<span class="rk-co2"><i>lux</i>${esc(verdi(r.lux))}${r.luxSp ? ` <small>/ ${esc(verdi(r.luxSp))}</small>` : ''}</span>` : ''}
@@ -1128,7 +1130,7 @@
     const festet = r.temp && S.watch.some(w => w.ip === SK.ip && w.objid === r.temp.objid);
     romLag.innerHTML = `<div class="gs-modal rp-modal"><div class="gs-head"><span class="gd-tittel">${esc(T('Rom ', 'Room ') + r.rom)}</span><span class="rp-sys">${esc(r.sys || '')}</span>
       <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-      <div class="rp-kropp"><div class="rp-stor"><b>${r.temp ? esc(verdi(r.temp)) : '—'}</b><span>${r.tempSp ? T('settpunkt ', 'setpoint ') + esc(verdi(r.tempSp)) : ''}${a !== null && Math.abs(a) >= 0.05 ? ` <em>${a > 0 ? '+' : '−'}${Math.abs(a).toFixed(1)}</em>` : ''}</span></div>
+      <div class="rp-kropp"><div class="rp-stor"><b>${r.temp ? esc(verdi(r.temp)) : '—'}</b><span>${r.tempSp ? T('settpunkt ', 'setpoint ') + esc(verdi(r.tempSp)) : ''}${a !== null && Math.abs(a) >= 0.05 ? ` <em>${a > 0 ? '+' : '−'}${des(Math.abs(a).toFixed(1))}</em>` : ''}</span></div>
         ${skala}${bar(T('Varme', 'Heating'), r.varme)}${bar(T('Luft', 'Air'), r.luft)}${co2}${lux}
         <div class="rp-liste">${rader.map(p => `<button type="button" class="rp-rad" data-o="${esc(p.objid)}"><span>${esc(String(p.description || p.name).replace(/^SD\w{2}\s+/, ''))}</span><small>${esc(p.name)}</small><b>${esc(verdi(p))}</b></button>`).join('')}</div>
         <div class="op-knapper">${r.temp ? `<button type="button" class="btn" data-rp="fest">${festet ? T('Ta ut av overvåkingen', 'Remove from the watch list') : T('Fest temperaturen', 'Pin the temperature')}</button>` : ''}</div></div></div>`;
@@ -1255,18 +1257,69 @@
   lag.setAttribute('aria-modal', 'true');
   lag.hidden = true;
   document.body.append(lag);
+  /* Temperaturvirkningsgraden på gjenvinneren: hvor stor del av varmen i avtrekket tilluften får igjen.
+     Regnes bare når tallet betyr noe: viftene går, det er minst 5 grader mellom ute og avtrekk, gjenvinneren
+     står på fullt (eller melder ikke pådrag), og temperaturen etter gjenvinneren ikke er varmet av et batteri. */
+  const GJV_GRENSE = {rotor: 0.6, kryss: 0.45, vaeske: 0.35};
+  const tallet = (p) => (p && typeof p.value === 'number' && Number.isFinite(p.value) ? p.value : null);
+  // Hvor mye en ventil eller et batteri står på, i prosent. null når ingen punkt sier det.
+  const opp = (k) => { const p = k.pkt.paadrag || (/percent|%/i.test(String((k.pkt.pv || {}).units || (k.pkt.pv || {}).unit_symbol || '')) ? k.pkt.pv : null); return tallet(p); };
+  const BATTERI = {varmebatteri: 'varme', forvarme: 'varme', ettervarme: 'varme', kjolebatteri: 'kjol'};
+  const sider = (s) => {
+    const ut = {varme: [], kjol: []};
+    for (const k of s.komp) {
+      if (!['ventil', 'varmebatteri', 'kjolebatteri'].includes(k.art)) continue;
+      const side = BATTERI[k.hvor] || BATTERI[k.art];
+      if (side) ut[side].push(opp(k));
+    }
+    return ut;
+  };
+  function samtidigVarme(s) {
+    const x = sider(s), v = Math.max(0, ...x.varme.filter(n => n !== null)), k = Math.max(0, ...x.kjol.filter(n => n !== null));
+    return v > 10 && k > 10 ? {varme: Math.round(v), kjol: Math.round(k)} : null;
+  }
+  function gjenvinning(s, K, st, uteAnnet) {
+    const gj = K.find(k => k.art === 'gjenvinner' && (k.pkt.paadrag || k.pkt.drift || k.pkt.start)) || K.find(k => k.art === 'gjenvinner');
+    if (!gj) return null;
+    const vifter = K.filter(k => k.art === 'vifte');
+    if (vifter.length && !vifter.some(iDrift)) return null;
+    const signal = opp(gj);
+    if (signal !== null ? signal < 90 : (gj.pkt.drift || gj.pkt.start) && !iDrift(gj)) return null;
+    const temp = (stasjon) => { const k = K.find(k => k.art === 'temp' && st.get(k) === stasjon && tallet(k.pkt.pv) !== null); return k ? k.pkt.pv.value : null; };
+    let ute = temp('inntak');
+    if (ute === null) ute = uteAnnet;
+    const avt = temp('avtrekk');
+    let etter = temp('etter');
+    if (etter === null) {
+      const x = sider(s), harVarme = x.varme.length || K.some(k => k.art === 'varmebatteri');
+      const lukket = x.varme.every(n => n !== null && n <= 2) && x.kjol.every(n => n !== null && n <= 2);
+      if (harVarme ? !(x.varme.length && lukket) : x.kjol.some(n => n === null || n > 2)) return null;
+      etter = temp('tilluft');
+    }
+    if (ute === null || avt === null || etter === null || Math.abs(avt - ute) < 5) return null;
+    const n = (etter - ute) / (avt - ute);
+    if (!(n >= -0.1 && n <= 1.1)) return null;
+    const pst = Math.round(Math.max(0, Math.min(1, n)) * 100);
+    // «Lav» sies bare når gjenvinneren selv sier at den går for fullt.
+    return {pst, lav: (signal !== null || iDrift(gj)) && n < GJV_GRENSE[vekslerGjetting(gj)], ute, etter, avtrekk: avt};
+  }
+
   function oversiktKort() {
     const ut = [];
     for (const d of S.devices) {
       const pkt = S.cache[d.address];
       if (!pkt) continue;
-      for (const s of byggSystemer(pkt)) {
+      const systemene = byggSystemer(pkt);
+      // En utetemperatur et annet sted på samme regulator gjelder like godt.
+      const uteK = systemene.flatMap(x => [...x.komp.values()]).find(k => k.art === 'temp' && (k.sted === 'ute' || k.sted === 'inntak') && tallet(k.pkt.pv) !== null && k.pkt.pv.value !== 0);
+      const uteAnnet = uteK ? uteK.pkt.pv.value : null;
+      for (const s of systemene) {
         if (!tegnbare(s)) continue;
         // A part with a code (RT401) is a sensor; a loose point whose description happens to say «avtrekk» can be a setting.
         const kodet = (a, b) => (b.kode ? 1 : 0) - (a.kode ? 1 : 0);
         const finn = (art, ...steder) => [...s.komp.values()].filter(k => k.art === art && steder.includes(k.sted) && k.pkt.pv).sort(kodet)[0];
         const tall = [];
-        let stor1 = null, stor2 = null;
+        let stor1 = null, stor2 = null, gjv = null;
         if (s.type === 'ventilasjon') {
           // The words of the description first. Where there are none (standard tags: RT401 is supply, RT501 is extract),
           // the drawing's own reading of the stations decides, the same one that places the sensors in the picture.
@@ -1280,6 +1333,7 @@
           stor1 = storTall(til, T('Tilluft', 'Supply')); stor2 = storTall(avt, T('Avtrekk', 'Extract'));
           if (til) tall.push([T('Tilluft', 'Supply'), verdi(til.pkt.pv), til.pkt.sp ? verdi(til.pkt.sp) : '']);
           if (avt) tall.push([T('Avtrekk', 'Extract'), verdi(avt.pkt.pv), '']);
+          gjv = gjenvinning(s, K, st, uteAnnet);
           const vifter = s.komp.filter(k => k.art === 'vifte');
           if (vifter.length) tall.push([T('Vifter', 'Fans'), `${vifter.filter(iDrift).length} ${T('av', 'of')} ${vifter.length} ${T('i drift', 'running')}`, '']);
         } else {
@@ -1296,7 +1350,7 @@
           if (!stor1 && romT.length) {
             const snitt = romT.reduce((x, y) => x + y, 0) / romT.length, enh = romK[0].pkt.pv;
             stor1 = {n: T('Rom', 'Rooms') + ` (${romT.length})`, v: snitt, sp: null, u: enh.unit_symbol || enh.unit || '°C'};
-            tall.push([T('Spredning', 'Range'), `${Math.min(...romT).toFixed(1)} – ${Math.max(...romT).toFixed(1)}`, '']);
+            tall.push([T('Spredning', 'Range'), `${des(Math.min(...romT).toFixed(1))} – ${des(Math.max(...romT).toFixed(1))}`, '']);
           }
           if (tur) tall.push([T('Tur', 'Flow'), verdi(tur.pkt.pv), tur.pkt.sp ? verdi(tur.pkt.sp) : '']);
           if (ret) tall.push([T('Retur', 'Return'), verdi(ret.pkt.pv), '']);
@@ -1308,12 +1362,16 @@
         const likt = S.devices.filter(x => (x.object_name || x.address) === navnet).length > 1;
         ut.push({ip: d.address, enhet: likt ? `${navnet} · ${d.address}` : navnet, s, tall, navn: s.type === 'ventilasjon' ? T('Aggregat', 'Air handling') : (kursNavn(s) || tn({varme: ['Varme', 'Heating'], kjoling: ['Kjøling', 'Cooling']}, s.type)),
           alarm: s.komp.filter(iAlarm).length, haand: s.komp.filter(iHaand).length, rom: s.rom.size,
-          hoved: stor1 || stor2, hoved2: stor1 ? stor2 : null, gaar: s.komp.filter(k => (k.art === 'vifte' || k.art === 'pumpe') && iDrift(k)).length,
-          drift: s.komp.filter(k => k.art === 'vifte' || k.art === 'pumpe').length});
+          hoved: stor1 || stor2, hoved2: stor1 ? stor2 : null, gaar: s.komp.filter(k => driver(s).includes(k.art) && iDrift(k)).length,
+          drift: s.komp.filter(k => driver(s).includes(k.art)).length, gjv, samtidig: s.type === 'ventilasjon' ? samtidigVarme(s) : null,
+          folere: [...s.komp.values()].filter(k => k.art === 'temp' && k.pkt.pv && k.pkt.pv.type === 'analog-input' && tallet(k.pkt.pv) !== null)
+            .slice(0, 24).map(k => ({o: k.pkt.pv.objid, navn: k.kode || k.pkt.pv.name}))});
       }
     }
     return ut;
   }
+  // Et aggregat går når viftene går; en sirkulasjonspumpe i batteriet alene er ikke drift.
+  const driver = (s) => (s.type === 'ventilasjon' ? ['vifte'] : ['vifte', 'pumpe']);
   // The one number a system is known by: supply air for an air handling unit, flow temperature for a circuit,
   // with its setpoint when it has one. The home draws it large, with the distance to the setpoint as a short ruler.
   // A reading as the home draws it large: label, value, its setpoint when it has one, and the unit.
@@ -1322,8 +1380,10 @@
     const sp = k.pkt.sp && typeof k.pkt.sp.value === 'number' ? k.pkt.sp.value : null;
     // A number that is not a temperature (a mode, a counter) is not what a card is known by.
     const enh = String(k.pkt.pv.units || k.pkt.pv.unit || k.pkt.pv.unit_symbol || '');
-    if (enh && !/celsius|kelvin|fahrenheit|°|degrees/i.test(enh)) return null;
-    return {n: navn, v: k.pkt.pv.value, sp, u: k.pkt.pv.unit_symbol || k.pkt.pv.unit || ''};
+    // En temperaturføler uten enhet er fortsatt en temperaturføler; regulatoren har bare ikke sagt det.
+    const uten = /^no-?units$/i.test(enh) && k.art === 'temp';
+    if (enh && !uten && !/celsius|kelvin|fahrenheit|°|degrees/i.test(enh)) return null;
+    return {n: navn, v: k.pkt.pv.value, sp, u: k.pkt.pv.unit_symbol || k.pkt.pv.unit || '', o: k.pkt.pv.objid};
   }
   function kortGrupper(kort) {
     const grupper = [['ventilasjon', T('Ventilasjon', 'Ventilation')], ['varme', T('Varme', 'Heating')], ['kjoling', T('Kjøling', 'Cooling')]];
@@ -1371,5 +1431,5 @@
     if (!SK.systemer.length) { toast(T('Fant ikke noe aggregat eller noen varmekurs i navnene på denne enheten', 'Found no air handling unit or heating circuit in the names on this device')); return; }
     SK.vis = true; savePrefs({skjemaVis: true}); oppdater();
   };
-  window.nabeSkjema = {aapneKort, tolkNavn, tolkPunkt, byggSystemer, sideAv, stasjoner, tegnAggregat, tegnKurser, tegnSprinkler, romHtml, oversiktKort, tilstand: SK};
+  window.nabeSkjema = {aapneKort, aapneRom, tolkNavn, tolkPunkt, byggSystemer, sideAv, stasjoner, tegnAggregat, tegnKurser, tegnSprinkler, romHtml, oversiktKort, tilstand: SK};
 })();

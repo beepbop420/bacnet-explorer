@@ -119,10 +119,14 @@ def uendret_runtime(z: zipfile.ZipFile, installert: Path) -> bool:
     """True when the Python that is bundled in the zip (python/) is already installed. Then it is not unpacked or
     copied again: it is most of the zip (54 of 58 MB) and never changes between versions.
 
+    __pycache__ is left out on both sides: Python writes it while NABE runs, so it differs after the first start
+    without the interpreter having changed. Counting it made every update unpack and copy all of Python again.
+
     The file list and the sizes are compared, and the few files that make up the interpreter itself byte for byte.
     Opening each of the nearly two thousand files would cost more than unpacking them (every open is scanned by the
     virus program), so the rest is not read."""
-    py = {i.filename[len(SKJULT):]: i for i in z.infolist() if i.filename.startswith(SKJULT + "python/") and not i.is_dir()}
+    py = {i.filename[len(SKJULT):]: i for i in z.infolist()
+          if i.filename.startswith(SKJULT + "python/") and not i.is_dir() and "__pycache__/" not in i.filename}
     if not py:
         return False
     rot = installert / "python"
@@ -130,7 +134,8 @@ def uendret_runtime(z: zipfile.ZipFile, installert: Path) -> bool:
         return False
     funnet = {}
     try:
-        for dp, _, filer in os.walk(rot):
+        for dp, mapper, filer in os.walk(rot):
+            mapper[:] = [m for m in mapper if m != "__pycache__"]
             for f in filer:
                 p = Path(dp) / f
                 funnet[p.relative_to(installert).as_posix()] = p.stat().st_size

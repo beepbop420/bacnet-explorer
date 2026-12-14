@@ -46,7 +46,7 @@ function tunnelVakt() {
     avmonter();
   }
 }
-setInterval(tunnelVakt, 3000);
+setInterval(() => { if (!document.hidden) tunnelVakt(); }, 3000);
 setTimeout(tunnelVakt, 2500);
 
 function monter(wrap) {

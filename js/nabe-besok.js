@@ -249,6 +249,9 @@
     hentMerker().then(() => { if (!lag.hidden) tegn(); });
   };
   window.besokDiff = besokDiff;
+  // Det anleggssiden viser øverst: forrige besøk mot det som ble lest nå, ikke mot et merke man har valgt.
+  window.besokSiden = () => BES.forrige && BES.naa && !BES.kilde && BES.sendt === asNokkel()
+    ? {t: BES.forrige.t, naar: naar(BES.forrige.t), diff: besokDiff(BES.forrige, BES.naa, false)} : null;
   window.besokNaa = besokNaa;
 
   /* --------------------------------------------------------------- report */

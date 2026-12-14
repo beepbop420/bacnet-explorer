@@ -174,7 +174,7 @@ async function hentKortMs() {
     if (JSON.stringify(ut) !== JSON.stringify(S.kortMs || {})) { S.kortMs = ut; tegnVei(); }
   } catch { /* the next round tries again */ }
 }
-setInterval(hentKortMs, 8000);
+setInterval(() => { if (!document.hidden) hentKortMs(); }, 8000);
 
 function settApen(apen) {
   SK.apen = apen;

@@ -40,6 +40,14 @@ from bacpypes3.local.device import DeviceObject
 from bacpypes3.local.multistate import (MultiStateInputObject, MultiStateOutputObject,
                                         MultiStateValueObject)
 from bacpypes3.pdu import IPv4Address
+from bacpypes3.apdu import ReadRangeACK
+from bacpypes3.basetypes import (DailySchedule, DateTime, DeviceObjectPropertyReference, LogRecord, LogRecordLogDatum,
+                                 TimeValue)
+from bacpypes3.constructeddata import SequenceOf
+from bacpypes3.errors import ExecutionError
+from bacpypes3.local.object import Object as LokaltObjekt
+from bacpypes3.object import ScheduleObject, TrendLogObject
+from bacpypes3.primitivedata import Boolean
 
 KLASSER = {
     "analog-input": AnalogInputObject, "analog-output": AnalogOutputObject,
@@ -110,6 +118,66 @@ def lag_objekt(p):
             return klasse(**kw)
         except Exception:
             return None
+
+
+POSTER = {}  # trend log object -> its records
+
+
+class Trendlogg(LokaltObjekt, TrendLogObject):
+    """A trend log with its history made up at start. Read with ReadRange."""
+
+
+class Ur(LokaltObjekt, ScheduleObject):
+    """A schedule that only holds its week: nothing here drives a point."""
+
+
+def lag_logg(p):
+    """{"logg": {"av": "analog-input,1", "verdier": [...], "intervall": 900}}: the last value is from now."""
+    d = p["logg"]
+    steg = max(int(d.get("intervall") or 900), 1)
+    naa = time.time()
+    poster = []
+    for i, v in enumerate(d.get("verdier") or []):
+        t = time.localtime(naa - steg * (len(d["verdier"]) - 1 - i))
+        poster.append(LogRecord(
+            timestamp=DateTime(date=(t.tm_year - 1900, t.tm_mon, t.tm_mday, t.tm_wday + 1),
+                               time=(t.tm_hour, t.tm_min, t.tm_sec, 0)),
+            logDatum=LogRecordLogDatum(realValue=float(v))))
+    o = Trendlogg(objectIdentifier=("trend-log", int(p["instance"])), objectName=p.get("name") or "",
+                  logInterval=steg * 100, bufferSize=len(poster), recordCount=len(poster), totalRecordCount=len(poster),
+                  logDeviceObjectProperty=DeviceObjectPropertyReference(objectIdentifier=d["av"], propertyIdentifier="presentValue"))
+    POSTER[o] = poster
+    return o
+
+
+def lag_ur(p):
+    """{"uke": [[["06:00", 1], ["17:00", 0]], ...seven days, Monday first]}."""
+    dager = []
+    for skift in p["uke"]:
+        liste = [TimeValue(time=(int(k[:2]), int(k[3:5]), 0, 0), value=Boolean(bool(v))) for k, v in skift]
+        dager.append(DailySchedule(daySchedule=liste))
+    return Ur(objectIdentifier=("schedule", int(p["instance"])), objectName=p.get("name") or "",
+              description=p.get("description") or "", presentValue=Boolean(False), weeklySchedule=dager,
+              scheduleDefault=Boolean(False))
+
+
+class SimApp(NormalApplication):
+    """bacpypes3 has no server side for ReadRange; a trend log needs one."""
+
+    async def do_ReadRangeRequest(self, apdu):
+        o = self.get_object_id(apdu.objectIdentifier)
+        poster = POSTER.get(o)
+        if poster is None or not apdu.range or not apdu.range.byPosition:
+            raise ExecutionError(errorClass="property", errorCode="propertyIsNotAList")
+        fra, antall = apdu.range.byPosition.referenceIndex, min(apdu.range.byPosition.count, 40)
+        biten = poster[fra - 1:fra - 1 + antall]
+        svar = ReadRangeACK(context=apdu)
+        svar.objectIdentifier = apdu.objectIdentifier
+        svar.propertyIdentifier = apdu.propertyIdentifier
+        svar.resultFlags = [int(fra <= 1), int(fra - 1 + len(biten) >= len(poster)), int(fra - 1 + len(biten) < len(poster))]
+        svar.itemCount = len(biten)
+        svar.itemData = SequenceOf(LogRecord)(biten)
+        await self.response(svar)
 
 
 def utetemp(ts):
@@ -205,6 +273,10 @@ class Enhet:
     def bygg(self):
         navn = {}
         for p in self.data.get("punkter") or []:
+            if p.get("logg") or p.get("uke"):
+                self.app.add_object(lag_logg(p) if p.get("logg") else lag_ur(p))
+                self.antall += 1
+                continue
             o = lag_objekt(p)
             if o is None:
                 self.hoppet += 1
@@ -305,7 +377,7 @@ async def main():
                            vendorIdentifier=int(d.get("vendor_id") or 999), maxApduLengthAccepted=1476,
                            segmentationSupported="noSegmentation",
                            vendorName=d.get("vendor_name") or "NABE Simulator")
-        app = NormalApplication(dev, IPv4Address(binding))
+        app = SimApp(dev, IPv4Address(binding))
         e = Enhet(app, d, "--pendling" in valg, periode)
         e.adresse = adresse
         e.bygg()

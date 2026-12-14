@@ -275,7 +275,7 @@ if (typeof toast === 'function') {
    and the keys do what keys do under a head. Once per nap. */
 setInterval(() => {
   const h = bror();
-  if (!h) return;
+  if (!h || document.hidden) return;
   if (!h.classList.contains('sover')) {
     BROR.sovT = 0; BROR.sovLinje = false;
     if (h.classList.contains('knock')) {

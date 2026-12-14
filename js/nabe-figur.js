@@ -82,7 +82,7 @@ const FIKLE_SUM = FIKLING.reduce((s, f) => s + f[0], 0);
 
 setInterval(() => {
   const m = nabeMerke();
-  if (!m || bevegelseAv()) return;
+  if (!m || document.hidden || bevegelseAv()) return;
   const stille = Date.now() - NABE.sist;
   // A yawn and a stretch just before he nods off.
   if (stille > 105000 && stille < 120000 && !FIGUR.gjespet && !opptatt()) {

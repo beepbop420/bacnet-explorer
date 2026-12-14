@@ -357,6 +357,7 @@ function dlgKortHtml(k) {
   return '';
 }
 
+const HOLD_SKRIV_MS = 900;
 function nabeDialog(tekst, o = {}) {
   return new Promise(losning => {
     const harFelt = o.standard !== undefined;
@@ -382,7 +383,10 @@ function nabeDialog(tekst, o = {}) {
         if (e && !Array.isArray(e)) sno = nabeDialoger.linje(e);
       }
     } catch { /* en kommentar er aldri verdt en feil */ }
-    const okTekst = o.ok || (art === 'skriv' ? T('Skriv', 'Write') : art === 'frigi' ? T('Frigi', 'Release') : 'OK');
+    // Alt som går til anlegget må holdes inne: et dobbeltklikk eller en Enter for mye skal ikke kunne skrive.
+    const hold = !!(kort || o.hold);
+    const okTekst = hold ? (art === 'frigi' ? T('Hold for å frigi', 'Hold to release') : T('Hold for å skrive', 'Hold to write'))
+      : o.ok || (art === 'skriv' ? T('Skriv', 'Write') : art === 'frigi' ? T('Frigi', 'Release') : 'OK');
     const ansikt = sno ? (sno.hvem === 'nabo' ? (typeof NABO_SVG !== 'undefined' ? NABO_SVG : '') : (typeof NABE_SVG !== 'undefined' ? NABE_SVG : '')) : '';
     lag.innerHTML = `<div class="gs-modal dlg-modal${art ? ' dlg-' + art : ''}">
       ${kort ? `<div class="dlg-topp"><span class="dlg-glyph">${DLG_GLYPH[art] || ''}</span><div class="dlg-titler"><div class="dlg-tittel"></div><div class="dlg-under"></div></div></div>${dlgKortHtml(kort)}`
@@ -391,7 +395,7 @@ function nabeDialog(tekst, o = {}) {
       ${kort && kort.advarsel ? '<div class="dlg-advarsel"><span aria-hidden="true">!</span><span class="dlg-advarsel-tekst"></span></div>' : ''}
       ${sno ? `<div class="dlg-sno${sno.hvem === 'nabo' ? ' nabo' : ''}"><span class="dlg-ansikt">${String(ansikt).replace(/width="\d+" height="\d+"/, 'width="20" height="20"')}</span><span class="dlg-sno-tekst"></span></div>` : ''}
       <div class="op-knapper"><button type="button" class="btn" data-d="nei">${esc(o.avbryt || T('Avbryt', 'Cancel'))}</button>
-      <button type="button" class="btn primary" data-d="ja">${esc(okTekst)}</button></div></div>`;
+      <button type="button" class="btn primary${hold ? ' dlg-hold' : ''}" data-d="ja"><span>${esc(okTekst)}</span></button></div></div>`;
     lag.querySelector('.dlg-tekst').textContent = broed;
     const tEl = lag.querySelector('.dlg-tittel');
     if (tEl) tEl.textContent = tittel;
@@ -404,8 +408,19 @@ function nabeDialog(tekst, o = {}) {
     const felt = lag.querySelector('.dlg-felt');
     if (felt) felt.value = o.standard || '';
     const forrige = document.activeElement;
+    let holdTid = null;
+    const ja = () => lag.querySelector('[data-d="ja"]');
+    const slipp = () => { if (holdTid === null) return; clearTimeout(holdTid); holdTid = null; ja().classList.remove('holdes'); };
+    const begynn = () => {
+      if (holdTid !== null) return;
+      ja().classList.add('holdes');
+      holdTid = setTimeout(() => { holdTid = null; ferdig(true); }, HOLD_SKRIV_MS);
+    };
     const ferdig = (ja) => {
+      clearTimeout(holdTid); holdTid = null;
       document.removeEventListener('keydown', tast, true);
+      document.removeEventListener('keyup', slipp, true);
+      window.removeEventListener('blur', slipp);
       lag.remove();
       try { if (forrige && forrige.focus) forrige.focus(); } catch {}
       losning(harFelt ? (ja ? felt.value : null) : !!ja);
@@ -414,14 +429,28 @@ function nabeDialog(tekst, o = {}) {
       if (e.key === 'Tab') return;
       e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); ferdig(false); }
-      else if (e.key === 'Enter') { e.preventDefault(); ferdig(e.target.dataset?.d !== 'nei'); }
+      else if (e.key === 'Enter' || (hold && e.key === ' ')) {
+        e.preventDefault();
+        if (e.target.dataset?.d === 'nei') ferdig(false);
+        else if (!hold) ferdig(true);
+        // En tast som allerede lå nede da dialogen kom opp, teller ikke.
+        else if (!e.repeat) begynn();
+      }
     };
     document.addEventListener('keydown', tast, true);
     lag.addEventListener('click', (e) => {
       const b = e.target.closest('[data-d]');
-      if (b) ferdig(b.dataset.d === 'ja');
+      if (b) { if (!hold || b.dataset.d !== 'ja') ferdig(b.dataset.d === 'ja'); }
       else if (e.target === lag) ferdig(false);
     });
+    if (hold) {
+      document.addEventListener('keyup', slipp, true);
+      window.addEventListener('blur', slipp);
+      const b = lag.querySelector('[data-d="ja"]');
+      b.addEventListener('pointerdown', (e) => { if (e.button === 0) begynn(); });
+      for (const h of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(h, slipp);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
     document.body.append(lag);
     (felt || lag.querySelector('[data-d="ja"]')).focus();
     if (felt) felt.select();
@@ -1377,7 +1406,7 @@ async function stillKlokka(ip) {
   if (!await nabeBekreft(T(`Sette klokka på ${d ? (d.device_instance ?? ip) : ip} til denne PC-ens tid?\n\n`, `Set the clock of ${d ? (d.device_instance ?? ip) : ip} to this PC’s time?\n\n`)
              + T(`Enheten står nå på: ${naavaerende || 'ukjent'}\n`, `The device now says: ${naavaerende || 'unknown'}\n`)
              + T(`Denne PC-en:        ${new Date().toLocaleString('no')}\n\n`, `This PC:            ${new Date().toLocaleString('en-GB')}\n\n`)
-             + `Ukeprogram og trendlogger på enheten følger denne klokka.`)) return;
+             + `Ukeprogram og trendlogger på enheten følger denne klokka.`, {hold: true})) return;
 
   toast(T('Stiller klokka…', 'Setting the clock…'));
   let r;
@@ -2045,7 +2074,7 @@ function prefetchTick() {
 setInterval(prefetchTick, 1200);
 // The values do not change, but their age does - so the label has to keep up
 // on its own rather than only when something is clicked.
-setInterval(markFreshness, 15000);
+setInterval(() => { if (!document.hidden) markFreshness(); }, 15000);
 
 async function cancelJob() {
   if (!S.job) return;
@@ -2594,7 +2623,7 @@ async function releaseSelected() {
             + S.activeDev.address + NL + vis + NL + NL
             + T('Punktene faller tilbake til anleggets egen styring.', 'The points fall back to the plant’s own control.') + NL
             + T('Dette endrer et anlegg i drift. Fortsette?', 'This changes a plant in operation. Continue?');
-  if (!await nabeBekreft(msg)) return;
+  if (!await nabeBekreft(msg, {hold: true, art: 'frigi'})) return;
 
   const btn = $('selRel');
   btn.disabled = true;
@@ -3934,7 +3963,7 @@ document.addEventListener('pointerout', (e) => {
 // Bored after five seconds, asleep after two minutes.
 setInterval(() => {
   const m = nabeMerke();
-  if (!m) return;
+  if (!m || document.hidden) return;
   const stille = Date.now() - NABE.sist;
   if (stille > 5000 && m.classList.contains('ser')) { m.classList.remove('ser'); nabeOppdater(); }
   if (stille > 120000 && !m.classList.contains('sover') && !document.body.classList.contains('skanner')) {
@@ -5846,8 +5875,8 @@ async function visSesjonsrapport() {
     .filter(([, n]) => n && (n.text || '').trim())
     .map(([k, n]) => k + ': ' + (n.text || '').trim().split(NL)[0]);
 
-  let mine = [];
-  try { mine = (await (await fetch('/api/mine')).json()).overstyrt || []; } catch {}
+  let mine = [], usjekket = false;
+  try { mine = (await (await fetch('/api/mine')).json()).overstyrt || []; } catch { usjekket = true; }
   const klokker = S.devices.map(d => [d, clockDrift(d.address)])
     .filter(([, s]) => s !== null && Math.abs(s) >= CLOCK_WARN)
     .map(([d, s]) => (d.object_name || d.device_instance) + ' (' + d.address + '): ' + klokkeTekst(s, (S.identity[d.address] || {})['device-time']));
@@ -5855,7 +5884,7 @@ async function visSesjonsrapport() {
     {h: T('Står fortsatt overstyrt av deg', 'Still overridden by you'),
      liste: mine.map(o => o.address + ' ' + o.objid + '  P' + o.priority + ' = ' + o.value
        + '  (siden ' + new Date(o.ts * 1000).toLocaleTimeString('no') + ')'),
-     tom: 'ingenting - alt du skrev er frigitt'},
+     tom: usjekket ? T('kunne ikke sjekkes, NABE svarte ikke', 'could not be checked, NABE did not answer') : 'ingenting - alt du skrev er frigitt'},
     {h: T('Klokker med avvik', 'Clocks that are off'), liste: klokker, tom: 'alle klokker går riktig'},
     {h: T('Økt', 'Session'), linjer: [
       rapLinje(T('Varighet', 'Duration'), min + ' min'),
@@ -6763,6 +6792,34 @@ function openGlobal() {
 function closeGlobal() { $('gsOverlay').hidden = true; }
 document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#tbSok')) openGlobal(); });
 
+/* Anlegg og rom er det en tekniker tenker i, så de står i det samme søket som enheter og punkter. */
+function gsAnlegg(ord) {
+  const H = window.nabeHjem, M = window.nabeModerne;
+  const ORD = {ventilasjon: 'ventilasjon aggregat ventilation air handling', varme: 'varme kurs heating circuit', kjoling: 'kjøling cooling'};
+  const passer = (tekst) => ord.every(o => tekst.toLowerCase().includes(o));
+  return {
+    anlegg: H ? H.systemer().filter(k => passer(`${k.id} ${k.navn} ${k.enhet} ${ORD[k.type] || ''}`)) : [],
+    rom: M && ord.length ? M.rom().filter(x => passer(`${x.rom} ${x.enhet} rom room`)) : [],
+  };
+}
+function gsAnleggHtml({anlegg, rom}) {
+  return (anlegg.length ? `<div class="gs-nett">${T('Anlegg', 'Systems')}</div>`
+      + anlegg.slice(0, 8).map(k => `<button class="gs-enhet gs-anlegg" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}"><span>${esc([k.id, k.navn].filter(Boolean).join(' · '))}</span>`
+        + `<small>${esc(k.enhet)}</small><small>${k.alarm ? `${k.alarm} ${T('i alarm', 'in alarm')}` : ''}</small></button>`).join('') : '')
+    + (rom.length ? `<div class="gs-nett">${T('Rom', 'Rooms')}</div>`
+      + rom.slice(0, 8).map(x => `<button class="gs-enhet gs-rom" data-ip="${esc(x.ip)}" data-rom="${esc(x.rom)}"><span>${esc(x.rom)}</span>`
+        + `<small>${esc(x.enhet)}</small><small>${T(x.t.toFixed(1).replace('.', ','), x.t.toFixed(1))} °C</small></button>`).join('') : '');
+}
+function gsKobleAnlegg(box) {
+  box.querySelectorAll('.gs-anlegg').forEach(b => b.onclick = () => {
+    closeGlobal(); window.nabeSkjema.aapneKort({dataset: {ip: b.dataset.ip, fane: b.dataset.fane}});
+  });
+  box.querySelectorAll('.gs-rom').forEach(b => b.onclick = async () => {
+    closeGlobal(); await window.nabeSkjema.aapneKort({dataset: {ip: b.dataset.ip, fane: 'rom'}});
+    window.nabeSkjema.aapneRom(b.dataset.rom);
+  });
+}
+
 function renderGlobal() {
   const term = $('gsInput').value;
   const hits = globalMatches(term);
@@ -6795,11 +6852,12 @@ function renderGlobal() {
     box.innerHTML = !S.devices.length
       ? `<div class="gs-empty">${T('Skann et anlegg først, så kan alt i det søkes her.', 'Scan a site first, then everything in it can be searched here.')}</div>`
       : `<div class="gs-hint">${T(`Skriv for å søke i ${punkter} punkter. Navn, beskrivelse og objekt-ID; flere ord må alle treffe.`, `Type to search ${punkter} points. Name, description and object ID; several words must all match.`)}</div>`
-        + [...per].map(([nett, enheter]) => `<div class="gs-nett">${esc(nett)}</div>`
+        + gsAnleggHtml(gsAnlegg([])) + [...per].map(([nett, enheter]) => `<div class="gs-nett">${esc(nett)}</div>`
           + enheter.map(d => `<button class="gs-enhet" data-ip="${esc(d.address)}"><span>${esc(d.object_name || d.address)}</span>`
             + `<small>${esc(d.address)} · ${d.device_instance ?? '?'}</small>`
             + `<small>${S.cache[d.address] ? T(`${S.cache[d.address].length} pkt`, `${S.cache[d.address].length} pts`) : T('ikke lest', 'not read')}</small></button>`).join('')).join('');
-    box.querySelectorAll('.gs-enhet').forEach(b => b.onclick = () => { closeGlobal(); selectDevice(b.dataset.ip); });
+    box.querySelectorAll('.gs-enhet:not(.gs-anlegg):not(.gs-rom)').forEach(b => b.onclick = () => { closeGlobal(); selectDevice(b.dataset.ip); });
+    gsKobleAnlegg(box);
     return;
   }
   /* One field for everything: the devices and the actions that match come
@@ -6813,14 +6871,15 @@ function renderGlobal() {
   const handlinger = S.gsFlag ? [] : commands().filter(x => x.gruppe !== 'Enheter' && x.gruppe !== 'Punkter' && (!x.when || x.when()))
     .map(x => [cmdScore(x, term.trim()), x]).filter(([s]) => s >= 60)
     .sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, x]) => x);
-  const topp = (enheter.length ? `<div class="gs-nett">${T('Enheter', 'Devices')}</div>`
+  const topp = (S.gsFlag ? '' : gsAnleggHtml(gsAnlegg(ord))) + (enheter.length ? `<div class="gs-nett">${T('Enheter', 'Devices')}</div>`
       + enheter.map(d => `<button class="gs-enhet" data-ip="${esc(d.address)}"><span>${esc(d.object_name || d.address)}</span>`
         + `<small>${esc(d.address)} · ${d.device_instance ?? '?'}</small>`
         + `<small>${S.cache[d.address] ? T(`${S.cache[d.address].length} pkt`, `${S.cache[d.address].length} pts`) : T('ikke lest', 'not read')}</small></button>`).join('') : '')
     + (handlinger.length ? `<div class="gs-nett">${T('Handlinger', 'Actions')}</div>`
       + handlinger.map((x, i) => `<button class="gs-enhet gs-handling" data-h="${i}"><span>${esc(SPRAAK === 'en' ? oversettTekst(x.etikett, true) : x.etikett)}</span><small>${esc(x.gruppe)}</small><small>${esc(x.hint || '')}</small></button>`).join('') : '');
   const kobleTopp = () => {
-    box.querySelectorAll('.gs-enhet[data-ip]').forEach(b => b.onclick = () => { closeGlobal(); selectDevice(b.dataset.ip); });
+    box.querySelectorAll('.gs-enhet[data-ip]:not(.gs-anlegg):not(.gs-rom)').forEach(b => b.onclick = () => { closeGlobal(); selectDevice(b.dataset.ip); });
+    gsKobleAnlegg(box);
     box.querySelectorAll('.gs-handling').forEach(b => b.onclick = () => { closeGlobal(); kjorCmd(handlinger[+b.dataset.h]); });
   };
   if (!hits.length) {
@@ -7067,8 +7126,8 @@ function tomMidtHtml() {
   b.style.cursor = 'pointer';
   const hjem = () => {
     if (!(S.devices || []).length || !S.activeDev) return;
-    S.activeDev = null; S.points = []; S.pointIndex = new Map(); S.selected = null;
-    renderCtx(); renderPoints(); renderInspector();
+    const bytt = () => { S.activeDev = null; S.points = []; S.pointIndex = new Map(); S.selected = null; renderCtx(); renderPoints(); renderInspector(); };
+    if (window.nabeModerne) window.nabeModerne.tilbake(bytt); else bytt();
   };
   b.addEventListener('click', hjem);
   b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hjem(); } });
@@ -9387,7 +9446,7 @@ async function lagreUke() {
              + `Dette endrer når anlegget går, fra nå av.\n\n${linjer}\n\n`
              + `${antall} skift totalt.`, `Write the schedule to ${sch.name || sch.objid}?\n\n`
              + `This changes when the plant runs, from now on.\n\n${linjer}\n\n`
-             + `${antall} changes in all.`))) return;
+             + `${antall} changes in all.`), {hold: true})) return;
 
   const b = $('ukeLagre');
   if (b) { b.disabled = true; b.textContent = 'Skriver…'; }
@@ -12044,7 +12103,7 @@ function tegnPaaNytt() {
   }
   // Skannefeltet ligger i en sone sveipet går utenom (adressene er data), så knappene og hjelpetekstene der tas for seg
   const en = SPRAAK === 'en';
-  for (const id of ['rangeInput', 'scanBtn', 'scanMeny', 'devSok', 'lokalRad']) {
+  for (const id of ['rangeInput', 'scanBtn', 'scanMeny', 'lokalRad']) {
     const rot = $(id);
     if (!rot) continue;
     for (const el of [rot, ...rot.querySelectorAll('*')]) {

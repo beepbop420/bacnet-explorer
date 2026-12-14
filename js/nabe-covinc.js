@@ -65,7 +65,7 @@
     if (!endre.length) return toast(T('Ingen nye verdier å skrive', 'No new values to write'), 'err');
     if (endre.some(x => tall(x.ny) === null)) return toast(T('Inkrementet må være et tall, 0 eller større', 'The increment must be a number, 0 or more'), 'err');
     if (!await nabeBekreft(T(`Skrive COV-inkrement til ${endre.length} objekter på ${dev.object_name || dev.address}?`,
-                             `Write COV increment to ${endre.length} objects on ${dev.object_name || dev.address}?`))) return;
+                             `Write COV increment to ${endre.length} objects on ${dev.object_name || dev.address}?`), {hold: true})) return;
     opptatt = true;
     $('ciSkriv').disabled = true;
     let ok = 0;

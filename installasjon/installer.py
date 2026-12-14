@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import winreg
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 KILDE = Path(__file__).parent
@@ -96,19 +97,63 @@ def kopier_fil(f: Path, til: Path) -> None:
             __import__("time").sleep(1.0)
 
 
+def _python_filer(rot: Path) -> dict:
+    """{path: size} for the bundled Python under rot, without what Python writes itself."""
+    ut = {}
+    for dp, mapper, filer in os.walk(rot / "python"):
+        mapper[:] = [m for m in mapper if m != "__pycache__"]
+        for f in filer:
+            p = Path(dp) / f
+            ut[p.relative_to(rot).as_posix()] = p.stat().st_size
+    return ut
+
+
+def samme_python(ny: Path, gammel: Path) -> bool:
+    """The Python in the package is the one that is installed: same files and sizes, and the interpreter itself
+    byte for byte. Only sizes are asked for the rest: opening two thousand freshly unpacked files takes most of a
+    minute while the virus program looks at each."""
+    nye = _python_filer(ny)
+    if not nye or nye != _python_filer(gammel):
+        return False
+    nokkel = [k for k in nye if k.lower().endswith((".dll", ".exe", ".zip")) and k.count("/") == 1]
+    return bool(nokkel) and all(filecmp.cmp(ny / k, gammel / k, shallow=False) for k in nokkel)
+
+
+def kopier_alt(kilde: Path, mappe: Path, fremdrift=lambda n, av, tekst: None) -> int:
+    """Copy the package into the program folder and say how many files that was. By an update, __pycache__ and an
+    unchanged Python stay as they are. Several files at a time: most of the time goes to the virus program
+    reading each new file, and it can read more than one at once."""
+    oppdatering = (mappe / "python").is_dir()
+    hopp_python = oppdatering and samme_python(kilde, mappe)
+    filer = []
+    for p in kilde.rglob("*"):
+        deler = p.relative_to(kilde).parts
+        if p.name in ("installer.py", "installer.html") or (oppdatering and "__pycache__" in deler):
+            continue
+        if not (hopp_python and deler[0] == "python") and p.is_file():
+            filer.append(p)
+    for d in {(mappe / f.relative_to(kilde)).parent for f in filer}:
+        d.mkdir(parents=True, exist_ok=True)
+
+    def en(f):
+        kopier_fil(f, mappe / f.relative_to(kilde))
+        return f
+
+    with ThreadPoolExecutor(8) as pool:
+        for i, f in enumerate(pool.map(en, filer)):
+            if i % 40 == 0 or i == len(filer) - 1:
+                fremdrift(i + 1, len(filer), str(f.relative_to(kilde)))
+    return len(filer)
+
+
 def installer(mappe: Path, valg: dict, fremdrift=lambda n, av, tekst: None):
     mappe = Path(mappe)
-    filer = [p for p in KILDE.rglob("*") if p.is_file() and p.name not in ("installer.py", "installer.html")]
     # NABE has already closed when it started this update itself (it waited for the process): no need to look for
     # and stop programs in the folder, which takes a second or more.
     if mappe.exists() and not valg.get("ventet"):
         stopp_nabe_i(mappe)
-    for i, f in enumerate(filer):
-        til = mappe / f.relative_to(KILDE)
-        til.parent.mkdir(parents=True, exist_ok=True)
-        kopier_fil(f, til)
-        if i % 40 == 0 or i == len(filer) - 1:
-            fremdrift(i + 1, len(filer), str(f.relative_to(KILDE)))
+    mappe.mkdir(parents=True, exist_ok=True)
+    kopier_alt(KILDE, mappe, fremdrift)
     shutil.copy2(KILDE / "avinstaller.py", mappe / "avinstaller.py")
 
     pyw = mappe / "python" / "pythonw.exe"
@@ -154,8 +199,9 @@ def installer(mappe: Path, valg: dict, fremdrift=lambda n, av, tekst: None):
             winreg.SetValueEx(k, navn, 0, winreg.REG_SZ, verdi)
         winreg.SetValueEx(k, "NoModify", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(k, "NoRepair", 0, winreg.REG_DWORD, 1)
-        storrelse = sum(f.stat().st_size for f in filer) // 1024
-        winreg.SetValueEx(k, "EstimatedSize", 0, winreg.REG_DWORD, storrelse)
+        if not valg.get("ventet"):      # an update copies only what changed; the size from the install stands
+            storrelse = sum(f.stat().st_size for f in mappe.rglob("*") if f.is_file()) // 1024
+            winreg.SetValueEx(k, "EstimatedSize", 0, winreg.REG_DWORD, storrelse)
     # The local AI is fetched by NABE on its first start, with progress in Settings.
     if valg.get("ki"):
         data = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "NABE"

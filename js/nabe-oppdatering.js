@@ -201,7 +201,7 @@
       if (s === 'klar') {
         clearInterval(timer);
         // The installer waits for NABE to close; closing the window is what lets it start.
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.lukk) setTimeout(() => window.pywebview.api.lukk(), 1500);
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.lukk) setTimeout(() => window.pywebview.api.lukk(), 400);
       } else if (s === 'feil') clearInterval(timer);
     }, 450);
   }

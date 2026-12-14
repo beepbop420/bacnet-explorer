@@ -89,7 +89,7 @@
       };
       const lesbare = planer.filter((x) => x.p);
       if (!lesbare.length) { $('koRes').textContent = planer.map(linje).join('\n'); return; }
-      if (!await nabeBekreft(T('Skrive til disse ur?\n\n', 'Write to these schedules?\n\n') + planer.map(linje).join('\n'))) { $('koRes').textContent = ''; return; }
+      if (!await nabeBekreft(T('Skrive til disse ur?\n\n', 'Write to these schedules?\n\n') + planer.map(linje).join('\n'), {hold: true})) { $('koRes').textContent = ''; return; }
       const dager = valg.uke ? (kilde.weekly || []).map((x) => (x.entries || []).slice().sort((a, b) => timeToMin(a.time) - timeToMin(b.time))
         .map((e) => ({time: e.time, value: e.value === null ? null : String(e.value ?? '')}))) : null;
       const res = [];

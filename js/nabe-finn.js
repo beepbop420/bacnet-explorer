@@ -168,52 +168,6 @@ $('rangeInput').addEventListener('paste', (e) => {
     : T(`Hentet ${adr.length} adresser fra teksten`, `Took ${adr.length} addresses from the text`));
 });
 
-/* ------------------------------------------------------ device list search
-   Over a BBMD a building is forty controllers. Typing part of a name, an IP
-   or an instance is faster than reading the list. */
-function filtrerEnheter() {
-  const f = $('devSok');
-  const liste = $('devList');
-  if (!f || !liste) return;
-  f.hidden = S.devices.length < 2;
-  const ord = f.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  let vist = 0;
-  for (const b of liste.querySelectorAll('.dev')) {
-    const tekst = b.textContent.toLowerCase();
-    const ok = ord.every(o => tekst.includes(o));
-    b.hidden = !ok;
-    if (ok) vist++;
-  }
-  for (const g of liste.querySelectorAll('.vgroup')) {
-    g.hidden = !!ord.length && !g.querySelector('.dev:not([hidden])');
-  }
-  liste.classList.toggle('sok-aktiv', !!ord.length);
-  $('devCount').textContent = ord.length ? `${vist}/${S.devices.length}` : S.devices.length;
-}
-
-(function koblEnhetssok() {
-  const f = $('devSok');
-  if (!f) return;
-  const _render = renderDevices;
-  renderDevices = function () {
-    const r = _render.apply(this, arguments);
-    filtrerEnheter();
-    return r;
-  };
-  f.addEventListener('input', filtrerEnheter);
-  f.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && f.value) { e.preventDefault(); e.stopPropagation(); f.value = ''; filtrerEnheter(); }
-    else if (e.key === 'Enter') {
-      const forste = $('devList').querySelector('.dev:not([hidden])');
-      if (forste) { e.preventDefault(); forste.click(); }
-    } else if (e.key === 'ArrowDown') {
-      const forste = $('devList').querySelector('.dev:not([hidden])');
-      if (forste) { e.preventDefault(); forste.focus(); }
-    }
-  });
-  filtrerEnheter();
-})();
-
 /* Type to jump, as in Explorer: with a device focused, typing "36" moves to
    the first one whose name, IP or instance starts with it. Caught before the
    page's own shortcuts, or "l" would toggle Live. */

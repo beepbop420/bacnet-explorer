@@ -529,7 +529,7 @@ function anSammenlign(t) {
     }
     return _velg.apply(this, arguments);
   };
-  setInterval(tegnAnlegg, 2000);
+  setInterval(() => { if (!document.hidden) tegnAnlegg(); }, 2000);
 })();
 
 /* ---------------------------------------------------- the setting */

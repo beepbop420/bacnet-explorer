@@ -227,10 +227,10 @@
     const kilde = () => { kiNeste = {q, kilder}; return `<div class="sp-ki"></div>${kilder.map(artikkel).join('')}`; };
     if (/betyr|hva er|what is|what does|mean|forklar|explain|hvordan|how|forskjell|difference/.test(s) && kilder.length) return kilde();
     if (/overstyr|override|manuell|manual/.test(s)) {
-      let mine = [];
-      try { mine = (await (await fetch('/api/mine')).json()).overstyrt || []; } catch {}
+      let mine = [], usjekket = false;
+      try { mine = (await (await fetch('/api/mine')).json()).overstyrt || []; } catch { usjekket = true; }
       return flagg('overridden', 'overstyrte', 'overridden')
-        + (mine.length ? `<p>${T(`${mine.length} av dem har du satt selv, og de må frigis før du går.`, `${mine.length} of them you set yourself, and they need releasing before you leave.`)}</p>` : '');
+        + (usjekket ? `<p>${T('Jeg fikk ikke sjekket hvilke du har satt selv.', 'I could not check which ones you set yourself.')}</p>` : mine.length ? `<p>${T(`${mine.length} av dem har du satt selv, og de må frigis før du går.`, `${mine.length} of them you set yourself, and they need releasing before you leave.`)}</p>` : '');
     }
     if (/alarm/.test(s)) return flagg('in-alarm', 'i alarm', 'in alarm');
     if (/\bfeil\b|fault/.test(s)) return flagg('fault', 'med feil', 'with faults');

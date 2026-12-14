@@ -226,7 +226,7 @@
     };
     el.addEventListener(omr ? 'change' : 'input', () => { clearTimeout(t); t = setTimeout(gjor, omr ? 0 : 800); });
   };
-  felt('q', DIA_SOK); felt('tbSok', DIA_SOK); felt('devSok', DIA_SOK); felt('rangeInput', DIA_OMR, true);
+  felt('q', DIA_SOK); felt('tbSok', DIA_SOK); felt('rangeInput', DIA_OMR, true);
   $('q')?.addEventListener('input', () => {
     clearTimeout($('q')._ingenT);
     $('q')._ingenT = setTimeout(() => {

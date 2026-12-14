@@ -2335,7 +2335,7 @@ function naboHusTittel() {
 
   setInterval(() => {
     const m = nabeMerke(), h = $('naboHus');
-    if (!m || !h || LEK.leker) return;
+    if (!m || !h || LEK.leker || document.hidden) return;
     const stille = Date.now() - NABE.sist;
     const nabeSover = m.classList.contains('sover');
     if (nabeSover && stille > 140000) h.classList.add('sover');

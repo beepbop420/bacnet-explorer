@@ -100,6 +100,27 @@ app.add_middleware(GZipMiddleware, minimum_size=2048)
 DATA_DIR = Path(os.environ.get("NABE_DATA") or Path(__file__).parent)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+_FEIL_SIST: Dict[str, float] = {}
+
+
+def _feil(hvor: str) -> None:
+    """En svelget feil som betyr noe: en linje i nabe-feil.log, høyst en gang i fem minutter per sted. Endrer ingenting."""
+    e = sys.exc_info()[1]
+    # En fil som ikke finnes ennå, er ikke en feil.
+    if isinstance(e, FileNotFoundError) or time.time() - _FEIL_SIST.get(hvor, 0) < 300:
+        return
+    _FEIL_SIST[hvor] = time.time()
+    linje = f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {hvor}: {type(e).__name__}: {e}"
+    print(linje, file=sys.stderr)
+    try:
+        fil = DATA_DIR / "nabe-feil.log"
+        if fil.exists() and fil.stat().st_size > 500_000:
+            fil.replace(fil.with_suffix(".log.gammel"))
+        with fil.open("a", encoding="utf-8") as f:
+            f.write(linje + "\n")
+    except OSError:
+        pass
+
 
 def _env(navn: str, standard: str = "") -> str:
     """NABE_<navn>, with the old NM_<navn> still honoured so existing
@@ -361,6 +382,7 @@ def _lagret_port() -> int:
         p = int(json.loads(PORT_FIL.read_text(encoding="utf-8")).get("port"))
         return p if 1024 <= p <= 65535 else 47808
     except Exception:
+        _feil("_lagret_port")
         return 47808
 
 
@@ -1050,6 +1072,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
                         st["sluppet"] = True
                         break
                 except Exception:
+                    _feil("vent_til")
                     pass
                 await asyncio.sleep(1)
         else:
@@ -1059,6 +1082,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
         try:
             _svar_lagre(st, b)
         except Exception:
+            _feil("vent_til")
             pass
 
 
@@ -1425,6 +1449,7 @@ def forslag(ip: str):
             hosts, net = parse_target((s.get("ranges") or key.split(" "))[0])
             forste = ipaddress.IPv4Address(hosts[0] if hosts else str(net.network_address + 1))
         except Exception:
+            _feil("forslag")
             continue
         lokal = str(s.get("lokal") or "").split("/")[0]
         if lokal != ip and not any(forste in n for n in nett):
@@ -2508,6 +2533,7 @@ class PollBody(BaseModel):
     # {"10.42.12.10": ["analog-input,10000", ...], ...}
     targets: Dict[str, List[str]]
     cov: bool = True                  # false: every value is asked for, none is left to the device to report by itself
+    behold: bool = False              # true: ask for the values and leave the subscriptions of the live view alone
 
 
 class DetailBody(BaseModel):
@@ -2955,6 +2981,7 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
     try:
         _systemer_husk(body.address, body.device_instance, points)
     except Exception:
+        _feil("on_progress")
         pass
 
     def _points_result(partial: bool) -> Dict[str, Any]:
@@ -3213,7 +3240,9 @@ async def poll(body: PollBody):
     async def one_device(ip: str, objids: List[str]):
         addr = device_address(ip)
         enhet_app = await _app_for(ip) or bacnet_app
-        if body.cov:
+        if body.behold:
+            fra_cov, les = {}, list(objids)
+        elif body.cov:
             fra_cov, les = _cov_del(enhet_app, ip, objids)
         else:
             # Polling only: anything the device was already watched for is let go, and every value is asked for
@@ -3812,6 +3841,31 @@ async def object_trendlog(body: TrendBody):
     except COMM_ERRORS as e:
         return {"status": "error", "error": str(e)}
     return {"status": "done", **data}
+
+
+class TrendKartBody(BaseModel):
+    address: str
+    objids: List[str]
+
+
+@app.post("/api/trend/kart")
+async def trend_kart(body: TrendKartBody):
+    """Hvilket punkt hver trendlogg logger. Bare lesing."""
+    bacnet_app = await _app_for(body.address)
+    if bacnet_app is None:
+        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+    addr = device_address(body.address)
+    kart = {}
+    for objid in body.objids[:60]:
+        try:
+            ref = await asyncio.wait_for(bacnet_app.read_property(addr, objid, "log-device-object-property"), timeout=8)
+            dev = getattr(ref, "deviceIdentifier", None)
+            kart[objid] = {"objid": bc.objid_str(ref.objectIdentifier),
+                           "egenskap": str(ref.propertyIdentifier),
+                           "enhet": int(dev[1]) if dev else None}
+        except (asyncio.TimeoutError, AttributeError, *bc.COMM_ERRORS):
+            continue
+    return {"status": "done", "kart": kart}
 
 
 class SchedWriteBody(BaseModel):
@@ -5123,6 +5177,7 @@ async def _flush_loop() -> None:
                 if n:
                     print(f"Notater: {n} delt med fellesserveren etter ventetid")
         except Exception:
+            _feil("_flush_loop")
             pass
 
 
@@ -5284,6 +5339,7 @@ def lagre_besok(body: BesokBody):
         if not isinstance(liste, list):
             liste = []
     except Exception:
+        _feil("lagre_besok")
         liste = []
     naa = time.time()
     forrige = next((b for b in reversed(liste) if naa - float(b.get("t") or 0) > 3600), None)
@@ -6191,14 +6247,17 @@ def _vakt_analyse() -> None:
     try:
         VAKT["sykluser"] = _vakt_sykluser()
     except Exception:
+        _feil("_vakt_analyse")
         VAKT["sykluser"] = []
     try:
         VAKT["virkning"] = _vakt_virkning()
     except Exception:
+        _feil("_vakt_analyse")
         VAKT["virkning"] = []
     try:
         res = _vakt_pendling(VAKT_MIN)
     except Exception:
+        _feil("_vakt_analyse")
         return
     par = {p["maling"] for p in res.get("par", []) if p["dom"] in ("sloyfe", "ulik")} | \
           {p["padrag"] for p in res.get("par", []) if p["dom"] in ("sloyfe", "ulik")}
@@ -6219,6 +6278,7 @@ async def _vakt_lokke() -> None:
                 if time.time() - VAKT["sist_analyse"] > 300:
                     await asyncio.get_event_loop().run_in_executor(None, _vakt_analyse)
         except Exception:
+            _feil("_vakt_lokke")
             pass
         await asyncio.sleep(max(0.5, VAKT_SEK - (time.time() - t0)))
 
@@ -6959,6 +7019,7 @@ async def _storm_lokke() -> None:
         try:
             _storm_vurder()
         except Exception:
+            _feil("_storm_lokke")
             pass
         await asyncio.sleep(3)
 
@@ -6984,6 +7045,7 @@ def _trafikk_installer(bacnet_app) -> None:
             try:
                 _storm_inn(apdu)
             except Exception:
+                _feil("indication")
                 pass
             return await _orig(apdu)
         indication._nabe_storm = True
@@ -8356,6 +8418,7 @@ async def _knx_rydd():
             try:
                 KNX_LISTER.lagre_verdier(key, dict(tun.values))
             except Exception:
+                _feil("_knx_rydd")
                 pass
             if time.monotonic() - tun.last_used > 300:
                 _KNX_ROR.pop(key, None)
@@ -8489,6 +8552,7 @@ async def _knx_lukk_alle() -> int:
         try:
             KNX_LISTER.lagre_verdier(key, dict(tun.values))
         except Exception:
+            _feil("_knx_lukk_alle")
             pass
     n = 0
     for key, tun in list(_KNX_ROR.items()):

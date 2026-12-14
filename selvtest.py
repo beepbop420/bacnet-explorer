@@ -1222,6 +1222,13 @@ def oppdatering():
     r, feil = kjor(z1, sig1)
     sjekk("oppdatering: uendret Python hoppes over, resten pakkes ut",
           r is not None and (Path(r["mappe"]) / ".nabe" / "installer.py").is_file() and not (Path(r["mappe"]) / ".nabe" / "python").exists(), feil or str(r))
+    # Python skriver __pycache__ mens NABE kjører. Det gjør den ikke til en annen Python.
+    (her / "python" / "__pycache__").mkdir()
+    (her / "python" / "__pycache__" / "os.cpython-314.pyc").write_bytes(b"skrevet av Python")
+    r, feil = kjor(z1, sig1)
+    sjekk("oppdatering: __pycache__ gjør ikke Python til endret",
+          r is not None and not (Path(r["mappe"]) / ".nabe" / "python").exists(), feil or str(r))
+    shutil.rmtree(her / "python" / "__pycache__")
     (her / "python" / "pythonw.exe").write_bytes(b"annen")
     r, feil = kjor(z1, sig1)
     sjekk("oppdatering: endret Python pakkes ut hele",
@@ -1264,6 +1271,29 @@ def oppdatering():
         lukket = inst.vent_paa_prosess(p.pid, 20)
         sjekk("oppdatering: installasjonen venter på at NABE lukkes, og sier fra når den fortsatt er åpen",
               apen is False and lukket is True and inst.vent_paa_prosess(p.pid, 1) is True, f"{apen} {lukket}")
+        # Kopieringen: uendret Python og __pycache__ røres ikke, det nye kommer på plass.
+        rot = Path(tempfile.mkdtemp(prefix="nabe-kopi-"))
+        def skriv(f, tekst):
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(tekst, encoding="utf-8")
+        for base in (rot / "ny", rot / "inst"):
+            skriv(base / "python" / "python314.dll", "dll")
+            skriv(base / "python" / "Lib" / "os.py", "abc" if base.name == "ny" else "xyz")
+        skriv(rot / "ny" / "app.js", "nytt")
+        skriv(rot / "ny" / "js" / "a.js", "a")
+        skriv(rot / "ny" / "__pycache__" / "server.cpython-314.pyc", "pyc")
+        skriv(rot / "inst" / "app.js", "gammelt")
+        n = inst.kopier_alt(rot / "ny", rot / "inst")
+        sjekk("oppdatering: det nye kopieres, uendret Python og __pycache__ hoppes over",
+              (rot / "inst" / "app.js").read_text() == "nytt" and (rot / "inst" / "js" / "a.js").is_file()
+              and (rot / "inst" / "python" / "Lib" / "os.py").read_text() == "xyz"
+              and not (rot / "inst" / "__pycache__").exists() and n == 2, f"{n} filer")
+        skriv(rot / "ny" / "python" / "python314.dll", "ny dll")
+        inst.kopier_alt(rot / "ny", rot / "inst")
+        sjekk("oppdatering: endret Python kopieres",
+              (rot / "inst" / "python" / "python314.dll").read_text() == "ny dll"
+              and (rot / "inst" / "python" / "Lib" / "os.py").read_text() == "abc")
+        shutil.rmtree(rot, ignore_errors=True)
 
 
 def flagg():
@@ -2975,7 +3005,7 @@ def kjor_tester():
     # Last: it silences the simulated device on 127.0.0.6.
     mine_uten_kontakt()
 
-    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor"):
+    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor"):
         try:
             with urllib.request.urlopen(f"{BASE}/js/{fil}.js", timeout=5) as rr:
                 ok = rr.status == 200
