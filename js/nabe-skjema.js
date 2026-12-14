@@ -777,8 +777,11 @@
     return best ? best[0].charAt(0).toUpperCase() + best[0].slice(1) : '';
   }
   function kursNavn(s) {
-    const k = s.komp.find(z => z.art === 'temp' && z.sted === 'tur' && !GENERISK.test(z.beskr || '')) || s.komp.find(z => z.beskr && !GENERISK.test(z.beskr) && z.beskr.length > 7);
-    const n = (k ? k.beskr : '').replace(/^\s*[A-Za-zÆØÅæøå]{2}\d{2,4}\b/, '').replace(/\b(re)?tur(temperatur|temp\.?)\b/gi, '').replace(/temperaturf[øo]ler|tempgiver|turtemp\.?|\btemp\b\.?|trykkgiver|sirkulasjonspumpe|ventilmotor|\btur\b|\bretur\b/gi, '').replace(/\s+/g, ' ').trim();
+    // "Flow temperature radiators" names the circuit "radiators", but "flow" alone is a generic word.
+    const ren = (b) => String(b || '').replace(/\b(flow|return)\s+temp(erature)?\b\.?/gi, ' ').trim();
+    const god = (z) => !GENERISK.test(ren(z.beskr)) && !/\bsetpoint\b|\bcalculated\b/i.test(z.beskr || '');
+    const k = s.komp.find(z => z.art === 'temp' && z.sted === 'tur' && god(z)) || s.komp.find(z => z.beskr && god(z) && z.beskr.length > 7);
+    const n = ren(k ? k.beskr : '').replace(/^\s*[A-Za-zÆØÅæøå]{2}\d{2,4}\b/, '').replace(/\b(re)?tur(temperatur|temp\.?)\b/gi, '').replace(/temperaturf[øo]ler|tempgiver|turtemp\.?|\btemp\b\.?|trykkgiver|sirkulasjonspumpe|ventilmotor|\btur\b|\bretur\b/gi, '').replace(/\s+/g, ' ').trim();
     return n ? n[0].toUpperCase() + n.slice(1) : systemTittel(s);
   }
   /* The symbol of a part of the plant that has no pipe of its own, drawn between the two pipes. */
