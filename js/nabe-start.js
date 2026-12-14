@@ -206,6 +206,9 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.53': [
+    ['Varmekurser på anlegg med engelske beskrivelser får riktig navn, for eksempel Radiators i stedet for Calculated setpoint', 'Heating circuits on sites with English descriptions get the right name, for example Radiators instead of Calculated setpoint'],
+  ],
   '2.52': [
     ['Mens anlegget leses viser anleggssiden en stegliste: hver enhet står som venter, leser, lest eller svarte ikke, med antall punkter og tid. «Prøv igjen» står på dem som ikke svarte, og et klikk åpner enheten', 'While the plant is read, the plant page shows a step list: each device reads waiting, reading, read or no answer, with point count and time. Try again sits on those that did not answer, and a click opens the device'],
     ['Tegningene tegner seg selv når du åpner dem: rørene først, så det som sitter på dem. Det følger Glatt utseende og redusert bevegelse', 'The drawings draw themselves when you open them: pipes first, then what sits on them. It follows Smooth look and reduced motion'],
