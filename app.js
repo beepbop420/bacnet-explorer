@@ -15,6 +15,9 @@ const T = (nb, en) => {
 /* The other scripts reach T through window: a top-level const is not a property of it, so without this line
    nabe-meny.js and nabe-tilgang.js fell back to Norwegian text for good. */
 window.T = T;
+// Demovideoen ligger ved utgivelsen den ble laget til, ikke i pakken. Språket velges i klikket, så et bytte etter at lenken er tegnet teller.
+const DEMO_URL = 'https://github.com/beepbop420/bacnet-explorer/releases/download/v2.53/nabe-demo-';
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('.demo-lenke'); if (a) a.href = DEMO_URL + T('no', 'en') + '.mp4'; });
 // The modules add to the core functions (scan, the device list, a poll) by
 // name, so each one wraps whatever is there by then. Buttons call the global
 // by name too (() => runScan()), so they always get the newest wrapping.
@@ -1614,6 +1617,7 @@ function renderDevices() {
         <li>Trykk <b>Skann</b>. Nettverkskortet velges selv.</li>
         <li>Enhetene glir inn her etter hvert som de svarer.</li>
       </ol>
+      <a class="demo-lenke" href="${DEMO_URL}no.mp4" target="_blank" rel="noopener">Last ned en kort demo (9 MB)</a>
     </div>`;
     return;
   }
@@ -10977,6 +10981,7 @@ const ORDBOK = {
      these are the fragments as they actually reach the DOM, not the
      sentences as they read in the source. */
   'Kom i gang': 'Getting started',
+  'Last ned en kort demo (9 MB)': 'Download a short demo (9 MB)',
   'ikke fra NABE': 'not from NABE',
   'Uten system': 'No system',
   'Står fortsatt overstyrt av deg': 'Still overridden by you',
