@@ -206,6 +206,15 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.54': [
+    ['Oppdatering er mye raskere: installeringen tar noen sekunder, mot nær et minutt før', 'Updating is much faster: installing takes a few seconds, against nearly a minute before'],
+    ['Anleggssiden viser trend fra regulatorens egne logger, ukeprogrammet som et bånd over døgnet, pendling og utekompenseringskurve. Sier fra når noe går utenom programmet', 'The plant page shows trends from the controller’s own logs, the week schedule as a band across the day, hunting and the weather compensation curve. Says when something runs outside the schedule'],
+    ['Nye funn i ord: lav gjenvinning, varme og kjøling samtidig, og føler som ikke har rørt seg på et døgn', 'New findings in words: low heat recovery, heating and cooling at once, and a sensor that has not moved in a day'],
+    ['Søket øverst (Ctrl F) finner også anlegg og rom. De to andre søkefeltene er borte', 'The search at the top (Ctrl F) also finds systems and rooms. The two other search fields are gone'],
+    ['Side om side sammenligner aggregater eller kurser og merker den som skiller seg ut. Vis fram gir en ren fullskjerm for kunden', 'Side by side compares air handlers or circuits and marks the one that stands out. The Show button gives a clean full screen for the customer'],
+    ['Siden du var her sist: nye alarmer, feil og overstyringer øverst på anleggssiden', 'Since you were last here: new alarms, faults and overrides at the top of the plant page'],
+    ['Hold inne for å skrive, så ett uheldig klikk ikke skriver til anlegget', 'Hold to write, so one stray click does not write to the plant'],
+  ],
   '2.53': [
     ['Varmekurser på anlegg med engelske beskrivelser får riktig navn, for eksempel Radiators i stedet for Calculated setpoint', 'Heating circuits on sites with English descriptions get the right name, for example Radiators instead of Calculated setpoint'],
   ],
