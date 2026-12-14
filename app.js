@@ -1287,7 +1287,7 @@ function renderSiteWarnings() {
   if (!seksjoner.length || (!apen && S._anKompakt)) { el.hidden = true; el.innerHTML = ''; return; }
   el.hidden = false;
 
-  const ikon = seksjoner.length === 1 && seksjoner[0].nokkel === 'klokke' ? '⏱' : '<i class="bjelle"></i>';
+  const ikon = seksjoner.length === 1 && seksjoner[0].nokkel === 'klokke' ? KLOKKE_IKON : '<i class="bjelle"></i>';
   const hode = `<button class="warn-head${alvorlige ? ' severe' : ''}" id="warnToggle"
       aria-expanded="${apen}" title="${apen ? T('Skjul detaljer', 'Hide details') : T('Vis detaljer', 'Show details')}">
     <span class="warn-ikon" aria-hidden="true">${ikon}</span>
@@ -2059,6 +2059,7 @@ const IDENT_LABELS = {
    schedules fire at the wrong hour and its trend timestamps are fiction -
    a fault that produces complaints about ventilation running at odd times
    long before anyone thinks to check a clock. */
+const KLOKKE_IKON = '<svg class="ikon-klokke" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.6V8l2.4 1.6"/></svg>';
 const CLOCK_WARN = 300;      // under fem minutter endrer ikke driften av et anlegg
 const CLOCK_SEVERE = 86400;  // et døgn eller mer: klokka er ikke stilt, ikke bare drevet
 
@@ -2701,7 +2702,7 @@ function clockBadge(ip) {
     esc(String(id['device-time'] || '?'))} ${T('ukeprogram og trendlogger følger denne klokka. Klikk for å stille den.',
     '- weekly schedules and trend logs follow this clock. Click to set it.')}${sommertidAvvik(sek) ? T(
       ' Klokka er riktig time, men feil sommertid eller tidssone: rett det i enheten, ellers kommer det tilbake. Står denne PC-en i en annen tidssone, kan det forklare timen.',
-      ' The clock is an hour off: wrong daylight saving or time zone. Fix it in the device or it comes back. A PC in another time zone can also explain the hour.') : ''}">⏱ ${T('klokke', 'clock')} ${
+      ' The clock is an hour off: wrong daylight saving or time zone. Fix it in the device or it comes back. A PC in another time zone can also explain the hour.') : ''}">${KLOKKE_IKON} ${T('klokke', 'clock')} ${
     esc(klokkeTekst(sek, id['device-time']))}</button>`;
 }
 
@@ -11694,12 +11695,12 @@ const MONSTER = [
    /^(\d+) devices have the wrong clock$/, (m) => `${m[1]} enheter har feil klokke`],
   [/^1 enhet har feil klokke$/, () => '1 device has the wrong clock',
    /^1 device has the wrong clock$/, () => '1 enhet har feil klokke'],
-  [/^⏱ klokke står på (.+)$/, (m) => `⏱ clock is at ${m[1]}`,
-   /^⏱ clock is at (.+)$/, (m) => `⏱ klokke står på ${m[1]}`],
-  [/^⏱ klokke (.+) etter$/, (m) => `⏱ clock ${m[1]} behind`,
-   /^⏱ clock (.+) behind$/, (m) => `⏱ klokke ${m[1]} etter`],
-  [/^⏱ klokke (.+) foran$/, (m) => `⏱ clock ${m[1]} ahead`,
-   /^⏱ clock (.+) ahead$/, (m) => `⏱ klokke ${m[1]} foran`],
+  [/^klokke står på (.+)$/, (m) => `clock is at ${m[1]}`,
+   /^clock is at (.+)$/, (m) => `klokke står på ${m[1]}`],
+  [/^klokke (.+) etter$/, (m) => `clock ${m[1]} behind`,
+   /^clock (.+) behind$/, (m) => `klokke ${m[1]} etter`],
+  [/^klokke (.+) foran$/, (m) => `clock ${m[1]} ahead`,
+   /^clock (.+) ahead$/, (m) => `klokke ${m[1]} foran`],
   [/^(\d+) enhet\(er\) i (\d+) områder$/, (m) => `${m[1]} device(s) in ${m[2]} ranges`,
    /^(\d+) device\(s\) in (\d+) ranges$/, (m) => `${m[1]} enhet(er) i ${m[2]} områder`],
   [/^(\d+) enheter$/, (m) => `${m[1]} devices`,

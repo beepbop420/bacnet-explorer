@@ -143,10 +143,9 @@
     if (antAlarm) deler.push(`<button type="button" class="hj-teller a${HJ.filter === 'alarm' ? ' valgt' : ''}" data-filter="alarm" aria-pressed="${HJ.filter === 'alarm'}"><i class="bjelle" aria-hidden="true"></i> ${antAlarm} ${T('i alarm', 'in alarm')}</button>`);
     if (antHaand) deler.push(`<button type="button" class="hj-teller h${HJ.filter === 'haand' ? ' valgt' : ''}" data-filter="haand" aria-pressed="${HJ.filter === 'haand'}">${antHaand} ${T('i hånd', 'in hand')}</button>`);
     deler.push(`<span>${T(`${les.lest} av ${les.total} enheter lest`, `${les.lest} of ${les.total} devices read`)}</span>`);
-    const bar = les.leser ? `<span class="hj-lese" role="progressbar" aria-valuemin="0" aria-valuemax="${les.total}" aria-valuenow="${les.lest}"><span><i style="width:${Math.round(100 * les.lest / Math.max(1, les.total))}%"></i></span>${T('leser anlegget', 'reading the plant')}</span>` : '';
     const hode = `<div class="hj-hode">
       <h2><button type="button" class="hj-navnknapp" data-rediger="1" title="${esc(T('Gi anlegget et navn', 'Give the plant a name'))}">${esc(tittel())}</button>${tittel() === (typeof asNokkel === 'function' ? asNokkel() : '') ? `<button type="button" class="hj-gi" data-rediger="1">${esc(T('Gi navn', 'Name it'))}</button>` : ''}</h2>
-      <p>${deler.join('<span class="hj-skille"></span>')}</p>${bar}</div>`;
+      <p>${deler.join('<span class="hj-skille"></span>')}</p></div>`;
 
     // What needs a hand: first, before anything is sorted into groups.
     const trenger = alle.filter((k) => k.alarm || k.haand).sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand) || NORSK.compare(a.id, b.id) || NORSK.compare(a.ip, b.ip));
@@ -185,17 +184,18 @@
     }
 
     const ulest = S.devices.filter((d) => d && d.address && !S.cache[d.address]).slice(0, 8);
-    const ulestHtml = ulest.length ? `<div class="hj-ulest"><span>${T('Ikke lest ennå', 'Not read yet')}</span>${ulest.map((d) => `<button type="button" class="tom-valg" data-adr="${esc(d.address)}"><b>${esc(d.object_name || ('Enhet ' + d.device_instance))}</b><small>${esc(String(d.address).replace(/^mb:|^kx:/, ''))}</small></button>`).join('')}</div>` : '';
+    const ulestHtml = ulest.length && !(window.nabeLesing && window.nabeLesing.html().includes('ls-hode')) ? `<div class="hj-ulest"><span>${T('Ikke lest ennå', 'Not read yet')}</span>${ulest.map((d) => `<button type="button" class="tom-valg" data-adr="${esc(d.address)}"><b>${esc(d.object_name || ('Enhet ' + d.device_instance))}</b><small>${esc(String(d.address).replace(/^mb:|^kx:/, ''))}</small></button>`).join('')}</div>` : '';
 
     const verktoy = sys > 6 ? `<div class="hj-verktoy"><label class="hj-sok"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg><input type="search" id="hjSok" autocomplete="off" spellcheck="false" placeholder="${esc(T('Søk i systemene', 'Search the systems'))}" aria-label="${esc(T('Søk i systemene', 'Search the systems'))}" value="${esc(HJ.sok)}"></label>
       <span class="hj-veksle" role="group" aria-label="${esc(T('Visning', 'View'))}"><button type="button" data-visning="kort" aria-pressed="${visning === 'kort'}">${T('Kort', 'Cards')}</button><button type="button" data-visning="liste" aria-pressed="${visning === 'liste'}">${T('Liste', 'List')}</button></span></div>` : '';
-    return {hode, opp, verktoy, midt, ulestHtml};
+    const steg = window.nabeLesing ? window.nabeLesing.html() : '';
+    return {hode, steg, opp, verktoy, midt, ulestHtml};
   }
 
   function side() {
     const alle = systemer();
     const d = innhold(alle);
-    return {html: `${HJ.rediger ? '<div class="hj-hode"></div>' : d.hode}${d.opp ? d.opp : '<div class="hj-opp tom"></div>'}${d.verktoy}<div class="hj-midt">${d.midt}</div>${d.ulestHtml}<div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div>`};
+    return {html: `${HJ.rediger ? '<div class="hj-hode"></div>' : d.hode}${d.steg}${d.opp ? d.opp : '<div class="hj-opp tom"></div>'}${d.verktoy}<div class="hj-midt">${d.midt}</div>${d.ulestHtml}<div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div>`};
   }
 
   /* --------------------------------------------------- drawn and redrawn */

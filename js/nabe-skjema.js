@@ -973,6 +973,9 @@
     const valgt = f.find(x => x.id === SK.valgt[SK.ip]) || f[0];
     SK.kompVed = new Map();
     for (const s of SK.systemer) for (const k of s.komp) { const h = hoved(k); if (h) SK.kompVed.set(h.objid, k); }
+    // A drawing that is opened draws itself once: pipes first, then what sits on them. A refresh of the same one does not.
+    const nokkelNaa = `${SK.ip}|${valgt.id}`;
+    if (nokkelNaa !== SK.tegnet || !wrap.querySelector('.sk-lerret')) { SK.tegnet = nokkelNaa; setTimeout(tegnInn, 0); }
     const hode = (stor, ekstra = '') => `<div class="sk-hode"><div class="sk-faner" role="tablist">${f.map(x => `<button type="button" role="tab" data-fane="${esc(x.id)}" class="${x === valgt ? 'sel' : ''}" aria-selected="${x === valgt}">${esc(x.navn)}</button>`).join('')}</div>
         <span class="sk-forkl">${valgt.type === 'kurser' ? `<i class="sk-sw tur ${valgt.kind === 'kjoling' ? 'kjol' : 'varme'}"></i>${T('tur', 'flow')}<i class="sk-sw retur ${valgt.kind === 'kjoling' ? 'kjol' : 'varme'}"></i>${T('retur', 'return')}` : ''}${valgt.type === 'rom' ? '' : `<span class="sk-merke drift" aria-hidden="true">✓</span>${T('i drift', 'running')}<span class="sk-merke haand" aria-hidden="true">■</span>${T('i hånd', 'in hand')}<span class="sk-merke alarm" aria-hidden="true">▲</span>${T('alarm', 'alarm')}`}
           ${ekstra}<button type="button" class="btn sk-underlag" data-underlag title="${esc(T('Lagrer det skjemaet er tegnet fra (navn, beskrivelser og hva hver del ble tolket som) som en fil. Send den hvis noe ser feil ut, så kan det rettes.', 'Saves what the schematic is drawn from (names, descriptions and what each part was taken to be) as a file. Send it if something looks wrong so it can be fixed.'))}">${T('Lagre underlag', 'Save basis')}</button>
@@ -1027,6 +1030,13 @@
   }
   /* Det som er tegnet flettes inn i det som står der, i stedet for å bytte det ut. Da beholder tegningen hover, fokus, rulling
      og det du har åpnet, og en live-oppdatering endrer bare tallene som faktisk er nye. */
+  function tegnInn() {
+    const l = wrap.querySelector('.sk-lerret');
+    if (!l || !document.body.classList.contains('glatt')) return;
+    l.querySelectorAll('.sk-ror').forEach((e) => e.setAttribute('pathLength', '1'));
+    l.classList.add('sk-tegnes');
+    setTimeout(() => { l.classList.remove('sk-tegnes'); l.querySelectorAll('.sk-ror').forEach((e) => e.removeAttribute('pathLength')); }, 1200);
+  }
   function morf(a, b) {
     const bk = b.childNodes;
     for (let i = 0; i < bk.length; i++) {
