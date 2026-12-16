@@ -182,7 +182,7 @@ $('devList')?.addEventListener('keydown', (e) => {
   e.preventDefault();
   e.stopPropagation();
   const kort = [...$('devList').querySelectorAll('.dev:not([hidden])')]
-    .filter(b => !b.closest('.vgroup.av'));
+    .filter(b => !b.closest('.vgroup.av, .fold.av'));
   const treff = kort.find(b => [b.querySelector('.dev-name'), b.querySelector('.dev-ip'), b.querySelector('.dev-id')]
     .some(x => x && x.textContent.trim().toLowerCase().startsWith(HOPP.buffer)));
   if (treff) { treff.focus(); treff.scrollIntoView({block: 'nearest'}); }

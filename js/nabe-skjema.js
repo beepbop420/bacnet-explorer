@@ -86,7 +86,16 @@
   }
 
   /* ---------------------------------------------------------- one point */
+  /* Reading a name against the dictionaries is the dearest thing the front page does, and the answer only changes
+     when the name does. Kept per point: the page is drawn again every few seconds with thousands of them. */
+  const TOLKET = new WeakMap();
   function tolkPunkt(p) {
+    const n = `${p.name}\u0001${p.description}\u0001${p.type}\u0001${p.units || p.unit}`;
+    let h = TOLKET.get(p);
+    if (!h || h.n !== n) { h = {n, x: tolkPunktNytt(p)}; TOLKET.set(p, h); }
+    return {...h.x};
+  }
+  function tolkPunktNytt(p) {
     const t = tolkNavn(p.name, p.description);
     if (t.knx) {
       // The tail of a KNX name says what the point is; the code in front only says which kind of device it sits on.
@@ -759,7 +768,7 @@
     return [...g.values()].map(x => ({id: s.id, del: x.del, komp: x.komp, rom: s.rom, romData: s.romData, type: s.type,
       symbol: (SYMBOL.find(([re]) => re.test(x.del)) || [])[1] || ''}));
   }
-  const GENERISK = /=|utgang|inngang|\bverdi\b|manuell|\bauto\b|\bstart\b|stopp|\bdrift\b|\bfeil|alarm|settpunkt|vender|grenseverdi|forvarsel|differanse|\bcs\b|\bh[øo]yt\b|\blavt\b|miscellaneous|\bflow\b|\breturn\b/i;
+  const GENERISK = /=|utgang|inngang|\bverdi\b|manuell|\bauto\b|\bstart\b|stopp|\bdrift\b|\bfeil|alarm|settpunkt|vender|grenseverdi|forvarsel|differanse|\bcs\b|\bh[øo]yt\b|\blavt\b|miscellaneous|\bmisc\b|\bcommand\b|momentan|målerstand|\bflow\b|\breturn\b/i;
   const TITTELSTOPP = new Set(['settpunkt', 'grenseverdi', 'alarm', 'temperatur', 'differansetrykk', 'differanse', 'trykk', 'trykkgiver', 'trykkvakt', 'forvarsel', 'regulering',
     'ventil', 'ventilmotor', 'pumpe', 'pådrag', 'paadrag', 'status', 'aktuell', 'aktuelt', 'arbeidende', 'manuell', 'manuelt', 'verdi', 'feilmelding', 'drift', 'start', 'startsignal',
     'sirkulasjonspumpe', 'temperaturføler', 'føler', 'giver', 'kommunikasjonsfeil', 'vender', 'auto', 'utgang', 'inngang', 'enum', 'høyt', 'lavt', 'høy', 'lav', 'temp', 'varme', 'fjernvarme',
@@ -1317,24 +1326,29 @@
         if (!tegnbare(s)) continue;
         // A part with a code (RT401) is a sensor; a loose point whose description happens to say «avtrekk» can be a setting.
         const kodet = (a, b) => (b.kode ? 1 : 0) - (a.kode ? 1 : 0);
-        const finn = (art, ...steder) => [...s.komp.values()].filter(k => k.art === art && steder.includes(k.sted) && k.pkt.pv).sort(kodet)[0];
+        // A temperature of exactly 0 is an input with nothing on it, and a regulator's, a limit's or a frost guard's
+        // temperature is not the one the duct is known by.
+        const tom = (k) => k.art === 'temp' && k.pkt.pv && k.pkt.pv.value === 0;
+        const bipunkt = (k) => (/regulat|frost|retention|protect|min\/max|external|\bSD\b|PX\/CX|-D\b/i.test(k.pkt.pv.name || '') ? 1 : 0);
+        const finn = (art, ...steder) => [...s.komp.values()].filter(k => k.art === art && steder.includes(k.sted) && k.pkt.pv && !tom(k)).sort((a, b) => bipunkt(a) - bipunkt(b) || kodet(a, b))[0];
         const tall = [];
         let stor1 = null, stor2 = null, gjv = null;
         if (s.type === 'ventilasjon') {
           // The words of the description first. Where there are none (standard tags: RT401 is supply, RT501 is extract),
           // the drawing's own reading of the stations decides, the same one that places the sensors in the picture.
           const K = [...s.komp.values()], st = stasjoner(K);
-          const paaSted = (stasjon) => K.filter(k => k.art === 'temp' && k.pkt.pv && st.get(k) === stasjon).sort((a, b) => (parseInt(String(a.kode).replace(/\D/g, ''), 10) || 0) - (parseInt(String(b.kode).replace(/\D/g, ''), 10) || 0))[0];
+          const paaSted = (stasjon) => K.filter(k => k.art === 'temp' && k.pkt.pv && !tom(k) && st.get(k) === stasjon).sort((a, b) => (parseInt(String(a.kode).replace(/\D/g, ''), 10) || 0) - (parseInt(String(b.kode).replace(/\D/g, ''), 10) || 0))[0];
           // Last, the number alone, as a technician reads a standard tag: 4xx is the supply side, 5xx the extract side,
           // and the sensor that has the setpoint is the one that is regulated.
-          const paaSiffer = (siffer) => K.filter(k => k.art === 'temp' && k.pkt.pv && k.sted === siffer)
+          const paaSiffer = (siffer) => K.filter(k => k.art === 'temp' && k.pkt.pv && !tom(k) && k.sted === siffer)
             .sort((a, b) => (b.pkt.sp ? 1 : 0) - (a.pkt.sp ? 1 : 0) || (parseInt(String(a.kode).replace(/\D/g, ''), 10) || 0) - (parseInt(String(b.kode).replace(/\D/g, ''), 10) || 0))[0];
           const til = finn('temp', 'tilluft') || paaSted('tilluft') || paaSiffer('4'), avt = finn('temp', 'avtrekk') || paaSted('avtrekk') || paaSiffer('5');
           stor1 = storTall(til, T('Tilluft', 'Supply')); stor2 = storTall(avt, T('Avtrekk', 'Extract'));
           if (til) tall.push([T('Tilluft', 'Supply'), verdi(til.pkt.pv), til.pkt.sp ? verdi(til.pkt.sp) : '']);
           if (avt) tall.push([T('Avtrekk', 'Extract'), verdi(avt.pkt.pv), '']);
           gjv = gjenvinning(s, K, st, uteAnnet);
-          const vifter = s.komp.filter(k => k.art === 'vifte');
+          // A fan is something that runs or is told to; a lone fan alarm is not one more fan.
+          const vifter = s.komp.filter(k => k.art === 'vifte' && (k.pkt.drift || k.pkt.start || k.pkt.paadrag || k.pkt.pv));
           if (vifter.length) tall.push([T('Vifter', 'Fans'), `${vifter.filter(iDrift).length} ${T('av', 'of')} ${vifter.length} ${T('i drift', 'running')}`, '']);
         } else {
           const tur = finn('temp', 'tur', '4'), ret = finn('temp', 'retur', '5');
@@ -1345,7 +1359,7 @@
           if (!stor1 && andre[0]) stor1 = storTall(andre[0], navnFra(andre[0]));
           if (stor1 && !stor2) { const a2 = andre.find(k => storTall(k, '') && storTall(k, '').v !== stor1.v); if (a2) stor2 = storTall(a2, navnFra(a2)); }
           // A system of room sensors only (320.045): the rooms are the numbers.
-          const romK = [...s.komp.values()].filter(k => k.art === 'temp' && k.sted === 'rom' && k.pkt.pv && typeof k.pkt.pv.value === 'number');
+          const romK = [...s.komp.values()].filter(k => k.art === 'temp' && k.sted === 'rom' && k.pkt.pv && typeof k.pkt.pv.value === 'number' && !tom(k));
           const romT = romK.map(k => k.pkt.pv.value);
           if (!stor1 && romT.length) {
             const snitt = romT.reduce((x, y) => x + y, 0) / romT.length, enh = romK[0].pkt.pv;

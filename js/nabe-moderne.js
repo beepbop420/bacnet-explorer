@@ -477,8 +477,9 @@
     return ut.sort((a, b) => NORSK.compare(a.rom, b.rom) || NORSK.compare(a.ip, b.ip));
   }
 
-  function romvegg(sok, lukket) {
+  function romvegg(sok, lukket, ips) {
     let l = rom();
+    if (ips) l = l.filter((r) => ips.has(r.ip));
     if (sok) l = l.filter((r) => `${r.rom} ${r.enhet} ${r.ip}`.toLowerCase().includes(sok));
     if (!l.length) return '';
     const av = l.filter((r) => r.avvik).length;

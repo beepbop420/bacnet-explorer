@@ -33,6 +33,8 @@ const SKJEMA_ORDBOK = {
   /* What a component is, said in words. Used when there is no code, and to
      correct a code that is used for several things (RY is both smoke and CO2). */
   TYPE: [
+    // A dew point and the temperature a humidity sensor reports are about moisture, not the air temperature of the duct.
+    [/dew\s*point|duggpunkt|humidity\s*temp/, 'fukt'],
     [/filtervakt|filter\s*guard|filter alarm|filter/, 'filter'],
     [/røyk|royk|smoke|brannspjeld/, 'royk'],
     [/co2|luftkvalitet|air quality|voc/, 'co2'],
@@ -150,7 +152,7 @@ const SKJEMA_ORDBOK = {
     [/efficiency|virkningsgrad|\beta\b/, 'virkningsgrad'],
     [/manuell|manuelt|manual|if manual mode/, 'manuell'],
     [/vender|auto-?\/?manu|auto\/man|\bmodus\b|\bmode\b/, 'vender'],
-    [/feil|alarm|fault|error|vakt\b|trip|utløst/, 'alarm'],
+    [/feil|alarm|fault|error|failure|overload|defect|vakt\b|trip|utløst/, 'alarm'],
     [/driftstid|gangtid|running time|run\s*time|timeteller/, 'annet'],
     [/controller output|regulator utgang|pid/, 'annet'],
     [/pådrag|paadrag|control signal|output signal|styresignal|utgang|output set|actual position|\bposition\b/, 'paadrag'],

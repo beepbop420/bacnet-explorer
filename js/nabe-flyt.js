@@ -9,6 +9,14 @@
   const liste = $('devList');
   const rader = () => [...liste.querySelectorAll('.dev[data-ip]')];
   let forrige = new Map();
+  const aapen = (b) => !b.closest('.vgroup.av, .fold.av');
+  // Where the rows stand right before they are drawn anew: a group may have been folded since the last drawing.
+  foer('renderDevices', () => {
+    const alle = rader();
+    if (alle.length > 300) { forrige = new Map(); return; }
+    const topp = liste.getBoundingClientRect().top - liste.scrollTop;
+    forrige = new Map(alle.filter(aapen).map(b => [b.dataset.ip, b.getBoundingClientRect().top - topp]));
+  });
   etter('renderDevices', () => {
     const alle = rader();
     // Past a few hundred rows the measuring costs more than the glide gives.
@@ -24,7 +32,6 @@
         b.animate([{transform: `translateY(${dy}px)`}, {transform: 'none'}], {duration: 320, easing: fjaer});
       }
     }
-    forrige = naa;
   });
 
   /* ---- another controller's points */

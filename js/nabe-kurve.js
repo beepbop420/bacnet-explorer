@@ -5,6 +5,9 @@
   /* Navnet deles i «hvilken kurve» og «hva i kurven»: A_320.001_IV001_Utekomp_X1, _rAkt (utregnet settpunkt), _r_X_Akt (styrende ute). */
   const DEL = /^(.*?(?:utekomp|kompkurve|kurve)[a-zæøå]*)[._ -]+(?:([xy])(\d)|(r?[._ ]?x[._ ]?akt)|(r?akt)|r?min|r?max|offset|offnatt)(?![0-9a-z])/i;
 
+  // Some curves are only X and Y on the sensor they serve: RT400_X1, RT400_Y1_MAX.
+  const DELRT = /^(.*?(?<![a-zæøå])rt4\d\d)[._]([xy])(\d)(?:[._](?:max|min))?$/i;
+
   const SPNAVN = /^(.*?)[._ ](?:akt?[._ ]?w?sp|sp[._ ]?akt|w?sp|settpunkt|setpoint)$/i;
 
   /* Det brukeren har satt opp selv, husket per regulator (adresse og enhetsnummer) */
@@ -36,6 +39,7 @@
   /* Hvem får settpunktet sitt fra kurven? Systemskjemaet vet det for turføleren; ellers et settpunkt i samme system med samme navnestamme og samme tall. */
   function autoMaal(k, punkter) {
     const ut = new Set();
+    for (const q of punkter) if (/rt4\d\d$/i.test(k.navn) && (q.name || '').toLowerCase() === k.navn.toLowerCase()) ut.add(q.objid);
     if (!k.akt) return ut;
     if (window.nabeSkjema) {
       try {
@@ -67,7 +71,7 @@
   function les(punkter, ip) {
     const ut = new Map();
     for (const p of punkter || []) {
-      const m = DEL.exec(p.name || '');
+      const m = DEL.exec(p.name || '') || DELRT.exec(p.name || '');
       if (!m) continue;
       const n = m[1].toLowerCase();
       if (!ut.has(n)) ut.set(n, {nokkel: n, navn: m[1], x: {}, y: {}, ute: null, akt: null, ider: []});

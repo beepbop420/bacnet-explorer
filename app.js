@@ -1627,6 +1627,9 @@ function renderDevices() {
   if (S._redigerNavn) { S._renderUtsatt = true; return; }
   // Bak en åpen popup ses ikke listen: den tegnes én gang når popupen lukkes (popupRo, nabe-verktoy.js).
   if (!window.__tegnNaa && window.nabePopupAapen && window.nabePopupAapen()) { window.__devStale = true; return; }
+  // A group that is folding is left alone until it is done: redrawing in the middle cuts the motion off.
+  const vent = (S._foldTil || 0) - performance.now();
+  if (vent > 0) { clearTimeout(S._foldTimer); S._foldTimer = setTimeout(() => renderDevices(), vent + 10); return; }
   BORTE_NAA = new Set();
   $('devCount').textContent = S.devices.length;
   if ($('devRescan')) $('devRescan').hidden = !S.devices.length;
@@ -1753,14 +1756,16 @@ function renderDevices() {
         // First by bus: BACnet, then Modbus, then KNX, each with its makers. With only one bus in the list there is no heading.
         const skille = (akse !== 'range' && flereProt && (gi === 0 || rekke[gi - 1].prot !== g.prot))
           ? `<button type="button" class="prot-skille p-${g.prot}" data-vendor="prot:${g.prot}" aria-expanded="${!skjulte.has('prot:' + g.prot)}" title="${esc(T('Lukk eller åpne alle ' + PROT_NAVN[g.prot] + '-gruppene', 'Close or open all the ' + PROT_NAVN[g.prot] + ' groups'))}"><i></i><span>${PROT_NAVN[g.prot]}</span><em>${rekke.filter(x => x.prot === g.prot).reduce((n, x) => n + x.enheter.length, 0)}</em><b class="prot-chev">⌃</b></button>` : '';
-        // A bus that has been closed shows only its heading
-        if (flereProt && akse !== 'range' && skjulte.has('prot:' + g.prot)) return skille;
+        // All of one bus sits in its own box, so it folds away as one.
+        const boks = flereProt && akse !== 'range';
+        const fra = boks && (gi === 0 || rekke[gi - 1].prot !== g.prot) ? `<div class="prot-kropp fold${skjulte.has('prot:' + g.prot) ? ' av' : ''}"><div class="vgroup-inner">` : '';
+        const til = boks && (gi === rekke.length - 1 || rekke[gi + 1].prot !== g.prot) ? '</div></div>' : '';
         const av = skjulte.has(g.v.label);
         const feil = g.enheter.filter(d => devState(d.address) === 'bad').length;
         const adv = g.enheter.filter(d => devState(d.address) === 'warn').length;
         // Under a heading of its own bus, a group that is only the name of that bus (Modbus, KNX) has nothing more to say
         const likt = flereProt && akse !== 'range' && g.prot !== 'bacnet' && g.v.label === PROT_NAVN[g.prot];
-        return `${skille}<div class="vgroup${av && !likt ? ' av' : ''}${likt ? ' uten-hode' : ''}" style="--vc:${g.v.color}">
+        return `${skille}${fra}<div class="vgroup${av && !likt ? ' av' : ''}${likt ? ' uten-hode' : ''}" style="--vc:${g.v.color}">
           <button class="vgroup-head" data-vendor="${esc(g.v.label)}">
             <span class="vgroup-bar"></span>
             <span class="vgroup-name${akse === 'range' ? ' nett' : ''}"${g.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + g.v.grunn)}"` : ''}>${akse === 'range' ? esc(nettNavn(g.v.label) || g.v.label) : (flereProt && g.prot !== 'bacnet' ? esc(g.v.label.replace(/^Modbus · /, '')) : levLogo(g.v.label, g.v.color))}</span>
@@ -1773,7 +1778,7 @@ function renderDevices() {
           </button>
           <div class="vgroup-body"><div class="vgroup-inner">${
             akse === 'range' ? nettInnhold(g, kort) : g.enheter.map(kort).join('')}</div></div>
-        </div>`;
+        </div>${til}`;
       }).join('');
 
     el.querySelectorAll('[data-navngi]').forEach(p => {
@@ -1786,10 +1791,14 @@ function renderDevices() {
       const lukker = !sett.has(b.dataset.vendor);
       lukker ? sett.add(b.dataset.vendor) : sett.delete(b.dataset.vendor);
       savePrefs({vendorCollapsed: [...sett]});
-      // Kortene samles i leverandørens eske og kommer ut igjen, i stedet for at lista tegnes på nytt.
-      const g = b.closest('.vgroup');
-      if (g && !b.dataset.vendor.startsWith('prot:') && window.nabeGlatt && window.nabeGlatt.eske && window.nabeGlatt.eske(g, lukker)) return;
-      renderDevices();
+      // Folded where it stands: nothing is drawn again, so nothing else in the list can jump.
+      const n = b.dataset.vendor;
+      const boks = n.startsWith('prot:') || n.startsWith('sub:') ? b.nextElementSibling : b.closest('.vgroup');
+      if (!boks) { renderDevices(); return; }
+      boks.classList.toggle('av', lukker);
+      if (n.startsWith('sub:')) b.classList.toggle('av', lukker);
+      if (n.startsWith('sub:') || n.startsWith('prot:')) b.setAttribute('aria-expanded', !lukker);
+      S._foldTil = performance.now() + 300;
     });
   }
 
@@ -1900,7 +1909,7 @@ function nettInnhold(g, kort) {
       const navn = flereProt && u.prot !== 'bacnet' && u.v.label === PROT_NAVN[u.prot] ? PROT_NAVN[u.prot] : u.v.label.replace(/^Modbus · /, '');
       return `<button type="button" class="vsub vsub-knapp${av ? ' av' : ''}" style="--vc:${u.v.color}" data-vendor="${esc(nokkel)}" aria-expanded="${!av}"${u.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + u.v.grunn)}"` : ''}>`
         + `${flereProt ? `<i class="vsub-prikk p-${u.prot}"></i>` : ''}<span class="vsub-navn">${u.prot === 'bacnet' ? levLogo(u.v.label, u.v.color) : esc(navn)}</span><span class="vsub-n">${u.enheter.length}</span><b class="prot-chev">⌃</b></button>`
-        + (av ? '' : u.enheter.map(kort).join(''));
+        + `<div class="vsub-kropp fold${av ? ' av' : ''}"><div class="vgroup-inner">${u.enheter.map(kort).join('')}</div></div>`;
     }).join('');
 }
 
@@ -3580,7 +3589,7 @@ function synligIListen(el) {
 
   // Sammenslaatt gruppe. Klassen er fasit; hoyden er midt i en overgang naar
   // gruppa nettopp ble lukket, og da svarer geometrien feil.
-  if (el.closest('.vgroup.av')) return false;
+  if (el.closest('.vgroup.av, .fold.av')) return false;
 
   // Rullet ut av syne. Halve kortet maa vaere innenfor for at en landing der
   // skal bety noe.
@@ -11550,6 +11559,7 @@ const ORDBOK = {
   'Grensevarsler…': 'Limit alerts…',
   'Støttepakke…': 'Support package…',
   'Trafikklogg…': 'Traffic log…',
+  'Modbus-tester…': 'Modbus tester…',
   'Legg inn enhet…': 'Add device…',
   'Anleggsfil…': 'Site file…',
   'Struktur i regulatoren…': 'Structure in the controller…',

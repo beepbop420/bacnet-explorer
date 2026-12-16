@@ -53,6 +53,7 @@
     kartOverlay: ['nett', () => T('Hvem som snakker med hvem, og hvem som står alene.', 'Who talks to whom, and who stands alone.')],
     knxOverlay: ['nett', () => T('Gruppeadresser på KNX. Bare lesing.', 'KNX group addresses. Read only.')],
     modbusOverlay: ['chip', () => T('Registre på Modbus. Bare lesing.', 'Modbus registers. Read only.')],
+    mbTestOverlay: ['chip', () => T('Prøv deg fram mot et register og se det tolket på alle måter. Bare lesing.', 'Try your way to a register and see it read every way. Read only.')],
     oppdOverlay: ['last', () => T('Ny versjon, hentet og kontrollert mot signaturen først.', 'A new version, fetched and checked against the signature first.')],
     opptakOverlay: ['opptak', () => T('Se hva som skjer mens du gjør noe annet.', 'See what happens while you are doing something else.')],
     simOverlay: ['brikke', () => T('Et anlegg som ikke kan bli sint, til øving.', 'A plant that cannot get angry, for practice.')],

@@ -2248,6 +2248,42 @@ def modbus():
             await c.close()
     sjekk("modbus: klienten kan ikke sende en skrivefunksjon", asyncio.run(skriv()) and MBSIM.writes_received == [])
 
+    # Some servers answer every unit id alike, others answer 255 as a copy of unit 1. Neither is one more device.
+    class Lik(nm.ModbusClient):
+        def __init__(self, svarer):
+            super().__init__("127.0.0.1", 502, 0.3)
+            self.svarer = svarer
+
+        async def connect(self):
+            pass
+
+        async def request(self, unit, pdu):
+            if pdu[0] not in (3, 4):
+                raise nm.ModbusException(pdu[0], 1)
+            if not self.svarer(unit):
+                raise nm.ModbusException(pdu[0], 10)
+            n = int.from_bytes(pdu[3:5], "big")
+            return bytes([pdu[0], n * 2]) + bytes([0, 7]) * n
+
+    def skann(svarer):
+        meldt = []
+        r = asyncio.run(nm._scan_units(Lik(svarer), None, 0.3, lambda f: f["unit"], on_found=meldt.append))
+        return r, meldt
+    r, meldt = skann(lambda u: True)
+    sjekk("modbus: en tjener som svarer på alle enhetsnumre, er én enhet", len(r) == 1 and len(meldt) == 1, f"{r[:5]} {meldt[:5]}")
+    r, meldt = skann(lambda u: u in (1, 255))
+    sjekk("modbus: 255 som speiler enhet 1, meldes ikke som en egen", r == [1] and meldt == [1], f"{r} {meldt}")
+
+    def test(**k):
+        return kall("/api/modbus/test", {"host": "127.0.0.1", "port": port, "unit": 1, **k})
+    a = test(funksjon=3, start=0, antall=4)
+    sjekk("modbus-testeren: leser registre og sier hvor lang tid det tok", a.get("status") == "done" and len(a["verdier"]) == 4 and "ms" in a, str(a))
+    a = test(funksjon=1, start=0, antall=3)
+    sjekk("modbus-testeren: leser coils som 0 og 1", a.get("status") == "done" and set(a["verdier"]) <= {0, 1}, str(a))
+    a, b = test(funksjon=3, start=0, antall=4, unit=9), test(funksjon=16)
+    sjekk("modbus-testeren: sier hva som er galt, og har ingen skrivefunksjon", a.get("status") == "error" and b.get("status") == "error" and MBSIM.writes_received == [], f"{a} {b}")
+    sjekk("modbus-testeren: gir forbindelsen tilbake", kall("/api/modbus/test/slipp", {"host": "127.0.0.1", "port": port}).get("status") == "done")
+
 
 def knx():
     """KNX, read only: found, named by an ETS list, heard on the bus, asked once, and never written to."""
@@ -3040,7 +3076,7 @@ def kjor_tester():
             ugyldige.append(navn)
     sjekk("logoene er gyldig XML (Edge forkaster dem ellers)", not ugyldige, str(ugyldige))
 
-    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor"):
+    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor", "nabe-ytelse", "nabe-mbtest"):
         try:
             with urllib.request.urlopen(f"{BASE}/js/{fil}.js", timeout=5) as rr:
                 ok = rr.status == 200

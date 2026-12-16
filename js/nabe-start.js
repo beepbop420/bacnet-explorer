@@ -206,6 +206,14 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.58': [
+    ['Mindre hakking med mange enheter og flere anlegg', 'Far less stutter with many devices and several sites'],
+    ['Anlegg, leverandører og bussgrupper folder rolig der de står, uten hopp i listen', 'Sites, vendors and bus groups fold quietly where they are, without the list jumping'],
+    ['Flere anlegg gir en forside med alle samlet, og ett klikk inn til hvert av dem', 'With several sites the front page shows them all together, one click from each'],
+    ['Modbus-tester i ⋯-menyen: velg funksjon, enhet og register, les én gang eller jevnlig, og se verdiene tolket på alle vanlige måter. Bare lesing', 'Modbus tester in the ⋯ menu: pick function, unit and register, read once or keep polling, and see the values read every usual way. Read only'],
+    ['Modbus-skann: enheter som svarer på alle enhetsnumre telles som én', 'Modbus scan: devices that answer every unit id count as one'],
+    ['Riktigere aggregatkort og utekompenseringskurver: ikke lenger falske 0-grader, duggpunkt som tilluft eller alarmer talt som vifter', 'More accurate air handler cards and compensation curves: no more false zeros, dew point shown as supply or alarms counted as fans'],
+  ],
   '2.57': [
     ['Ventilasjonsaggregatene viser utekompenseringen på tilluftsføleren og aktivt tilluftssettpunkt, og kurven sier fra når settpunktet ikke kommer fra den nå', 'Air handlers show the weather compensation on the supply air sensor and the active supply setpoint, and the curve says when the setpoint is not coming from it'],
     ['Kurvepunktene viser hva de er, for eksempel «Y2: settpunkt for punkt 2», med knapper til punktene som bruker kurven', 'The curve points say what they are, such as “Y2: setpoint of point 2”, with buttons to the points that use the curve'],

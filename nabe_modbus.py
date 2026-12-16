@@ -426,6 +426,35 @@ async def _answers(client: ModbusClient, unit: int, kind: str) -> Optional[str]:
         return None
 
 
+# Unit ids nobody sets on a real device. Behind a gateway they answer "nobody there".
+ODD_UNITS = (173, 211)
+
+
+async def _block(client: ModbusClient, unit: int) -> Optional[Tuple[int, ...]]:
+    """The first holding registers: settings, which stand still between two reads."""
+    for count in (20, 1):
+        try:
+            return tuple(await client.read_registers(unit, "holding", 0, count))
+        except ModbusException as e:
+            if e.code in GATEWAY_NO_DEVICE:
+                return None
+        except ModbusError:
+            return None
+    return None
+
+
+async def _ignores_unit(client: ModbusClient, unit: int) -> bool:
+    """A device on its own TCP address that answers whatever unit it is asked for (Swegon GOLD among them) would
+    otherwise be listed 247 times. Two odd ids that both answer with the same settings as a found one give it away."""
+    ours = await _block(client, unit)
+    if ours is None:
+        return False
+    for u in ODD_UNITS:
+        if await _block(client, u) != ours:
+            return False
+    return True
+
+
 async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], timeout: float, make, progress=None,
                       on_found=None, first: Optional[Iterable[int]] = None) -> List[Dict[str, Any]]:
     """Which units answer behind one connection. Without `units` the common ids are asked first. When there turns out to
@@ -448,8 +477,9 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
 
     def meld() -> None:
         for f in found:
-            # 255 behind a gateway is the gateway itself answering, not one more unit
-            if f["unit"] == 255 and getattr(client, "bak_gateway", False):
+            # 255 beside other units is often the gateway itself, or one of them asked by another number:
+            # it is not told of before the check at the end has had its say
+            if f["unit"] == 255 and (getattr(client, "bak_gateway", False) or len(found) > 1):
                 continue
             if on_found and f["unit"] not in meldt:
                 meldt.add(f["unit"])
@@ -507,6 +537,11 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
             if auto and not getattr(client, "bak_gateway", False) and ((found and stille >= 2) or (not found and stille >= 3)):
                 break
         gateway = getattr(client, "bak_gateway", False)
+        if found and len(units) >= 3 and await _ignores_unit(client, found[0]["unit"]):
+            one = {**found[0], "answers_any_unit": True}
+            if on_found and one["unit"] not in meldt:
+                on_found(make(one))
+            return [make(one)]
         # A plain device that ignores the unit id answers everything alike: there is nothing more to look for
         svarer_alt = not gateway and len(units) >= 3 and len(found) == len(units) and alike()
         if not svarer_alt:
@@ -538,6 +573,15 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
         await client.close()
     if not getattr(client, "bak_gateway", False) and len(units) >= 3 and len(found) == len(units) and alike():
         found = [{**found[0], "answers_any_unit": True}]
+    if len(found) > 1 and any(f["unit"] == 255 for f in found):
+        # 255 that shows the same settings as another unit is that unit asked by another number
+        await client.connect()
+        try:
+            last = await _block(client, 255)
+            if last is not None and any([await _block(client, f["unit"]) == last for f in found if f["unit"] != 255][:1]):
+                found = [f for f in found if f["unit"] != 255]
+        finally:
+            await client.close()
     if getattr(client, "bak_gateway", False) and len(found) > 1:
         found = [f for f in found if f["unit"] != 255]
     return [make(f) for f in sorted(found, key=lambda f: f["unit"])]

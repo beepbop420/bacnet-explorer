@@ -260,7 +260,7 @@ def t(nb: str, en: str) -> str:
     return en if SPRAAK_VAR.get() == "en" else nb
 
 
-VERSJON = "2.57"
+VERSJON = "2.58"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -7874,6 +7874,67 @@ class ModbusScanBody(BaseModel):
     units: Optional[List[int]] = None
     timeout: float = 1.0
     framing: str = "tcp"            # "tcp" is Modbus TCP, "rtu" is RTU bytes in a TCP socket (a serial gateway that passes them through)
+
+
+class ModbusTest(BaseModel):
+    host: str
+    port: int = nm.MODBUS_PORT
+    unit: int = 1
+    funksjon: int = 3
+    start: int = 0
+    antall: int = 10
+    framing: str = "tcp"
+
+
+def _mb_test_params(host: str, port: int, framing: str) -> Optional[Dict[str, Any]]:
+    host = host.strip()
+    if not re.fullmatch(r"[A-Za-z0-9.\-]{1,120}", host) or not 1 <= port <= 65535:
+        return None
+    scheme = "mr" if framing == "rtu" else "mb"
+    return nm.parse_any(f"{scheme}:{host}:{port}/1")
+
+
+@app.post("/api/modbus/test")
+async def modbus_test(body: ModbusTest):
+    """One read for the Modbus tester: the raw registers or bits, and how long the answer took. Only reads."""
+    p = _mb_test_params(body.host, body.port, body.framing)
+    kind = {v: k for k, v in nm.READ_FUNCTIONS.items()}.get(body.funksjon)
+    if not p or not kind or not 0 <= body.unit <= 255 or not 0 <= body.start <= 65535 or not 1 <= body.antall <= 125:
+        return {"status": "error", "error": t("Sjekk adresse, enhet, start og antall.", "Check address, unit, start and count.")}
+    k = _mb_klient(p)
+    fra = time.monotonic()
+    try:
+        if body.funksjon in (3, 4):
+            verdier = await k.read_registers(body.unit, kind, body.start, body.antall)
+        else:
+            verdier = [int(x) for x in await k.read_bits(body.unit, kind, body.start, body.antall)]
+    except nm.ModbusException as e:
+        grunn = {1: t("Enheten støtter ikke denne funksjonen.", "The device does not support this function."),
+                 2: t("Adressen finnes ikke i enheten.", "The address does not exist in the device."),
+                 3: t("Enheten godtar ikke så mange i én lesing.", "The device does not accept that many in one read."),
+                 10: t("Gatewayen har ingen vei til denne enheten.", "The gateway has no path to this unit."),
+                 11: t("Gatewayen får ikke svar fra enheten.", "The gateway gets no answer from the unit.")}
+        return {"status": "error", "error": f"{grunn.get(e.code, t('Enheten svarte med en feil.', 'The device answered with an error.'))} (exception {e.code:02d})"}
+    except nm.ModbusError as e:
+        stille = "timeout" in str(e)
+        return {"status": "error", "error": t("Ingen svar fra enheten.", "No answer from the device.") if stille else f"{t('Fikk ikke lest', 'Could not read')}: {e}"}
+    return {"status": "done", "verdier": verdier, "ms": round((time.monotonic() - fra) * 1000)}
+
+
+class ModbusSlipp(BaseModel):
+    host: str
+    port: int = nm.MODBUS_PORT
+    framing: str = "tcp"
+
+
+@app.post("/api/modbus/test/slipp")
+async def modbus_test_slipp(body: ModbusSlipp):
+    """Hand the gateway its connection back when the tester is done with it."""
+    p = _mb_test_params(body.host, body.port, body.framing)
+    k = _MB_KLIENTER.get(p["key"]) if p else None
+    if k is not None and not k._lock.locked():
+        await k.close()
+    return {"status": "done"}
 
 
 @app.post("/api/modbus/scan")

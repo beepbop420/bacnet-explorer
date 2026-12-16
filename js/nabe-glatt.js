@@ -664,56 +664,6 @@
     }, 380);
   });
 
-  /* ---------------------------------------------------------- leverandøresken
-     Lukker du en leverandør, samles kortene i den: ett etter ett løfter de seg og suser opp i tallet i overskriften, som gir fra seg et lite
-     støt for hvert. Åpner du den, kommer de ut igjen på samme måte. Lista tegnes ikke på nytt, så ingenting annet beveger seg. */
-  function eske(g, lukker) {
-    if (!paa() || rolig() || document.visibilityState !== 'visible' || !g || g._eske) return false;
-    const hode = g.querySelector('.vgroup-head'), tall = g.querySelector('.vgroup-n') || hode;
-    const kort = [...g.querySelectorAll('.dev')].filter((k) => !k.hidden && k.offsetHeight);
-    if (!hode || !tall || !kort.length || kort.length > 40) return false;
-    g._eske = true;
-    g.classList.add('eske');
-    const tr = tall.getBoundingClientRect();
-    const mx = tr.left + tr.width / 2, my = tr.top + tr.height / 2;
-    const steg = Math.min(70, 520 / kort.length), D = 460;
-    const av = (el) => { const r = el.getBoundingClientRect(); return {dx: mx - (r.left + r.width / 2), dy: my - (r.top + r.height / 2)}; };
-    const ferdigTid = D + (kort.length - 1) * steg;
-    const slutt = (ms) => setTimeout(() => {
-      g.classList.remove('eske'); g._eske = false;
-      kort.forEach((k) => k.getAnimations().forEach((a) => a.cancel()));
-    }, ms);
-    const puls = (i) => tall.animate([{transform: 'scale(1)'}, {transform: 'scale(1.5)', offset: 0.35}, {transform: 'scale(1)'}],
-      {duration: 340, delay: i * steg + D * 0.82, easing: 'cubic-bezier(.22,1,.36,1)'});
-    if (lukker) {
-      kort.forEach((k, i) => {
-        const {dx, dy} = av(k);
-        k.animate([
-          {transform: 'none', opacity: 1, filter: 'blur(0)', offset: 0, easing: 'cubic-bezier(.5,0,.75,.2)'},
-          {transform: 'translate(' + dx * 0.5 + 'px,' + (dy * 0.5 - 8) + 'px) scale(.74)', opacity: 0.85, filter: 'blur(0)', offset: 0.6},
-          {transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.18)', opacity: 0, filter: 'blur(3px)', offset: 1},
-        ], {duration: D, delay: i * steg, fill: 'both', easing: 'linear'});
-        puls(i);
-      });
-      // Rommet lukker seg mens de siste er på vei inn.
-      setTimeout(() => { g.classList.add('av'); }, Math.max(0, ferdigTid - 220));
-      slutt(ferdigTid + 640);
-    } else {
-      g.classList.remove('av');
-      kort.forEach((k, i) => {
-        const {dx, dy} = av(k);
-        k.animate([
-          {transform: 'translate(' + dx + 'px,' + dy + 'px) scale(.18)', opacity: 0, filter: 'blur(3px)', offset: 0, easing: 'cubic-bezier(.22,1,.36,1)'},
-          {transform: 'translate(' + dx * 0.4 + 'px,' + dy * 0.4 + 'px) scale(.8)', opacity: 0.9, filter: 'blur(0)', offset: 0.35, easing: 'cubic-bezier(.22,1,.36,1)'},
-          {transform: 'none', opacity: 1, filter: 'blur(0)', offset: 1},
-        ], {duration: D + 120, delay: 120 + i * steg, fill: 'backwards', easing: 'linear'});
-      });
-      tall.animate([{transform: 'scale(1)'}, {transform: 'scale(1.4)', offset: 0.3}, {transform: 'scale(1)'}], {duration: 340, easing: 'cubic-bezier(.22,1,.36,1)'});
-      slutt(ferdigTid + 800);
-    }
-    return true;
-  }
-
   const FLETT = [
     ['renderDevices', '#devList', '.dev,.guide', (e) => (e.dataset.ip ? 'd:' + e.dataset.ip : 'g:' + String(e.className).split(' ')[0])],
     ['renderWatch', '#watchList', '.watch-row,.watch-tom', (e) => (e.classList.contains('watch-tom') ? 't' : 'w:' + ((e.querySelector('.watch-name') || {}).title || '') + '|' + ((e.querySelector('.watch-ip') || {}).textContent || ''))],
@@ -778,5 +728,5 @@
     setTimeout(() => el.remove(), 700);
   }
 
-  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk, ut, eske};
+  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk, ut};
 })();
