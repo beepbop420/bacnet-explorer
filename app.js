@@ -511,7 +511,9 @@ function toast(msg, isErr) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.remove(), 3200);
 }
-const status = m => { $('sbMsg').textContent = m || ''; };
+/* ny: en funksjon som tegner samme melding på nytt. Den brukes når språket byttes, så ikke halve linjen blir stående på det gamle språket. */
+let STATUS_NY = null;
+const status = (m, ny) => { $('sbMsg').textContent = m || ''; STATUS_NY = ny || null; };
 
 function fmtVal(v) {
   if (v === null || v === undefined) return {t: '—', c: 'val-null'};
@@ -1764,8 +1766,8 @@ function renderDevices() {
             <span class="vgroup-name${akse === 'range' ? ' nett' : ''}"${g.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + g.v.grunn)}"` : ''}>${akse === 'range' ? esc(nettNavn(g.v.label) || g.v.label) : (flereProt && g.prot !== 'bacnet' ? esc(g.v.label.replace(/^Modbus · /, '')) : levLogo(g.v.label, g.v.color))}</span>
             ${akse === 'range' ? `<span class="vgroup-edit" role="button" tabindex="0" data-navngi="${esc(g.v.label)}" title="${esc(T('Gi anlegget et navn', 'Name this site'))}" aria-label="${esc(T('Gi anlegget et navn', 'Name this site'))}">${IKON_BLYANT}</span>` : ''}
             ${akse === 'range' ? nettMeta(g) : ''}
-            ${feil ? `<em class="dev-flag bad" title="${feil} enheter med feil">${feil}</em>` : ''}
-            ${adv ? `<em class="dev-flag warn" title="${adv} enheter med overstyringer">${adv}</em>` : ''}
+            ${feil ? `<em class="dev-flag bad" title="${esc(T(`${feil} enheter med feil`, `${feil} devices with faults`))}">${feil} ${esc(T('feil', 'fault'))}</em>` : ''}
+            ${adv ? `<em class="dev-flag warn" title="${esc(T(`${adv} enheter med overstyringer`, `${adv} devices with overrides`))}">${adv} ${esc(T('overstyrt', 'overridden'))}</em>` : ''}
             <span class="vgroup-n">${g.enheter.length}</span>
             <span class="vgroup-chev">⌃</span>
           </button>
@@ -2334,7 +2336,8 @@ async function selectDevice(ip, opts = {}) {
     $('sbPts').textContent = cached.length;
     ['pollBtn', 'expBtn', 'reloadBtn'].forEach(i => $(i).disabled = false);
     const alder = valuesAge(ip);
-    status(T(`${cached.length} punkter fra hurtiglager · lest ${alder === null ? '?' : ageText(alder)} · trykk ⟳ for å lese på nytt`, `${cached.length} points from cache · read ${alder === null ? '?' : ageText(alder)} · press ⟳ to read again`));
+    const cacheStatus = () => status(T(`${cached.length} punkter fra hurtiglager · lest ${alder === null ? '?' : ageText(alder)} · trykk ⟳ for å lese på nytt`, `${cached.length} points from cache · read ${alder === null ? '?' : ageText(alder)} · press ⟳ to read again`), cacheStatus);
+    cacheStatus();
     markFreshness();
     return;
   }
@@ -12098,6 +12101,7 @@ function settSprak(kode, lagre) {
 /* Det koden selv har tegnet (systemlappene, tooltips, lista, inspektøren) bygges på nytt på det nye språket.
    Ved oppstart er det ikke noe å tegne ennå, så en visning som ikke er klar hoppes over. */
 function tegnPaaNytt() {
+  if (STATUS_NY) { try { STATUS_NY(); } catch { /* meldingen er borte */ } }
   for (const navn of ['renderDevices', 'renderPoints', 'renderInspector', 'renderWatch', 'renderPrefetchStatus', 'tegnAnleggNu', 'oppdaterDiagKjapp', 'nabeProtMeny']) {
     try { if (typeof window[navn] === 'function') window[navn](); } catch { /* ikke klar ennå */ }
   }

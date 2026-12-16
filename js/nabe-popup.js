@@ -104,5 +104,20 @@
     for (const m of muts) m.addedNodes.forEach(n => { if (n.nodeType === 1 && n.classList && n.classList.contains('gs-overlay')) ettersyn(n); });
   }).observe(document.body, {childList: true});
 
+  /* Esc skal lukke det øverste overlegget, også når filen som bygde det ikke selv lytter etter Esc (Anleggsfil var slik).
+     Øverste overlegg noteres før de andre lytterne får tasten. Står det fortsatt åpent like etterpå, har ingen tatt seg av
+     det, og da trykkes Lukk. Overlegg uten Lukk-knapp, som en oppdatering på vei, røres ikke. */
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    const apne = [...document.querySelectorAll('.gs-overlay')].filter(o => !o.hidden && getComputedStyle(o).display !== 'none');
+    const topp = apne[apne.length - 1];
+    if (!topp) return;
+    setTimeout(() => {
+      if (!topp.isConnected || topp.hidden) return;
+      const lukk = topp.querySelector('.gs-close');
+      if (lukk) lukk.click();
+    }, 80);
+  }, true);
+
   window.nabePopup = {pynt, ikoner: Object.keys(IKON), ident: () => Object.keys(IDENT)};
 })();

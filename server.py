@@ -3750,6 +3750,21 @@ async def oppdater():
     return {"status": "started"}
 
 
+@app.on_event("startup")
+async def _rydd_oppdateringer():
+    """Old update packages are removed a minute after start, when NABE is up and the installer that
+    started it is done. Only an installed NABE has any, and never while an update is running."""
+    if MINI or not _opp.er_installert(Path(__file__).parent):
+        return
+
+    async def senere():
+        await asyncio.sleep(60)
+        if OPPD["status"] not in _OPPD_GAAR:
+            await asyncio.get_running_loop().run_in_executor(None, _opp.rydd, OPPD_DIR)
+
+    BAKGRUNN.append(asyncio.create_task(senere()))
+
+
 NY_VERSJON: Dict[str, Any] = {"t": 0.0, "versjon": None}
 
 
@@ -5388,12 +5403,23 @@ def _merker(key: str) -> list:
     return [m for m in liste if isinstance(m, dict) and m.get("id")] if isinstance(liste, list) else []
 
 
+_MERKE_LAS = threading.Lock()
+
+
 def _merker_lagre(key: str, liste: list):
+    """Skriver listen i ett steg. På Windows kan et virusprogram holde filen et øyeblikk, så bytte forsøkes noen ganger før feilen sies."""
     MERKE_DIR.mkdir(parents=True, exist_ok=True)
     fil = _merke_fil(key)
     tmp = fil.with_suffix(".tmp")
     tmp.write_text(json.dumps(liste, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(fil)
+    for forsok in range(6):
+        try:
+            tmp.replace(fil)
+            return
+        except PermissionError:
+            if forsok == 5:
+                raise
+            time.sleep(0.05 * (forsok + 1))
 
 
 @app.post("/api/merke")
@@ -5402,14 +5428,15 @@ def merke_lag(body: MerkeBody):
     if not key or not isinstance(body.data.get("enheter"), dict) or not body.data["enheter"]:
         return {"status": "error", "error": t("Mangler anlegg eller leste enheter.", "Plant or devices read missing.")}
     navn = " ".join(body.navn.split())[:60] or time.strftime("%d.%m. %H:%M")
-    liste = _merker(key)
     ny = {"id": uuid.uuid4().hex[:10], "navn": navn, "t": time.time(), "data": body.data}
-    liste.append(ny)
-    liste = liste[-MERKE_MAKS:]
-    try:
-        _merker_lagre(key, liste)
-    except OSError as e:
-        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+    with _MERKE_LAS:
+        liste = _merker(key)
+        liste.append(ny)
+        liste = liste[-MERKE_MAKS:]
+        try:
+            _merker_lagre(key, liste)
+        except OSError as e:
+            return {"status": "error", "error": f"{type(e).__name__}: {e}"}
     return {"status": "done", "id": ny["id"], "antall": len(liste)}
 
 
@@ -5433,14 +5460,15 @@ def merke_hent(key: str, id: str):
 @app.post("/api/merke/slett")
 def merke_slett(body: MerkeSlett):
     key = body.key.strip()
-    liste = _merker(key)
-    rest = [m for m in liste if m["id"] != body.id]
-    if len(rest) == len(liste):
-        return {"status": "error", "error": t("Merket finnes ikke lenger.", "That mark no longer exists.")}
-    try:
-        _merker_lagre(key, rest)
-    except OSError as e:
-        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+    with _MERKE_LAS:
+        liste = _merker(key)
+        rest = [m for m in liste if m["id"] != body.id]
+        if len(rest) == len(liste):
+            return {"status": "error", "error": t("Merket finnes ikke lenger.", "That mark no longer exists.")}
+        try:
+            _merker_lagre(key, rest)
+        except OSError as e:
+            return {"status": "error", "error": f"{type(e).__name__}: {e}"}
     return {"status": "done", "antall": len(rest)}
 
 

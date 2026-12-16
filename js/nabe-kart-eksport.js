@@ -18,7 +18,7 @@
   const tekst = (x, y, s, o = {}) => `<text x="${x}" y="${y}" ${FONT} font-size="${o.size || 12}" font-weight="${o.vekt || 400}" fill="${o.farge || FARGE.tekst}"${o.anker ? ` text-anchor="${o.anker}"` : ''}>${esc(rent(s))}</text>`;
 
   const GLYF = {
-    ok: (f) => `<circle cx="6" cy="6" r="3.6" fill="${f}"/>`,
+    ok: (f) => `<path d="M2.4 6.4 5 9l4.6-5.2" fill="none" stroke="${f}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`,
     alarm: (f) => `<path d="M6 1.4 11 10.4H1Z" fill="${f}"/>`,
     feil: (f) => `<path d="M6 1 11 6 6 11 1 6Z" fill="${f}"/>`,
     over: (f) => `<circle cx="6" cy="6" r="3.2" fill="none" stroke="${f}" stroke-width="1.6"/>`,

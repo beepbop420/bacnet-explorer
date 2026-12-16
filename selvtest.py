@@ -1250,6 +1250,21 @@ def oppdatering():
     r, feil = kjor(z1, sig1, med_sig=False)
     sjekk("oppdatering: en utgivelse uten signatur installeres ikke av appen", r is None and "signatur" in feil, feil)
 
+    # Gamle pakker ryddes bort. Det ferske blir liggende (installasjonen kan kjøre derfra), og ukjente filer røres ikke.
+    ry = tmp / "rydd"
+    gamle = [ry / "NABE-Installasjon-1.0.zip", ry / "NABE-Installasjon.zip.sig", ry / "ut-1.0" / ".nabe" / "installer.py"]
+    ferske = [ry / "NABE-Installasjon-2.0.zip", ry / "ut-2.0" / "installer.py", ry / "notat.txt"]
+    for f in gamle + ferske:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x" * 10)
+    da = time.time() - 7200
+    for f in gamle + [ry / "ut-1.0", ry / "notat.txt"]:
+        os.utime(f, (da, da))
+    antall = no.rydd(ry)
+    sjekk("oppdatering: gamle pakker ryddes bort, ferske og ukjente filer blir liggende",
+          antall == 3 and not any(f.exists() for f in gamle) and all(f.exists() for f in ferske), f"{antall}")
+    sjekk("oppdatering: rydding uten mappe gjør ingenting", no.rydd(tmp / "finnes-ikke") == 0)
+
     if gammel_lokal is None:
         os.environ.pop("LOCALAPPDATA", None)
     else:
@@ -1972,6 +1987,13 @@ def mobil_fil():
     funnet = [x for x in forbudt if x in kilder]
     sjekk("ingen statusprikker: de er fjernet og kommer ikke tilbake", not funnet, str(funnet))
     sjekk("ingen statusprikker: tilstand står med ord eller symbol", "fo-prio" in kilder and "ss-ny" in kilder and "nabo-pa" in kilder and "lk-stolpe" in kilder)
+    # «I orden» i topologien er en hake, ikke en fylt sirkel, i både kartet og eksporten
+    _kart = (HER / "js" / "nabe-kart.js").read_text(encoding="utf-8")
+    _keks = (HER / "js" / "nabe-kart-eksport.js").read_text(encoding="utf-8")
+    sjekk("topologi: i orden er en hake, ikke en prikk", 'ok: \'<path d="M2.4 6.4' in _kart and "ok: (f) => `<path d=\"M2.4 6.4" in _keks and 'r="3.6"' not in _kart + _keks)
+    # Esc lukker øverste overlegg også når filen som bygde det ikke selv lytter etter Esc
+    _pop = (HER / "js" / "nabe-popup.js").read_text(encoding="utf-8")
+    sjekk("popup: Esc lukker øverste overlegg som ingen andre tok seg av", "e.key !== 'Escape'" in _pop and ".gs-close" in _pop and "setTimeout" in _pop)
     # En regnet respons: første ordens, dødtid 3 s, tidskonstant 8 s, 0,25 grader per prosent
     def serie(fra, til, v0, n=30):
         ut = []

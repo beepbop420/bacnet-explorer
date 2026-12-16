@@ -149,7 +149,7 @@
   const rang = (d) => (d._tp === 'ok' && d._alm ? 1.5 : RANG[d._tp]);
   const almMerke = (d) => (d._alm ? `<span class="tp-alm" title="${esc(T(`${d._alm} alarm på enheten`, d._alm === 1 ? '1 alarm on the device' : `${d._alm} alarms on the device`))}">${glyf('alarm')}</span>` : '');
   const GLYF = {
-    ok: '<circle cx="6" cy="6" r="3.6"/>',
+    ok: '<path d="M2.4 6.4 5 9l4.6-5.2" class="hake"/>',
     alarm: '<path d="M6 .8a.8.8 0 0 1 .8.8v.3c1.4.3 2.4 1.5 2.4 3v1.9l1.1 1.6v.7H1.7v-.7l1.1-1.6V4.9c0-1.5 1-2.7 2.4-3v-.3A.8.8 0 0 1 6 .8zM4.6 10.1h2.8a1.4 1.4 0 0 1-2.8 0z"/>',
     feil: '<path d="M6 1 11 6 6 11 1 6Z"/>',
     over: '<circle cx="6" cy="6" r="3.2" class="ring"/>',

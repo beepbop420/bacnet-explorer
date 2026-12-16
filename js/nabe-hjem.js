@@ -187,7 +187,7 @@
     deler.push(`<span>${T(`${les.lest} av ${les.total} enheter lest`, `${les.lest} of ${les.total} devices read`)}</span>`);
     const hode = `<div class="hj-hode">
       <h2><button type="button" class="hj-navnknapp" data-rediger="1" title="${esc(T('Gi anlegget et navn', 'Give the plant a name'))}">${esc(tittel())}</button>${tittel() === (typeof asNokkel === 'function' ? asNokkel() : '') ? `<button type="button" class="hj-gi" data-rediger="1">${esc(T('Gi navn', 'Name it'))}</button>` : ''}</h2>
-      <p>${deler.join('<span class="hj-skille"></span>')}${alle.length ? `<button type="button" class="vf-start" data-visfram="1">${esc(T('Vis fram', 'Show'))}</button>` : ''}${alle.length && window.nabeModerne ? `<button type="button" class="vf-start" data-detaljer="1" aria-pressed="${window.nabeModerne.detaljer}">${esc(window.nabeModerne.detaljer ? T('Skjul kurver og program', 'Hide curves and schedules') : T('Vis kurver og program', 'Show curves and schedules'))}</button>` : ''}</p></div>`;
+      <p>${deler.join('<span class="hj-skille"></span>')}${alle.length ? `<button type="button" class="vf-start" data-visfram="1">${esc(T('Fullskjerm', 'Full screen'))}</button>` : ''}${alle.length && window.nabeModerne ? `<button type="button" class="vf-start" data-detaljer="1" aria-pressed="${window.nabeModerne.detaljer}">${esc(window.nabeModerne.detaljer ? T('Skjul kurver og program', 'Hide curves and schedules') : T('Vis kurver og program', 'Show curves and schedules'))}</button>` : ''}</p></div>`;
 
     // What needs a hand: first, before anything is sorted into groups.
     const trenger = alle.filter((k) => k.alarm || k.haand || funn(k).length).sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand) || NORSK.compare(a.id, b.id) || NORSK.compare(a.ip, b.ip));
@@ -207,7 +207,7 @@
       const tell = synlige.length === liste.length ? `${liste.length}` : `${synlige.length} / ${liste.length}`;
       const M = window.nabeModerne;
       const jevnfor = M && M.sammen.has(t);
-      const knapp = M && !lukket && synlige.length > 1 ? `<button type="button" class="sm-knapp" data-sammen="${t}" aria-pressed="${jevnfor}">${T('Side om side', 'Side by side')}</button>` : '';
+      const knapp = M && !lukket && synlige.length > 1 ? `<button type="button" class="sm-knapp" data-sammen="${t}" aria-pressed="${jevnfor}">${T('Sammenlign', 'Compare')}</button>` : '';
       const kropp = lukket ? '' : jevnfor && synlige.length > 1 ? M.sosken(t, synlige) : visning === 'liste'
         ? `<div class="hj-liste">${synlige.map((k) => rad(k, flereEnheter)).join('')}</div>`
         : `<div class="ov-gitter hj-gitter">${synlige.map((k) => kort(k, i++, flereEnheter)).join('')}</div>`;

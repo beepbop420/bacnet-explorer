@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import zipfile
 import zlib
@@ -187,6 +188,27 @@ def start_hjelper(ut: Path, pid: int, installert: Path = None) -> None:
     subprocess.Popen([str(py), "-s", str(inst), "--stille", f"--vent-pid={pid}", "--start"],
                      cwd=str(ut), creationflags=flagg, close_fds=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def rydd(arbeid: Path, eldre_enn: float = 3600.0) -> int:
+    """Remove what earlier updates left in `arbeid`: the downloaded packages, their signature and the unpacked
+    folders. Returns how many. Nothing newer than an hour is touched: an installer may still be running from it
+    (it waits at most fifteen minutes for NABE to close). What a virus scanner holds is left for next time."""
+    antall = 0
+    grense = time.time() - eldre_enn
+    for monster in ("NABE-Installasjon*.zip", SIGNAVN, "ut-*"):
+        for p in Path(arbeid).glob(monster):
+            try:
+                if p.stat().st_mtime > grense:
+                    continue
+                if p.is_dir():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    p.unlink()
+            except OSError:
+                continue
+            antall += not p.exists()
+    return antall
 
 
 def oppdater(her_versjon: str, her_mappe: Path, arbeid: Path, pid: int, melding=lambda tekst: None,
