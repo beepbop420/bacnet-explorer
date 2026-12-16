@@ -7177,36 +7177,40 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .pd-rad{display:block;margin:6px 0 0;font-size:11.5px;text-align:left}
 .pd-rad em{font-style:normal;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 /* Utekompenseringskurven */
-.kv-rot{display:block;margin:10px 0 2px;text-align:left}
-.kv-rot svg{display:block;width:100%;height:auto}
-.kv-linje{fill:none;stroke:currentColor;stroke-width:1.4;opacity:.85}
-.kv-pkt{fill:currentColor;opacity:.55}
-.kv-na{fill:currentColor;stroke:var(--panel);stroke-width:1.5}
-.kv-ned{stroke:currentColor;stroke-width:1;stroke-dasharray:2 3;opacity:.45}
-.kv-rot small{display:block;margin-top:4px;font-size:11px;opacity:.75}
-/* Søsken side om side */
-.hj-gruppe{position:relative}
-.sm-knapp,.vf-start{background:none;border:0;padding:2px 0;color:inherit;font-size:11.5px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;opacity:.75}
-.sm-knapp{display:block;margin:0 0 8px auto}
-.sm-knapp[aria-pressed="true"]{opacity:1;font-weight:700}
-.vf-start{margin-left:18px}
-.sm-rot{margin-bottom:14px;overflow-x:auto;text-align:left}
-.sm-tab{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.sm-tab th,.sm-tab td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line)}
-.sm-tab thead th{font-size:11px;font-weight:500;opacity:.7}
-.sm-tab tbody th{text-align:left}
-.sm-tab tbody th small{display:block;font-weight:400;opacity:.65}
-.sm-apne{background:none;border:0;padding:0;color:inherit;font:inherit;font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
-.sm-tab td.sm-ut{font-weight:700;box-shadow:inset 0 0 0 2px currentColor;border-radius:4px}
-.sm-tab td.sm-ord{font-size:11.5px;text-align:left;white-space:nowrap}
-.sm-rot small{display:block;margin-top:6px;opacity:.65}
-/* Vis fram: bare anlegget, større */
-body.visfram .topbar,body.visfram .pane-devices,body.visfram .pane-side,body.visfram .splitter,body.visfram .statusbar,body.visfram .vf-start,body.visfram .tom-hint,body.visfram .hj-verktoy,body.visfram .ls-rot,body.visfram .hj-gi,
-body.visfram .pane-main>:has(.ctx-empty){display:none!important}
-body.visfram #pointsWrap .tom-hjem{zoom:1.3}
-.vf-linje{position:fixed;right:16px;bottom:16px;z-index:50;display:flex;gap:8px;padding:8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
-.vf-linje small{opacity:.6}
-
+/* Utekompenseringskurven (js/nabe-kurve.js). Merket for «nå» er en blå rombe med stiplede linjer ned til aksene: form og plass bærer det, ikke bare fargen. */
+.ku{display:block;margin:8px 0 2px;text-align:left;max-width:420px}
+.ku h4{margin:0 0 6px;font:600 11px/1.3 var(--mono);color:var(--fg-2);overflow-wrap:anywhere}
+.ku-tall{display:flex;flex-direction:column;gap:2px;margin:0 0 8px}
+.ku-tall b{font-size:15px;color:var(--accent)}
+.ku-tall span{font-size:11.5px;color:var(--fg-2)}
+.ku svg{display:block;width:100%;height:auto;overflow:visible}
+.ku-rute line{stroke:var(--fg-3);stroke-width:.6;opacity:.3}
+.ku-akse{fill:none;stroke:var(--fg-3);stroke-width:1.2}
+.ku-merke text{font:9px var(--mono);fill:var(--fg-2)}
+.ku-linje{fill:none;stroke:var(--fg-2);stroke-width:1.6;stroke-linejoin:round}
+.ku-prikk{fill:var(--fg-2)}
+.ku-treff{fill:transparent}
+#inspector .ku-pkt{cursor:pointer}
+.ku-pkt:hover .ku-prikk{r:4.5px}
+.ku-pkt.valgt .ku-prikk{r:4.5px;fill:var(--panel);stroke:var(--fg);stroke-width:2}
+.ku-ned{fill:none;stroke:var(--accent);stroke-width:1;stroke-dasharray:3 3}
+.ku-na{fill:var(--accent);stroke:var(--panel);stroke-width:1.2}
+.ku-tagg{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid var(--accent-edge);border-radius:4px;font:600 9.5px/15px var(--mono);color:var(--accent);vertical-align:1px}
+.ku-fra{margin:0 0 6px;font-size:11.5px;color:var(--fg-2)}
+.ku-knapp{display:block;margin:8px 0;padding:4px 0;min-height:24px;border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.ku-modal{width:min(880px,94vw)}
+.ku-to{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;margin:14px 0}
+@media (max-width:760px){.ku-to{grid-template-columns:1fr}}
+.ku-valg{max-height:56vh;overflow:auto;padding:2px 4px 2px 2px}
+.ku-rad{display:grid;grid-template-columns:1fr 1fr 26px;gap:8px;align-items:end;margin-bottom:8px}
+.ku-felt{display:block;min-width:0}
+.ku-felt span{display:block;margin-bottom:3px;font-size:11px;color:var(--fg-2)}
+.ku-felt .field{width:100%;box-sizing:border-box}
+.ku-valg>.ku-felt{margin-top:10px}
+.ku-bort,.ku-brikke button{min-width:24px;min-height:24px;border:0;background:none;color:var(--fg-3);cursor:pointer}
+.ku-brikker{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ku-brikke{display:inline-flex;align-items:center;gap:2px;padding-left:8px;border:1px solid var(--line);border-radius:6px;font:11px var(--mono)}
+.ku-prove{max-width:none;margin:0}
 /* Funn anlegget ikke melder selv: ord, en tykk kant, ingen prikk. */
 .hj-funn{display:block;margin-top:6px;padding:2px 0 2px 9px;border-left:3px solid var(--warn);font-size:12px;font-weight:500;color:var(--fg)}
 
@@ -7215,3 +7219,5 @@ body.visfram #pointsWrap .tom-hjem{zoom:1.3}
 :where(#helpBtn,#listeSmalBtn,.vgroup-head,.ctx-sti-a,.ctx-ip.ctx-web,.ctx-sys-k,.ctx-stat,.gr-bjelle,.watch-r1 .x,.sb-live,.sb-vers,#naboHus,.ss-sprak,.vei-endre,.lokal-lenke,.kort-brikke.hoved,.demo-lenke){position:relative}
 :where(#helpBtn,#listeSmalBtn,.vgroup-head,.ctx-sti-a,.ctx-ip.ctx-web,.ctx-sys-k,.ctx-stat,.gr-bjelle,.watch-r1 .x,.sb-live,.sb-vers,#naboHus,.ss-sprak,.vei-endre,.lokal-lenke,.kort-brikke.hoved,.demo-lenke)::after{
   content:"";position:absolute;left:50%;top:50%;width:max(100%,24px);height:max(100%,24px);transform:translate(-50%,-50%)}
+/* De to har all:unset, som slår :where(). Uten egen posisjon vokser feltet til hele vinduet og fanger alle klikk. */
+.ctx-sys-k,.ctx-sti-a{position:relative}

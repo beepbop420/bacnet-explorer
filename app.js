@@ -5412,7 +5412,7 @@ const COLS = [
      : `<span class="type-tag ${TYPE_CLASS[p.type] || ''}">${shortType(p.type)}</span><span class="inst">${p.instance}</span>`},
   {k: 'name', label: 'Tag', menu: 'Tag', cls: 'c-name', col: '',
    attrs: p => ` title="${esc(p.name || '')}"`,
-   cell: p => esc(shortName(p) || '—') + flaggTag(p)},
+   cell: p => esc(shortName(p) || '—') + flaggTag(p) + (window.nabeKurve ? window.nabeKurve.merke(p) : '')},
   {k: 'description', label: 'Beskrivelse', menu: 'Beskrivelse', cls: 'c-desc', col: '',
    attrs: p => ` title="${esc(p.description || '')}"`,
    cell: p => esc(p.description || '')},
@@ -7319,6 +7319,7 @@ function renderInspector() {
       <code style="font-family:var(--mono);font-size:10px;color:var(--fg-3)">#${p.instance} · ${esc(S.activeDev.address)}</code>
       <button class="cp" data-cp="${esc(p.objid)}" title="Kopier objekt-ID">⧉</button>
     </div>
+    ${window.nabeKurve ? window.nabeKurve.forPunkt(p) : ''}
     ${trendBlock(p)}
     ${ukeBlock(p)}
     ${loggBlock(p)}

@@ -402,6 +402,9 @@ def royktest():
               "    const ok = parseFloat(getComputedStyle(e).width) > 4; e.remove(); return ok; })() && typeof levLogoCss === 'function',"
               " systemer: typeof systemerAv === 'function' && systemerAv([{name: '360.001-RT401'}, {name: 'A_320_002_X'}, {name: '563.100-A'}, {name: 'Spjeld'}, {name: 'S37010'}, {name: 'RT36012'}]).join() === '320,360,370'"
               "    && /360/.test(systemTagger(['360'])) && systemTagger([]) === '' && systemerAv([]).length === 0,"
+              " treffflate: ['ctx-sys-k', 'ctx-sti-a', 'ctx-stat', 'sb-vers', 'gr-bjelle', 'vei-endre'].every(c => { const e = document.createElement('button'); e.className = c; document.body.append(e); const p = getComputedStyle(e).position; e.remove(); return p !== 'static'; }),"
+              " kurve: (() => { const P = (n, v) => ({objid: n, name: n, value: v, type: 'analog-value'}); const l = [P('A_320.001_Utekomp_X1', -20), P('A_320.001_Utekomp_Y1', 50), P('A_320.001_Utekomp_X2', 10), P('A_320.001_Utekomp_Y2', 30), P('A_320.001_Utekomp_rAkt', 37), P('A_320.001_Utekomp_r_X_Akt', 0)]; const k = window.nabeKurve.les(l, '0')[0];"
+              "    const h = window.nabeKurve.tegn(k, '0', null); return k.punkter.length === 2 && k.akt.value === 37 && k.ute.value === 0 && /ku-na/.test(h) && /ku-linje/.test(h) && typeof window.nabeKurve.merke === 'function'; })(),"
               " logoer: typeof LEV_LOGO === 'object' && Object.keys(LEV_LOGO).length >= 10 && Object.values(LEV_LOGO).every(v => /^<svg[^>]*viewBox=/.test(v) && !/<(script|image|text)/i.test(v)),"
               " globalede: typeof exportGlobalEde === 'function' && crc32(new TextEncoder().encode('123456789')) === 0xCBF43926 && lagZip([['a/b.txt', 'hei']]).size === 115,"
               " popupro: typeof updateValueCells === 'function' && (() => { document.body.classList.add('har-popup'); window.__verdiStale = false; updateValueCells(['x']);"
@@ -3027,7 +3030,17 @@ def kjor_tester():
     # Last: it silences the simulated device on 127.0.0.6.
     mine_uten_kontakt()
 
-    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor"):
+    import xml.etree.ElementTree as ET
+    tekst = (HER / "js" / "nabe-lev-logo.js").read_text(encoding="utf-8")
+    ugyldige = []
+    for navn, svg in json.loads(tekst[tekst.index("{"):tekst.rindex(";")]).items():
+        try:
+            ET.fromstring(svg)
+        except ET.ParseError:
+            ugyldige.append(navn)
+    sjekk("logoene er gyldig XML (Edge forkaster dem ellers)", not ugyldige, str(ugyldige))
+
+    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor"):
         try:
             with urllib.request.urlopen(f"{BASE}/js/{fil}.js", timeout=5) as rr:
                 ok = rr.status == 200

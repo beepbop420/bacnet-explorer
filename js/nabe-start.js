@@ -206,6 +206,13 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.56': [
+    ['Utekompensering i inspektøren: kurven med punktene etter gradene sine, og aktuelt settpunkt som en blå rombe', 'Weather compensation in the inspector: the curve with its points placed by degrees, and the current setpoint as a blue diamond'],
+    ['Føleren som får settpunktet fra kurven viser den også, og merkes «utekomp» i tabellen', 'The sensor that gets its setpoint from the curve shows it too, and is marked “utekomp” in the table'],
+    ['Heter punktene noe annet, velger du dem selv med «Sett opp utekompensering». Oppsettet huskes per regulator', 'If the points are named differently, choose them with “Set up weather compensation”. The setup is remembered per controller'],
+    ['Leverandørlogoene vises igjen. De var usynlige i NABE-vinduet', 'The vendor logos show again. They were invisible in the NABE window'],
+    ['Et klikk i tomt område kunne åpne et systemskjema. Det er rettet', 'A click in empty space could open a system drawing. Fixed'],
+  ],
   '2.55': [
     ['NABE rydder selv bort gamle oppdateringspakker et minutt etter start. Det kan frigjøre flere gigabyte', 'NABE clears out old update packages by itself a minute after start. That can free several gigabytes'],
     ['Esc lukker nå også Anleggsfil og de andre vinduene som før måtte lukkes med knappen', 'Esc now also closes Site file and the other windows that used to need the button'],

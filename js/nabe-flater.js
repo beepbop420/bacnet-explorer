@@ -65,7 +65,7 @@
   const FANER = [['egenskaper', 'Egenskaper', 'Properties'], ['skriv', 'Skriv', 'Write'], ['mer', 'Historikk', 'History']];
   function hvilken(sect) {
     if (sect.querySelector('.wf, #writeVal, .ro-notice') || /^(Skriv verdi|Write value)/.test(sect.querySelector('.sect-head')?.textContent.trim() || '')) return 'skriv';
-    if (sect.id === 'alleSect' || /^(Egenskaper|Properties|Prioritetsarray|Priority array)/.test(sect.querySelector('.sect-head')?.textContent.trim() || '')) return 'egenskaper';
+    if (sect.id === 'alleSect' || sect.classList.contains('ku-sect') || /^(Egenskaper|Properties|Prioritetsarray|Priority array)/.test(sect.querySelector('.sect-head')?.textContent.trim() || '')) return 'egenskaper';
     return 'mer';
   }
   function faner() {

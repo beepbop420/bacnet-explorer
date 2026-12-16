@@ -259,8 +259,7 @@
   }
 
   /* -------------------------------------------------- utekompenseringskurven */
-  const XY = /(?:utekomp|kompkurve|kurve)\w*[._ -]+([xy])(\d)(?!\d)/i;
-  function utetemp(ip) {
+  function utetemp(ip, uten) {
     const sk = window.nabeSkjema;
     let annen = null;
     for (const d of S.devices) {
@@ -268,7 +267,7 @@
       if (!pkt) continue;
       for (const s of sk.byggSystemer(pkt)) {
         for (const c of s.komp) {
-          const t = c.art === 'temp' && c.sted === 'ute' ? tall(c.pkt.pv) : null;
+          const t = c.art === 'temp' && c.sted === 'ute' && !(uten && c.pkt.pv && uten.has(c.pkt.pv.objid)) ? tall(c.pkt.pv) : null;
           if (t === null || t < -60 || t > 60) continue;
           if (d.address === ip) return t;
           if (annen === null) annen = t;
@@ -276,22 +275,6 @@
       }
     }
     return annen;
-  }
-  function kurvepunkter(k) {
-    const id = norm(k.id), x = {}, y = {};
-    for (const p of S.cache[k.ip] || []) {
-      const navn = `${p.name || ''}`, m = XY.exec(navn);
-      if (!m || !norm(navn).includes(id) || typeof p.value !== 'number') continue;
-      (m[1].toLowerCase() === 'x' ? x : y)[m[2]] = p.value;
-    }
-    return Object.keys(x).filter((n) => n in y).map((n) => [x[n], y[n]]).sort((a, b) => a[0] - b[0]);
-  }
-  function paaKurven(l, x) {
-    if (x <= l[0][0]) return l[0][1];
-    for (let i = 1; i < l.length; i++) {
-      if (x <= l[i][0]) { const [a, b] = [l[i - 1], l[i]]; return b[0] === a[0] ? b[1] : a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]); }
-    }
-    return l[l.length - 1][1];
   }
   // Kurve og ukeprogram ligger sammenfoldet til man ber om dem, ellers fyller to kort hele skjermen.
   let detaljer = !!loadPrefs().hjemDetaljer;
@@ -303,19 +286,9 @@
   });
 
   function kurve(k) {
-    if (!detaljer) return '';
-    const l = kurvepunkter(k);
-    if (l.length < 2) return '';
-    const ute = utetemp(k.ip), na = k.hoved && /^(tur|flow|tilluft|supply)$/i.test(k.hoved.n) ? k.hoved.v : null;
-    const xs = l.map((p) => p[0]).concat(ute === null ? [] : [ute]), ys = l.map((p) => p[1]).concat(na === null ? [] : [na]);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const X = (v) => 8 + ((v - x0) / (x1 - x0 || 1)) * 244, Y = (v) => 52 - ((v - y0) / (y1 - y0 || 1)) * 46;
-    const sti_ = [[x0, paaKurven(l, x0)], ...l, [x1, paaKurven(l, x1)]].map(([a, b], i) => `${i ? 'L' : 'M'}${X(a).toFixed(1)} ${Y(b).toFixed(1)}`).join('');
-    const gir = ute === null ? null : paaKurven(l, ute);
-    const prikk = ute !== null && na !== null ? `<line class="kv-ned" x1="${X(ute).toFixed(1)}" x2="${X(ute).toFixed(1)}" y1="${Y(na).toFixed(1)}" y2="56"/><circle class="kv-na" cx="${X(ute).toFixed(1)}" cy="${Y(na).toFixed(1)}" r="4"/>` : '';
-    const tekst = ute === null ? T('Utekompensering · utetemperaturen er ikke funnet', 'Weather compensation · no outdoor temperature found')
-      : `${T('ute', 'outdoor')} ${komma(ute)} · ${T('kurven gir', 'the curve gives')} ${komma(gir)}${na === null ? '' : ` · ${k.hoved.n.toLowerCase()} ${komma(na)}`}`;
-    return `<span class="kv-rot"><svg viewBox="0 0 260 58" role="img" aria-label="${esc(tekst)}"><path class="kv-linje" d="${sti_}"/>${l.map(([a, b]) => `<rect class="kv-pkt" x="${(X(a) - 2).toFixed(1)}" y="${(Y(b) - 2).toFixed(1)}" width="4" height="4"/>`).join('')}${prikk}</svg><small>${esc(tekst)}</small></span>`;
+    if (!detaljer || !window.nabeKurve) return '';
+    const id = norm(k.id);
+    return window.nabeKurve.forSystem(k.ip, (navn) => norm(navn).includes(id));
   }
 
   /* -------------------------------------------------------- søsken side om side */
@@ -569,5 +542,5 @@
     });
   }
 
-  window.nabeModerne = {get detaljer() { return detaljer; }, trend, pendling, kurve, sosken, sammen, visFram, visPeker, dagsband, romvegg, tilbake, takt, rom, dode, serier: TREND, historikk: HIST};
+  window.nabeModerne = {get detaljer() { return detaljer; }, trend, pendling, kurve, utetemp, sosken, sammen, visFram, visPeker, dagsband, romvegg, tilbake, takt, rom, dode, serier: TREND, historikk: HIST};
 })();

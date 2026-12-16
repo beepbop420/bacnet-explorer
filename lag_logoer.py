@@ -145,13 +145,16 @@ def ett(fil: Path):
     rot.attrib["viewBox"] = vb
     rot.attrib.pop("width", None)
     rot.attrib.pop("height", None)
-    rot.attrib["xmlns"] = NAVNEROM
     rot.attrib["fill"] = "#fff"          # det som ikke har egen farge er blekk (hvitt i masken)
     ET.register_namespace("", NAVNEROM)
     s = ET.tostring(rot, encoding="unicode")
     s = re.sub(r"<(/?)ns0:", r"<\1", s).replace("xmlns:ns0=", "xmlns=")
     s = re.sub(r"\s+", " ", s)
     s = re.sub(r">\s+<", "><", s)
+    # Akkurat én xmlns. ElementTree skriver den selv for filer med navnerom; to like er ugyldig XML, og Edge forkaster da hele bildet.
+    if " xmlns=" not in s[:s.index(">")]:
+        s = s.replace("<svg", f'<svg xmlns="{NAVNEROM}"', 1)
+    ET.fromstring(s)
     if len(s) > MAKS:
         return None, f"for stor ({len(s)} byte)"
     return s, ""

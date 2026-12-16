@@ -57,6 +57,7 @@
     opptakOverlay: ['opptak', () => T('Se hva som skjer mens du gjør noe annet.', 'See what happens while you are doing something else.')],
     simOverlay: ['brikke', () => T('Et anlegg som ikke kan bli sint, til øving.', 'A plant that cannot get angry, for practice.')],
     stotteOverlay: ['redning', () => T('Alt en kollega trenger for å hjelpe, uten passord.', 'Everything a colleague needs to help, without passwords.')],
+    kurveOverlay: ['maal', () => T('Hvilke punkter som er kurven, og hvor den skal vises. Skriver ingenting til anlegget.', 'Which points make the curve, and where it shows. Writes nothing to the plant.')],
     mobilOverlay: ['telefon', () => T('Telefonen som fjernkontroll, uten TeamViewer.', 'The phone as a remote, without TeamViewer.')],
     lokalOverlay: ['kabel', () => T('Rett på kabelen, i samme nett som enheten.', 'Straight on the cable, in the same network as the device.')],
     cmpOverlay: ['sammenlign', () => T('To enheter ved siden av hverandre, og alt de er uenige om.', 'Two devices side by side, and everything they disagree on.')],
