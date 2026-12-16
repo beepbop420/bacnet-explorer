@@ -19,8 +19,19 @@
     ver++;
   }
 
-  const punktliste = (par) => par.filter(([x, y]) => x && y && typeof x.value === 'number' && typeof y.value === 'number')
+  const punktliste = (par) => par.filter(([x, y]) => x && y && typeof x.value === 'number' && typeof y.value === 'number' && x.value > -100 && y.value > -100) /* ubrukte står på -273 */
     .map(([x, y], n) => ({i: n + 1, x: x.value, y: y.value, objid: y.objid, xid: x.objid})).sort((a, b) => a.x - b.x);
+
+  /* Punktene i samme system som kurven: samme navn til og med systemnummeret (A_360_001), ellers samme nummer */
+  const flat = (n) => String(n || '').toLowerCase().replace(/[_\- ]/g, '.');
+  function isystem(k, punkter) {
+    const m = /^.*?\d{3}[._]\d{3}/.exec(k.navn);
+    if (!m) return [];
+    const stamme = `${flat(m[0])}.`, nr = flat(m[0]).slice(-7);
+    const egne = punkter.filter((q) => flat(q.name).startsWith(stamme));
+    return egne.some((q) => !k.ider.includes(q.objid) && !/utekomp/i.test(q.name)) ? egne : punkter.filter((q) => flat(q.name).includes(nr));
+  }
+  const aktivtSp = (k, punkter) => isystem(k, punkter).find((q) => /[._]AktSpTill$/i.test(q.name || '')) || null;
 
   /* Hvem får settpunktet sitt fra kurven? Systemskjemaet vet det for turføleren; ellers et settpunkt i samme system med samme navnestamme og samme tall. */
   function autoMaal(k, punkter) {
@@ -33,9 +44,15 @@
         }
       } catch { /* skjemaet er en hjelp, ikke et krav */ }
     }
+    /* Turføleren i en kurs og tilluftsføleren i et aggregat, etter navn og beskrivelse, og aggregatets aktive tilluftssettpunkt */
+    for (const q of isystem(k, punkter)) {
+      const d = q.description || '';
+      if (/^analog/.test(q.type) && /(^|[._\- ])RT4\d/i.test(q.name || '') && /tilluft|\btur\b|supply|flow temp/i.test(d) && !/retur|return|inntak|etter/i.test(d)) ut.add(q.objid);
+    }
+    if (k.aktivt) ut.add(k.aktivt.objid);
     const v = tallAv(k.akt);
     if (v === null) return ut;
-    const nr = /\d{3}[._]\d{3}/.exec(k.navn), flat = (n) => n.replace(/_/g, '.');
+    const nr = /\d{3}[._]\d{3}/.exec(k.navn);
     for (const q of punkter) {
       const m = SPNAVN.exec(q.name || '');
       if (!m || k.ider.includes(q.objid) || (nr && !flat(q.name).includes(flat(nr[0]))) || typeof q.value !== 'number' || Math.abs(q.value - v) > 0.05) continue;
@@ -71,7 +88,7 @@
           ider: par.flat().concat(andre).map((p) => p.objid)});
       }
     }
-    for (const k of ut.values()) k.punkter = punktliste(k.par);
+    for (const k of ut.values()) { k.punkter = punktliste(k.par); k.aktivt = aktivtSp(k, punkter || []); }
     return [...ut.values()].filter((k) => k.punkter.length >= 2);
   }
 
@@ -125,8 +142,11 @@
     }
     const spTekst = sp === null ? T('Aktuelt SP ukjent', 'Current SP unknown') : `${lest !== null ? T('Aktuelt SP', 'Current SP') : T('Kurven gir', 'The curve gives')} ${grader(sp)} °C`;
     const uteTekst = ute === null ? T('Utetemperaturen er ikke funnet', 'Outdoor temperature not found') : `${T('Styrende utetemperatur', 'Controlling outdoor temperature')} ${grader(ute)} °C`;
+    /* Står aggregatet i en annen modus, kommer det aktive settpunktet et annet sted fra. Da skal kurven ikke late som. */
+    const aktivt = tallAv(k.aktivt), annet = aktivt !== null && sp !== null && Math.abs(aktivt - sp) > 0.2
+      ? `<span class="ku-annet">${T('Aktivt settpunkt er', 'The active setpoint is')} ${grader(aktivt)} °C, ${T('ikke fra kurven nå', 'not from the curve now')}</span>` : '';
     const punktliste = l.map((p) => `${grader(p.x)}: ${grader(p.y)}`).join(', ');
-    return `<div class="ku-tall"><b>${esc(spTekst)}</b><span>${esc(uteTekst)}</span></div>`
+    return `<div class="ku-tall"><b>${esc(spTekst)}</b><span>${esc(uteTekst)}</span>${annet}</div>`
       + `<svg viewBox="0 0 300 196" role="img" aria-label="${esc(`${k.navn}. ${spTekst}. ${uteTekst}. ${T('Punkter ute og settpunkt', 'Points outdoor and setpoint')} ${punktliste}`)}">`
       + `<g class="ku-rute">${rute}</g><path class="ku-akse" d="M${V} ${O}V${N}H${H}"/><g class="ku-merke">${merker}`
       + `<text x="${(V + H) / 2}" y="193" text-anchor="middle">${T('Utetemperatur °C', 'Outdoor temperature °C')}</text>`
@@ -155,15 +175,49 @@
 
   /* Inspektøren: kurven det valgte punktet hører til, eller henter settpunktet sitt fra. Ellers bare knappen for å sette den opp. */
   const seksjon = (innhold) => `<div class="sect ku-sect"><div class="sect-head">${T('Utekompensering', 'Weather compensation')}</div><div class="sect-body">${innhold}</div></div>`;
+  /* Hva er dette punktet i kurven, og hvor brukes den? */
+  function rolle(k, p) {
+    for (let n = 0; n < k.par.length; n++) {
+      const [x, y] = k.par[n];
+      if (x === p || x.objid === p.objid) return `X${n + 1}: ${T('utetemperatur for punkt', 'outdoor temperature of point')} ${n + 1}`;
+      if (y === p || y.objid === p.objid) return `Y${n + 1}: ${T('settpunkt for punkt', 'setpoint of point')} ${n + 1}`;
+    }
+    if (k.akt && k.akt.objid === p.objid) return T('utregnet settpunkt', 'calculated setpoint');
+    if (k.ute && k.ute.objid === p.objid) return T('styrende utetemperatur', 'controlling outdoor temperature');
+    return T('innstilling i kurven', 'a setting of the curve');
+  }
+  const kortNavn = (q) => (typeof shortName === 'function' && shortName(q)) || q.name || q.objid;
+  const gaaTil = (q, merkelapp) => `<button type="button" class="ku-gaa" data-kugaa="${esc(q.objid)}" title="${esc(`${q.name || q.objid}${q.description ? ` · ${q.description}` : ''}`)}">${esc(merkelapp || kortNavn(q))}</button>`;
+  function hva(k, p) {
+    const brukere = [...k.maal].filter((o) => o !== p.objid).map((o) => S.pointIndex.get(o)).filter(Boolean);
+    let ut = '';
+    if (k.ider.includes(p.objid)) ut += `<p class="ku-fra"><b>${esc(rolle(k, p))}</b><br>${esc(k.navn)}</p>`;
+    else ut += `<p class="ku-fra">${T('Settpunktet her kommer fra utekompenseringen.', 'The setpoint here comes from weather compensation.')}<br>${esc(k.navn)}</p>`;
+    const knapper = brukere.map((q) => gaaTil(q))
+      .concat(k.akt && k.akt.objid !== p.objid ? [gaaTil(k.akt, T('Utregnet settpunkt', 'Calculated setpoint'))] : []);
+    return ut + (knapper.length ? `<div class="ku-gaalinje"><span>${T('Gå til', 'Go to')}</span>${knapper.join('')}</div>` : '');
+  }
+
   function forPunkt(p) {
     if (!S.activeDev || !p) return '';
     const ip = S.activeDev.address, treff = kurver(S.points, ip).liste.filter((k) => k.ider.includes(p.objid) || k.maal.has(p.objid));
-    if (!treff.length) {
-      return /^analog/.test(p.type) ? `<button type="button" class="ku-knapp" data-kuoppsett="">${T('Sett opp utekompensering', 'Set up weather compensation')}</button>` : '';
-    }
-    return seksjon(treff.slice(0, 2).map((k) => (k.maal.has(p.objid) ? `<p class="ku-fra">${T('Settpunktet her kommer fra utekompenseringen.', 'The setpoint here comes from weather compensation.')}</p>` : '')
-      + boks(k, ip, p.objid) + `<button type="button" class="ku-knapp" data-kuoppsett="${esc(k.nokkel)}">${T('Velg punkter', 'Choose points')}</button>`).join(''));
+    if (!treff.length) return '';
+    return seksjon(treff.slice(0, 2).map((k) => hva(k, p) + boks(k, ip, p.objid) + `<button type="button" class="ku-knapp" data-kuoppsett="${esc(k.nokkel)}">${T('Velg punkter', 'Choose points')}</button>`).join(''));
   }
+  /* Om et punkt skal ha kurve er som regel bestemt i programmet, så valget om å sette den opp selv ligger nederst og stille. */
+  function nederst(p) {
+    if (!S.activeDev || !p || !/^analog/.test(p.type)) return '';
+    const k = kurver(S.points, S.activeDev.address);
+    if (k.liste.some((x) => x.ider.includes(p.objid) || x.maal.has(p.objid))) return '';
+    return `<div class="sect ku-sect ku-stille"><button type="button" class="ku-knapp" data-kuoppsett="">${T('Sett opp utekompensering', 'Set up weather compensation')}</button></div>`;
+  }
+  /* Fra punktets handlingsmeny: rediger kurven punktet hører til, ellers en ny */
+  function oppsett(p) {
+    if (!S.activeDev) return;
+    const k = kurver(S.points, S.activeDev.address).liste.find((x) => x.ider.includes(p.objid) || x.maal.has(p.objid));
+    aapne(k ? k.nokkel : '', p);
+  }
+
   /* Anleggssiden: kurvene som hører til ett system, funnet på systemnummeret i navnet */
   function forSystem(ip, passer) {
     return les(S.cache[ip] || [], ip).filter((k) => passer(k.navn) || k.par.some(([x]) => passer(x.name || ''))).slice(0, 3).map((k) => boks(k, ip, null, true)).join('');
@@ -296,5 +350,10 @@
     if (b) aapne(b.dataset.kuoppsett, S.pointIndex.get(S.selected));
   });
 
-  window.nabeKurve = {les, tegn, forPunkt, forSystem, merke, aapne};
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('[data-kugaa]');
+    if (b) selectPoint(b.dataset.kugaa);
+  });
+
+  window.nabeKurve = {les, tegn, forPunkt, nederst, oppsett, forSystem, merke, aapne};
 })();

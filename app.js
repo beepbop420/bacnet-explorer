@@ -5991,6 +5991,7 @@ function punktHandlinger(p) {
     if (el) el.scrollIntoView({block: 'nearest'});
   }});
   h.push({t: 'Les punktet på nytt', k: () => refreshOne(p.objid)});
+  if (window.nabeKurve && /^analog/.test(p.type)) h.push({t: T('Utekompensering …', 'Weather compensation …'), k: () => window.nabeKurve.oppsett(p)});
   return h;
 }
 
@@ -7328,6 +7329,7 @@ function renderInspector() {
     <div class="sect alle-sect" id="alleSect">${alleBlock(p, d)}</div>
     ${paHtml}
     ${p.writable ? (S.readOnly ? roNotice() : writeForm(p, d)) : ''}
+    ${window.nabeKurve ? window.nabeKurve.nederst(p) : ''}
   `;
   // Samme punkt, nye opplysninger (egenskapene kom): flettes inn uten at alt tegnes og animeres på nytt.
   if (sammePunkt) { morfInn(el, innHtml); try { updateInspectorLive(); } catch (e) { /* verdien oppdateres ved neste tikk */ } } else el.innerHTML = innHtml;

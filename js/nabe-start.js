@@ -206,6 +206,13 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.57': [
+    ['Ventilasjonsaggregatene viser utekompenseringen på tilluftsføleren og aktivt tilluftssettpunkt, og kurven sier fra når settpunktet ikke kommer fra den nå', 'Air handlers show the weather compensation on the supply air sensor and the active supply setpoint, and the curve says when the setpoint is not coming from it'],
+    ['Kurvepunktene viser hva de er, for eksempel «Y2: settpunkt for punkt 2», med knapper til punktene som bruker kurven', 'The curve points say what they are, such as “Y2: setpoint of point 2”, with buttons to the points that use the curve'],
+    ['Kurven forsvant på X- og Y-punkter når fanen Skriv var husket. Det er rettet', 'The curve disappeared on X and Y points when the Write tab was remembered. Fixed'],
+    ['Ubrukte kurvepunkter satt til −273 tegnes ikke lenger', 'Unused curve points set to −273 are no longer drawn'],
+    ['«Sett opp utekompensering» ligger nederst under Egenskaper og i punktets handlingsmeny (Ctrl+.)', '“Set up weather compensation” now sits at the bottom of Properties and in the point action menu (Ctrl+.)'],
+  ],
   '2.56': [
     ['Utekompensering i inspektøren: kurven med punktene etter gradene sine, og aktuelt settpunkt som en blå rombe', 'Weather compensation in the inspector: the curve with its points placed by degrees, and the current setpoint as a blue diamond'],
     ['Føleren som får settpunktet fra kurven viser den også, og merkes «utekomp» i tabellen', 'The sensor that gets its setpoint from the curve shows it too, and is marked “utekomp” in the table'],

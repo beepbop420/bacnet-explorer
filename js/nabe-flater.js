@@ -71,7 +71,8 @@
   function faner() {
     const el = $('inspector');
     if (!el || !S.selected || !S.pointIndex.get(S.selected)) return;
-    const sekter = [...el.querySelectorAll(':scope > .sect')].filter(s => !s.hidden && s.textContent.trim());
+    // Kurven står over fanene: velger du et kurvepunkt mens «Skriv» er husket, skal den ikke gjemmes.
+    const sekter = [...el.querySelectorAll(':scope > .sect')].filter(s => !s.hidden && s.textContent.trim() && !s.matches('.ku-sect:not(.ku-stille)'));
     if (sekter.length < 2 || el.querySelector('.insp-faner')) return;
     const per = {};
     sekter.forEach(s => { const f = hvilken(s); s.dataset.fane = f; (per[f] = per[f] || []).push(s); });
