@@ -206,6 +206,14 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.55': [
+    ['NABE rydder selv bort gamle oppdateringspakker et minutt etter start. Det kan frigjøre flere gigabyte', 'NABE clears out old update packages by itself a minute after start. That can free several gigabytes'],
+    ['Esc lukker nå også Anleggsfil og de andre vinduene som før måtte lukkes med knappen', 'Esc now also closes Site file and the other windows that used to need the button'],
+    ['«I orden» i topologien er en hake i stedet for en prikk, og antall feil og overstyrte i enhetslista står med ord', '“Fine” in the topology is a check mark instead of a dot, and the fault and override counts in the device list are spelled out'],
+    ['Små knapper er lettere å treffe', 'Small buttons are easier to hit'],
+    ['«Vis fram» heter nå Fullskjerm, og «Side om side» heter Sammenlign', 'The Show button is now called Full screen, and Side by side is called Compare'],
+    ['Statuslinjen blander ikke lenger norsk og engelsk etter språkbytte, og forklaringen i skjemaet brytes ikke midt i ordene', 'The status line no longer mixes Norwegian and English after switching language, and the schematic legend no longer breaks mid-phrase'],
+  ],
   '2.54': [
     ['Oppdatering er mye raskere: installeringen tar noen sekunder, mot nær et minutt før', 'Updating is much faster: installing takes a few seconds, against nearly a minute before'],
     ['Anleggssiden viser trend fra regulatorens egne logger, ukeprogrammet som et bånd over døgnet, pendling og utekompenseringskurve. Sier fra når noe går utenom programmet', 'The plant page shows trends from the controller’s own logs, the week schedule as a band across the day, hunting and the weather compensation curve. Says when something runs outside the schedule'],
