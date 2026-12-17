@@ -116,7 +116,8 @@
     const topp = apne[apne.length - 1];
     if (!topp) return;
     setTimeout(() => {
-      if (!topp.isConnected || topp.hidden) return;
+      // A field further in may have taken the key after this listener saw it: cancelling a cell is not closing NABO.
+      if (e.defaultPrevented || !topp.isConnected || topp.hidden) return;
       const lukk = topp.querySelector('.gs-close');
       if (lukk) lukk.click();
     }, 80);

@@ -372,6 +372,7 @@ def royktest():
               "  savePrefs({kortLast: '9.9.9.9/32'}); const borte = kortLaast() === false;"
               "  savePrefs({kortLast: ''}); sel.innerHTML = alt;"
               "  return fri && laast && borte; })(),"
+              " naboro: typeof naboResultatVist === 'function' && naboResultatVist() === naboResultatVist(),"
               " anleggsbilde: !!window.nabeAnleggsbilde && !!document.getElementById('anleggsbildeBtn') && (() => {"
               "  const f = (o) => nabeAnleggsbilde.avvik(Object.assign({gaar: 1, drift: 1}, o)).map(a => a.form).join('');"
               "  return f({alarm: 1, haand: 1, hoved: {v: 7, sp: 20, u: '°C'}}) === '▲◆■' && f({hoved: {v: 19, sp: 20, u: '°C'}}) === ''"

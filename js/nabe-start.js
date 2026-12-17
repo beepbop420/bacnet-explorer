@@ -206,6 +206,12 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.61': [
+    ['NABO er mye raskere: tabellen tegner bare det som endrer seg, og resten av radene kommer når du ruller', 'NABO is much faster: the table only redraws what changes, and the rest of the rows arrive as you scroll'],
+    ['NABO har heldekkende bakgrunn, mer luft, og tegn i tillegg til farge på feil og advarsler', 'NABO has a solid background, more air, and marks as well as colour on errors and warnings'],
+    ['Tabellen i NABO forsvinner ikke lenger i et lite vindu', 'The NABO table no longer disappears in a small window'],
+    ['Esc i en celle avbryter redigeringen i stedet for å lukke hele NABO', 'Esc in a cell cancels the edit instead of closing all of NABO'],
+  ],
   '2.60': [
     ['Systembilde i ⋯-menyen: hele anlegget på én tegning, med aggregater og kurser, avvik i klartekst og verdier som oppdateres', 'System picture in the ⋯ menu: the whole plant on one drawing, air handlers and circuits, deviations spelled out and values that stay fresh'],
     ['Enhetslista står stille når du folder en leverandør, og varselraden hakker ikke lenger', 'The device list stays put when you fold a maker, and the warning row no longer flickers'],

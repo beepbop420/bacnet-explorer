@@ -1207,10 +1207,41 @@ function tegnKutt(r, o) {
         : T('Klikk et ledd for å kutte der', 'Click a part to cut there')}${haleValg}${ordLenke}${haandLenke}</span>${ordPanel}`;
 }
 
+/* Working out 7500 rows takes a tenth of a second or more, and most redraws (a tick, a filter, a search)
+   change none of them. What is drawn therefore reuses the result until something that shapes it changes. */
+let RES = {nokkel: null, r: null};
+const punktId = new WeakMap();
+let punktNr = 0;
+function naboResultatVist() {
+  const nr = (a) => { if (!punktId.has(a)) punktId.set(a, ++punktNr); return punktId.get(a); };
+  const nokkel = JSON.stringify([loadPrefs().nabo || {}, tagInnstillinger(), T('nb', 'en'), pxForslag(),
+    typeof FASIT !== 'undefined' ? [!!FASIT.klar, FASIT.liste.length] : 0,
+    NABO.kilder.map(k => [k.id, !!k.av, k.auto, k.usikker ? 1 : 0, nr(k.punkter), k.punkter.length])]);
+  if (RES.nokkel !== nokkel) RES = {nokkel, r: naboResultat()};
+  return RES.r;
+}
+
+/* Only the rows that changed are replaced in the table. The first screenfuls are drawn, the rest as you scroll. */
+const SIDE = 150;
+let VIST_HTML = [], grense = SIDE, grenseNokkel = '';
+function settRader(tbody, rader) {
+  const barn = tbody.children;
+  const mal = document.createElement('template');
+  for (let i = 0; i < rader.length; i++) {
+    // A cell left open for editing is put back even when its value did not change.
+    if (barn[i] && VIST_HTML[i] === rader[i] && !barn[i].querySelector('.nabo-rett-inn')) continue;
+    mal.innerHTML = rader[i];
+    if (barn[i]) barn[i].replaceWith(mal.content.firstElementChild);
+    else tbody.append(mal.content.firstElementChild);
+  }
+  while (barn.length > rader.length) tbody.lastElementChild.remove();
+  VIST_HTML = rader;
+}
+
 function tegnNabo(helt) {
   const ov = $('naboOverlay');
   if (!ov || ov.hidden) return;
-  const r = naboResultat();
+  const r = naboResultatVist();
   const {t, o} = r;
   if (helt || !ov.querySelector('.nabo-modal')) {
     ov.innerHTML = `<div class="gs-modal nabo-modal" role="document">
@@ -1370,7 +1401,7 @@ function tegnNabo(helt) {
           k.usikker && !(naboInnst().navn[devNokkel(k)]) ? `<span class="nabo-sjekk">${T('sjekk navnet', 'check the name')}</span>` : ''}
           ${esc(k.type === 'ede' ? k.fil : k.fil)}${k.instans != null && k.instans !== '' ? ` · #${esc(k.instans)}` : ''}</div>
       </div>
-      <div class="nabo-k-tall"><b>${k.av ? k.punkter.length : a.n}</b>${a.feil ? `<i class="f">${a.feil}</i>` : a.adv ? `<i class="a">${a.adv}</i>` : ''}</div>
+      <div class="nabo-k-tall"><b>${k.av ? k.punkter.length : a.n}</b>${a.feil ? `<i class="f" title="${T('Feil', 'Errors')}">▲ ${a.feil}</i>` : a.adv ? `<i class="a" title="${T('Advarsler', 'Warnings')}">◆ ${a.adv}</i>` : ''}</div>
       ${k.type === 'ede' ? `<button class="nabo-k-fjern" title="${T('Fjern', 'Remove')}">✕</button>` : ''}
     </div>`;
   }).join('') : `<div class="nabo-tom">${T('Ingen enheter ennå.', 'No devices yet.')}</div>`;
@@ -1406,7 +1437,10 @@ function tegnNabo(helt) {
   $('naboMarkTall').innerHTML = T(`<b>${nValgt}</b> markert`, `<b>${nValgt}</b> ticked`);
   $('naboGlobalt').innerHTML = r.globalt.map(g => `<span>${esc(g)}</span>`).join('');
   $('naboGlobalt').hidden = !r.globalt.length;
-  const MAKS = 1500;
+  // A new search or filter starts at the top again; a tick or an edit keeps the place.
+  const sok = JSON.stringify([NABO.visning, NABO.filter, q]);
+  if (sok !== grenseNokkel) { grenseNokkel = sok; grense = SIDE; const tb = $('naboTabell'); if (tb) tb.scrollTop = 0; }
+  const MAKS = grense;
   if (NABO.visning === 'diff') tegnDiff(r, q);
   else if (NABO.visning === 'norm') tegnNorm(r);
   else {
@@ -1422,26 +1456,27 @@ function tegnNabo(helt) {
       const fs = felt === 'sti' && NABO.filter === 'forslag' && x.forslag
         ? `<div class="nabo-fs ${x.forslag.sikker ? 'sikker' : 'mulig'}"><button type="button" data-bruk="${esc(x.key)}"
             title="${esc(T('Klikk for å bruke', 'Click to use'))}">→ ${somTag(x.forslag.tag)}</button>
-            <span>${Math.round(x.forslag.s * 100)} % · «${esc(x.forslag.b)}»</span></div>` : '';
+            <span>${x.forslag.sikker ? T('sikkert', 'certain') : T('mulig', 'possible')} · ${Math.round(x.forslag.s * 100)} % · «${esc(x.forslag.b)}»</span></div>` : '';
       const innhold = foran + (ny !== null ? `<span class="gml">${somTag(tekst)}</span><span class="ny">${somTag(ny)}</span>` : somTag(tekst)) + fs;
       return `<td class="${cls}${egen ? ' egen' : ''}" data-felt="${felt}" data-k="${esc(x.key)}"
         title="${egen ? esc(T('Rettet for hånd. Automatisk: ', 'Edited by hand. Automatic: ') + (felt === 'sti' ? x.stiRen : x.auto[felt])) : T('Klikk for å rette', 'Click to edit')}">${innhold}</td>`;
     };
-    $('naboTabell').innerHTML = r.rader.length ? `<table class="nabo-rettbar">
-    <thead><tr><th class="velg"><input type="checkbox" id="naboVelgAlle" title="${T('Marker alle viste rader (Shift-klikk en rad markerer alt mellom)', 'Select every row shown (Shift-click a row selects everything between)')}"${vis.length && vis.every(x => NABO.valgt.has(x.key)) ? ' checked' : ''}></th><th>Tag</th><th>${T('Navn i anlegget', 'Name in the plant')}</th><th>${T('Type', 'Type')}</th><th class="h">Inst</th><th>${T('Måleenhet', 'Unit')}</th>
-      <th class="h" title="${T('Desimaler', 'Decimals')}">Des</th><th>Trend</th><th>Alarm</th><th>${T('Beskrivelse', 'Description')}</th><th></th></tr></thead>
-    <tbody>${vis.slice(0, MAKS).map((x, i, a) => {
+    const perEnhet = new Map();
+    for (const y of vis) perEnhet.set(y.enhetNavn, (perEnhet.get(y.enhetNavn) || 0) + 1);
+    const hodeHtml = r.rader.length ? `<tr><th class="velg"><input type="checkbox" id="naboVelgAlle" title="${T('Marker alle viste rader (Shift-klikk en rad markerer alt mellom)', 'Select every row shown (Shift-click a row selects everything between)')}"></th><th>Tag</th><th>${T('Navn i anlegget', 'Name in the plant')}</th><th>${T('Type', 'Type')}</th><th class="h">Inst</th><th>${T('Måleenhet', 'Unit')}</th>
+      <th class="h" title="${T('Desimaler', 'Decimals')}">Des</th><th>Trend</th><th>Alarm</th><th>${T('Beskrivelse', 'Description')}</th><th></th></tr>` : '';
+    const rader = vis.slice(0, MAKS).flatMap((x, i, a) => {
       // A heading where the device changes: the device field is said once,
       // not on every row, and clicking it ticks the whole device.
       const hode = i === 0 || a[i - 1].enhetNavn !== x.enhetNavn
         ? `<tr class="nabo-gruppe"><td colspan="12"><button class="nabo-gruppe-knapp" data-dev="${esc(x.enhetNavn)}"
             title="${T('Marker alle punktene på denne enheten', 'Tick every point on this device')}"><b>${esc(x.enhetNavn)}</b>
-            <span>${vis.filter(y => y.enhetNavn === x.enhetNavn).length} ${T('variabler', 'variables')}</span></button></td></tr>` : '';
+            <span>${perEnhet.get(x.enhetNavn)} ${T('variabler', 'variables')}</span></button></td></tr>` : '';
       const merk = x.feil.length ? 'feil' : x.adv.length ? 'adv' : '';
       const hvorfor = [...x.feil, ...x.adv].join(' · ');
       const rettet = Object.keys(x.rett).length;
       const valgt = NABO.valgt.has(x.key);
-      return hode + `<tr class="${merk}${rettet ? ' rettet' : ''}${valgt ? ' valgt' : ''}">
+      const rad = `<tr class="${merk}${rettet ? ' rettet' : ''}${valgt ? ' valgt' : ''}">
         <td class="velg"><input type="checkbox" class="nabo-velg" data-k="${esc(x.key)}"${valgt ? ' checked' : ''}></td>
         ${celle(x, 'sti', 't', x.sti, x.system ? '<span class="nabo-sys">SYSTEM</span>' : '')}
         <td class="n sel-c" data-k="${esc(x.key)}" title="${esc(x.navn)}">${esc(x.navn)}</td>
@@ -1450,11 +1485,26 @@ function tegnNabo(helt) {
         ${x.type <= 2 ? celle(x, 'des', 'h', String(x.des)) : '<td></td>'}
         <td class="bryter${x.rett.trend !== undefined ? ' egen' : ''}" data-bryter="trend" data-k="${esc(x.key)}" title="${T('Klikk for å slå trend av eller på', 'Click to switch trend on or off')}">${x.trend ? `<span class="nabo-pa">${T('på', 'on')}</span>` : '<span class="nabo-av">–</span>'}</td>
         <td class="bryter${x.rett.klasse !== undefined ? ' egen' : ''}" data-bryter="klasse" data-k="${esc(x.key)}" title="${T('Klikk for å bytte alarmklasse: ingen, 1, 2, 3', 'Click to change the alarm class: none, 1, 2, 3')}">${x.klasse ? `<span class="nabo-kl">${x.klasse}</span>` : '<span class="nabo-av">–</span>'}</td>
-        ${celle(x, 'beskr', 'b', x.beskr, o.sdBeskr ? `<span class="nabo-sd">${x.sdKode}</span>` : '').replace('</td>', `${hvorfor ? `<span class="nabo-hvorfor">${esc(hvorfor)}</span>` : ''}</td>`)}
+        ${celle(x, 'beskr', 'b', x.beskr, o.sdBeskr ? `<span class="nabo-sd">${x.sdKode}</span>` : '').replace('</td>', `${hvorfor ? `<span class="nabo-hvorfor">${x.feil.length ? '▲' : '◆'} ${esc(hvorfor)}</span>` : ''}</td>`)}
         <td class="nabo-angre-c">${rettet ? `<button class="nabo-angre" data-k="${esc(x.key)}" title="${T('Tilbake til det automatiske', 'Back to the automatic value')}">↺</button>` : ''}</td></tr>`;
-    }).join('')}</tbody></table>${vis.length > MAKS ? `<div class="nabo-mer">${T(`Viser ${MAKS} av ${vis.length}. Søk for å snevre inn.`, `Showing ${MAKS} of ${vis.length}. Search to narrow it down.`)}</div>` : ''}
-    ${!vis.length ? `<div class="nabo-tom">${T('Ingen rader passer.', 'No rows match.')}</div>` : ''}`
-    : `<label class="nabo-start" tabindex="0">${NABO_SVG}
+      return hode ? [hode, rad] : [rad];
+    });
+    const fot = (vis.length > MAKS ? `<div class="nabo-mer">${T(`Viser ${MAKS} av ${vis.length}. Rull ned for flere.`, `Showing ${MAKS} of ${vis.length}. Scroll down for more.`)}</div>` : '')
+      + (!vis.length ? `<div class="nabo-tom">${T('Ingen rader passer.', 'No rows match.')}</div>` : '');
+    const tab = $('naboTabell');
+    tab.dataset.flere = vis.length > MAKS ? '1' : '';
+    if (r.rader.length) {
+      // The table itself stays, so a redraw neither jumps nor flashes.
+      if (!tab.querySelector(':scope > table.nabo-rettbar')) {
+        tab.innerHTML = '<table class="nabo-rettbar"><thead></thead><tbody></tbody></table><div class="nabo-etter"></div>';
+        VIST_HTML = [];
+      }
+      const thead = tab.querySelector('thead');
+      if (thead.dataset.h !== hodeHtml) { thead.innerHTML = hodeHtml; thead.dataset.h = hodeHtml; }
+      $('naboVelgAlle').checked = !!vis.length && vis.every(x => NABO.valgt.has(x.key));
+      settRader(tab.querySelector('tbody'), rader);
+      tab.querySelector('.nabo-etter').innerHTML = fot;
+    } else tab.innerHTML = `<label class="nabo-start" tabindex="0">${NABO_SVG}
         <b>${T('Slipp EDE-filene her', 'Drop the EDE files here')}</b>
         <span>${T('eller', 'or')} <u>${T('velg filer', 'choose files')}</u> · ${T('_StateTexts og en Header-ini kan være med', '_StateTexts and a header .ini may come along')}</span>
         <small>${T('Enheter du har åpnet i NABE kommer med av seg selv.', 'Devices you have opened in NABE come along by themselves.')}</small>
@@ -2137,6 +2187,11 @@ function koblNabo(ov) {
 (function koblNaboInn() {
   const ov = $('naboOverlay');
   if (!ov) return;
+  ov.addEventListener('scroll', (e) => {
+    const tab = e.target;
+    if (tab.id !== 'naboTabell' || !tab.dataset.flere || tab.scrollTop + tab.clientHeight < tab.scrollHeight - 600) return;
+    grense += SIDE; tegnNabo();
+  }, true);
   ov.addEventListener('mousedown', (e) => { if (e.target === ov) lukkNabo(); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !ov.hidden) {

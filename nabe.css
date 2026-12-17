@@ -7474,3 +7474,28 @@ body.glatt .ab-vifte.gaar .ab-blad{animation:ab-snurr 2.4s linear infinite}
 body.uten-bevegelse .ab-blad{animation:none !important}
 @media (prefers-reduced-motion:reduce){html:not(.med-bevegelse) .ab-blad{animation:none !important}}
 @media (max-width:900px){.ab-inni{flex-direction:column}.ab-side{flex:0 0 34%;border-left:0;border-top:1px solid var(--line)}}
+
+/* NABO: a solid sheet. The glass behind a table of this size was repainted on every scroll, and the app behind
+   showed through the header. Then more air, and the fence kept to NABE's side of the header. */
+.gs-modal.nabo-modal,:root[data-theme="light"] .gs-modal.nabo-modal{background:var(--panel);backdrop-filter:none;-webkit-backdrop-filter:none}
+#naboOverlay{backdrop-filter:none}
+.nabo-modal .nabo-topp{padding:14px 20px 12px}
+.nabo-modal .nabo-gjerde{flex:0 1 200px;margin-left:auto}
+.nabo-modal .nabo-oppsett{padding:14px 20px;gap:14px 20px}
+.nabo-modal .nabo-kutt{padding:10px 20px;gap:10px 16px}
+.nabo-modal .nabo-verktoy{padding:12px 16px}
+.nabo-modal .nabo-tabell td{padding:8px 10px}
+.nabo-modal .nabo-tabell thead th{padding-top:9px;padding-bottom:9px}
+.nabo-modal .nabo-fot{padding:12px 20px}
+.nabo-modal .nabo-etter:empty{display:none}
+/* A narrow or low window: the whole sheet scrolls and the table keeps a height of its own, where it used to
+   be squeezed away to nothing. */
+@media (max-width:1000px),(max-height:700px){
+  .gs-modal.nabo-modal{display:block;height:92vh;overflow:auto}
+  .nabo-modal .nabo-kropp{display:flex;flex-direction:column}
+  .nabo-modal .nabo-kilder{flex:none}
+  .nabo-modal .nabo-kliste{flex:none;max-height:128px}
+  .nabo-modal .nabo-slipp span{display:none}
+  .nabo-modal .nabo-forh{flex:none;height:76vh;min-height:380px}
+  .nabo-modal .nabo-fot{position:sticky;bottom:0;z-index:3;flex-wrap:wrap}
+}
