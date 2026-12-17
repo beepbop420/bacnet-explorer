@@ -105,9 +105,33 @@ def _q(s: str) -> str:
     return "'" + str(s).replace("'", "''") + "'"
 
 
-def bygg_skript(modus: str, kort: str, ip: str = "", prefix: int = 24, for_dhcp: bool = True, fjern: str = "") -> str:
+def _prov_adresser(kandidater: List[str], prefix: int, dhcp_tilbake: bool) -> str:
+    """Sett den første adressen Windows ikke melder som opptatt. Windows spør selv på kabelen
+    om noen andre har den; her ventes det på svaret, så neste prøves i samme omgang.
+    Kode 3: alle var opptatt."""
+    liste = ", ".join(_q(x) for x in kandidater)
+    s = ("$valgt = $null\n"
+         f"foreach ($ip in @({liste})) {{\n"
+         f"  New-NetIPAddress -InterfaceAlias $n -AddressFamily IPv4 -IPAddress $ip -PrefixLength {int(prefix)} | Out-Null\n"
+         "  for ($i = 0; $i -lt 12; $i++) {\n"
+         "    $s = \"$((Get-NetIPAddress -InterfaceAlias $n -IPAddress $ip -ErrorAction SilentlyContinue).AddressState)\"\n"
+         "    if ($s -and $s -ne 'Tentative') { break }\n"
+         "    Start-Sleep -Milliseconds 500\n"
+         "  }\n"
+         "  if ($s -ne 'Duplicate') { $valgt = $ip; break }\n"
+         "  Remove-NetIPAddress -InterfaceAlias $n -IPAddress $ip -Confirm:$false -ErrorAction SilentlyContinue\n"
+         "}\n"
+         "if (-not $valgt) {\n")
+    if dhcp_tilbake:
+        s += "  Set-NetIPInterface -InterfaceAlias $n -AddressFamily IPv4 -Dhcp Enabled\n"
+    return s + "  exit 3\n}\n"
+
+
+def bygg_skript(modus: str, kort: str, ip: str = "", prefix: int = 24, for_dhcp: bool = True, fjern: str = "",
+                reserve: Optional[List[str]] = None) -> str:
     """PowerShell som gjør endringen. Verdiene er validert på forhånd og siteres likevel.
-    `fjern` er en adresse NABE satte tidligere og som skal vekk først."""
+    `fjern` er en adresse NABE satte tidligere og som skal vekk først.
+    `reserve` er adresser som prøves etter tur om `ip` er opptatt."""
     topp = "$ErrorActionPreference = 'Stop'\n$n = " + _q(kort) + "\n"
     if fjern and modus in ("static", "legg_til"):
         topp += f"Remove-NetIPAddress -InterfaceAlias $n -IPAddress {_q(fjern)} -Confirm:$false -ErrorAction SilentlyContinue\n"
@@ -117,10 +141,12 @@ def bygg_skript(modus: str, kort: str, ip: str = "", prefix: int = 24, for_dhcp:
                 + "Get-NetIPAddress -InterfaceAlias $n -AddressFamily IPv4 -ErrorAction SilentlyContinue"
                 + " | Where-Object { $_.IPAddress -notlike '169.254.*' }"
                 + " | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue\n"
-                + f"New-NetIPAddress -InterfaceAlias $n -AddressFamily IPv4 -IPAddress {_q(ip)} -PrefixLength {int(prefix)} | Out-Null\n")
+                + (_prov_adresser([ip] + reserve, prefix, True) if reserve is not None else
+                   f"New-NetIPAddress -InterfaceAlias $n -AddressFamily IPv4 -IPAddress {_q(ip)} -PrefixLength {int(prefix)} | Out-Null\n"))
     if modus == "legg_til":
         return (topp
-                + f"New-NetIPAddress -InterfaceAlias $n -AddressFamily IPv4 -IPAddress {_q(ip)} -PrefixLength {int(prefix)} | Out-Null\n")
+                + (_prov_adresser([ip] + reserve, prefix, False) if reserve is not None else
+                   f"New-NetIPAddress -InterfaceAlias $n -AddressFamily IPv4 -IPAddress {_q(ip)} -PrefixLength {int(prefix)} | Out-Null\n"))
     if modus == "tilbake":
         s = topp
         if ip:
@@ -207,6 +233,31 @@ def lag_forslag(hort: List[Dict[str, Any]], kort: List[Dict[str, Any]], husket: 
             "kort": kortnavn, "husket": bool(h.get("ip") and h.get("ip") == ip),
         })
     ut.sort(key=lambda r: (-len(r["enheter"]), r["nett"]))
+    return ut
+
+
+def kjente_enheter(sites: Dict[str, Any], maks: int = 40) -> List[Dict[str, Any]]:
+    """Enhetene du har skannet før som har en egen IP, nyeste anlegg først og hver adresse én gang.
+    MS/TP-enheter bak en ruter har ingen IP og er ikke med."""
+    ut: List[Dict[str, Any]] = []
+    sett = set()
+    for s in sorted(sites.values(), key=lambda s: -(s.get("sist") or 0)):
+        for d in s.get("enheter") or []:
+            m = re.match(r"^(?:(?:mb|mr|kx):)?(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:/\d+)?$", str(d.get("address") or ""))
+            if not m or m.group(1) in sett:
+                continue
+            ip = m.group(1)
+            try:
+                a = ipaddress.IPv4Address(ip)
+            except ValueError:
+                continue
+            if a.is_loopback or a.is_link_local:
+                continue
+            sett.add(ip)
+            ut.append({"ip": ip, "navn": str(d.get("object_name") or ""), "anlegg": str(s.get("navn") or ""),
+                       "sist": s.get("sist")})
+            if len(ut) >= maks:
+                return ut
     return ut
 
 
@@ -380,7 +431,7 @@ def kjor_skript(skript: str, data_dir: Path, timeout: int = 120) -> Dict[str, An
             return {"ok": True}
         tekst = (r.stderr or r.stdout or "").strip()
         avbrutt = "canceled" in tekst.lower() or "avbrutt" in tekst.lower() or "cancelled" in tekst.lower()
-        return {"ok": False, "avbrutt": avbrutt, "feil": tekst[:300] or f"Koden {r.returncode}"}
+        return {"ok": False, "avbrutt": avbrutt, "kode": r.returncode, "feil": tekst[:300] or f"Koden {r.returncode}"}
     except subprocess.TimeoutExpired:
         return {"ok": False, "feil": "Tok for lang tid. Godkjenningen kan ha blitt stående bak et annet vindu."}
     except Exception as e:

@@ -131,7 +131,7 @@ function sammenBlokk() {
   const xFor = (t) => t1 > t0 ? ((t - t0) / (t1 - t0)) * W : W;
   const yFor = (s, v) => s.maks === s.min ? H / 2 : H - 6 - ((v - s.min) / (s.maks - s.min)) * (H - 12);
   const kurver = nok ? serier.filter(s => s.h.length >= 2).map(s =>
-    `<polyline points="${s.h.map(([t, v]) => `${xFor(t).toFixed(1)},${yFor(s, v).toFixed(1)}`).join(' ')}" fill="none"
+    `<polyline points="${kurvePunkter(s.h.map(([t, v]) => [xFor(t), yFor(s, v)]), erAvPa(s.h.map(x => x[1])))}" fill="none"
       stroke="${s.farge}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('') : '';
   const enhet = (p) => p.unit_symbol || '';
   const fmt = (v) => Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)));

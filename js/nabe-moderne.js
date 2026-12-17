@@ -43,7 +43,9 @@
   function sti(l, t0, t1, y0, h) {
     let min = Math.min(...l.map((p) => p[1])), maks = Math.max(...l.map((p) => p[1]));
     if (maks - min < 2) { const m = (maks + min) / 2; min = m - 1; maks = m + 1; }
-    return l.map(([t, v], i) => `${i ? 'L' : 'M'}${(((t - t0) / (t1 - t0 || 1)) * 260).toFixed(1)} ${(y0 + h - ((v - min) / (maks - min)) * h).toFixed(1)}`).join('');
+    if (l.length < 2) return '';
+    const xy = l.map(([t, v]) => [((t - t0) / (t1 - t0 || 1)) * 260, y0 + h - ((v - min) / (maks - min)) * h]);
+    return 'M' + kurvePunkter(xy).split(' ').join('L');
   }
 
   const spenn = (s) => s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} ${T('t', 'h')}`;
@@ -213,7 +215,7 @@
     } catch { /* historikk og program er tillegg, kortet står fint uten */ } finally { henter = false; }
     if (noe && window.nabeHjem) window.nabeHjem.oppdater();
   }
-  setInterval(hentBakgrunn, 3000);
+  setInterval(() => { if (!document.hidden) hentBakgrunn(); }, 3000);
 
   /* ------------------------------------------------------------- pendling */
   // Samme regel som ellers i NABE (/api/pendling), på det siste sammenhengende stykket av trenden.

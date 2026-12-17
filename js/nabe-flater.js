@@ -79,6 +79,7 @@
     const finnes = FANER.filter(([id]) => per[id]);
     if (finnes.length < 2) { sekter.forEach(s => delete s.dataset.fane); return; }
     let valgt = loadPrefs().inspFane;
+    if (String(S.pointIndex.get(S.selected).type).startsWith('trend-log')) valgt = 'mer';
     if (!per[valgt]) valgt = finnes[0][0];
     const rad = document.createElement('div');
     rad.className = 'insp-faner';

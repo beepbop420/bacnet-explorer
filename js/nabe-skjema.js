@@ -24,6 +24,10 @@
   const MAALT = [[/celsius|kelvin|fahrenheit|°c/, 'temp'], [/pascal|\bbar\b|\bpa\b|kpa/, 'trykk'],
                  [/cubic|liters?-per|m³\/h|l\/s/, 'mengde'], [/parts-per-million|ppm/, 'co2'], [/relative-humidity|%rh/, 'fukt']];
 
+  // "…/BACnet IP.360001.AI-64": the folder a point was brought in through is not what the point is. Left in, the
+  // word "bacnet" made every reading under it a setting.
+  const utenNett = (navn) => String(navn || '').replace(/(^|[\/.])(?:bacnet|modbus)[^.\/]*(?=\.)/gi, '$1');
+
   /* ----------------------------------------------------------- one name */
   function tolkNavn(navn, beskr) {
     let n = String(navn || '');
@@ -53,6 +57,9 @@
         || /(?<![0-9A-Za-z])(3\d{2})-(\d{3})(?=-[A-Z]{2}\d)/.exec(n))) {
       sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length;
     }
+    // A system written as one number between dots, "BACnet IP.360001.AI-64", or as a unit tag, "V360_04".
+    if (!sys && !mr && (m = /(?<=\.)(3\d{2})(\d{3})(?=\.)/.exec(n))) { sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length; }
+    if (!sys && !mr && (m = /(?<![A-Za-z0-9])V(3\d{2})_(\d{2})(?![0-9])/.exec(n))) { sys = m[1] + '.0' + m[2]; etterSys = m.index + m[0].length; }
     // The way some Beckhoff projects write the system into a variable: s36001 is 360.01, s433_1001 is 433.1001.
     if (!sys && (m = /(?<![A-Za-z0-9])s(\d{3})_(\d{3,4})(?![0-9])/.exec(n) || /(?<![A-Za-z0-9])s(\d{3})(\d{2})(?![0-9])/.exec(n))) {
       sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length;
@@ -106,7 +113,7 @@
     // "min:-50.0, max:+120.0, error: -32768" is the range of the point, not what it is
     const beskr = String(p.description || '').replace(/\bmin:\s*[-+]?[\d.]+,?\s*max:\s*[-+]?[\d.]+(,?\s*error:\s*[-+]?[\d.]+)?/gi, '').trim().replace(/^SD\w{2}\s+/, '').replace(/^[+=A-Za-z0-9\/.\-]*?\d{3}\.\d{2,4}[\s-]*[A-Z]{2}\d{2,4}\s*/, '');
     const b = beskr.toLowerCase();
-    const ord = (kamel(t.kode ? t.hale : p.name) + ' ' + beskr).toLowerCase();
+    const ord = (kamel(t.kode ? t.hale : utenNett(p.name)) + ' ' + beskr).toLowerCase();
     const enhet = String(p.units || p.unit || '').toLowerCase();
     const maalt = slaa(MAALT, enhet);
 
@@ -130,7 +137,8 @@
     // A position is a position whatever unit the programmer gave it: "Spjeldposisjon" in degrees is still a damper.
     if (!t.kode && maalt === 'temp' && ['ventil', 'spjeld', 'vifte'].includes(iOrd) && /posisjon|position|åpning|pådrag/.test(ord)) { art = iOrd; rolle = 'paadrag'; }
     // The refrigerant circuit of a heat pump or a DX coil is its own thing, not a reading in the duct.
-    if (['temp', 'trykk', 'difftrykk', 'mengde', 'fukt'].includes(art) && !t.kode
+    // Not the water temperatures of a chiller: those are what the plant is read by.
+    if (['temp', 'trykk', 'difftrykk', 'mengde', 'fukt'].includes(art) && !t.kode && !(art === 'temp' && /water\s*temp|vanntemp/.test(ord))
         && /heat\s*pump|heatpump|compressor|\bevap|\bcond\b|condens|suction|discharge|superheat|\bh\/c\b|\bhc\s+in\b|defrost|\bdx\b|outdoor\s*coil|outd\s*coil/.test(ord)) art = 'varmepumpe';
     // A pressure that says "filter" is the pressure drop across a filter.
     if ((art === 'trykk' || art === 'difftrykk') && iOrd === 'filter') art = 'filter';
@@ -186,7 +194,7 @@
     if (/^\s*(input|output)\s*\((float|int|bool)/i.test(String(p.description || '') + ' ' + String(p.name || '')) && !String(p.description || '').replace(/^\s*(input|output)\s*\([a-z]+\)\s*/i, '')) return false;
     // Read-only inputs have a narrower list of what is not live: their "RegSet" is a regulator's own setpoint.
     if (O.NAVN.some(([re]) => re.test(String(p.name || ''))) && inn) return true;
-    if (inn ? O.INNSTILLING_AI.test(x.ord + ' ' + String(p.name || '')) : O.INNSTILLING_ORD.test(x.ord + ' ' + String(p.name || ''))) return false;
+    if (inn ? O.INNSTILLING_AI.test(x.ord + ' ' + utenNett(p.name)) : O.INNSTILLING_ORD.test(x.ord + ' ' + utenNett(p.name))) return false;
     if (t === 'analog-input') return true;
     if (t === 'analog-output') return true;
     // A value whose description lists its choices ("0-m3/h, 1-l/s, 3-Pa") is a mode, not a reading
@@ -250,7 +258,10 @@
       if (!k.sted && x.sted) k.sted = x.sted;
       if (!k.hvor && x.hvor) k.hvor = x.hvor;
       if (x.spr) k.spr = true;
-      if (x.beskr && (!k.beskr || (x.rolle === 'pv' && !k.pkt.pv))) k.beskr = x.beskr.split(' - ')[0].trim();
+      // The part is named by its own reading or signal. A setting that happens to come first (a curve point under
+      // a valve) must not name it, or the valve is read as a setting and left out of the drawing.
+      const rang = x.rolle === 'pv' ? 3 : ['paadrag', 'drift', 'start'].includes(x.rolle) ? 2 : 1;
+      if (x.beskr && rang > (k.beskrRang || 0)) { k.beskr = x.beskr.split(' - ')[0].trim(); k.beskrRang = rang; }
       if (x.rolle === 'sp') (k.spAlle = k.spAlle || []).push({p, sted: x.sted});
       if (x.rolle === 'alarm') k.pkt.alarm.push(p);
       else if (x.rolle === 'annet' || x.rolle === 'innstilling') k.pkt.annet.push(p);
@@ -361,7 +372,8 @@
     const v = p.value;
     if (v === 'active' || v === 'inactive') {
       const st = Array.isArray(p.state_text) ? p.state_text[v === 'active' ? 1 : 0] : null;
-      return st || (v === 'active' ? T('på', 'on') : T('av', 'off'));
+      // A PLC that never wrote state texts answers TRUE and FALSE: said as on and off like everything else.
+      return st && !/^(true|false)$/i.test(st) ? st : (v === 'active' ? T('på', 'on') : T('av', 'off'));
     }
     if (String(p.type).startsWith('multi') && Array.isArray(p.state_text) && typeof v === 'number') return p.state_text[v - 1] || String(v);
     if (v === null || v === undefined) return '—';
@@ -379,13 +391,31 @@
   }
   const iAlarm = (k) => k.pkt.alarm.some(p => p.value === 'active' || (p.status || []).includes('in-alarm'))
     || Object.values(k.pkt).flat().some(p => p && (p.status || []).includes('in-alarm'));
+  /* Alarms the drawings show that no BACnet flag tells of: an alarm point that reads active. Many PLCs set no
+     flags, so the plant line counts these too and never says «no alarms» under a drawing that shows one.
+     Worked out once per point list, and again after a while because live values change in place. */
+  const SIGNAL = new WeakMap();
+  function alarmSignaler(punkter) {
+    const na = Date.now();
+    let m = SIGNAL.get(punkter);
+    if (!m || na - m.tid > 5000) {
+      let n = 0;
+      for (const s of byggSystemer(punkter)) {
+        if (!tegnbare(s)) continue;
+        n += [...s.komp.values()].filter(k => iAlarm(k) && !Object.values(k.pkt).flat().some(p => p && (p.status || []).includes('in-alarm'))).length;
+      }
+      SIGNAL.set(punkter, m = {tid: na, n});
+    }
+    return m.n;
+  }
   const iFeil = (k) => Object.values(k.pkt).flat().some(p => p && (p.status || []).includes('fault'));
   const iDrift = (k) => paa(k.pkt.drift) || paa(k.pkt.start) || (k.pkt.paadrag && typeof k.pkt.paadrag.value === 'number' && k.pkt.paadrag.value > 0.5);
   // The point a click lands on: the reading for a sensor, the signal for a machine.
   const MASKIN = ['vifte', 'pumpe', 'ventil', 'stengeventil', 'spjeld', 'gjenvinner', 'varmebatteri', 'kjolebatteri'];
   const hoved = (k) => (MASKIN.includes(k.art) ? (k.pkt.paadrag || k.pkt.drift || k.pkt.start || k.pkt.pv) : (k.pkt.pv || k.pkt.paadrag || k.pkt.drift || k.pkt.start))
     || k.pkt.virkningsgrad || k.pkt.alarm[0] || k.pkt.vender || k.pkt.sp || k.pkt.annet[0];
-  const tittel = (k) => [k.kode || k.eier, k.beskr, ...Object.entries(k.pkt).filter(([r, p]) => p && !Array.isArray(p)).map(([r, p]) => `${r}: ${verdi(p)}`),
+  const tittel = (k) => [k.kode || k.eier, k.beskr, ...Object.entries(k.pkt).filter(([r, p]) => p && !Array.isArray(p))
+    .map(([r, p]) => `${ROLLENAVN[r] ? T(...ROLLENAVN[r]) : r}: ${verdi(p)}`),
     k.pkt.alarm.length ? `${k.pkt.alarm.length} ${T('alarmpunkt', 'alarm points')}` : ''].filter(Boolean).join('\n');
 
   /* --- drawing primitives. All sizes in the drawing's own units. --- */
@@ -949,7 +979,8 @@
 
   function oppdater() {
     const ip = S.activeDev ? S.activeDev.address : '';
-    const sig = ip + '|' + S.points.length;
+    // The names and descriptions are what the drawing is built from, and descriptions can arrive after the points do.
+    const sig = ip + '|' + S.points.length + '|' + S.points.reduce((n, p) => n + (p.name || '').length + (p.description || '').length, 0);
     if (sig !== SK.sist) {
       SK.sist = sig; SK.ip = ip;
       SK.systemer = ip ? byggSystemer(S.points).filter(s => tegnbare(s) || s.romData.size) : [];
@@ -992,7 +1023,7 @@
     if (nokkelNaa !== SK.tegnet || !wrap.querySelector('.sk-lerret')) { SK.tegnet = nokkelNaa; setTimeout(tegnInn, 0); }
     const hode = (stor, ekstra = '') => `<div class="sk-hode"><div class="sk-faner" role="tablist">${f.map(x => `<button type="button" role="tab" data-fane="${esc(x.id)}" class="${x === valgt ? 'sel' : ''}" aria-selected="${x === valgt}">${esc(x.navn)}</button>`).join('')}</div>
         <span class="sk-forkl">${valgt.type === 'kurser' ? `<i class="sk-sw tur ${valgt.kind === 'kjoling' ? 'kjol' : 'varme'}"></i>${T('tur', 'flow')}<i class="sk-sw retur ${valgt.kind === 'kjoling' ? 'kjol' : 'varme'}"></i>${T('retur', 'return')}` : ''}${valgt.type === 'rom' ? '' : `<span class="sk-merke drift" aria-hidden="true">✓</span>${T('i drift', 'running')}<span class="sk-merke haand" aria-hidden="true">■</span>${T('i hånd', 'in hand')}<span class="sk-merke alarm" aria-hidden="true">▲</span>${T('alarm', 'alarm')}`}
-          ${ekstra}<button type="button" class="btn sk-underlag" data-underlag title="${esc(T('Lagrer det skjemaet er tegnet fra (navn, beskrivelser og hva hver del ble tolket som) som en fil. Send den hvis noe ser feil ut, så kan det rettes.', 'Saves what the schematic is drawn from (names, descriptions and what each part was taken to be) as a file. Send it if something looks wrong so it can be fixed.'))}">${T('Lagre underlag', 'Save basis')}</button>
+          ${ekstra}${valgt.type === 'rom' ? '' : `<button type="button" class="btn" data-kurver title="${esc(T('Trendloggene til punktene i tegningen, på samme tidsakse.', 'The trend logs of the points in the drawing, on one time axis.'))}">${T('Kurver', 'Curves')}</button><button type="button" class="btn" data-ark title="${esc(T('Ett ark med tegningen, verdiene og merknadene, til servicerapporten. Kan lagres som PDF.', 'One sheet with the drawing, the values and what is flagged, for the service report. Can be saved as PDF.'))}">${T('Skriv ut ark', 'Print sheet')}</button>`}<button type="button" class="btn sk-underlag" data-underlag title="${esc(T('Lagrer det skjemaet er tegnet fra (navn, beskrivelser og hva hver del ble tolket som) som en fil. Send den hvis noe ser feil ut, så kan det rettes.', 'Saves what the schematic is drawn from (names, descriptions and what each part was taken to be) as a file. Send it if something looks wrong so it can be fixed.'))}">${T('Lagre underlag', 'Save basis')}</button>
           <button type="button" class="btn sk-utvid" data-utvid aria-pressed="${stor}" title="${esc(stor ? T('Vis hele enhetslista igjen', 'Show the whole device list again') : T('Gi skjemaet mer av bredden', 'Give the schematic more of the width'))}">${stor ? T('Vis enhetsliste', 'Show device list') : T('Utvid', 'Expand')}</button></span></div>`;
     if (valgt.type === 'rom') { settInn(hode(document.body.classList.contains('sk-stor')) + romHtml(valgt.l)); return; }
     SK.kompVed = SK.kompVed || new Map();
@@ -1024,6 +1055,61 @@
       <div class="sk-fot">${T('Tegnet etter navn og beskrivelse på punktene, ikke etter rørføringen i bygget. Klikk en del for å se punktet, høyreklikk for å feste det i overvåkingen.', 'Drawn from the names and descriptions of the points, not from the piping in the building. Click a part to see its point, right-click to pin it to the watch list.')}</div>`;
     settInn(html);
   }
+  /* One system on paper for the service report: the drawing as it looks now, what is wrong with it, every point
+     in it with its value and setpoint, and lines to write on. Printed from the page itself, so it can be saved as PDF. */
+  function arkHtml() {
+    const d = S.devices.find(x => x.address === SK.ip) || {};
+    const valgt = wrap.querySelector('.sk-faner .sel')?.textContent.trim() || '';
+    const komp = [], sett = new Set();
+    for (const el of wrap.querySelectorAll('[data-o]')) {
+      const k = SK.kompVed && SK.kompVed.get(el.dataset.o);
+      if (k && !sett.has(k)) { sett.add(k); komp.push(k); }
+    }
+    const merknad = (p) => [['in-alarm', T('i alarm', 'in alarm')], ['fault', T('feil', 'fault')], ['overridden', T('overstyrt', 'overridden')],
+      ['out-of-service', T('ute av drift', 'out of service')]].filter(([f]) => (p.status || []).includes(f)).map(([, o]) => o).join(', ');
+    const rader = [];
+    for (const k of komp) {
+      const h = hoved(k);
+      if (!h) continue;
+      // The setpoint beside the reading it belongs to; alarm points and the rest of the part each get their own line.
+      const sp = k.pkt.sp && k.pkt.sp !== h ? k.pkt.sp : null;
+      for (const p of [h, ...Object.values(k.pkt).flat().filter(x => x && x !== h && x !== sp)]) {
+        const alarm = k.pkt.alarm.includes(p) && p.value === 'active';
+        rader.push({kode: k.kode || merke(k), navn: p.description || p.name || p.objid, verdi: verdi(p), sp: p === h && sp ? verdi(sp) : '',
+          merk: [alarm ? T('alarm', 'alarm') : '', merknad(p)].filter(Boolean).join(', ')});
+      }
+    }
+    rader.sort((a, b) => a.kode.localeCompare(b.kode, 'nb', {numeric: true}));
+    const feil = rader.filter(r => r.merk);
+    const tab = (l) => `<table><thead><tr><th>${T('Tag', 'Tag')}</th><th>${T('Beskrivelse', 'Description')}</th><th>${T('Verdi', 'Value')}</th><th>${T('Settpunkt', 'Setpoint')}</th><th>${T('Merknad', 'Remark')}</th></tr></thead>
+      <tbody>${l.map(r => `<tr><td>${esc(r.kode)}</td><td>${esc(r.navn)}</td><td class="t">${esc(r.verdi)}</td><td class="t">${esc(r.sp)}</td><td>${esc(r.merk)}</td></tr>`).join('')}</tbody></table>`;
+    const tegning = wrap.querySelector('.sk-lerret');
+    return `<header><h1>${esc(valgt)}</h1>
+        <p>${esc(d.object_name || SK.ip)} · ${esc(SK.ip)} · ${esc(new Date().toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'long', timeStyle: 'short'}))}</p></header>
+      ${tegning ? tegning.outerHTML : ''}
+      <h2>${T('Merknader fra anlegget', 'Flagged in the plant')}</h2>${feil.length ? tab(feil) : `<p>${T('Ingen alarmer, feil eller overstyringer på punktene i dette systemet.', 'No alarms, faults or overrides on the points in this system.')}</p>`}
+      <h2>${T('Alle punkter i tegningen', 'Every point in the drawing')}</h2>${tab(rader)}
+      <h2>${T('Notater', 'Notes')}</h2><div class="ark-linjer"><i></i><i></i><i></i><i></i></div>
+      <div class="ark-signatur">${T('Utført av / dato', 'Done by / date')}</div>`;
+  }
+  function skrivArk() {
+    let ark = document.getElementById('arkUt');
+    if (!ark) { ark = document.createElement('div'); ark.id = 'arkUt'; ark.className = 'skjema'; document.body.appendChild(ark); }
+    ark.innerHTML = arkHtml();
+    // Paper is white: the drawing takes its colours from the light theme while it is printed.
+    const rot = document.documentElement, foer = rot.dataset.theme;
+    rot.dataset.theme = 'light';
+    document.body.classList.add('skriver-ark');
+    const ferdig = () => {
+      document.body.classList.remove('skriver-ark');
+      if (foer === undefined) delete rot.dataset.theme; else rot.dataset.theme = foer;
+      ark.innerHTML = '';
+      window.removeEventListener('afterprint', ferdig);
+    };
+    window.addEventListener('afterprint', ferdig);
+    window.print();
+  }
+
   /* Every tag the drawing is built from, with what it was taken to mean and on what grounds:
      the words of the description, the number of the tag, or what the sensor reads. */
   function taggerHtml(brukt) {
@@ -1223,6 +1309,14 @@
       toast(T('Underlaget er lagret', 'The basis is saved'));
       return;
     }
+    if (el.closest('[data-ark]')) { skrivArk(); return; }
+    if (el.closest('[data-kurver]')) {
+      // Every point of every part drawn: a log may sit on the setpoint or the valve, not only on the reading shown.
+      const objider = [...wrap.querySelectorAll('[data-o]')].flatMap(x => Object.values(SK.kompVed?.get(x.dataset.o)?.pkt || {}).flat())
+        .filter(Boolean).map(p => p.objid);
+      window.nabeKurver?.aapne({ip: SK.ip, objider});
+      return;
+    }
     if (el.closest('[data-utvid]')) { savePrefs({skjemaStor: !document.body.classList.contains('sk-stor')}); oppdater(); return; }
     const vv = el.closest('[data-veksler]');
     if (vv) {
@@ -1332,7 +1426,7 @@
         const bipunkt = (k) => (/regulat|frost|retention|protect|min\/max|external|\bSD\b|PX\/CX|-D\b/i.test(k.pkt.pv.name || '') ? 1 : 0);
         const finn = (art, ...steder) => [...s.komp.values()].filter(k => k.art === art && steder.includes(k.sted) && k.pkt.pv && !tom(k)).sort((a, b) => bipunkt(a) - bipunkt(b) || kodet(a, b))[0];
         const tall = [];
-        let stor1 = null, stor2 = null, gjv = null;
+        let stor1 = null, stor2 = null, gjv = null, kjolemaskin = false;
         if (s.type === 'ventilasjon') {
           // The words of the description first. Where there are none (standard tags: RT401 is supply, RT501 is extract),
           // the drawing's own reading of the stations decides, the same one that places the sensors in the picture.
@@ -1353,6 +1447,13 @@
         } else {
           const tur = finn('temp', 'tur', '4'), ret = finn('temp', 'retur', '5');
           stor1 = storTall(tur, T('Tur', 'Flow')); stor2 = storTall(ret, T('Retur', 'Return'));
+          // A chiller or heat pump says which side the water leaves: the condenser is the warm one, the evaporator the cold.
+          if (!stor1 && !stor2) {
+            const ut1 = (re) => [...s.komp.values()].find(k => k.art === 'temp' && k.pkt.pv && !tom(k) && re.test(k.pkt.pv.description || '') && /leaving/i.test(k.pkt.pv.description || ''));
+            stor1 = storTall(ut1(/cond/i), T('Kondensator ut', 'Condenser out'));
+            stor2 = storTall(ut1(/evap/i), T('Fordamper ut', 'Evaporator out'));
+            kjolemaskin = !!(stor1 || stor2);
+          }
           // A circuit without a flow and return sensor is known by what it does have: the first coded temperature, then a second one.
           const andre = [...s.komp.values()].filter(k => k.art === 'temp' && k.kode && k.pkt.pv && k.sted !== 'rom' && k !== tur && k !== ret).sort((a, b) => (a.kode > b.kode ? 1 : -1));
           const navnFra = (k) => k.sted === 'ute' ? T('Ute', 'Outdoor') : (k.beskr || k.kode || '').replace(/^(temperaturføler|temp\.?|føler|sensor|temperature sensor)\s+/i, '').slice(0, 16);
@@ -1374,7 +1475,7 @@
         // Controllers often all carry the same name (Beckhoff_0): the address tells them apart.
         const navnet = d.object_name || d.address;
         const likt = S.devices.filter(x => (x.object_name || x.address) === navnet).length > 1;
-        ut.push({ip: d.address, enhet: likt ? `${navnet} · ${d.address}` : navnet, s, tall, navn: s.type === 'ventilasjon' ? T('Aggregat', 'Air handling') : (kursNavn(s) || tn({varme: ['Varme', 'Heating'], kjoling: ['Kjøling', 'Cooling']}, s.type)),
+        ut.push({ip: d.address, enhet: likt ? `${navnet} · ${d.address}` : navnet, s, tall, navn: s.type === 'ventilasjon' ? T('Aggregat', 'Air handling') : kjolemaskin ? T('Kjølemaskin', 'Chiller') : (kursNavn(s) || tn({varme: ['Varme', 'Heating'], kjoling: ['Kjøling', 'Cooling']}, s.type)),
           alarm: s.komp.filter(iAlarm).length, haand: s.komp.filter(iHaand).length, rom: s.rom.size,
           hoved: stor1 || stor2, hoved2: stor1 ? stor2 : null, gaar: s.komp.filter(k => driver(s).includes(k.art) && iDrift(k)).length,
           drift: s.komp.filter(k => driver(s).includes(k.art)).length, gjv, samtidig: s.type === 'ventilasjon' ? samtidigVarme(s) : null,
@@ -1445,5 +1546,5 @@
     if (!SK.systemer.length) { toast(T('Fant ikke noe aggregat eller noen varmekurs i navnene på denne enheten', 'Found no air handling unit or heating circuit in the names on this device')); return; }
     SK.vis = true; savePrefs({skjemaVis: true}); oppdater();
   };
-  window.nabeSkjema = {aapneKort, aapneRom, tolkNavn, tolkPunkt, byggSystemer, sideAv, stasjoner, tegnAggregat, tegnKurser, tegnSprinkler, romHtml, oversiktKort, tilstand: SK};
+  window.nabeSkjema = {aapneKort, aapneRom, tolkNavn, tolkPunkt, byggSystemer, sideAv, stasjoner, tegnAggregat, tegnKurser, tegnSprinkler, romHtml, oversiktKort, alarmSignaler, tilstand: SK};
 })();

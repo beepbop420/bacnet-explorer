@@ -39,6 +39,7 @@
   }
   let klar = false;
 
+  let kxPortSist = 3671;
   function tegn() {
     const enheter = gatewayer();
     const heleNavn = (lister.find(k => k.id === tilordning['*']) || {}).name;
@@ -50,7 +51,7 @@
         <div class="mb-sek"><div class="mb-tittel">${T('Skann etter KNX-gatewayer', 'Scan for KNX gateways')}</div>
           <div class="sp-meta">${T('Finner KNXnet/IP-gatewayer på UDP 3671 med en beskrivelsesforespørsel. Kobler ikke til noe.', 'Finds KNXnet/IP gateways on UDP 3671 with a description request. Connects to nothing.')}</div>
           <div class="mb-rad"><input class="field" id="kxOmraade" placeholder="10.0.0.0/24" value="${esc(localStorage.getItem('nabe.kxOmraade') || ($('rangeInput') ? $('rangeInput').value.split(/[\\s,;]+/)[0] : ''))}" spellcheck="false">
-            <input class="field mb-port" id="kxPort" value="3671" inputmode="numeric" aria-label="Port">
+            <input class="field mb-port" id="kxPort" value="${kxPortSist}" inputmode="numeric" aria-label="Port">
             <button type="button" class="btn primary" data-kx="skann"${opptatt ? ' disabled' : ''}>${opptatt ? T('Skanner …', 'Scanning …') : T('Skann', 'Scan')}</button>
             <button type="button" class="btn" data-kx="routing"${opptatt ? ' disabled' : ''} title="${esc(T('Lytter på routing-gruppen 224.0.23.12 uten å ta en tunnel fra noen gateway. Krever at PC-en står på samme nett som en KNX-ruter. Virker ikke over VPN.', 'Listens to the routing group 224.0.23.12 without taking a tunnel from any gateway. Needs the PC to be on the same network as a KNX router. Does not work over VPN.'))}">${T('Lytt på routing', 'Listen to routing')}</button></div>
           <div class="sp-meta" id="kxMelding">${esc(melding)}</div></div>
@@ -79,6 +80,7 @@
   async function skann() {
     const omr = ($('kxOmraade').value || '').trim();
     const port = parseInt($('kxPort').value, 10) || 3671;
+    kxPortSist = port;                       // the window is drawn again with the answer, and must show what was asked
     if (!omr) { sett(T('Skriv inn et IP-område.', 'Enter an IP range.')); return; }
     try { localStorage.setItem('nabe.kxOmraade', omr); } catch { /* private window */ }
     opptatt = true; sett(T('Skanner UDP ', 'Scanning UDP ') + port + ' …'); tegn();
@@ -93,7 +95,7 @@
         const funnet = (j.result && j.result.devices) || [];
         mergeDevices(funnet, omr);
         renderDevices();
-        sett(funnet.length ? T(`Fant ${funnet.length} KNX-gatewayer.`, `Found ${funnet.length} KNX gateways.`)
+        sett(funnet.length ? T(`Fant ${funnet.length} KNX-${funnet.length === 1 ? 'gateway' : 'gatewayer'}.`, `Found ${funnet.length} KNX ${funnet.length === 1 ? 'gateway' : 'gateways'}.`)
           : T('Ingen KNX-gatewayer svarte. Gatewayen kan stå på en annen port, eller bak en ruter som ikke slipper UDP gjennom.', 'No KNX gateways answered. The gateway may be on another port, or behind a router that does not pass UDP.'));
         break;
       }

@@ -664,6 +664,62 @@
     }, 380);
   });
 
+  /* ---------------------------------------------------------- eska i sidelista
+     Lukker du en gruppe, samles kortene i tallet i overskriften. Åpner du den, kommer de ut derfra igjen. Det er kopier som flyr, i et eget lag:
+     selve lista folder seg i samme øyeblikk og venter ikke på dem, så ingenting hakker, hopper eller henger etter. */
+  const ESKE_TID = 320, ESKE_MAKS = 10;
+  function eske(boks, hode, lukker) {
+    if (boks && boks._eske) { boks._eske(); boks._eske = null; }
+    if (!paa() || rolig() || document.visibilityState !== 'visible' || !boks || !hode) return;
+    const liste = document.getElementById('devList');
+    const maal = hode.querySelector('.vgroup-n') || hode;
+    if (!liste) return;
+    const L = liste.getBoundingClientRect();
+    // Only what can be seen flies: cards in a folded group inside this one, or scrolled away, are left out.
+    const kort = [];
+    for (const el of boks.querySelectorAll('.dev')) {
+      if (kort.length >= ESKE_MAKS) break;
+      const inni = el.parentElement.closest('.av');
+      if (inni && inni !== boks && boks.contains(inni)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height && r.bottom > L.top && r.top < L.bottom) kort.push({el, r});
+    }
+    if (!kort.length) return;
+    const m = maal.getBoundingClientRect(), mx = m.left + m.width / 2, my = m.top + m.height / 2;
+    const steg = Math.min(20, 110 / kort.length);
+    const lag = document.createElement('div');
+    lag.className = 'gl-eske';
+    lag.setAttribute('aria-hidden', 'true');
+    lag.style.setProperty('--vc', getComputedStyle(kort[0].el).getPropertyValue('--vc'));
+    const ekte = [];
+    kort.forEach(({el, r}, i) => {
+      const k = el.cloneNode(true);
+      k.removeAttribute('data-ip');
+      k.tabIndex = -1;
+      k.style.cssText += `;position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;margin:0;animation:none;transition:none;overflow:hidden;box-sizing:border-box`;
+      lag.appendChild(k);
+      const dx = mx - (r.left + r.width / 2), dy = my - (r.top + r.height / 2);
+      // Halfway the card is already a small plate without text, so nothing is read through anything else while the list folds under it.
+      const ute = {transform: 'none', opacity: 1};
+      const halv = {transform: `translate(${dx * 0.4}px,${dy * 0.4}px) scale(.5,.42)`, opacity: 1, offset: lukker ? 0.45 : 0.55};
+      const inne = {transform: `translate(${dx}px,${dy}px) scale(.08,.16)`, opacity: 0};
+      const tid = {duration: ESKE_TID, delay: i * steg, easing: lukker ? 'cubic-bezier(.35,0,.6,1)' : 'cubic-bezier(.3,0,.2,1)', fill: 'both'};
+      k.animate(lukker ? [ute, halv, inne] : [inne, halv, ute], tid);
+      for (const del of k.children) {
+        del.animate(lukker ? [{opacity: 1}, {opacity: 0, offset: 0.35}, {opacity: 0}] : [{opacity: 0}, {opacity: 0, offset: 0.6}, {opacity: 1}], tid);
+      }
+      if (!lukker) ekte.push(el.animate([{opacity: 0}, {opacity: 0, offset: 0.9}, {opacity: 1}], {duration: ESKE_TID + i * steg + 40, fill: 'backwards'}));
+    });
+    document.body.appendChild(lag);
+    const ferdig = ESKE_TID + (kort.length - 1) * steg;
+    // One quiet beat from the number as the cards arrive, or as they leave.
+    maal.animate([{transform: 'scale(1)'}, {transform: 'scale(1.22)', offset: 0.4}, {transform: 'scale(1)'}],
+      {duration: 260, delay: lukker ? ferdig - 110 : 0, easing: 'ease-out'});
+    const slutt = () => { clearTimeout(tid); lag.remove(); ekte.forEach((a) => a.cancel()); };
+    const tid = setTimeout(() => { slutt(); boks._eske = null; }, ferdig + 60);
+    boks._eske = slutt;
+  }
+
   const FLETT = [
     ['renderDevices', '#devList', '.dev,.guide', (e) => (e.dataset.ip ? 'd:' + e.dataset.ip : 'g:' + String(e.className).split(' ')[0])],
     ['renderWatch', '#watchList', '.watch-row,.watch-tom', (e) => (e.classList.contains('watch-tom') ? 't' : 'w:' + ((e.querySelector('.watch-name') || {}).title || '') + '|' + ((e.querySelector('.watch-ip') || {}).textContent || ''))],
@@ -728,5 +784,5 @@
     setTimeout(() => el.remove(), 700);
   }
 
-  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk, ut};
+  window.nabeGlatt = {paa, oppdater, bruk, inn, tikk, ut, eske};
 })();

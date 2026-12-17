@@ -133,23 +133,28 @@ function asNavn() {
   if (/\p{L}/u.test(n)) return n;
   // No name given: the controllers' own, as on the start card.
   const e = typeof enhetsnavn === 'function' ? enhetsnavn({enheter: S.devices}) : '';
-  return e ? `${e} (${k})` : (k || T('Anlegget', 'The plant'));
+  return e ? (k ? `${e} (${k})` : e) : (k || T('Anlegget', 'The plant'));
 }
 
 function anleggTall() {
-  const ut = {total: S.devices.length, lest: 0, feilet: 0, alleStatus: true, punkter: 0, flagg: {}};
+  const ut = {total: S.devices.length, lest: 0, feilet: 0, alleStatus: true, punkter: 0, signaler: 0, flagg: {}};
   for (const f of AN_REKKE) ut.flagg[f] = [];
   for (const d of S.devices) {
     const pts = S.cache[d.address];
-    if (!pts) { if (PRE.failed.has(d.address)) ut.feilet++; continue; }
+    if (!pts) {
+      // A Modbus unit without a register map is never read in the background, so the line must not wait for it.
+      if (PRE.failed.has(d.address)) ut.feilet++; else if (typeof skalForhaandsleses === 'function' && !skalForhaandsleses(d)) ut.venter = (ut.venter || 0) + 1;
+      continue;
+    }
     ut.lest++;
     ut.punkter += pts.length;
+    try { ut.signaler += window.nabeSkjema?.alarmSignaler(pts) || 0; } catch { /* the drawings are extra */ }
     for (const p of pts) {
       if (p.status_lest !== true) ut.alleStatus = false;
       for (const f of p.status || []) if (ut.flagg[f]) ut.flagg[f].push({d, p});
     }
   }
-  ut.ferdig = ut.total > 0 && ut.lest + ut.feilet >= ut.total && !PRE.jobs.size;
+  ut.ferdig = ut.total > 0 && ut.lest + ut.feilet + (ut.venter || 0) >= ut.total && !PRE.jobs.size;
   return ut;
 }
 
@@ -185,9 +190,9 @@ function tegnAnleggNu() {
     el.addEventListener('click', anKlikk);
   }
   const t = anleggTall();
-  if (!t.total || !t.lest) { el.hidden = true; el.innerHTML = ''; anKompakt(false); return; }
+  if (!t.total || !t.lest) { el.hidden = true; el.innerHTML = ''; el._html = ''; anKompakt(false); return; }
   // Hidden by choice: it is still worked out (the comparison with last time runs), just not shown.
-  if (loadPrefs().anSkjult) { if (t.ferdig) anSammenlign(t); el.hidden = true; el.innerHTML = ''; anKompakt(false); return; }
+  if (loadPrefs().anSkjult) { if (t.ferdig) anSammenlign(t); el.hidden = true; el.innerHTML = ''; el._html = ''; anKompakt(false); return; }
   el.hidden = false;
   const tall = AN_REKKE.filter(f => t.flagg[f].length);
   // An alarm is red; a fault is a point the device cannot trust, a quieter red; the rest are warnings.
@@ -204,6 +209,12 @@ function tegnAnleggNu() {
     hoved = `<span class="as-rolig">${T('Ingen flagg på noen punkter', 'Nothing flagged on any point')}</span>`;
   } else {
     hoved = `<span class="as-tom">${T('Ingen flagg funnet', 'Nothing flagged found')}</span>`;
+  }
+  const signalOrd = t.signaler ? (t.signaler === 1 ? T('alarmsignal', 'alarm signal') : T('alarmsignaler', 'alarm signals')) : '';
+  const signalHvorfor = T('Alarmpunkter som står aktive i tegningene, uten alarmflagg fra regulatoren.', 'Alarm points that read active in the drawings, with no alarm flag from the controller.');
+  if (signalOrd) {
+    if (!tall.length) hoved = '';
+    hoved += `<span class="as-rolig" title="${esc(signalHvorfor)}"><i class="bjelle" aria-hidden="true"></i> <b>${t.signaler}</b> ${signalOrd}</span>`;
   }
   if (t.ferdig) anSammenlign(t);
   const sist = AN.forrige && AN.forrige.key === asNokkel() ? anSistTekst(AN.forrige) : '';
@@ -264,7 +275,8 @@ function tegnAnleggNu() {
   const feilN = t.flagg['fault'].length - heleP;
   // Words while there is room for them. When the pane is narrow the words give way to
   // the shapes the device list already uses (▲ alarm, ◆ fault), and the words move to the tooltip.
-  const kort = [alarm ? `<span class="as-k bad" title="${alarm} ${T('i alarm', 'in alarm')}"><i class="as-form"><i class="bjelle" aria-hidden="true"></i></i><b>${alarm}</b><span class="as-ord"> ${T('i alarm', 'in alarm')}</span></span>` : '',
+  const kort = [signalOrd ? `<span class="as-k bad" title="${esc(signalHvorfor)}"><i class="as-form"><i class="bjelle" aria-hidden="true"></i></i><b>${t.signaler}</b><span class="as-ord"> ${signalOrd}</span></span>` : '',
+    alarm ? `<span class="as-k bad" title="${alarm} ${T('i alarm', 'in alarm')}"><i class="as-form"><i class="bjelle" aria-hidden="true"></i></i><b>${alarm}</b><span class="as-ord"> ${T('i alarm', 'in alarm')}</span></span>` : '',
                 feilN ? `<span class="as-k feil" title="${feilN} ${T('med feil', 'faulty')}"><i class="as-form">◆</i><b>${feilN}</b><span class="as-ord"> ${T('med feil', 'faulty')}</span></span>` : '',
                 heleN ? `<span class="as-k feil" title="${esc(T(`${heleP} punkter på ${heleN === 1 ? 'én enhet' : heleN + ' enheter'} der nesten alt har feil. Ofte en buss eller en modul.`, `${heleP} points on ${heleN === 1 ? 'one device' : heleN + ' devices'} where nearly everything is faulty. Often a bus or a module.`))}"><b>+${heleN}</b><span class="as-ord"> ${T(heleN === 1 ? 'enhet' : 'enheter', heleN === 1 ? 'device' : 'devices')}</span></span>` : ''].filter(Boolean).join('')
     || `<span class="as-k rolig">${t.ferdig ? T('ingen alarmer', 'no alarms') : T('leser…', 'reading…')}</span>`;
@@ -284,7 +296,8 @@ function tegnAnleggNu() {
       <span class="as-fram">${fram}${sist ? ` · <span class="as-sist">${sist}</span>` : ''}</span>
       <button type="button" class="as-kopier" data-kopier title="${T('Kopier status som tekst, til servicerapporten', 'Copy the status as text, for the service report')}">${T('Kopier', 'Copy')}</button>
     </div>${liste}`;
-  if (el.innerHTML !== html) el.innerHTML = html;
+  // Compared with what was written last, not with innerHTML: the browser writes it back differently, so it never matched
+  if (el._html !== html || !el.firstChild) { el._html = html; el.innerHTML = html; }
   const tl = el.querySelector('.as-kompakt .as-tallene');
   if (tl) { tl.classList.remove('trang'); tl.classList.toggle('trang', tl.scrollWidth > tl.clientWidth + 1); }
   anKompakt(!apen);

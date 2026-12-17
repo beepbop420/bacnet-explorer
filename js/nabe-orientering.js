@@ -125,5 +125,13 @@
     if (k && window.nabeSkjema) window.nabeSkjema.aapneKort({dataset: {ip: k.dataset.ip, fane: k.dataset.fane}});
   });
 
-  window.nabeOrientering = {forrige, aldersord, maal: MAAL};
+  /* The plant page has nothing to inspect: with no device open and nothing watched, the inspector
+     gives its third of the window to the cards, and comes back with the first device or watched point. */
+  function inspektorPlass() {
+    document.body.classList.toggle('uten-inspektor', !S.activeDev && !S.watch.length && Object.keys(S.cache).length > 0);
+  }
+  for (const navn of ['renderDevices', 'renderInspector', 'renderWatch', 'selectDevice']) etter(navn, inspektorPlass);
+  inspektorPlass();
+
+  window.nabeOrientering = {forrige, aldersord, maal: MAAL, inspektorPlass};
 })();

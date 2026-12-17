@@ -26,7 +26,7 @@ const SK = {
   boks.classList.add('skann-ny');
   // The list under the field replaces the browser's own suggestion popup.
   ri.removeAttribute('list');
-  ri.placeholder = T('IP, område eller anlegg', 'IP, range or site');
+  ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range');
   ri.setAttribute('aria-controls', 'anleggListe');
   ri.setAttribute('aria-autocomplete', 'list');
 
@@ -66,6 +66,7 @@ const SK = {
   $('scanBtn').after(vei, vakt, verktoy, panel);
   $('omrForslag')?.after(liste);
 
+  vei.addEventListener('click', (e) => { if (e.target.closest('.vei-gjenkoble')) kobleTilPaaNytt(); });
   vei.addEventListener('click', (e) => { if (e.target.closest('.vei-endre, .kort-brikke')) settApen(!SK.apen); });
   bbmd.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-m]');
@@ -109,14 +110,18 @@ function kortNavn(ip) {
 }
 fetch('/api/interfaces').then(r => r.json()).then(d => { SK.kort = d.interfaces || []; tegnVei(); }).catch(() => {});
 
+const gjenkobleKnapp = () => `<button type="button" class="vei-gjenkoble" id="gjenkobleBtn" title="${T('Binder kortene på nytt og søker igjen. Bruk den når et anlegg ikke dukker opp eller har sluttet å svare.', 'Binds the adapters again and looks once more. Use it when a site does not turn up or has stopped answering.')}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5"/></svg>${T('Koble på nytt', 'Reconnect')}</button>`;
+
 function tegnVei() {
   const el = $('veiLinje');
   if (!el) return;
+  // The field may have been filled by the app, not typed: "check one" follows what is in it now
+  if (typeof oppdaterDiagKjapp === 'function') oppdaterDiagKjapp();
   const las = kortLaast() ? String(loadPrefs().kortLast).split(/[/:]/)[0] : '';
   const ip = las || SK.rute?.ip || String(S.localAddr || '').split(/[/:]/)[0];
   const navn = las ? kortNavn(ip) : (SK.rute?.interface || kortNavn(ip));
   const modus = $('modeSel').value;
-  const mtekst = modus === 'auto' ? 'auto' : $('modeSel').selectedOptions[0]?.textContent.toLowerCase();
+  const mtekst = modus === 'auto' ? '' : $('modeSel').selectedOptions[0]?.textContent.toLowerCase();
   // Every adapter in use as a chip, not just the main one: with two sites open, one
   // name would be wrong half of the time. The one the typed range will go through
   // is underlined, the main one is brighter.
@@ -134,16 +139,17 @@ function tegnVei() {
       return `<button type="button" class="kort-brikke${k.primary ? ' hoved' : ''}${k.ip === (SK.rute && SK.rute.ip) ? ' rute' : ''}${ms[k.ip] >= 300 ? ' treg' : ''}" data-ip="${esc(k.ip)}" title="${esc(tips)}"><span>${esc(k.interface || k.ip)}</span>${ms[k.ip] ? `<em>${ms[k.ip]} ms</em>` : ''}</button>`;
     }).join('');
     const rest = skjult ? `<span class="kort-rest" title="${esc(aktive.filter(k => !vis.includes(k)).map(k => k.interface || k.ip).join(', ') + ': ' + T('åpent, ingen enheter', 'open, no devices'))}">+${skjult}</span>` : '';
-    el.innerHTML = `<div class="kort-rad">${chips}${rest}<span class="vei-tekst">${esc(mtekst)}${las ? ` · ${T('låst', 'locked')}` : ''}</span>
-      <button type="button" class="vei-endre">${SK.apen ? T('lukk', 'close') : T('endre', 'change')}</button></div>`;
+    settRolig(el, `<div class="kort-rad">${chips}${rest}<span class="vei-tekst">${esc([mtekst, las ? T('låst', 'locked') : ''].filter(Boolean).join(' · '))}</span>
+      ${gjenkobleKnapp()}
+      <button type="button" class="vei-endre">${SK.apen ? T('lukk', 'close') : T('endre', 'change')}</button></div>`);
     tegnBbmd();
     return;
   }
-  el.innerHTML = ip
-    ? `<span class="vei-tekst">via <b>${esc(navn || ip)}</b>${navn ? ` <span class="mono">${esc(ip)}</span>` : ''} · ${esc(mtekst)}${las ? ` · ${T('låst', 'locked')}` : ''}</span>
-       <button type="button" class="vei-endre">${SK.apen ? T('lukk', 'close') : T('endre', 'change')}</button>`
+  settRolig(el, ip
+    ? `<span class="vei-tekst">via <b>${esc(navn || ip)}</b>${navn ? ` <span class="mono">${esc(ip)}</span>` : ''} ${mtekst ? ` · ${esc(mtekst)}` : ''}${las ? ` · ${T('låst', 'locked')}` : ''}</span>
+       ${S.connected ? gjenkobleKnapp() : ''}<button type="button" class="vei-endre">${SK.apen ? T('lukk', 'close') : T('endre', 'change')}</button>`
     : `<span class="vei-tekst">${T('Ingen nettverkskort i bruk', 'No adapter in use')}</span>
-       <button type="button" class="vei-endre">${T('velg', 'pick')}</button>`;
+       <button type="button" class="vei-endre">${T('velg', 'pick')}</button>`);
   tegnBbmd();
 }
 
@@ -335,16 +341,18 @@ function bareDetteAnlegget() {
   return anlegg.length > 0 && anlegg.length === SK.rader.length && anlegg.every(r => r.a && r.a.key === her);
 }
 
+function klikkbarRad(r) { return r.type !== 'tips' && r.type !== 'ingen' && r.type !== 'ingen-treff'; }
+
 function tegnListe() {
   const el = $('anleggListe');
   if (!el) return;
   const forrige = SK.rader.map(r => r.a?.key || r.type).join('|');
   SK.rader = byggRader();
-  const klikkbare = SK.rader.filter(r => r.type === 'anlegg' || r.type === 'rute' || r.type === 'nabo').length;
+  const klikkbare = SK.rader.filter(klikkbarRad).length;
   if (SK.valgt >= klikkbare) SK.valgt = klikkbare - 1;
   el.hidden = !SK.rader.length || document.body.classList.contains('skanner') || bareDetteAnlegget();
-  el.innerHTML = (!$('rangeInput').value.trim() && SK.anlegg.length
-    ? `<div class="an-hode">${T('Anlegg', 'Sites')}</div>` : '') + SK.rader.map(radHtml).join('');
+  settRolig(el, (!$('rangeInput').value.trim() && SK.anlegg.length
+    ? `<div class="an-hode">${T('Anlegg', 'Sites')}</div>` : '') + SK.rader.map(radHtml).join(''));
   // Rows come in one after another the first time, not on every keystroke.
   const naa = SK.rader.map(r => r.a?.key || r.type).join('|');
   if (naa !== forrige && SK.forste && !bevegelseAv()) {
@@ -397,7 +405,7 @@ async function hentAnlegg() {
     nabeSier(T(`Mistet veien til ${borte[0].navn || borte[0].key}.`, `Lost the way to ${borte[0].navn || borte[0].key}.`), 'trist');
   }
 }
-setInterval(hentAnlegg, 6000);
+setInterval(() => { if (!document.hidden) hentAnlegg(); }, 6000);
 setTimeout(hentAnlegg, 600);
 
 /* On start, once: the site you can reach, and what you left overridden. */
@@ -431,10 +439,10 @@ function proaktivStart() {
 function skrivPlassholder(ri, tekst) {
   let i = 0;
   const steg = () => {
-    if (ri.value) { ri.placeholder = T('IP, område eller anlegg', 'IP, range or site'); return; }
+    if (ri.value) { ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range'); return; }
     ri.placeholder = tekst.slice(0, ++i);
     if (i < tekst.length) setTimeout(steg, 55 + Math.random() * 60);
-    else setTimeout(() => { if (!ri.value) ri.placeholder = T('IP, område eller anlegg', 'IP, range or site'); }, 9000);
+    else setTimeout(() => { if (!ri.value) ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range'); }, 9000);
   };
   steg();
 }
@@ -494,7 +502,7 @@ function oversettFelt() {
 
 /* ------------------------------------------------------- the keyboard */
 $('rangeInput').onkeydown = (e) => {
-  const klikkbare = SK.rader.filter(r => r.type === 'anlegg' || r.type === 'rute' || r.type === 'nabo');
+  const klikkbare = SK.rader.filter(klikkbarRad);
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
     if (!klikkbare.length) return;
     e.preventDefault();
@@ -587,14 +595,14 @@ function spill(el, k, ms) {
   const _forslag = tegnForslag;
   tegnForslag = function () {
     const r = _forslag.apply(this, arguments);
-    if (!ri.placeholder.endsWith('↵')) ri.placeholder = T('IP, område eller anlegg', 'IP, range or site');
+    if (!ri.placeholder.endsWith('↵')) ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range');
     tegnListe();
     return r;
   };
   const _sprak = settSprak;
   settSprak = function () {
     const r = _sprak.apply(this, arguments);
-    ri.placeholder = T('IP, område eller anlegg', 'IP, range or site');
+    ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range');
     tegnVei(); tegnListe();
     return r;
   };

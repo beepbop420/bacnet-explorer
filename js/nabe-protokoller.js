@@ -202,7 +202,7 @@
       const tittel = gaar ? T(`Stopp søket etter ${navn}. Det som er funnet blir stående`, `Stop looking for ${navn}. What was found stays`)
         : T(`Søk bare etter ${navn} i ${omr}`, `Look only for ${navn} in ${omr}`);
       return `<button type="button" class="p-${p}${gaar ? ' gaar' : ''}" data-hent="${p}" title="${esc(tittel)}"${p === 'bacnet' && skanner ? ' disabled' : ''}>${
-        gaar ? `<i class="spin-lite" aria-hidden="true"></i>${esc(navn)} <em>${n}</em><b>${T('Stopp', 'Stop')}</b>` : esc(navn)}</button>`;
+        gaar ? `<i class="spin-lite" aria-hidden="true"></i>${esc(navn)}<b aria-label="${T('Stopp', 'Stop')}">×</b>` : esc(navn)}</button>`;
     }).join('');
     // Bare ved endring: lista tegnes ofte, og en knapp som bygges på nytt under pekeren mister trykket
     if (hentEl._html !== html) { hentEl._html = html; hentEl.innerHTML = html; }

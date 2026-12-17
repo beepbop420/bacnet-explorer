@@ -26,7 +26,10 @@ async function lokalHent() {
   lokalRad();
   // The box is only redrawn on its first page: later pages hold what you typed and which adapter you picked.
   const felt = $('lkIpManuell');
-  if (LOKAL.apen && LOKAL.fase === 'start' && !(felt && (felt.value || document.activeElement === felt))) lokalTegn();
+  const sok = $('lkEnhetSok');
+  const skriver = (f) => f && (f.value || document.activeElement === f);
+  // Only when something on the page changed, so the list does not blink every twenty seconds.
+  if (LOKAL.apen && LOKAL.fase === 'start' && !skriver(felt) && !skriver(sok) && lokalStart(LOKAL.tilstand) !== LOKAL.startHtml) lokalTegn();
   const k = (LOKAL.tilstand.kort || []).find(x => x.kabel && x.linklokal);
   if (k && !LOKAL.hintet && !(LOKAL.tilstand.satt || []).length) {
     LOKAL.hintet = true;
@@ -48,7 +51,7 @@ function lokalRadHtml() {
     return ['aktiv', `<span>${T(`Kabel uten adresse på ${esc(ukjent.navn)}.`, `Cable without an address on ${esc(ukjent.navn)}.`)}</span>
       <button type="button" class="lokal-knapp" data-lk="apne">${T('Finn enheten', 'Find the device')}</button>`];
   }
-  return ['', `<button type="button" class="lokal-lenke" data-lk="apne" title="${T('Når du står rett på kabelen og må sette IP selv', 'When you are plugged straight in and must set the IP yourself')}">${T('Koble direkte til en enhet', 'Connect directly to a device')}</button>`];
+  return ['', `<button type="button" class="lokal-lenke" data-lk="apne" title="${T('Når du står rett på kabelen og må sette IP selv', 'When you are plugged straight in and must set the IP yourself')}">${T('Koble direkte med kabel', 'Connect by cable')}</button>`];
 }
 
 function lokalRad() {
@@ -97,6 +100,12 @@ function lokalApne() {
     lag.setAttribute('aria-modal', 'true');
     document.body.appendChild(lag);
     lag.addEventListener('click', lokalKlikk);
+    lag.addEventListener('input', (e) => {
+      if (e.target.id !== 'lkEnhetSok') return;
+      const ord = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+      lag.querySelectorAll('.lk-enhet').forEach((r, i) => { r.hidden = ord.length ? !ord.every(o => r.dataset.sok.includes(o)) : i >= 5; });
+      $('lkIngen').hidden = !!lag.querySelector('.lk-enhet:not([hidden])');
+    });
     lag.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.id === 'lkIpManuell') lokalFinn(e.target.value.trim()); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; LOKAL.apen = false; e.stopPropagation(); } }, true);
   }
@@ -133,6 +142,7 @@ function lokalTegn() {
     inn = lokalResultat();
   } else {
     inn = lokalStart(t);
+    LOKAL.startHtml = inn;
   }
   lag.innerHTML = `<div class="gs-modal lk-modal">
     <div class="gs-head">
@@ -152,11 +162,20 @@ function lokalStart(t) {
         <button class="btn" data-lk="tilbake" data-kort="${esc(s.kort)}">${T('Tilbake til automatisk', 'Back to automatic')}</button></div>`).join('')}
     </div>` : '';
   const huskHtml = husket.length ? `<div class="lk-blokk">
-      <div class="lk-etikett">${T('Brukt før', 'Used before')}</div>
+      <div class="lk-etikett">${T('Nett du har brukt', 'Networks you have used')}</div>
       ${husket.slice(0, 5).map(h => `<div class="lk-rad"><span class="lk-mono">${esc(h.nett)}</span>
         <span class="lk-dempet">${esc(h.ip)}</span>
         <span class="lk-hale"><button class="btn" data-lk="bruk" data-nett="${esc(h.nett)}">${T('Bruk', 'Use')}</button>
         <button class="lk-glem" data-lk="glem" data-nett="${esc(h.nett)}" title="${T('Glem dette nettet', 'Forget this network')}" aria-label="${T('Glem', 'Forget')}">✕</button></span></div>`).join('')}
+    </div>` : '';
+  const enheter = t.enheter || [];
+  const enhetHtml = enheter.length ? `<div class="lk-blokk lk-enheter">
+      <div class="lk-etikett">${T('Enheter du har brukt', 'Devices you have used')}</div>
+      ${enheter.length > 5 ? `<input id="lkEnhetSok" class="lk-input" placeholder="${T('Søk navn, IP eller anlegg', 'Search name, IP or site')}" autocomplete="off" spellcheck="false">` : ''}
+      ${enheter.map((e, i) => `<div class="lk-rad lk-enhet" data-sok="${esc(`${e.navn} ${e.ip} ${e.anlegg}`.toLowerCase())}" style="--i:${Math.min(i, 8)}"${i >= 5 ? ' hidden' : ''}>
+        <span class="lk-navn"><b>${esc(e.navn || e.ip)}</b><small>${esc([e.navn ? e.ip : '', e.anlegg].filter(Boolean).join(' · '))}</small></span>
+        <span class="lk-hale"><button class="btn" data-lk="enhet" data-ip="${esc(e.ip)}">${T('Bruk', 'Use')}</button></span></div>`).join('')}
+      <div id="lkIngen" class="lk-dempet" hidden>${T('Ingen enhet passer.', 'No device matches.')}</div>
     </div>` : '';
   return `<p class="lk-ingress">${T('Står du rett på kabelen og må sette IP selv? NABE finner enheten, foreslår en ledig adresse i samme nett og skanner.',
     'Plugged straight in and need to set the IP yourself? NABE finds the device, suggests a free address in the same network and scans.')}</p>
@@ -166,7 +185,7 @@ function lokalStart(t) {
       <div class="lk-felt"><input id="lkIpManuell" class="lk-input" inputmode="decimal" placeholder="192.168.1.10" autocomplete="off" spellcheck="false">
         <button class="btn" data-lk="manuell">${T('Foreslå', 'Suggest')}</button></div>
     </div>
-    ${sattHtml}${huskHtml}`;
+    ${sattHtml}${enhetHtml}${huskHtml}`;
 }
 
 function lokalResultat() {
@@ -178,6 +197,10 @@ function lokalResultat() {
     const hort = r.hort || [];
     if (hort.length) {
       const ip = hort[0].ip;
+      if (r.manuell) return `<p class="lk-ingress">${T(`PC-en står allerede i samme nett som ${esc(ip)}. Da er det bare å skanne.`,
+        `This PC is already in the same network as ${esc(ip)}. Just scan.`)}</p>
+        <div class="lk-handling"><button class="btn primary" data-lk="skann" data-omr="${esc(ip)}">${T('Skann', 'Scan')}</button>
+        <button class="btn" data-lk="tilbakestart">${T('Tilbake', 'Back')}</button></div>`;
       return `<p class="lk-ingress">${T(`NABE hørte ${esc(ip)}${hort.length > 1 ? ` og ${hort.length - 1} til` : ''}, og PC-en står allerede i samme nett. Da er det bare å skanne.`,
         `NABE heard ${esc(ip)}${hort.length > 1 ? ` and ${hort.length - 1} more` : ''}, and the PC is already in that network. Just scan.`)}</p>
         <div class="lk-handling"><button class="btn primary" data-lk="skann" data-omr="${esc(ip)}">${T('Skann', 'Scan')}</button>
@@ -270,7 +293,8 @@ async function lokalSett(el) {
   el.disabled = false;
   el.textContent = gammel;
   if (r.status === 'done') {
-    toast(T(`${v.kort} står nå på ${r.ip}.`, `${v.kort} is now on ${r.ip}.`));
+    toast(r.opptatt ? T(`${r.opptatt} var i bruk. ${v.kort} står nå på ${r.ip}.`, `${r.opptatt} was taken. ${v.kort} is now on ${r.ip}.`)
+      : T(`${v.kort} står nå på ${r.ip}.`, `${v.kort} is now on ${r.ip}.`));
     dia('lokalSatt');
     lokalLukk();
     await lokalHent();
@@ -322,6 +346,7 @@ function lokalKlikk(e) {
   if (!b) return;
   switch (b.dataset.lk) {
     case 'finn': lokalFinn(''); break;
+    case 'enhet': lokalFinn(b.dataset.ip); break;
     case 'manuell': lokalFinn(($('lkIpManuell') || {}).value || ''); break;
     case 'tilbakestart': LOKAL.fase = 'start'; lokalTegn(); break;
     case 'bruk': {

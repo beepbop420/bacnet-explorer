@@ -45,10 +45,11 @@
     const andel = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
     const i = Math.round(andel * (pts.length - 1));
     // The point on the drawn line, in the svg's own units.
-    const xy = linje.getAttribute('points').trim().split(/\s+/)[i];
-    if (!xy) return;
-    const [x, y] = xy.split(',').map(Number);
     const vb = svg.viewBox.baseVal;
+    // The drawn line is rounded and has its own points: take the one nearest this reading along the time axis.
+    const tegnet = linje.getAttribute('points').trim().split(/\s+/).map((s) => s.split(',').map(Number));
+    const maal = (i / (pts.length - 1)) * vb.width;
+    const [x, y] = tegnet.reduce((a, b) => (Math.abs(b[0] - maal) < Math.abs(a[0] - maal) ? b : a));
     let g = svg.querySelector('g.graf-peker');
     if (!g) {
       g = document.createElementNS('http://www.w3.org/2000/svg', 'g');

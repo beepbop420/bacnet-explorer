@@ -6751,7 +6751,9 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
   .gl-kvitt-linje{position:fixed;z-index:9998;pointer-events:none;height:2px;background:var(--accent);transform-origin:0 50%;border-radius:1px}
   .gl-ledning{position:fixed;left:0;top:0;z-index:9997;pointer-events:none;overflow:visible}
   .gl-ledning path{fill:none;stroke:var(--fg-3);stroke-width:1.2;stroke-linecap:round}
-  /* Leverandøresken */
+  /* Eska i sidelista: kopiene av kortene mens de samles i tallet */
+  .gl-eske{position:fixed;inset:0;z-index:9996;pointer-events:none}
+  .gl-eske .dev{background:var(--raised);border-radius:var(--vf-r1,6px)}
 }
 
 /* Egenskaper som kan endres */
@@ -7274,3 +7276,129 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .mt-endret .mt-tall{font-weight:700}
 .mt-endret td:first-child{box-shadow:inset 3px 0 0 var(--fg)}
 .mt-navn.field{width:100%;min-width:90px;box-sizing:border-box;height:26px;font-size:12px}
+
+/* Ingen enhet åpen og ingenting fulgt: inspektøren viker for anleggssiden */
+body.uten-inspektor .pane-side,body.uten-inspektor .splitter[data-pane=side]{display:none}
+body.uten-inspektor #ctxBar:has(> .ctx-empty){display:none}
+
+/* Kurver sammen */
+.ks-modal{max-width:1180px;width:calc(100vw - 64px);height:min(720px,calc(100vh - 80px));display:flex;flex-direction:column}
+.ks-tittel{font-size:13px;font-weight:600}
+.ks-kropp{flex:1;min-height:0;display:flex}
+.ks-side{width:270px;flex:none;display:flex;flex-direction:column;gap:8px;padding:12px;border-right:1px solid var(--line);min-height:0}
+.ks-status:empty{display:none}
+.ks-status{font-size:11.5px;color:var(--fg-3);line-height:1.5}
+.ks-liste{flex:1;overflow-y:auto;min-height:0}
+.ks-enhet{font-size:11px;font-weight:600;color:var(--fg-3);padding:12px 6px 4px}
+.ks-enhet:first-child{padding-top:2px}
+.ks-kilde{display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:var(--vf-r1,6px);cursor:pointer}
+.ks-kilde:hover{background:var(--hover)}
+.ks-kilde.valgt{background:var(--raised)}
+.ks-navn{flex:1;min-width:0;font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ks-navn small{display:block;font:11px var(--mono);color:var(--fg-3);overflow:hidden;text-overflow:ellipsis}
+.ks-nr{width:14px;text-align:right;font:600 12px var(--mono)}
+.ks-hoved{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px;padding:14px 16px}
+.ks-verktoy{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ks-perioder{display:flex;gap:2px;margin-right:auto;background:var(--sunken);border:1px solid var(--line);border-radius:var(--vf-r2,8px);padding:2px}
+.ks-perioder button{border:0;background:none;color:var(--fg-2,var(--fg));font:inherit;font-size:12px;padding:5px 12px;border-radius:var(--vf-r1,6px);cursor:pointer}
+.ks-perioder button[aria-pressed=true]{background:var(--raised);color:var(--fg);font-weight:600}
+.ks-graf{position:relative;flex:1;min-height:200px;overflow:hidden}
+.ks-graf svg{display:block}
+.ks-rute{stroke:var(--line);stroke-width:1}
+.ks-merke,.ks-enh{fill:var(--fg-3);font:11px var(--mono)}
+.ks-kurve{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ks-ende circle{fill:var(--panel);stroke-width:1.6}
+.ks-ende text{fill:var(--fg);font:600 10px var(--mono)}
+.ks-peker{stroke:var(--fg-3);stroke-width:1}
+.ks-lapp{position:absolute;top:8px;pointer-events:none;background:var(--raised);border:1px solid var(--line-2);border-radius:var(--vf-r1,6px);padding:8px 10px;font:12px var(--mono);white-space:nowrap}
+.ks-lapp span{display:block;color:var(--fg-3);margin-bottom:4px}
+.ks-tom{height:100%;display:flex;align-items:center;justify-content:center;gap:8px;color:var(--fg-3);font-size:13px}
+.ks-tegn{display:flex;flex-direction:column;gap:6px;max-height:160px;overflow-y:auto;flex:none}
+.ks-rad{display:flex;align-items:center;gap:10px;font-size:12.5px}
+.ks-rnavn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ks-rad small{color:var(--fg-3)}
+.ks-verdi{font-family:var(--mono);font-weight:600}
+.ks-spenn{font-family:var(--mono);min-width:96px;text-align:right}
+.ks-feil{font-size:12px;color:var(--warn)}
+@media (max-width:760px){.ks-kropp{flex-direction:column}.ks-side{width:auto;max-height:200px;border-right:0;border-bottom:1px solid var(--line)}.ks-kropp{overflow-y:auto;display:block}.ks-kropp>*{min-height:auto}.ks-graf{height:240px;flex:none}}
+.hj-maal{flex-wrap:wrap;row-gap:4px}
+.ks-modal.gs-modal{background:var(--panel)}
+
+/* Aggregatarket: finnes bare på papiret */
+#arkUt{display:none}
+@media print{
+  body.skriver-ark > *:not(#arkUt){display:none !important}
+  body.skriver-ark{background:#fff !important;overflow:visible !important;height:auto !important}
+  body.skriver-ark #arkUt{display:block;color:#111;font-size:11px;--fg:#111;--fg-2:#333;--fg-3:#555;--line:#ccc;--panel:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #arkUt h1{font-size:18px;margin:0 0 2px}
+  #arkUt h2{font-size:12px;margin:18px 0 6px;break-after:avoid}
+  #arkUt header p{margin:0 0 12px;color:#444}
+  #arkUt .sk-lerret{overflow:visible;padding:10px;break-inside:avoid}
+  #arkUt .sk-lerret svg{min-width:0 !important;width:100%;height:auto;max-height:110mm}
+  #arkUt table{width:100%;border-collapse:collapse}
+  #arkUt th{text-align:left;font-weight:600;border-bottom:1px solid #888;padding:3px 8px 3px 0}
+  #arkUt td{border-bottom:1px solid #ddd;padding:3px 8px 3px 0;vertical-align:top}
+  #arkUt td.t{font-family:var(--mono);white-space:nowrap}
+  #arkUt tr{break-inside:avoid}
+  #arkUt thead{display:table-header-group}
+  #arkUt .ark-linjer i{display:block;height:24px;border-bottom:1px solid #bbb}
+  #arkUt .ark-signatur{margin-top:32px;width:55%;border-top:1px solid #888;padding-top:4px;color:#555}
+}
+
+/* Stablet oppsett: en sammenslått enhetsliste blir en liggende stripe, ellers står det en høy, tom flate ved siden av den */
+@media (max-width:760px){
+  body.sk-stor .pane-devices,body.liste-smal .pane-devices{flex:0 0 100% !important;width:100%;min-width:0 !important;max-height:128px}
+  body.sk-stor #devList,body.liste-smal #devList{display:flex;flex-direction:row;flex-wrap:wrap;align-content:flex-start;overflow:auto}
+  body.sk-stor #devList .vgroup,body.liste-smal #devList .vgroup,body.sk-stor #devList .vgroup-body,body.liste-smal #devList .vgroup-body{display:contents}
+  body.sk-stor #devList .vgroup-inner,body.liste-smal #devList .vgroup-inner{display:flex;flex-wrap:wrap}
+  body.sk-stor #devList .vgroup-head,body.liste-smal #devList .vgroup-head{display:none}
+  body.sk-stor #devList .dev,body.liste-smal #devList .dev{flex:0 0 56px;width:56px !important;margin:2px 4px}
+}
+
+/* Sidebar: reconnect in sight, one quiet line for the cable, nothing but the list in the rail */
+.vei-gjenkoble{flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:var(--radius);background:none;font:inherit;font-size:11px;color:var(--fg-2);white-space:nowrap;cursor:pointer}
+.vei-gjenkoble:hover,.vei-gjenkoble:focus-visible{color:var(--fg);border-color:var(--line-2);background:var(--hover)}
+.vei-gjenkoble ~ .vei-endre{margin-left:0}
+.vei-linje .kort-rad{flex-wrap:wrap;row-gap:4px;align-items:center}
+.vei-linje .vei-tekst:empty{display:none}
+.scanbox .lokal-rad{margin:2px 0 0;min-height:18px;font-size:11px}
+.scanbox .lokal-rad:not(.aktiv) .lokal-lenke{text-align:left;white-space:nowrap}
+body.liste-smal .prot-hent,body.sk-stor .prot-hent{display:none !important}
+.vei-linje .kort-brikke:not(.treg) em{display:none}
+.vei-linje .kort-rad{column-gap:6px}
+.scanbox ~ * .prot-hent,.pane-devices .prot-hent{flex-wrap:nowrap;gap:5px}
+.pane-devices .prot-hent button{display:inline-flex;align-items:center;gap:4px;padding-left:8px;padding-right:8px;white-space:nowrap}
+.pane-devices .prot-hent button b{font-weight:400}
+
+/* Venstresiden: ett søk, anlegget øverst (js/nabe-venstre.js) */
+.anlegg-velger{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:60%;padding:3px 6px;margin-left:-2px;border:0;border-radius:var(--radius);background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit}
+.anlegg-velger>span{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.anlegg-velger.kan{cursor:pointer;color:var(--fg)}
+.anlegg-velger.kan::after{content:"";flex:none;width:5px;height:5px;border:solid var(--fg-3);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s ease}
+.anlegg-velger[aria-expanded=true]::after{transform:translateY(1px) rotate(225deg)}
+.anlegg-velger.kan:hover,.anlegg-velger[aria-expanded=true]{background:var(--hover)}
+.anlegg-velger:disabled{cursor:default}
+.anlegg-meny{position:fixed;z-index:90;width:264px;max-height:60vh;overflow:auto;padding:6px;border:1px solid var(--line-2);border-radius:8px;background:var(--bg);box-shadow:0 14px 34px rgba(0,0,0,.34);transform-origin:top left}
+.anlegg-meny[hidden]{display:none}
+.am-rad{display:flex;flex-direction:column;gap:2px;width:100%;padding:8px 10px;border:0;border-left:2px solid transparent;background:none;color:var(--fg);text-align:left;font:inherit;cursor:pointer}
+.am-rad:hover,.am-rad:focus-visible{background:var(--hover)}
+.am-rad.her{border-left-color:var(--accent)}
+.am-rad.av .an-tittel{color:var(--fg-3)}
+.am-rad .an-under{font-size:11px;color:var(--fg-3)}
+.am-ny{margin-top:4px;border-top:1px solid var(--line);color:var(--fg-2)}
+.sok-hode{margin-top:8px}
+.sok-rad .an-under{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.an-rad.sok-alle{justify-content:center;color:var(--accent);font-size:12px}
+.scanbox.soker #scanBtn{font-size:0}
+.scanbox.soker #scanBtn::after{content:attr(data-sok);font-size:13px}
+body.liste-smal .anlegg-meny,body.sk-stor .anlegg-meny{display:none}
+
+/* Koble direkte: enhetene du har brukt */
+.lk-enhet .lk-navn{display:flex;flex-direction:column;gap:2px;min-width:0}
+.lk-enhet .lk-navn b,.lk-enhet .lk-navn small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lk-enhet .lk-navn small{font-size:11px;color:var(--fg-3)}
+.lk-enhet[hidden]{display:none}
+#lkEnhetSok{width:100%;margin-bottom:6px}
+@media (prefers-reduced-motion:no-preference){
+  body.glatt .lk-enhet{animation:hjem-inn .28s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i) * 28ms)}
+}

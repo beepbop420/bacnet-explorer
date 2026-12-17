@@ -50,7 +50,7 @@ function tegnForslag() {
     </button>`).join('');
   // The first route is what an empty field most likely wants.
   const ri = $('rangeInput');
-  if (ri) ri.placeholder = brikker.length ? brikker[0].v : '10.75.1.0/24, …';
+  if (ri) ri.placeholder = brikker.length ? brikker[0].v : T('Søk, eller skriv IP-område', 'Search, or type an IP range');
 }
 
 async function visForslag() {

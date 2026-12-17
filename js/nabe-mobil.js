@@ -448,7 +448,7 @@
     MB.metode = '';
     hent();
     clearInterval(MB.timer);
-    MB.timer = setInterval(hent, 2000);
+    MB.timer = setInterval(() => { if (!document.hidden) hent(); }, 2000);
   };
 
   /* Enheten du har åpen på PC-en tilbys øverst på telefonen: velg her, gå til tavla, og den ligger klar. */

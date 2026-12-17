@@ -90,6 +90,7 @@
           <button id="apiBtn" class="menu-item">API og dokumentasjon…</button>
           <button id="schBtn" class="menu-item">Ukeprogram…</button>
           <button id="cmpBtn" class="menu-item">Sammenlign to enheter…</button>
+          <button id="kurverBtn" class="menu-item">Kurver sammen…</button>
           <button id="diagBtn" class="menu-item">Sjekk en adresse…<span class="menu-hint">Ctrl+D</span></button>
         </div>
         <div class="menu-kol">
@@ -409,7 +410,7 @@
       <div id="omrForslag" class="omr-forslag" hidden></div>
       <div class="skann-linje" aria-hidden="true"></div>
     </div>
-      <div class="pane-head">Enheter <span id="devCount" class="count">0</span>
+      <div class="pane-head"><button id="anleggVelger" class="anlegg-velger" type="button" disabled aria-haspopup="menu" aria-expanded="false"><span>Enheter</span></button> <span id="devCount" class="count">0</span>
         <button id="devRescan" class="dev-rescan" type="button" hidden title="Søk etter enheter nå" aria-label="Søk etter enheter nå"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg></button></div>
       <div id="dupWarn" class="dup-warn" hidden></div>
       <div id="protFilter" class="prot-filter" role="group" aria-label="Vis protokoll" hidden></div>
@@ -428,7 +429,7 @@
       <div id="ctxBar" class="ctx-bar"><span class="ctx-empty">Ingen enhet valgt</span></div>
       <div id="filterChips" class="filter-chips" hidden></div>
       <div class="filterbar" hidden>
-        <input id="q" class="field" placeholder="Søk… (/): flere ord = alle må treffe"
+        <input id="q" class="field" placeholder="Søk i tabellen (/)"
                title="Mellomrom betyr og: RT601 tilluft finner punkter med begge ordene.  -ord utelater.  &quot;to ord&quot; søker som frase.  Verdi: >25, <=10, =0 eller 20..22.">
         <select id="typeSel" class="field"><option value="">Alle typer</option></select>
 
@@ -547,6 +548,8 @@
 <script src="/js/nabe-lev-logo.js"></script>
 <script src="/js/nabe-lev.js"></script>
 <script src="/app.js"></script>
+<script src="/js/nabe-ukeprogram.js"></script>
+<script src="/js/nabe-ede.js"></script>
 <script src="/js/nabe-start.js"></script>
 <script src="/js/nabe-verktoy.js"></script>
 <script src="/js/nabe-felt.js"></script>
@@ -559,6 +562,8 @@
 <script src="/js/nabe-graf.js"></script>
 <script src="/js/nabe-tunnel.js"></script>
 <script src="/js/nabe-sammen.js"></script>
+<script src="/js/nabe-kurver.js"></script>
+<script src="/js/nabe-venstre.js"></script>
 <script src="/js/nabe-flyt.js"></script>
 <script src="/js/nabo.js"></script>
 <script src="/js/nabo-brodre.js"></script>

@@ -58,6 +58,7 @@
 
   /* Enhetslista tegnes for seg, så den kan fylles mens skannet går uten at resten av vinduet (feltene du skriver i,
      og der du har rullet til) rører seg. */
+  let mbPortSist = 502;
   function enhetsDel() {
     const enheter = modbusEnheter();
     const kartValg = (adr) => `<option value="">${T('Ingen (rå registre)', 'None (raw registers)')}</option>`
@@ -86,7 +87,7 @@
             <select class="field" id="mbParitet" aria-label="${T('Paritet', 'Parity')}"><option value="N">8N1</option><option value="E">8E1</option><option value="O">8O1</option><option value="N2">8N2</option></select>
             <input class="field mb-port" id="mbEnheter" value="1-32" aria-label="${T('Enhets-ID', 'Unit IDs')}" spellcheck="false"></div>
           <div class="mb-rad mb-tcp"${transport === 'ser' ? ' hidden' : ''}><input class="field" id="mbOmraade" placeholder="10.0.0.0/24" value="${esc(localStorage.getItem('nabe.mbOmraade') || ($('rangeInput') ? $('rangeInput').value.split(/[\\s,;]+/)[0] : ''))}" spellcheck="false">
-            <input class="field mb-port" id="mbPort" value="502" inputmode="numeric" aria-label="Port">
+            <input class="field mb-port" id="mbPort" value="${mbPortSist}" inputmode="numeric" aria-label="Port">
             <input class="field mb-port" id="mbTcpEnheter" value="${esc(tcpEnheter)}" placeholder="${T('alle ID', 'all IDs')}" aria-label="${T('Enhets-ID', 'Unit IDs')}" title="${esc(T('Enhets-ID, f.eks. 16 eller 1-64. Tomt: de vanligste, og alle 1–247 når det står en gateway der', 'Unit IDs, e.g. 16 or 1-64. Empty: the common ones, and all 1–247 when there is a gateway'))}" spellcheck="false">
             ${opptatt ? `<button type="button" class="btn" data-mb="stopp" title="${esc(T('Enhetene som er funnet blir stående', 'The devices found so far are kept'))}">${T('Stopp', 'Stop')}</button>`
               : `<button type="button" class="btn primary" data-mb="skann">${T('Skann', 'Scan')}</button>`}</div>
@@ -119,6 +120,7 @@
     const ser = transport === 'ser';
     const omr = ser ? ($('mbCom').value || '') : ($('mbOmraade').value || '').trim();
     const port = ser ? 0 : (parseInt($('mbPort').value, 10) || 502);
+    if (!ser) mbPortSist = port;             // the window is drawn again with the answer, and must show what was asked
     if (!omr) { sett(ser ? T('Velg en seriell port.', 'Choose a serial port.') : T('Skriv inn et IP-område.', 'Enter an IP range.')); return; }
     if (!ser) { try { localStorage.setItem('nabe.mbOmraade', omr); } catch { /* private window */ } }
     const par = ser ? $('mbParitet').value : 'N';
@@ -165,7 +167,7 @@
         const kjente = funnet.filter(d => d.forslag && d.forslag.brukt);
         if (kjente.length) await hentKart();
         sett(funnet.length
-          ? T(`Fant ${funnet.length} enheter på ${(j.result.open_hosts || []).length} maskiner.`, `Found ${funnet.length} units on ${(j.result.open_hosts || []).length} hosts.`)
+          ? T(`Fant ${funnet.length} ${funnet.length === 1 ? 'enhet' : 'enheter'} på ${(j.result.open_hosts || []).length} ${(j.result.open_hosts || []).length === 1 ? 'maskin' : 'maskiner'}.`, `Found ${funnet.length} ${funnet.length === 1 ? 'unit' : 'units'} on ${(j.result.open_hosts || []).length} ${(j.result.open_hosts || []).length === 1 ? 'host' : 'hosts'}.`)
             + (kjente.length ? T(` Brukte kjente registerkart for ${kjente.length}: ${[...new Set(kjente.map(d => d.forslag.navn))].join(', ')}. Bytt i lista hvis det er feil.`, ` Used known register maps for ${kjente.length}: ${[...new Set(kjente.map(d => d.forslag.navn))].join(', ')}. Change it in the list if it is wrong.`) : '')
           : ser ? T('Ingen enheter svarte på bussen. Sjekk baudrate, paritet og at A og B ikke er byttet om.', 'No units answered on the bus. Check the baud rate, the parity and that A and B are not swapped.')
           : T('Ingen Modbus-enheter svarte. Port 502 kan være stengt, eller enheten bruker en annen enhets-ID.', 'No Modbus devices answered. Port 502 may be closed, or the device uses another unit ID.'));

@@ -61,6 +61,7 @@
     kurveOverlay: ['maal', () => T('Hvilke punkter som er kurven, og hvor den skal vises. Skriver ingenting til anlegget.', 'Which points make the curve, and where it shows. Writes nothing to the plant.')],
     mobilOverlay: ['telefon', () => T('Telefonen som fjernkontroll, uten TeamViewer.', 'The phone as a remote, without TeamViewer.')],
     lokalOverlay: ['kabel', () => T('Rett på kabelen, i samme nett som enheten.', 'Straight on the cable, in the same network as the device.')],
+    kurverOverlay: ['sammenlign', () => T('Historikk fra flere trendlogger på samme tidsakse, også fra ulike enheter.', 'History from several trend logs on one time axis, from different devices too.')],
     cmpOverlay: ['sammenlign', () => T('To enheter ved siden av hverandre, og alt de er uenige om.', 'Two devices side by side, and everything they disagree on.')],
     colsOverlay: ['kolonner', () => T('Vis det du bruker, skjul resten.', 'Show what you use, hide the rest.')],
     diagOverlay: ['adresse', () => T('Når du vet IP-en men enheten ikke svarer.', 'When you know the IP and the device does not answer.')],

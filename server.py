@@ -260,7 +260,7 @@ def t(nb: str, en: str) -> str:
     return en if SPRAAK_VAR.get() == "en" else nb
 
 
-VERSJON = "2.58"
+VERSJON = "2.59"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -615,6 +615,7 @@ def lokal_status():
         "status": "done", "windows": ln.er_windows(), "admin": ln.er_admin(), "kort": kort,
         "husket": [dict(v, nett=n) for n, v in sorted(d["husket"].items(), key=lambda x: -x[1].get("sist", 0))],
         "satt": [dict(v, kort=n) for n, v in ln.staar_fortsatt(d["satt"], kort).items()],
+        "enheter": ln.kjente_enheter(SITES),
     }
 
 
@@ -640,7 +641,9 @@ def lokal_finn(body: LokalFinnBody):
                     prefix_for[h["ip"]] = net.prefixlen
         except ValueError:
             continue
-    forslag = ln.lag_forslag(hort, kort, d["husket"], prefix_for, ln.naboer())
+    # En adresse en enhet har hatt før foreslås aldri, selv om enheten tier nå.
+    forslag = ln.lag_forslag(hort, kort, d["husket"], prefix_for,
+                             ln.naboer() + [e["ip"] for e in ln.kjente_enheter(SITES, 2000)])
     return {"status": "done", "hort": hort, "forslag": forslag, "rx": rx, "manuell": bool(body.ip),
             "kort": kort, "windows": ln.er_windows(), "admin": ln.er_admin()}
 
@@ -657,7 +660,15 @@ def lokal_sett(body: LokalSettBody):
     dhcp = ln.kort_dhcp(body.kort) if not gammel else gammel["for"].get("dhcp")
     modus = "legg_til" if dhcp is False else "static"
     fjern = gammel["ip"] if gammel and gammel["ip"] != body.ip else ""
-    skript = ln.bygg_skript(modus, body.kort, body.ip, body.prefix, True, fjern)
+    # Reserver om den valgte viser seg å være i bruk: alt skjer i samme administrator-godkjenning.
+    unngaa = [body.ip] + ln.naboer() + [e["ip"] for e in ln.kjente_enheter(SITES, 2000)] + [a["ip"] for a in k["adresser"]]
+    reserve: List[str] = []
+    while len(reserve) < 4:
+        neste = ln.foreslaa_ip(ln.nett_for(body.ip, body.prefix), unngaa + reserve)
+        if not neste:
+            break
+        reserve.append(neste)
+    skript = ln.bygg_skript(modus, body.kort, body.ip, body.prefix, True, fjern, reserve)
     kommando = ln.kommando_tekst(modus, body.kort, body.ip, body.prefix, True, fjern)
     if body.torr:
         return {"status": "done", "torr": True, "modus": modus, "skript": skript, "kommando": kommando, "admin": ln.er_admin()}
@@ -666,21 +677,28 @@ def lokal_sett(body: LokalSettBody):
         return {"status": "done", "allerede": True, "nett": nett, "ip": body.ip}
     forrige = gammel["for"] if gammel else {"dhcp": dhcp, "adresser": [a for a in k["adresser"] if not ln.er_linklokal(a["ip"])]}
     r = ln.kjor_skript(skript, DATA_DIR)
-    ok = False
+    satt_ip = None
     for _ in range(24):
-        if any(a["ip"] == body.ip for x in ln.kort_liste() if x["navn"] == body.kort for a in x["adresser"]):
-            ok = True
+        har = {a["ip"] for x in ln.kort_liste() if x["navn"] == body.kort for a in x["adresser"]}
+        satt_ip = next((x for x in [body.ip] + reserve if x in har), None)
+        if satt_ip or r.get("avbrutt") or r.get("kode") == 3:
             break
         time.sleep(0.5)
-    if not ok:
+    if not satt_ip:
         if r.get("avbrutt"):
             return {"status": "avbrutt", "error": t("Avbrutt. Ingenting er endret.", "Cancelled. Nothing was changed."), "kommando": kommando}
+        if r.get("kode") == 3:
+            alle = ", ".join([body.ip] + reserve)
+            return {"status": "error", "error": t(f"Alle adressene NABE prøvde er i bruk på kabelen: {alle}. Skriv en annen og prøv igjen.",
+                                                 f"Every address NABE tried is in use on the cable: {alle}. Type another one and try again.")}
         return {"status": "error", "kommando": kommando,
                 "error": r.get("feil") or t("Windows tok ikke imot adressen.", "Windows did not take the address.")}
+    opptatt = body.ip if satt_ip != body.ip else ""
+    body.ip = satt_ip
     ln.husk(d, nett, body.ip, body.prefix, body.kort)
     d["satt"][body.kort] = {"ip": body.ip, "prefix": body.prefix, "for": forrige, "modus": modus, "tid": int(time.time())}
     ln.skriv(LOKAL_FIL, d)
-    return {"status": "done", "nett": nett, "ip": body.ip, "kort": body.kort, "modus": modus}
+    return {"status": "done", "nett": nett, "ip": body.ip, "kort": body.kort, "modus": modus, "opptatt": opptatt}
 
 
 @app.post("/api/lokal/tilbake")
@@ -1198,6 +1216,7 @@ def ruter_via(ip: str) -> List[Dict[str, Any]]:
     try:
         tekst = _rutetabell()
     except Exception:
+        _feil("ruter_via")
         return []
     egen = ipaddress.IPv4Address(ip)
     sett, ut_liste = set(), []
@@ -1591,11 +1610,48 @@ def _kort_navn(ip: str) -> str:
 
 def _kort_liste() -> List[Dict[str, Any]]:
     ut = []
+    try:
+        finnes = {k["ip"] for k in list_interfaces()}
+    except Exception:
+        finnes = set()
     for ip, e in POOL.items():
         ut.append({"ip": ip, "local_address": e["local"], "interface": e.get("interface") or "",
                    "bbmd": e.get("bbmd"), "primary": ip == state.get("primary"),
+                   "borte": bool(finnes) and ip not in finnes and not ip.startswith("127."),
                    "enheter": sum(1 for v in DEVICE_KORT.values() if v == ip)})
     return ut
+
+
+async def _sjekk_binding(local_address: str) -> None:
+    """Raise if the address and port cannot be bound. BACpypes binds in the background, so without this a
+    taken port or an address the PC no longer has looks like a good connection where nothing ever answers."""
+    vert, _, port = local_address.partition(":")
+    mal = (vert.split("/")[0], int(port or BACNET_PORT))
+    for forsok in range(6):                      # a socket just closed may need a moment
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.bind(mal)
+            return
+        except OSError:
+            if forsok == 5:
+                raise
+        finally:
+            s.close()
+        await asyncio.sleep(0.2)
+
+
+def _bindefeil(e: Exception, local_address: str) -> str:
+    """What a failed bind means, in words."""
+    ip = local_address.split("/")[0].split(":")[0]
+    kode = getattr(e, "winerror", None) or getattr(e, "errno", None)
+    if kode in (10049, errno.EADDRNOTAVAIL):
+        return t(f"Adressen {ip} finnes ikke lenger på denne PC-en. VPN eller nettverkskortet har trolig fått ny adresse. Velg kortet på nytt.",
+                 f"The address {ip} is no longer on this PC. The VPN or the adapter has probably got a new one. Pick the adapter again.")
+    if kode in (10048, 10013, errno.EADDRINUSE, errno.EACCES):
+        port = local_address.partition(":")[2] or str(BACNET_PORT)
+        return t(f"UDP-port {port} er opptatt av et annet program. Lukk andre BACnet-verktøy (YABE, leverandørverktøy, en annen kopi av NABE) og prøv igjen.",
+                 f"UDP port {port} is in use by another program. Close other BACnet tools (YABE, vendor tools, a second copy of NABE) and try again.")
+    return str(e)
 
 
 async def _open_app(local_address: str, bbmd: Optional[str] = None, primary: bool = True):
@@ -1607,6 +1663,7 @@ async def _open_app(local_address: str, bbmd: Optional[str] = None, primary: boo
     VPN reaches a whole building - MS/TP behind routers included - and only
     that building, however many others share the tunnel.
     """
+    await _sjekk_binding(local_address)
     addr = IPv4Address(local_address)
     device_obj = build_device_object()
     if bbmd:
@@ -1625,6 +1682,10 @@ async def _open_app(local_address: str, bbmd: Optional[str] = None, primary: boo
     if primary or state["app"] is None:
         state["app"], state["local_address"], state["bbmd"], state["primary"] = bacnet_app, local_address, bbmd, ip
     return bacnet_app, rcvbuf
+
+
+# Adapters a reconnect could not bind again: tried once more on the next one.
+MISTET: Dict[str, tuple] = {}
 
 
 def _close_app(ip: Optional[str] = None) -> None:
@@ -1815,6 +1876,8 @@ async def start_proxy(body: StartBody):
                 naboer = port_naboer()
                 return {"status": "done", "local_address": local_address, "rcvbuf": 0,
                         "port_naboer": naboer, "port_advarsel": port_advarsel(naboer)}
+            except OSError as e:
+                return {"status": "error", "error": _bindefeil(e, local_address)}
             except Exception as e:
                 return {"status": "error", "error": str(e)}
         return {"status": "already-running", "local_address": state["local_address"]}
@@ -1828,35 +1891,17 @@ async def start_proxy(body: StartBody):
     except OSError as e:
         # The one failure worth explaining rather than reporting. BACnet/IP is
         # a fixed port, so any other BACnet program on this PC - YABE, a vendor
-        # tool, a second copy of this one - holds it and this bind fails. The
-        # raw text is "[Errno 10048] Only one usage of each socket address...",
-        # which tells a technician standing in a plant room nothing at all.
+        # tool, a second copy of this one - holds it and this bind fails.
         opptatt = getattr(e, "winerror", None) == 10048 or e.errno in (
             errno.EADDRINUSE, errno.EACCES)
-        if not opptatt:
-            return {"status": "error", "error": str(e)}
-        return {
-            "status": "error",
-            "error": (
-                f"UDP-port {BACNET_PORT} er opptatt av et annet program.\n\n"
-                "BACnet/IP har fast port, så bare ett program om gangen kan "
-                "lytte på den. Lukk andre BACnet-verktøy - YABE, "
-                "leverandørverktøy, eller en annen kopi av denne - og prøv igjen.\n\n"
-                "Hvem som har den: åpne ledetekst og kjør\n"
-                f"    netstat -ano | findstr {BACNET_PORT}\n"
-                "    tasklist /FI \"PID eq <tallet>\"\n\n"
-                "Må de kjøre samtidig, kan denne bruke en annen port: sett "
-                "NABE_BACNET_PORT=47809 i start.bat. Da lytter den på 47809, "
-                "mens den fortsatt snakker med anlegget på 47808."
-            ),
-            "port_opptatt": True,
-        }
+        return {"status": "error", "error": _bindefeil(e, local_address), "port_opptatt": opptatt}
     except Exception as e:
         return {"status": "error", "error": str(e)}
 
 
 @app.post("/api/stop")
 async def stop_proxy():
+    MISTET.clear()
     _close_app()
     return {"status": "done"}
 
@@ -1925,23 +1970,45 @@ async def reconnect(body: ReconnectBody):
     Stopping everything and starting only the main adapter, which is what the
     button used to do, quietly dropped the other site: its devices stayed in the
     list and stopped answering until something happened to open that adapter again."""
-    mal = [body.ip] if body.ip else list(POOL)
+    mal = [body.ip] if body.ip else list(POOL) + [i for i in MISTET if i not in POOL]
     info = []
     for ip in mal:
         e = POOL.get(ip)
+        if not e and ip in MISTET:
+            lokal, bbmd, hoved, navn = MISTET[ip]
+            info.append((ip, lokal, bbmd, hoved, navn))
         if e:
-            info.append((ip, e["local"], e.get("bbmd"), ip == state.get("primary")))
+            info.append((ip, e["local"], e.get("bbmd"), ip == state.get("primary"), e.get("interface") or ""))
     if not info:
         return {"status": "error", "error": t("Ingen kort er i bruk å koble til på nytt.", "No adapter in use to reconnect.")}
     ut = []
-    for ip, lokal, bbmd, hoved in sorted(info, key=lambda x: not x[3]):
+    for ip, lokal, bbmd, hoved, navn in sorted(info, key=lambda x: not x[3]):
         async with _pool_las(ip):
             _close_app(ip)
+            # A VPN that has reconnected hands the same adapter a new address: follow the adapter, not the number
+            ny_ip = ip
+            kort = list_interfaces()
+            if navn and not any(k["ip"] == ip for k in kort):
+                treff = next((k for k in kort if k["interface"] == navn), None)
+                if treff:
+                    ny_ip = treff["ip"]
+                    port = lokal.partition(":")[2]
+                    lokal = f"{ny_ip}/{treff['prefix']}" + (f":{port}" if port else "")
             try:
                 await _open_app(lokal, bbmd, primary=hoved)
-                ut.append({"ip": ip, "interface": _kort_navn(ip), "ok": True})
+                if ny_ip != ip:
+                    for adr, k in list(DEVICE_KORT.items()):
+                        if k == ip:
+                            DEVICE_KORT[adr] = ny_ip
+                ut.append({"ip": ny_ip, "interface": navn or _kort_navn(ny_ip), "ok": True, "ny_adresse": ny_ip if ny_ip != ip else None})
             except Exception as ex:
-                ut.append({"ip": ip, "interface": _kort_navn(ip), "ok": False, "error": str(ex)})
+                # Kept in the list as it was, so it can be tried again once the cable or the VPN is back
+                if ip not in POOL:
+                    MISTET[ip] = (lokal, bbmd, hoved, navn)
+                feil = _bindefeil(ex, lokal) if isinstance(ex, OSError) else str(ex)
+                ut.append({"ip": ip, "interface": navn, "ok": False, "error": feil})
+            else:
+                MISTET.pop(ip, None)
     _SVAR_ADR.clear()
     return {"status": "done", "kort": ut}
 
@@ -2138,7 +2205,7 @@ async def probe_host_unicast(bacnet_app, ip: str, per_host_timeout: float,
                 vid = await bc.read_retry(bacnet_app, addr, real, "vendor-identifier",
                                           attempts=2, timeout=max(per_host_timeout, 2.0))
                 vendor_id = int(vid) if vid is not None else None
-            except Exception:
+            except COMM_ERRORS:
                 pass
         return {
             "device_instance": device_instance,
@@ -2229,6 +2296,10 @@ async def scan_unicast_sweep(bacnet_app, hosts: List[str],
             # Twenty at a time is still under a third of the first pass's rate,
             # and a /24 goes from about two minutes to about thirty seconds.
             plan += [(20, 0.8, 0.0)] * 3
+            # A few addresses typed one by one are meant: a big controller behind a slow tunnel can need seconds,
+            # and was reported as not there. A few patient passes cost little on a list this short.
+            if len(hosts) <= 16:
+                plan += [(8, 3.0, 0.0)] * 3
 
     total_work = sum(len(hosts) if i == 0 else 0 for i in range(len(plan))) or len(hosts)
     if job is not None:
@@ -3555,6 +3626,7 @@ def anlegg_liste():
     try:
         kort = list_interfaces()
     except Exception:
+        _feil("anlegg_liste")
         kort = []
     overstyrt: Dict[str, int] = {}
     for o in mine_overstyringer():
@@ -3653,6 +3725,7 @@ async def get_mine(fersk: int = 0):
     try:
         kort = list_interfaces()
     except Exception:
+        _feil("get_mine")
         kort = []
     ut = []
     for o in mine_overstyringer():
@@ -6733,7 +6806,7 @@ async def _cov_kryss(bacnet_app, ip: str, oid: str):
         try:
             r = await bc._rpm_chunk(bacnet_app, device_address(ip), [oid],
                                     ["present-value", "cov-increment"], 5.0)
-        except Exception:
+        except bc.COMM_ERRORS:
             return None
     egne = next(iter((r or {}).values()), None)
     if not egne:
@@ -6804,7 +6877,7 @@ async def _cov_okt(bacnet_app, ip: str, oid: str, c: Dict[str, Any]) -> None:
                 else:
                     try:
                         await asyncio.wait_for(scm.refresh_subscription(), 6.0)
-                    except Exception:
+                    except bc.COMM_ERRORS:
                         _cov_stille(c)
                     _cov_ikke_skjult_fornyelse(scm)
                     venter = True
@@ -6833,13 +6906,17 @@ async def _cov_lytt(bacnet_app, ip: str, oid: str, c: Dict[str, Any]):
                 return
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            # COMM_ERRORS, ikke Exception: avslag og tidsavbrudd fra BACnet er BaseException.
+            except bc.COMM_ERRORS:
                 if c.get("status") != "stille":
                     c["ok"], c["har"] = False, False
                     c["feilet"] = time.time()
                     return
             await asyncio.sleep(COV_PAA_NYTT)
     finally:
+        # Ingen som lytter: verdien skal aldri stå igjen som om den var fersk.
+        if c.get("ok"):
+            c["ok"], c["har"], c["feilet"] = False, False, time.time()
         c["task"] = None
 
 
@@ -8177,6 +8254,7 @@ async def _modbus_poll(targets: Dict[str, List[str]]) -> Dict[str, Dict[str, Any
         try:
             out[address] = await nm.read_points(_mb_klient(parsed), unit, sel) if sel else {}
         except Exception:
+            _feil("_modbus_poll")
             out[address] = {}
     await asyncio.gather(*[one(a, o) for a, o in targets.items()])
     return out
@@ -8339,6 +8417,31 @@ class ModbusKartBody(BaseModel):
     real_skala: float = 0.1             # Regin EXOL reals (R) are whole numbers in the register, scaled
 
 
+# The list readers (register map, ETS export) say what is wrong in English. This is what a Norwegian user sees.
+_LISTEFEIL = (
+    (r"^row (\d+): ", "rad \\1: "), (r"unknown function (.*)", "ukjent funksjon \\1"), (r"bad address (.*)", "ugyldig adresse \\1"),
+    (r"address out of range: (.*)", "adressen er utenfor området: \\1"), (r"unknown type (.*)", "ukjent type \\1"),
+    (r"unknown word order (.*)", "ukjent ordrekkefølge \\1"), (r"scale and offset must be numbers", "skala og offset må være tall"),
+    (r"bit must be 0 to 15", "bit må være 0 til 15"), (r"not a valid Excel file", "ikke en gyldig Excel-fil"),
+    (r"the Excel sheet is too large", "Excel-arket er for stort"), (r"the Excel file has no sheets", "Excel-fila har ingen ark"),
+    (r"no address column found \(the columns are: (.*?)\)\..*", "fant ingen adressekolonne (kolonnene er: \\1)"),
+    (r"(\S+) (\d+) is in the map twice", "\\1 \\2 står to ganger i kartet"), (r"the map has no points", "kartet har ingen punkter"),
+    (r"the file is empty", "fila er tom"), (r"no address column in the file", "fant ingen adressekolonne i fila"),
+    (r"(\S+) is in the list twice", "\\1 står to ganger i lista"), (r"the list has no group addresses", "lista har ingen gruppeadresser"),
+    (r"not a valid zip file", "ikke en gyldig zip-fil"), (r"the project file is too large", "prosjektfila er for stor"),
+    (r"the project has no group addresses", "prosjektet har ingen gruppeadresser"),
+    (r"the project is password protected or has no group addresses.*", "prosjektet har passord eller ingen gruppeadresser. Eksporter gruppeadressene fra ETS som CSV i stedet"),
+)
+
+
+def _listefeil(e: Exception) -> str:
+    en = str(e)
+    nb = en
+    for monster, norsk in _LISTEFEIL:
+        nb = re.sub(monster, norsk, nb)
+    return t(nb[:1].upper() + nb[1:], en[:1].upper() + en[1:])
+
+
 @app.post("/api/modbus/kart")
 def modbus_kart_lagre(body: ModbusKartBody):
     """Import a register map (JSON or CSV). It is checked, and what is wrong is said by row."""
@@ -8352,7 +8455,7 @@ def modbus_kart_lagre(body: ModbusKartBody):
     try:
         parsed = nm.parse_map_bytes(data, body.filnavn, base=body.base if body.base in (0, 1) else None, real_scale=body.real_skala or 0.1)
     except (nm.MapError, ValueError) as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": _listefeil(e)}
     parsed["meta"] = {"filnavn": body.filnavn, "importert": time.time(), "bytes": len(data)}
     kid, diff = MODBUS_KART.save_merge(body.navn, parsed)
     return {"status": "done", "id": kid, "punkter": len(parsed["points"]), "base": parsed["base"], "merknader": parsed["notes"],
@@ -8834,6 +8937,7 @@ async def _knx_poll(targets: Dict[str, List[str]]) -> Dict[str, Dict[str, Any]]:
         try:
             tun = await _knx_tunnel(*parsed)
         except Exception:
+            _feil("_knx_poll")
             out[address] = {}
             return
         dpt = {p["ga"]: p for p in KNX_LISTER.points_for(address)}
@@ -9051,7 +9155,7 @@ def knx_liste_lagre(body: KnxListeBody):
     try:
         parsed = nkx.parse_group_list(data, body.filnavn)
     except nkx.KnxError as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": _listefeil(e)}
     parsed["meta"] = {"filnavn": body.filnavn, "importert": time.time(), "bytes": len(data)}
     lid, diff = KNX_LISTER.save_merge(body.navn, parsed)
     # One ETS project covers the whole plant: the first list that is imported is the one every gateway uses

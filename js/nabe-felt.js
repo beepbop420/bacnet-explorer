@@ -16,7 +16,7 @@ async function hentMine(fersk = false) {
   return MINE;
 }
 hentMine();
-setInterval(hentMine, 30000);
+setInterval(() => { if (!document.hidden) hentMine(); }, 30000);
 // After any write or release, the list changes.
 document.addEventListener('click', (e) => {
   if (e.target.closest?.('#wSend, #selRel, .rel-btn, [data-rel]')) setTimeout(hentMine, 1500);

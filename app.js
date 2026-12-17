@@ -5,7 +5,13 @@
 /* Hvert par T har gitt ut huskes begge veier. Da kan tekst som alt står på skjermen, og tekst som ble regnet ut da en
    fil ble lastet, følge med når språket byttes (se parTekst). */
 const T_PAR = new Map(), T_PAR_EN = new Map();
-const T = (nb, en) => {
+// «1 enheter» and "1 devices": the counts are written into hundreds of sentences, so one is made singular here.
+const ENTALL = {enheter: 'enhet', punkter: 'punkt', rader: 'rad', systemer: 'system', devices: 'device', points: 'point', rows: 'row',
+  systems: 'system', rooms: 'room', files: 'file', sites: 'site', alarms: 'alarm', changes: 'change', sheets: 'sheet'};
+const ENTALL_RE = new RegExp(`(^|[^\\d.,:]|>)1( |<\\/b> )(${Object.keys(ENTALL).join('|')})(?![\\wæøå])`, 'g');
+const entall = (s) => (typeof s === 'string' && s.indexOf('1') >= 0 ? s.replace(ENTALL_RE, (_, foer, mellom, ord) => `${foer}1${mellom}${ENTALL[ord]}`) : s);
+const T = (nb0, en0) => {
+  const nb = entall(nb0), en = entall(en0);
   if (nb !== en && typeof nb === 'string' && typeof en === 'string' && T_PAR.size < 20000) {
     const a = nb.trim(), b = en.trim();
     if (a && b && !T_PAR.has(a)) { T_PAR.set(a, b); if (!T_PAR_EN.has(b)) T_PAR_EN.set(b, a); }
@@ -756,7 +762,7 @@ async function refreshStatus() {
     : hk && hk.interface ? hk.interface + (hkMs ? ` · ${hkMs} ms` : '') : (S.localAddr || '');
   $('connAddr').title = !flere ? (S.localAddr || '') : S.kort.map(k => `${k.interface || k.ip} ${k.local_address}${k.primary ? ' · ' + T('hovedkort', 'main') : ''}${k.enheter ? ' · ' + k.enheter + ' ' + T('enheter', 'devices') : ''}`).join('\n');
   $('scanBtn').disabled = !S.connected;
-  $('scanBtn').title = S.connected ? '' : 'Velg et nettverkskort først';
+  $('scanBtn').title = S.connected ? '' : T('Velg et nettverkskort først', 'Pick a network adapter first');
   // Keep the dropdown showing what is actually bound, not a stale pick.
   if (S.connected && S.localAddr) {
     const sel = $('localAddr');
@@ -1622,6 +1628,14 @@ function kortFelt(d) {
   return `<span class="tf"><small>${T('Via', 'Via')}</small><b title="${esc(k.local_address)}">${esc(k.interface || k.ip)}</b></span>`;
 }
 
+/* Enheten står under det første systemet punktene dens hører til. Ikke lest ennå: uten system. */
+function systemGruppe(d) {
+  const nr = systemerAv(S.cache[d.address])[0];
+  if (!nr) return {label: T('Uten system', 'No system'), color: VENDOR_GREY};
+  const t = SYSTEMTYPE[nr];
+  return {nr, label: t ? `${nr} ${T(t[0], t[1])}` : nr, color: VENDOR_GREY};
+}
+
 function renderDevices() {
   // A name being typed in a heading must not be wiped by the next background redraw.
   if (S._redigerNavn) { S._renderUtsatt = true; return; }
@@ -1710,7 +1724,7 @@ function renderDevices() {
 
   const akse = grupperingsAkse();
   if (akse === 'none') {
-    el.innerHTML = synlig.map(kort).join('');
+    settRolig(el, synlig.map(kort).join(''));
   } else {
     // Grouped by maker, because on a mixed site that is genuinely how you
     // think about the plant: the Beckhoffs behave one way, the WAGOs another.
@@ -1722,6 +1736,7 @@ function renderDevices() {
       // answers "which system". Both are things you actually ask.
       const v = akse === 'range'
         ? {label: d._range || 'Ukjent område', color: VENDOR_GREY}
+        : akse === 'system' ? systemGruppe(d)
         : gruppeFor(d);
       // A maker is a group within its bus: a BACnet and a Modbus device from the same maker are two groups
       const gk = (v.prot || 'bacnet') + '|' + v.label;
@@ -1739,7 +1754,9 @@ function renderDevices() {
     // floor that moves up because it has a fault is a floor you lose.
     const plassNett = (g) => { const i = (S.scanRanges || []).indexOf(g.v.label); return i < 0 ? 1e6 : i; };
     let rekke = [...grupper.values()]
-      .sort(akse === 'range'
+      .sort(akse === 'system'
+        ? (a, b) => !a.v.nr - !b.v.nr || NORSK.compare(a.v.label, b.v.label)
+        : akse === 'range'
         ? (a, b) => plassNett(a) - plassNett(b) || NORSK.compare(a.v.label, b.v.label)
         : (a, b) => (PROT_RANG[a.prot] ?? 0) - (PROT_RANG[b.prot] ?? 0) || verst(b) - verst(a) || b.enheter.length - a.enheter.length
                     || NORSK.compare(a.v.label, b.v.label));
@@ -1751,7 +1768,7 @@ function renderDevices() {
     }
     S._grpRekke = rekke.map(g => g.v.label);
     const flereProt = new Set(rekke.map(g => g.prot)).size > 1;
-    el.innerHTML = rekke
+    settRolig(el, rekke
       .map((g, gi) => {
         // First by bus: BACnet, then Modbus, then KNX, each with its makers. With only one bus in the list there is no heading.
         const skille = (akse !== 'range' && flereProt && (gi === 0 || rekke[gi - 1].prot !== g.prot))
@@ -1768,7 +1785,7 @@ function renderDevices() {
         return `${skille}${fra}<div class="vgroup${av && !likt ? ' av' : ''}${likt ? ' uten-hode' : ''}" style="--vc:${g.v.color}">
           <button class="vgroup-head" data-vendor="${esc(g.v.label)}">
             <span class="vgroup-bar"></span>
-            <span class="vgroup-name${akse === 'range' ? ' nett' : ''}"${g.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + g.v.grunn)}"` : ''}>${akse === 'range' ? esc(nettNavn(g.v.label) || g.v.label) : (flereProt && g.prot !== 'bacnet' ? esc(g.v.label.replace(/^Modbus · /, '')) : levLogo(g.v.label, g.v.color))}</span>
+            <span class="vgroup-name${akse === 'range' ? ' nett' : ''}"${g.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + g.v.grunn)}"` : ''}>${akse === 'range' ? esc(nettNavn(g.v.label) || g.v.label) : akse === 'system' ? esc(g.v.label) : (flereProt && g.prot !== 'bacnet' ? esc(g.v.label.replace(/^Modbus · /, '')) : levLogo(g.v.label, g.v.color))}</span>
             ${akse === 'range' ? `<span class="vgroup-edit" role="button" tabindex="0" data-navngi="${esc(g.v.label)}" title="${esc(T('Gi anlegget et navn', 'Name this site'))}" aria-label="${esc(T('Gi anlegget et navn', 'Name this site'))}">${IKON_BLYANT}</span>` : ''}
             ${akse === 'range' ? nettMeta(g) : ''}
             ${feil ? `<em class="dev-flag bad" title="${esc(T(`${feil} enheter med feil`, `${feil} devices with faults`))}">${feil} ${esc(T('feil', 'fault'))}</em>` : ''}
@@ -1779,7 +1796,7 @@ function renderDevices() {
           <div class="vgroup-body"><div class="vgroup-inner">${
             akse === 'range' ? nettInnhold(g, kort) : g.enheter.map(kort).join('')}</div></div>
         </div>${til}`;
-      }).join('');
+      }).join(''));
 
     el.querySelectorAll('[data-navngi]').forEach(p => {
       const go = (e) => { e.stopPropagation(); e.preventDefault(); navngiNett(p.dataset.navngi, p.closest('.vgroup-head')); };
@@ -1795,7 +1812,10 @@ function renderDevices() {
       const n = b.dataset.vendor;
       const boks = n.startsWith('prot:') || n.startsWith('sub:') ? b.nextElementSibling : b.closest('.vgroup');
       if (!boks) { renderDevices(); return; }
+      // The cards are copied before the group folds (closing), or from where they will stand (opening).
+      if (lukker) window.nabeGlatt?.eske(boks, b, true);
       boks.classList.toggle('av', lukker);
+      if (!lukker) window.nabeGlatt?.eske(boks, b, false);
       if (n.startsWith('sub:')) b.classList.toggle('av', lukker);
       if (n.startsWith('sub:') || n.startsWith('prot:')) b.setAttribute('aria-expanded', !lukker);
       S._foldTil = performance.now() + 300;
@@ -3044,8 +3064,8 @@ async function rescanOnce(manuell) {
         await new Promise(r => setTimeout(r, 500));
         const j = await (await fetch('/api/job/' + started.job_id)).json();
         if (j.status !== 'running') { res = j.result; break; }
-        // A foreground load started while we were sweeping: it wins.
-        if (S.job) { api('/api/job/' + started.job_id + '/cancel').catch(() => {}); return; }
+        // A foreground load or a scan started while we were sweeping: it wins.
+        if (S.job || S.scanJob) { api('/api/job/' + started.job_id + '/cancel').catch(() => {}); return; }
       }
       if (!res || res.status !== 'done') continue;
       for (const d of res.devices || []) {
@@ -3229,6 +3249,7 @@ const DIALOG_LUKK = {
   schOverlay: () => closeSchedules(),
   temaOverlay: () => closeTema(),
   edeOverlay: () => closeEde(),
+  kurverOverlay: () => window.nabeKurver?.lukk(),
   cmdOverlay: () => closeCmd(),
   colsOverlay: () => closeCols(),
   gsOverlay: () => closeGlobal(),
@@ -5025,6 +5046,7 @@ function commands() {
   add('Eksport', 'CSV…', () => { closeCmd(); exportCSV(); }, {when: harPunkter});
   add('Eksport', 'Excel…', () => { closeCmd(); exportXlsx(); }, {when: harPunkter});
   add('Eksport', 'EDE 2.3…', () => { closeCmd(); exportEDE(); }, {when: harPunkter});
+  add('Visning', 'Kurver sammen', () => { closeCmd(); window.nabeKurver?.aapne(); }, {when: harPunkter});
   add('Eksport', 'Sammenlign med EDE-fil…', () => { closeCmd(); startEdeCompare(); }, {when: harPunkter});
   add('Eksport', 'Skrivelogg', () => { closeCmd(); showWriteLog(); });
   add('Visning', 'Garderobe…', () => { closeCmd(); aapneGarderobe(); });
@@ -5758,30 +5780,30 @@ function tegnSammenlign() {
   const ipA = $('cmpA').value, ipB = $('cmpB').value;
   const body = $('cmpBody'), meta = $('cmpMeta');
   if (!ipA || !ipB || ipA === ipB) {
-    meta.textContent = 'Velg to forskjellige enheter';
-    body.innerHTML = '<div class="gs-empty">To enheter som begge er lest.</div>';
+    meta.textContent = T('Velg to forskjellige enheter', 'Pick two different devices');
+    body.innerHTML = `<div class="gs-empty">${T('To enheter som begge er lest.', 'Two devices that have both been read.')}</div>`;
     return;
   }
   const d = sammenlignData(ipA, ipB);
   const bareUlike = $('cmpBareUlike').checked;
   const vis = bareUlike ? d.rader.filter(r => r.art !== 'lik') : d.rader;
 
-  meta.textContent = `${d.ulike} ulike verdier · ${d.bareA} bare i A · `
-    + `${d.bareB} bare i B · ${d.like} like`;
+  meta.textContent = T(`${d.ulike} ulike verdier · ${d.bareA} bare i A · ${d.bareB} bare i B · ${d.like} like`,
+    `${d.ulike} different values · ${d.bareA} only in A · ${d.bareB} only in B · ${d.like} alike`);
 
   if (!vis.length) {
     body.innerHTML = '<div class="gs-empty">'
-      + (bareUlike ? 'Ingen avvik: de to er like.' : 'Ingen felles punkter.')
+      + (bareUlike ? T('Ingen forskjeller: de to er like.', 'No differences: the two are alike.') : T('Ingen felles punkter.', 'No points in common.'))
       + '</div>';
     return;
   }
   const vFmt = (p) => p ? esc(fmtVal(p.value).t + ' ' + (p.unit_symbol || '')).trim()
                         : '<span class="cmp-mangler">—</span>';
-  const merke = {ulik: 'ulik', 'bare-a': 'kun A', 'bare-b': 'kun B', lik: ''};
+  const merke = {ulik: T('ulik', 'differs'), 'bare-a': T('kun A', 'A only'), 'bare-b': T('kun B', 'B only'), lik: ''};
   body.innerHTML =
-    '<div class="cmp-rad cmp-hode"><span>Punkt</span>'
+    `<div class="cmp-rad cmp-hode"><span>${T('Punkt', 'Point')}</span>`
     + '<span class="cmp-v">A</span><span class="cmp-v">B</span>'
-    + '<span class="cmp-merke">avvik</span></div>'
+    + `<span class="cmp-merke">${T('forskjell', 'difference')}</span></div>`
     + vis.slice(0, 600).map(r => {
         const navn = (r.a && r.a.name) || (r.b && r.b.name) || r.k;
         return `<div class="cmp-rad ${r.art}">`
@@ -5796,7 +5818,7 @@ function tegnSammenlign() {
 function openSammenlign() {
   const lest = S.devices.filter(d => (S.cache[d.address] || []).length);
   if (lest.length < 2) {
-    toast('Åpne minst to enheter først, sammenlikningen bruker det som er lest', true);
+    toast(T('Åpne minst to enheter først, sammenlikningen bruker det som er lest', 'Open at least two devices first, the comparison uses what has been read'), true);
     return;
   }
   const valg = (sel, forvalg) => {
@@ -6282,6 +6304,43 @@ function koblePing(boks, omraader) {
 
    Derfor sier ruta naa hva som ble proevd, hvorfor det kan ha feilet nettopp
    her, og gir knappen som pleier aa loese det. */
+/* Draws `html` into `el` by changing only what differs. Replacing innerHTML rebuilt every card each time one
+   of them changed: hover flickered, running animations started over and the logos blinked. */
+function settRolig(el, html) {
+  if (el._html === html && el.firstChild) return;
+  el._html = html;
+  const mal = document.createElement('template');
+  mal.innerHTML = html;
+  const nokkel = (n) => n.nodeType !== 1 ? '#' + n.nodeType
+    : n.dataset.ip ? 'd:' + n.dataset.ip
+    : n.dataset.vendor ? 'h:' + n.dataset.vendor
+    : n.classList.contains('vgroup') ? 'g:' + (n.querySelector('[data-vendor]')?.dataset.vendor || '')
+    : n.tagName + '.' + (n.classList[0] || '');
+  const likne = (gml, ny) => {
+    const gamle = new Map();
+    for (const n of gml.childNodes) {
+      if (n.nodeType === 1 && n.classList.contains('dev-smal')) continue;      // added after drawing, kept
+      const k = nokkel(n);
+      (gamle.get(k) || gamle.set(k, []).get(k)).push(n);
+    }
+    let pos = gml.firstChild;
+    for (const n of [...ny.childNodes]) {
+      let g = gamle.get(nokkel(n))?.shift();
+      if (g && g.nodeType === 1) {
+        for (const a of [...g.attributes]) if (a.name !== 'title' && !n.hasAttribute(a.name)) g.removeAttribute(a.name);
+        for (const a of n.attributes) if (g.getAttribute(a.name) !== a.value) g.setAttribute(a.name, a.value);
+        likne(g, n);
+      } else if (g) {
+        if (g.nodeValue !== n.nodeValue) g.nodeValue = n.nodeValue;
+      } else g = n;
+      if (g === pos) pos = pos.nextSibling;
+      else gml.insertBefore(g, pos);
+    }
+    for (const liste of gamle.values()) for (const n of liste) n.remove();
+  };
+  likne(el, mal.content);
+}
+
 function tomtSkannResultat(mode, omraader) {
   const el = $('devList');
   if (!el) return;
@@ -6347,6 +6406,7 @@ function tomtSkannResultat(mode, omraader) {
     /* The moment you most want to interrogate one address is the moment a
        whole range came back empty. Offering it here saves knowing the
        feature exists. Prefilled when the range was a single address. */
+    + '<button class="btn" id="tomtKoble">' + T('Koble på nytt', 'Reconnect') + '</button>'
     + '<button class="btn" id="tomtEn">Sjekk én adresse…</button></div>'
     + pingDel(omraader)
     + '</div>';
@@ -6356,6 +6416,8 @@ function tomtSkannResultat(mode, omraader) {
   if (g) g.onclick = () => { $('modeSel').value = 'unicast_sweep'; runScan(); };
   const i = $('tomtIgjen');
   if (i) i.onclick = () => runScan();
+  const k = $('tomtKoble');
+  if (k) k.onclick = () => kobleTilPaaNytt();
   const e1 = $('tomtEn');
   if (e1) e1.onclick = () => diagApne(enkeltAdresse($('rangeInput').value), false);
 }
@@ -7025,6 +7087,7 @@ async function selectPoint(objid) {
     S.selHist = [];
     S._trendMerker = [];
     S.tlData = null;
+    S.tlHentet = null;
     // Seed from the watchlist if this point is already being followed, so
     // pinned points show their accumulated trend immediately.
     const w = S.watch.find(x => S.activeDev && x.ip === S.activeDev.address && x.objid === objid);
@@ -7274,7 +7337,7 @@ function renderInspector() {
   const rows = Object.keys(d).filter(k => !skip.has(k) && !isFloatSentinel(d[k])).map(k => {
     let val = d[k];
     if (Array.isArray(val)) val = val.length ? val.join(', ') : '—';
-    if (typeof val === 'boolean') val = val ? 'ja' : 'nei';
+    if (typeof val === 'boolean') val = val ? T('ja', 'yes') : T('nei', 'no');
     if (typeof val === 'number' && !Number.isInteger(val)) val = Number(val.toFixed(4));
     return `<dt>${esc(k)}</dt><dd${radAttr(k, d[k])}>${esc(val === null || val === '' ? '—' : val)}</dd>`;
   }).join('');
@@ -7285,7 +7348,7 @@ function renderInspector() {
   const propsBody = rows ? `<dl class="kv">${navnRader}${rows}</dl>`
     : S.detailError
       ? `<div style="font-size:11px;color:var(--warn)">${esc(S.detailError)}
-         <button class="btn" style="margin-top:6px;width:100%" onclick="selectPoint('${esc(S.selected)}')">Prøv igjen</button></div>`
+         <button class="btn" style="margin-top:6px;width:100%" onclick="selectPoint('${esc(S.selected)}')">${T('Prøv igjen', 'Try again')}</button></div>`
       : `<div class="skjelett" aria-label="${T('Leser egenskaper', 'Reading properties')}"><i style="width:62%"></i><i style="width:84%"></i><i style="width:48%"></i><i style="width:73%"></i></div>`;
 
   const pa = d['priority-array'];
@@ -7350,7 +7413,12 @@ function renderInspector() {
   });
   if (p.writable && !S.readOnly) wireWriteForm(p, d);
   const hb = $('tlHent');
-  if (hb) hb.onclick = () => hentTrendlogg(p);
+  if (hb) {
+    hb.onclick = () => hentTrendlogg(p);
+    // Choosing a log is asking to see it: fetched at once, and only once however often the inspector is drawn.
+    const nk = `${S.activeDev?.address}|${p.objid}`;
+    if (S.tlHentet !== nk) { S.tlHentet = nk; hentTrendlogg(p); }
+  }
   const ub = $('ukeAapne');
   if (ub) ub.onclick = () => openSchedules(p.objid, S.activeDev && S.activeDev.address);
 }
@@ -7595,16 +7663,16 @@ function ukeBlock(p) {
 function loggBlock(p) {
   if (p.type !== 'trend-log' && p.type !== 'trend-log-multiple') return '';
   const d = S.tlData && S.tlData.objid === p.objid ? S.tlData : null;
-  return `<div class="sect"><div class="sect-head">Lagret historikk</div>
+  return `<div class="sect"><div class="sect-head">${T('Lagret historikk', 'Stored history')}</div>
     <div class="sect-body" id="tlBody">${d ? tlInnhold(d)
-      : '<button class="btn" id="tlHent">Hent logg fra kontrolleren</button>'}</div>
+      : `<button class="btn" id="tlHent">${T('Hent logg fra kontrolleren', 'Fetch the log from the controller')}</button>`}</div>
   </div>`;
 }
 
 async function hentTrendlogg(p) {
   const boks = $('tlBody');
   if (!boks || !S.activeDev) return;
-  boks.innerHTML = '<div class="tl-note"><span class="spin"></span> Leser logg…</div>';
+  boks.innerHTML = `<div class="tl-note"><span class="spin"></span> ${T('Leser logg…', 'Reading the log…')}</div>`;
   let d;
   try {
     d = await api('/api/object/trendlog',
@@ -7613,13 +7681,17 @@ async function hentTrendlogg(p) {
     d = {status: 'error', error: e.message};
   }
   if (d.status !== 'done') {
-    boks.innerHTML = `<div class="tl-note">${esc(d.error || 'Feil ved lesing')}</div>`;
+    boks.innerHTML = `<div class="tl-note">${esc(d.error || T('Feil ved lesing', 'Could not read it'))}</div>`;
     return;
   }
   d.objid = p.objid;
   d.unit = p.unit_symbol || '';
+  // Another point may have been chosen while the log was read; and the inspector may have been drawn again.
+  if (S.selected !== p.objid) return;
   S.tlData = d;
-  boks.innerHTML = tlInnhold(d);
+  const na = $('tlBody');
+  if (!na) return;
+  na.innerHTML = tlInnhold(d);
   wireLogg(d);
   tlSykluser(d);
 }
@@ -7653,6 +7725,7 @@ function wireLogg(d) {
   const c = $('tlCsv'); if (c) c.onclick = () => eksporterLogg(d);
   const n = $('tlNy'); if (n) n.onclick = () => {
     S.tlData = null;
+    S.tlHentet = null;
     const p = S.pointIndex.get(S.selected);
     if (p) hentTrendlogg(p);
   };
@@ -7661,12 +7734,12 @@ function wireLogg(d) {
 function tlInnhold(d) {
   const recs = d.records || [];
   if (!recs.length) {
-    return `<div class="tl-note">${esc(d.error || 'Loggen er tom')}</div>
-      <button class="btn" id="tlNy">Prøv igjen</button>`;
+    return `<div class="tl-note">${esc(d.error || T('Loggen er tom', 'The log is empty'))}</div>
+      <button class="btn" id="tlNy">${T('Prøv igjen', 'Try again')}</button>`;
   }
   const nums = recs.map(r => Number(r.value)).filter(v => Number.isFinite(v));
-  const meta = `${recs.length} poster · buffer ${d.record_count ?? '?'}`
-    + (d.total_records ? ` · ${d.total_records} logget totalt` : '');
+  const meta = T(`${recs.length} poster · buffer ${d.record_count ?? '?'}`, `${recs.length} records · buffer ${d.record_count ?? '?'}`)
+    + (d.total_records ? T(` · ${d.total_records} logget totalt`, ` · ${d.total_records} logged in all`) : '');
 
   let graf = '';
   if (nums.length >= 2) {
@@ -7677,7 +7750,7 @@ function tlInnhold(d) {
       (i / (nums.length - 1)) * w,
       flat ? h / 2 : h - 4 - ((v - min) / span) * (h - 10),
     ]);
-    const line = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    const line = kurvePunkter(xy, erAvPa(nums));
     S.tlPunkter = recs.filter(r => Number.isFinite(Number(r.value)));
     graf = `<svg class="trend" data-kilde="logg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
         <polygon points="0,${h} ${line} ${w},${h}" fill="var(--live)" opacity=".10"/>
@@ -7685,7 +7758,7 @@ function tlInnhold(d) {
           stroke-linejoin="round" stroke-linecap="round"/>
       </svg>
       <div class="trend-meta">${flat
-        ? `<span>uendret på ${Number(min.toFixed(3))} ${esc(d.unit)}</span>`
+        ? `<span>${T('uendret på', 'unchanged at')} ${Number(min.toFixed(3))} ${esc(d.unit)}</span>`
         : `<span>min ${Number(min.toFixed(3))} ${esc(d.unit)}</span>
            <span>max ${Number(max.toFixed(3))} ${esc(d.unit)}</span>`}</div>`;
   }
@@ -7705,12 +7778,12 @@ function tlInnhold(d) {
   return `<div class="tl-note">${esc(meta)}</div>
     ${graf}
     <div class="tl-scroll"><table class="tl-tab">
-      <thead><tr><th class="tl-t">tidspunkt</th><th class="tl-v">${
-        esc(d.unit || 'verdi')}</th></tr></thead>
+      <thead><tr><th class="tl-t">${T('tidspunkt', 'time')}</th><th class="tl-v">${
+        esc(d.unit || T('verdi', 'value'))}</th></tr></thead>
       <tbody>${rader}</tbody></table></div>
     <div class="tl-foot">
-      <span>${recs.length > 40 ? 'viser de 40 nyeste' : ''}</span>
-      <span><button class="btn" id="tlNy">Oppdater</button>
+      <span>${recs.length > 40 ? T('viser de 40 nyeste', 'showing the 40 newest') : ''}</span>
+      <span><button class="btn" id="tlNy">${T('Oppdater', 'Refresh')}</button>
       <button class="btn" id="tlCsv">Last ned CSV</button></span>
     </div>`;
 }
@@ -7841,7 +7914,7 @@ function trendGeo(p) {
   const span = max - min;
   const yFor = (v) => flat ? h / 2 : h - 4 - ((v - min) / span) * (h - 10);
   const xy = nums.map((v, i) => [(i / (nums.length - 1)) * w, yFor(v)]);
-  const line = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const line = kurvePunkter(xy, /^(binary|multi)/.test(p.objid || '') || erAvPa(nums));
 
   const merker = (S._trendMerker || [])
     .filter(i => i >= 0 && i < nums.length)
@@ -7867,6 +7940,8 @@ function trendMeta(g, p) {
 }
 
 function trendBlock(p) {
+  // A log object has no present value to draw; its own history is what there is to see.
+  if (String(p.type).startsWith('trend-log')) return '';
   const g = trendGeo(p);
   if (!g) {
     // Off: a button that does what the hint used to ask you to do.
@@ -8196,17 +8271,64 @@ function togglePin(objid) {
   renderPoints(); renderWatch();
 }
 
+/* Every curve in NABE is drawn through here. Rounded with a monotone cubic, which passes through the readings
+   and never swings above or below them, so no peak is shown that was not measured. More readings than there is room
+   to tell apart are averaged in groups first; the numbers beside and under the pointer are always the readings.
+   An on/off signal keeps its square steps: there is nothing between off and on. Returns a points string. */
+function kurvePunkter(xy, trapp) {
+  const tekst = (l) => l.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  if (trapp) {
+    const ut = [xy[0]];
+    for (let i = 1; i < xy.length; i++) {
+      if (xy[i][1] !== xy[i - 1][1]) ut.push([Math.max(xy[i - 1][0] + 0.1, xy[i][0] - 0.3), xy[i - 1][1]]);
+      ut.push(xy[i]);
+    }
+    return tekst(ut);
+  }
+  let p = xy;
+  const MAKS = 90;
+  if (p.length > MAKS) {
+    const n = p.length - 2, b = MAKS - 2;
+    p = [xy[0]];
+    for (let i = 0; i < b; i++) {
+      const bit = xy.slice(1 + Math.floor(i * n / b), 1 + Math.floor((i + 1) * n / b));
+      p.push([bit.reduce((s, q) => s + q[0], 0) / bit.length, bit.reduce((s, q) => s + q[1], 0) / bit.length]);
+    }
+    p.push(xy[xy.length - 1]);
+  }
+  p = p.filter((q, i) => !i || q[0] > p[i - 1][0] + 1e-6);
+  const n = p.length;
+  if (n < 3) return tekst(p);
+  const d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / (p[i + 1][0] - p[i][0]));
+  m.push(d[0]);
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) { m.push(0); continue; }
+    const h0 = p[i][0] - p[i - 1][0], h1 = p[i + 1][0] - p[i][0], a = 2 * h1 + h0, c = h1 + 2 * h0;
+    m.push((a + c) / (a / d[i - 1] + c / d[i]));
+  }
+  m.push(d[n - 2]);
+  const K = Math.min(16, Math.max(3, Math.ceil(240 / (n - 1))));
+  const ut = [p[0]];
+  for (let i = 0; i < n - 1; i++) {
+    const h = p[i + 1][0] - p[i][0];
+    for (let k = 1; k <= K; k++) {
+      const s = k / K, s2 = s * s, s3 = s2 * s;
+      ut.push([p[i][0] + h * s, (2 * s3 - 3 * s2 + 1) * p[i][1] + (s3 - 2 * s2 + s) * h * m[i]
+        + (-2 * s3 + 3 * s2) * p[i + 1][1] + (s3 - s2) * h * m[i + 1]]);
+    }
+  }
+  return tekst(ut);
+}
+const erAvPa = (tall) => tall.every((v) => v === 0 || v === 1);
+
 function sparkPunkter(hist) {
   const nums = hist.filter(v => typeof v === 'number');
   if (nums.length < 2) return null;
   const min = Math.min(...nums), max = Math.max(...nums);
   const span = (max - min) || 1;
   const w = 62, h = 20;
-  return nums.map((v, i) => {
-    const x = (i / (nums.length - 1)) * (w - 2) + 1;
-    const y = h - 2 - ((v - min) / span) * (h - 4);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(' ');
+  return kurvePunkter(nums.map((v, i) => [(i / (nums.length - 1)) * (w - 2) + 1, h - 2 - ((v - min) / span) * (h - 4)]), erAvPa(nums));
 }
 
 function sparkline(hist) {
@@ -8670,1358 +8792,6 @@ async function exportXlsx() {
     + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : ''));
 }
 
-/* --------------------------------------------------------- EDE 2.3 export */
-// Numeric BACnet codes required by the EDE format. Names alone are not
-// valid EDE, so anything unmapped is left blank rather than guessed.
-/* Object type numbers per ASHRAE 135 Table K-1. The table used to cover only
-   the nine types that carry a live value, because those were the only ones the
-   table ever showed. With "alle objekttyper" on, a schedule or a trend log
-   reaches the export too - and an EDE row with a blank object-type is rejected
-   by the tools that read it, so the rest of the common types belong here. */
-const EDE_OBJ_TYPE = {
-  'analog-input': 0, 'analog-output': 1, 'analog-value': 2,
-  'binary-input': 3, 'binary-output': 4, 'binary-value': 5,
-  'calendar': 6, 'command': 7, 'device': 8, 'event-enrollment': 9,
-  'file': 10, 'group': 11, 'loop': 12,
-  'multi-state-input': 13, 'multi-state-output': 14, 'notification-class': 15,
-  'program': 16, 'schedule': 17, 'averaging': 18, 'multi-state-value': 19,
-  'trend-log': 20, 'life-safety-point': 21, 'life-safety-zone': 22,
-  'accumulator': 23, 'pulse-converter': 24, 'event-log': 25,
-  'trend-log-multiple': 27, 'load-control': 28, 'structured-view': 29,
-  'access-door': 30, 'lighting-output': 54, 'binary-lighting-output': 55,
-};
-/* Engineering-unit codes per ASHRAE 135 Table K-2, taken from the same
-   lookup table Beckhoff ships with its EDE exports. The short list this
-   replaced covered 24 of them, so anything less common - cubic metres, for
-   one - exported with an empty unit-code and the reader had to guess. */
-const EDE_UNIT = {
-  'square-meters': 0, 'square-feet': 1, 'milliamperes': 2, 'amperes': 3, 'ohms': 4,
-  'volts': 5, 'kilovolts': 6, 'megavolts': 7, 'volt-amperes': 8, 'kilovolt-amperes': 9,
-  'megavolt-amperes': 10, 'volt-amperes-reactive': 11, 'kilovolt-amperes-reactive': 12,
-  'megavolt-amperes-reactive': 13, 'degrees-phase': 14, 'power-factor': 15, 'joules': 16,
-  'kilojoules': 17, 'watt-hours': 18, 'kilowatt-hours': 19, 'btus': 20, 'therms': 21,
-  'ton-hours': 22, 'joules-per-kilogram-dry-air': 23, 'btus-per-pound-dry-air': 24,
-  'cycles-per-hour': 25, 'cycles-per-minute': 26, 'hertz': 27,
-  'grams-of-water-per-kilogram-dry-air': 28, 'percent-relative-humidity': 29,
-  'millimeters': 30, 'meters': 31, 'inches': 32, 'feet': 33, 'watts-per-square-foot': 34,
-  'watts-per-square-meter': 35, 'lumens': 36, 'luxes': 37, 'foot-candles': 38,
-  'kilograms': 39, 'pounds-mass': 40, 'tons': 41, 'kilograms-per-second': 42,
-  'kilograms-per-minute': 43, 'kilograms-per-hour': 44, 'pounds-mass-per-minute': 45,
-  'pounds-mass-per-hour': 46, 'watts': 47, 'kilowatts': 48, 'megawatts': 49,
-  'btus-per-hour': 50, 'horsepower': 51, 'tons-refrigeration': 52, 'pascals': 53,
-  'kilopascals': 54, 'bars': 55, 'pounds-force-per-square-inch': 56,
-  'centimeters-of-water': 57, 'inches-of-water': 58, 'millimeters-of-mercury': 59,
-  'centimeters-of-mercury': 60, 'inches-of-mercury': 61, 'degrees-Celsius': 62,
-  'degrees-celsius': 62, 'degrees-Kelvin': 63, 'degrees-kelvin': 63,
-  'degrees-Fahrenheit': 64, 'degrees-fahrenheit': 64, 'degree-days-Celsius': 65,
-  'degree-days-Fahrenheit': 66, 'years': 67, 'months': 68, 'weeks': 69, 'days': 70,
-  'hours': 71, 'minutes': 72, 'seconds': 73, 'meters-per-second': 74,
-  'kilometers-per-hour': 75, 'feet-per-second': 76, 'feet-per-minute': 77,
-  'miles-per-hour': 78, 'cubic-feet': 79, 'cubic-meters': 80, 'imperial-gallons': 81,
-  'liters': 82, 'us-gallons': 83, 'cubic-feet-per-minute': 84,
-  'cubic-meters-per-second': 85, 'imperial-gallons-per-minute': 86,
-  'liters-per-second': 87, 'liters-per-minute': 88, 'us-gallons-per-minute': 89,
-  'degrees-angular': 90, 'degrees-Celsius-per-hour': 91, 'degrees-Celsius-per-minute': 92,
-  'degrees-Fahrenheit-per-hour': 93, 'degrees-Fahrenheit-per-minute': 94, 'no-units': 95,
-  'parts-per-million': 96, 'parts-per-billion': 97, 'percent': 98,
-  'percent-per-second': 99, 'per-minute': 100, 'per-second': 101,
-  'psi-per-degree-Fahrenheit': 102, 'radians': 103, 'revolutions-per-minute': 104,
-  'currency1': 105, 'currency2': 106, 'currency3': 107, 'currency4': 108, 'currency5': 109,
-  'currency6': 110, 'currency7': 111, 'currency8': 112, 'currency9': 113,
-  'currency10': 114, 'square-inches': 115, 'square-centimeters': 116,
-  'btus-per-pound': 117, 'centimeters': 118, 'pounds-mass-per-second': 119,
-  'delta-degrees-Fahrenheit': 120, 'delta-degrees-Kelvin': 121, 'kilohms': 122,
-  'megohms': 123, 'millivolts': 124, 'kilojoules-per-kilogram': 125, 'megajoules': 126,
-  'joules-per-degree-Kelvin': 127, 'joules-per-kilogram-degree-Kelvin': 128,
-  'kilohertz': 129, 'megahertz': 130, 'per-hour': 131, 'milliwatts': 132,
-  'hectopascals': 133, 'millibars': 134, 'cubic-meters-per-hour': 135,
-  'liters-per-hour': 136, 'kilowatt-hours-per-square-meter': 137,
-  'kilowatt-hours-per-square-foot': 138, 'megajoules-per-square-meter': 139,
-  'megajoules-per-square-foot': 140, 'watts-per-square-meter-degree-kelvin': 141,
-  'cubic-feet-per-second': 142, 'percent-obscuration-per-foot': 143,
-  'percent-obscuration-per-meter': 144, 'milliohms': 145, 'megawatt-hours': 146,
-  'kilo-btus': 147, 'mega-btus': 148, 'kilojoules-per-kilogram-dry-air': 149,
-  'megajoules-per-kilogram-dry-air': 150, 'kilojoules-per-degree-Kelvin': 151,
-  'megajoules-per-degree-Kelvin': 152, 'newton': 153, 'grams-per-second': 154,
-  'grams-per-minute': 155, 'tons-per-hour': 156, 'kilo-btus-per-hour': 157,
-  'hundredths-seconds': 158, 'milliseconds': 159, 'newton-meters': 160,
-  'millimeters-per-second': 161, 'millimeters-per-minute': 162, 'meters-per-minute': 163,
-  'meters-per-hour': 164, 'cubic-meters-per-minute': 165,
-  'meters-per-second-per-second': 166, 'amperes-per-meter': 167,
-  'amperes-per-square-meter': 168, 'ampere-square-meters': 169, 'farads': 170,
-  'henrys': 171, 'ohm-meters': 172, 'siemens': 173, 'siemens-per-meter': 174,
-  'teslas': 175, 'volts-per-degree-Kelvin': 176, 'volts-per-meter': 177, 'webers': 178,
-  'candelas': 179, 'candelas-per-square-meter': 180, 'degrees-Kelvin-per-hour': 181,
-  'degrees-Kelvin-per-minute': 182, 'joule-seconds': 183, 'radians-per-second': 184,
-  'square-meters-per-Newton': 185, 'kilograms-per-cubic-meter': 186, 'newton-seconds': 187,
-  'newtons-per-meter': 188, 'watts-per-meter-per-degree-Kelvin': 189, 'microsiemens': 190,
-  'cubic-feet-per-hour': 191, 'us-gallons-per-hour': 192, 'kilometers': 193,
-  'micrometers': 194, 'grams': 195, 'milligrams': 196, 'milliliters': 197,
-  'milliliters-per-second': 198, 'decibels': 199, 'decibels-millivolt': 200,
-  'decibels-volt': 201, 'millisiemens': 202, 'watt-hours-reactive': 203,
-  'kilowatt-hours-reactive': 204, 'megawatt-hours-reactive': 205,
-  'millimeters-of-water': 206, 'per-mille': 207, 'grams-per-gram': 208,
-  'kilograms-per-kilogram': 209, 'grams-per-kilogram': 210, 'milligrams-per-gram': 211,
-  'milligrams-per-kilogram': 212, 'grams-per-milliliter': 213, 'grams-per-liter': 214,
-  'milligrams-per-liter': 215, 'micrograms-per-liter': 216, 'grams-per-cubic-meter': 217,
-  'milligrams-per-cubic-meter': 218, 'micrograms-per-cubic-meter': 219,
-  'nanograms-per-cubic-meter': 220, 'grams-per-cubic-centimeter': 221, 'becquerels': 222,
-  'kilobecquerels': 223, 'megabecquerels': 224, 'gray': 225, 'milligray': 226,
-  'microgray': 227, 'sieverts': 228, 'millisieverts': 229, 'microsieverts': 230,
-  'microsieverts-per-hour': 231, 'decibels-a': 232, 'nephelometric-turbidity-unit': 233,
-  'pH': 234, 'grams-per-square-meter': 235, 'minutes-per-degree-kelvin': 236,
-};
-
-/* ---------------------------------------------------------------- schedules */
-/* BACnet stores a weekly schedule as transition points: "at 07:00 the value
-   becomes X". A week grid needs spans, so each entry runs until the next one
-   or to midnight. */
-// A function, not a list: the language is not known yet when this file is read.
-const schedDag = (i) => [T('man', 'Mon'), T('tir', 'Tue'), T('ons', 'Wed'), T('tor', 'Thu'), T('fre', 'Fri'), T('lør', 'Sat'), T('søn', 'Sun')][i];
-
-function timeToMin(t) {
-  const m = String(t || '').match(/^(\d{1,2}):(\d{2})/);
-  return m ? (+m[1]) * 60 + (+m[2]) : null;
-}
-function minToTime(v) {
-  const h = Math.floor(v / 60), m = v % 60;
-  return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
-}
-
-function spansFromEntries(entries) {
-  const pts = (entries || [])
-    .map(e => ({min: timeToMin(e.time), value: e.value}))
-    .filter(e => e.min !== null)
-    .sort((a, b) => a.min - b.min);
-  if (!pts.length) return [];
-
-  const spans = [];
-  // A schedule that does not start at midnight leaves the small hours to the
-  // previous day's last value; show that rather than a hole.
-  if (pts[0].min > 0) {
-    spans.push({from: 0, to: pts[0].min, value: pts[pts.length - 1].value, carried: true});
-  }
-  pts.forEach((p, i) => {
-    const to = i + 1 < pts.length ? pts[i + 1].min : 24 * 60;
-    if (to > p.min) spans.push({from: p.min, to, value: p.value});
-  });
-  return spans;
-}
-
-/* Who is holding this point.
-
-   An overridden point is one that is not following its own logic, and the tool
-   said that much already. What it did not say was at which priority - and that
-   is the difference between "a person forced this from a keyboard" (priority 8
-   is the operator level) and "a program is driving it" (16 is the bottom). On
-   a commissioning job that is the whole question, and it was one that sent you
-   into another tool to answer.
-
-   Read only for the points on screen, and only when you ask to see the
-   overridden ones: a priority-array is sixteen values per object, and reading
-   it for two thousand points on every load would cost more than it is worth. */
-const PRI_NAVN = {
-  1: ['manuell nød', 'manual life safety'], 2: ['automatisk nød', 'automatic life safety'],
-  5: ['kritisk', 'critical equipment'], 6: ['minimum på', 'minimum on/off'],
-  8: ['operatør', 'manual operator'], 10: ['automatikk', 'automation'], 16: ['laveste', 'lowest'],
-};
-
-function tvungetTekst(p) {
-  const f = p._tvunget;
-  if (!f) return '';
-  if (!f.pri) return f.grunn || '';
-  return T('holdt', 'held') + ` @${f.pri}${PRI_NAVN[f.pri] ? ' · ' + T(PRI_NAVN[f.pri][0], PRI_NAVN[f.pri][1]) : ''}`;
-}
-
-async function hentTvungne() {
-  if (!S.activeDev) return;
-  const kandidater = visiblePoints()
-    .filter(p => p.writable && !p._tvunget
-              && (p.status || []).some(s => s === 'overridden' || s === 'out-of-service'))
-    .slice(0, 400);
-  if (!kandidater.length) return;
-  let d;
-  try {
-    d = await api('/api/points/forced',
-                  {address: S.activeDev.address, objids: kandidater.map(p => p.objid)});
-  } catch { return; }
-  if (d.status !== 'done') return;
-  let holdt = 0, lokalt = 0;
-  Object.entries(d.forced || {}).forEach(([oid, f]) => {
-    const p = S.pointIndex.get(oid);
-    if (!p) return;
-    p._tvunget = f;
-    p._hay = undefined;
-    if (f.pri) holdt++; else if (f.grunn === 'lokal overstyring pa enheten') lokalt++;
-  });
-  renderPoints();
-  const deler = [];
-  if (holdt) deler.push(T(`${holdt} holdt av en prioritet`, `${holdt} held by a priority`));
-  if (lokalt) deler.push(T(`${lokalt} overstyrt lokalt p\u00e5 enheten`, `${lokalt} overridden locally on the device`));
-  if (deler.length) toast(deler.join(' \u00b7 '));
-}
-
-/* What a schedule is doing right now, and when that changes.
-   A schedule row reading "1" is useless on a point list - the question is
-   always "is it on, and until when". Both answers are in the weekly schedule,
-   which the server now reads alongside the points.
-
-   The controller's own clock decides, not the PC's: a schedule fires on
-   device time, and on this site one controller is 18 days out. */
-function schedNow(p) {
-  const uke = p.weekly;
-  if (!Array.isArray(uke) || !uke.length) return null;
-
-  const klokke = deviceNow();
-  // BACnet weekly-schedule index 0 is Monday; JS getDay() has Sunday at 0.
-  let dag = (klokke.getDay() + 6) % 7;
-  const min = klokke.getHours() * 60 + klokke.getMinutes();
-
-  const spans = i => spansFromEntries((uke[i] || {}).entries);
-  const idag = spans(dag);
-  // A day with no entries is not a gap in our reading - the schedule simply
-  // has no transitions that day and holds schedule-default. Saying so beats
-  // showing an empty cell that looks like a failed read.
-  if (!idag.length) return {tom: true};
-
-  const naa = idag.find(sp => min >= sp.from && min < sp.to);
-  if (!naa) return {tom: true};
-
-  // Walk forward for the next transition - it may be past midnight, and a
-  // schedule that holds one value all week has none at all. Only a change to a
-  // DIFFERENT value counts: a schedule sitting at 1 every day was reporting
-  // "til fre 00:00 -> 1", which is a transition to what it already is.
-  let neste = idag.find(sp => sp.from > min && sp.value !== naa.value);
-  let dagerFram = 0;
-  while (!neste && dagerFram < 7) {
-    dagerFram++;
-    neste = spans((dag + dagerFram) % 7).find(sp => sp.value !== naa.value);
-  }
-  if (dagerFram >= 7) neste = null;
-
-  return {
-    verdi: naa.value,
-    til: neste ? minToTime(neste.from) : null,
-    nesteVerdi: neste ? neste.value : null,
-    dagerFram,
-  };
-}
-
-/* The controller's clock, as far as we know it.
-
-   device-time is a reading taken when the device was identified, so using it
-   directly would freeze "now" at that moment. clock-drift is the offset that
-   was measured against this PC, and that offset stays true as time passes -
-   so apply it to the current time instead. Falls back to this PC's clock when
-   the device never answered local-date/local-time. */
-function deviceNow() {
-  const dev = (!$('schOverlay').hidden && S.urDev) || S.activeDev || {};
-  const id = (S.identity || {})[dev.address] || {};
-  const drift = id['clock-drift'];
-  return typeof drift === 'number' ? new Date(Date.now() + drift * 1000) : new Date();
-}
-
-function schedTekst(p) {
-  const st = schedNow(p);
-  if (!st) return '';
-  if (st.tom) return 'ingen skift i dag';
-  if (!st.til) return 'hele uka';
-  const naar = st.dagerFram === 0 ? st.til
-             : st.dagerFram === 1 ? 'i morgen ' + st.til
-             : schedDag((deviceNow().getDay() + 6 + st.dagerFram) % 7) + ' ' + st.til;
-  return `til ${naar} \u2192 ${st.nesteVerdi}`;
-}
-
-/* Colour by meaning where the value says something ("Høy"/"On"/1), otherwise
-   a stable colour per distinct value so the week still reads as a pattern. */
-const SCHED_PALETTE = ['#3f6f8e', '#5b7a8c', '#8e6f3f', '#4f7a6a', '#7a7458'];
-/* The words are Norwegian on these controllers - "På" and "Av" - and neither
-   was recognised, so a schedule that is plainly on and off drew in two
-   arbitrary palette colours instead of green and red. The state texts read
-   off this site supply the rest: Normal/Alarm, Stoppet/Drift, Utløst. */
-function schedColor(v, seen) {
-  const s = String(v ?? '').toLowerCase().trim();
-  if (['1', 'true', 'active', 'on', 'høy', 'hoy', 'high', 'comfort',
-       'på', 'pa', 'drift', 'normal', 'dag', 'komfort'].includes(s)) return '#4a7c59';
-  if (['0', 'false', 'inactive', 'off', 'lav', 'low', 'natt', 'standby',
-       'av', 'stopp', 'stoppet', 'alarm', 'utløst', 'utlost', 'feil',
-       'spar'].includes(s)) return '#8c3b38';
-  if (!seen.has(s)) seen.set(s, SCHED_PALETTE[seen.size % SCHED_PALETTE.length]);
-  return seen.get(s);
-}
-
-/* The week grid, editable the way Niagara's BACnet scheduler is: drag a
-   block's edge to move the transition it starts, drag its middle to move the
-   whole period, double-click to change the value. Nothing is sent to the
-   controller until "Lagre til kontroller" - the grid edits a working copy so
-   a mis-drag costs nothing.
-
-   The underlying BACnet model is transitions, not blocks: a day is a list of
-   {time, value} pairs and a block is simply the gap until the next pair. That
-   is why dragging a block's bottom edge moves the NEXT transition. */
-const SNAP_MIN = 15;                    // minutter dragging snapper til
-const WK_H = 620;                       // px for 24 timer
-
-function snapMin(m) {
-  return Math.max(0, Math.min(1440 - SNAP_MIN,
-    Math.round(m / SNAP_MIN) * SNAP_MIN));
-}
-
-function renderWeekGrid(sch) {
-  const seen = new Map();
-  const hours = [];
-  for (let h = 3; h < 24; h += 3) {
-    hours.push(`<div class="wk-h" style="top:${(h * 60 / 1440) * WK_H}px">${String(h).padStart(2, '0')}:00</div>`);
-  }
-
-  const kanRedigere = !S.readOnly;
-  const cols = (sch.weekly || []).map((day, i) => {
-    const entries = (day.entries || []).slice()
-      .sort((a, b) => timeToMin(a.time) - timeToMin(b.time));
-    const spans = spansFromEntries(entries);
-    const blocks = spans.map(sp => {
-      const top = (sp.from / 1440) * WK_H;
-      const hgt = ((sp.to - sp.from) / 1440) * WK_H;
-      const label = sp.value === null ? 'null'
-                  : sp.value === undefined ? '—' : String(sp.value);
-      // What the schedule means, not what the wire says: null gives the priority back,
-      // true and false are on and off.
-      const vis = label === 'null' ? T('Frigir', 'Releases') : label === 'true' ? T('På', 'On')
-                : label === 'false' ? T('Av', 'Off') : label;
-      // Which transition does this block start from? A carried block belongs
-      // to the previous day and has no entry of its own to drag.
-      const idx = sp.carried ? -1 : entries.findIndex(e => timeToMin(e.time) === sp.from);
-      const valgt = S.ukeValgt && S.ukeValgt.dag === i && S.ukeValgt.idx === idx;
-      return `<div class="wk-blk${sp.carried ? ' carried' : ''}${
-                     kanRedigere && idx >= 0 ? ' redigerbar' : ''}${valgt ? ' valgt' : ''}"
-                   data-dag="${i}" data-idx="${idx}" data-til="${sp.to}"
-                   style="top:${top}px;height:${Math.max(hgt, 2)}px;background:${schedColor(sp.value, seen)}"
-                   title="${esc(label)} ${minToTime(sp.from)}–${minToTime(sp.to === 1440 ? 0 : sp.to)}${
-                     kanRedigere && idx >= 0 ? T(', klikk for å endre nedenfor, dra for å flytte', ', click to change below, drag to move') : ''}">
-        ${kanRedigere && idx >= 0 ? '<span class="wk-grep topp"></span>' : ''}
-        <b>${esc(vis)}</b>
-        <i>${minToTime(sp.from)} - ${minToTime(sp.to === 1440 ? 0 : sp.to)}</i>
-        ${kanRedigere && idx >= 0 ? '<span class="wk-grep bunn"></span>' : ''}
-      </div>`;
-    }).join('');
-    return `<div class="wk-col">
-      <div class="wk-day">${schedDag(i) || day.day}</div>
-      <div class="wk-body" data-dag="${i}" style="height:${WK_H}px">${
-        blocks || '<div class="wk-empty">tomt</div>'}</div>
-    </div>`;
-  }).join('');
-
-  return `<div class="wk-wrap">
-    <div class="wk-axis" style="height:${WK_H}px">${hours.join('')}</div>
-    <div class="wk-grid">${cols}</div>
-  </div>`;
-}
-
-/* ------------------------------------------------------- redigering */
-/* S.ukeKladd holds the working copy; S.ukeRort says whether it differs from
-   what the controller has. */
-function ukeKladd() {
-  return S.ukeKladd;
-}
-
-function tegnUke() {
-  const sch = S.ukeKladd;
-  if (!sch) return;
-  const note = (sch.weekly || []).every(d => !(d.entries || []).length)
-    ? `<div class="wk-note">${T('Dette skjemaet har ingen tidspunkt lagt inn i kontrolleren. '
-      + 'Dra i en tom dag for å legge inn den første perioden.', 'This schedule has no times in the controller. '
-      + 'Drag in an empty day to add the first period.')}</div>`
-    : '';
-  /* Every edit redraws the whole week, which throws away the field being
-     typed in - so remember where the cursor was and put it back. Without this
-     you type an hour, the row rebuilds, and the next keystroke goes nowhere. */
-  const aktiv = document.activeElement;
-  const fokusId = (aktiv && $('schEdit') && $('schEdit').contains(aktiv)) ? aktiv.id : null;
-
-  $('schBody').innerHTML = note + renderWeekGrid(sch) + ukeFot();
-  tegnRedigering();
-  koblUke();
-
-  if (fokusId) {
-    const igjen = $(fokusId);
-    if (igjen) { igjen.focus(); if (igjen.select) igjen.select(); }
-  }
-}
-
-function ukeFot() {
-  if (S.readOnly) {
-    return `<div class="wk-foot"><span class="wk-hint">Lesemodus er på, ukeprogrammet kan ikke endres.</span></div>`;
-  }
-  return `<div class="wk-foot">
-    <span class="wk-hint">${T('Klikk en blokk og endre tidene nederst · «Del i to» lager en ny periode · dra blokken for å flytte · dra kanten for å endre lengden · dra i en tom dag for å tegne en periode',
-      'Click a block and change the times below · "Split in two" makes a new period · drag the block to move it · drag the edge to change the length · drag in an empty day to draw a period')}</span>
-    <span>
-      <button class="btn" id="ukeAngre"${S.ukeRort ? '' : ' disabled'}>Forkast</button>
-      <button class="btn primary" id="ukeLagre"${S.ukeRort ? '' : ' disabled'}>Lagre til kontroller</button>
-    </span>
-  </div>`;
-}
-
-function koblUke() {
-  const rot = $('schBody');
-  if (!rot || S.readOnly) return;
-
-  rot.querySelectorAll('.wk-blk.redigerbar').forEach(el => {
-    el.addEventListener('mousedown', ev => startDra(ev, el));
-    el.addEventListener('contextmenu', ev => { ev.preventDefault(); fjernSkift(el); });
-  });
-  // Dragging across an empty part of a day is how a new period is made -
-  // the same gesture as in the scheduler people already use.
-  rot.querySelectorAll('.wk-body').forEach(el => {
-    el.addEventListener('mousedown', ev => startNyPeriode(ev, el));
-  });
-
-  const a = $('ukeAngre');
-  if (a) a.onclick = () => {
-    S.ukeKladd = JSON.parse(JSON.stringify(S.ukeOrig));
-    S.ukeRort = false;
-    tegnUke();
-    toast('Endringene er forkastet');
-  };
-  const l = $('ukeLagre');
-  if (l) l.onclick = () => lagreUke();
-}
-
-function dagEntries(dag) {
-  const d = S.ukeKladd.weekly[dag];
-  if (!d.entries) d.entries = [];
-  d.entries.sort((a, b) => timeToMin(a.time) - timeToMin(b.time));
-  return d.entries;
-}
-
-function startDra(ev, el) {
-  if (ev.button !== 0) return;
-  ev.preventDefault();
-  ev.stopPropagation();          // ellers starter dagen en ny periode under
-  const dag = +el.dataset.dag, idx = +el.dataset.idx;
-  const entries = dagEntries(dag);
-  const e = entries[idx];
-  if (!e) return;
-  // Selecting is the point of the click; the drag is what may or may not
-  // follow. Doing it here means a plain click both selects and fills the row
-  // at the bottom without a second gesture.
-  velgBlokk(dag, idx);
-
-  const r = el.getBoundingClientRect();
-  const naerTopp = ev.clientY - r.top < 8;
-  const naerBunn = r.bottom - ev.clientY < 8;
-  const neste = entries[idx + 1];
-
-  const start = ev.clientY;
-  const startEgen = timeToMin(e.time);
-  const startNeste = neste ? timeToMin(neste.time) : null;
-  // A transition may not pass its neighbours; the day would reorder itself
-  // under the pointer and the drag would become nonsense.
-  const forrige = idx > 0 ? timeToMin(entries[idx - 1].time) : 0;
-  const etter = startNeste !== null ? startNeste : 1440;
-
-  const flytt = m => {
-    const dm = ((m.clientY - start) / WK_H) * 1440;
-    if (naerBunn && neste) {
-      const etterNeste = entries[idx + 2] ? timeToMin(entries[idx + 2].time) : 1440;
-      neste.time = minToTime(Math.max(startEgen + SNAP_MIN,
-        Math.min(etterNeste - SNAP_MIN, snapMin(startNeste + dm))));
-    } else if (naerTopp || !neste) {
-      e.time = minToTime(Math.max(forrige + (idx > 0 ? SNAP_MIN : 0),
-        Math.min(etter - SNAP_MIN, snapMin(startEgen + dm))));
-    } else {
-      // Middle: move the whole period, both edges together.
-      const lengde = startNeste - startEgen;
-      const etterNeste = entries[idx + 2] ? timeToMin(entries[idx + 2].time) : 1440;
-      let ny = snapMin(startEgen + dm);
-      ny = Math.max(forrige + (idx > 0 ? SNAP_MIN : 0), Math.min(etterNeste - lengde, ny));
-      e.time = minToTime(ny);
-      neste.time = minToTime(ny + lengde);
-    }
-    S.ukeRort = true;
-    tegnUke();
-  };
-  const slipp = () => {
-    document.removeEventListener('mousemove', flytt);
-    document.removeEventListener('mouseup', slipp);
-    document.body.classList.remove('drar');
-  };
-  document.body.classList.add('drar');
-  document.addEventListener('mousemove', flytt);
-  document.addEventListener('mouseup', slipp);
-}
-
-/* ------------------------------------------------ valg og bunnraden */
-function velgBlokk(dag, idx) {
-  S.ukeValgt = (idx >= 0) ? {dag, idx} : null;
-  const rot = $('schBody');
-  if (rot) rot.querySelectorAll('.wk-blk').forEach(b => b.classList.toggle(
-    'valgt', +b.dataset.dag === dag && +b.dataset.idx === idx));
-  tegnRedigering();
-}
-
-/* Where a block ends is where the next one starts; the last one runs to
-   midnight, which is why the end reads 00:00 there. */
-function blokkSlutt(dag, idx) {
-  const e = dagEntries(dag);
-  return e[idx + 1] ? timeToMin(e[idx + 1].time) : 1440;
-}
-
-function tegnRedigering() {
-  const bar = $('schEdit');
-  if (!bar) return;
-  const v = S.ukeValgt;
-  const e = v ? dagEntries(v.dag)[v.idx] : null;
-  if (!e || S.readOnly) {
-    bar.hidden = true;
-    bar.innerHTML = '';
-    return;
-  }
-  bar.hidden = false;
-
-  const fra = timeToMin(e.time);
-  const til = blokkSlutt(v.dag, v.idx);
-  const erNull = e.value === null;
-  const valg = ukeVerdier();
-  const opts = valg.map(x =>
-    `<option value="${esc(x)}"${!erNull && String(e.value) === x ? ' selected' : ''}>${esc(x)}</option>`).join('');
-  const farge = erNull ? 'var(--fg-3)' : schedColor(e.value, new Map());
-
-  const lengde = Math.max(0, til - fra);
-  const varighet = lengde >= 60
-    ? `${Math.floor(lengde / 60)} t${lengde % 60 ? ' ' + (lengde % 60) + ' min' : ''}`
-    : `${lengde} min`;
-
-  const tid = (id, m) => `<span class="tid-boks">
-      <input id="${id}T" class="tf" inputmode="numeric" maxlength="2" data-maks="23"
-             value="${String(Math.floor(m / 60)).padStart(2, '0')}" aria-label="time">
-      <span class="kolon">:</span>
-      <input id="${id}M" class="tf" inputmode="numeric" maxlength="2" data-maks="59"
-             data-steg="5" value="${String(m % 60).padStart(2, '0')}" aria-label="minutt">
-    </span>`;
-
-  bar.innerHTML = `
-    <span class="wk-dag">${schedDag(v.dag)}</span>
-    <label class="wk-felt"><span>Hendelsesstart</span>${tid('hs', fra)}</label>
-    <label class="wk-felt"><span>Hendelsesslutt</span>${tid('he', til === 1440 ? 0 : til)}</label>
-    <label class="wk-felt"><span>Hendelsesverdi</span>
-      <span class="sel-boks">
-        <span class="prikk" style="background:${farge}"></span>
-        <select id="hvVal"${erNull ? ' disabled' : ''}>${opts}</select>
-      </span></label>
-    <label class="wk-null"><input type="checkbox" id="hvNull"${erNull ? ' checked' : ''}> null</label>
-    <span class="wk-varighet">${esc(varighet)}${til === 1440 ? ' · til midnatt' : ''}</span>
-    <span class="wk-handling">
-      <button class="btn" id="hvDel">Del i to</button>
-      <button class="btn fare" id="hvFjern">Fjern perioden</button>
-    </span>`;
-
-  const tall = (id) => {
-    const n = parseInt($(id).value, 10);
-    return Number.isFinite(n) ? n : 0;
-  };
-  const les = id => {
-    const t = Math.max(0, Math.min(23, tall(id + 'T')));
-    const m = Math.max(0, Math.min(59, tall(id + 'M')));
-    return t * 60 + m;
-  };
-
-  /* One behaviour for all four fields: digits only, two of them, arrow keys
-     step, and the value is applied when the field is left or Enter is
-     pressed - not on every keystroke, or typing "1" on the way to "11" would
-     move the block to 01:00 first. */
-  bar.querySelectorAll('.tf').forEach(inp => {
-    const maks = +inp.dataset.maks;
-    const steg = +(inp.dataset.steg || 1);
-    const bruk = () => {
-      const n = Math.max(0, Math.min(maks, tall(inp.id)));
-      inp.value = String(n).padStart(2, '0');
-      if (inp.id.startsWith('hs')) settStart(les('hs'));
-      else settSlutt(les('he'));
-    };
-    inp.addEventListener('input', () => {
-      inp.value = inp.value.replace(/\D/g, '').slice(0, 2);
-    });
-    inp.addEventListener('focus', () => inp.select());
-    inp.addEventListener('change', bruk);
-    inp.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); bruk(); return; }
-      if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return;
-      ev.preventDefault();
-      /* Step the whole time, not the one field: pressing down on the minutes
-         of 08:00 has to give 07:55, the way a clock behaves. Stepping the
-         field on its own gave 08:55, which is an hour out and reads as a
-         glitch. The hour field steps a whole hour. */
-      const par = inp.id.slice(0, 2);            // 'hs' eller 'he'
-      const d = (ev.key === 'ArrowUp' ? steg : -steg) * (inp.id.endsWith('T') ? 60 : 1);
-      /* Stop at the ends of the day rather than wrapping. Wrapping 00:00 down
-         to 23:55 produced a start later than its own end, which the clamp
-         then pulled back to one minute before it - the block collapsed and
-         it looked broken. Standing still at the boundary is the honest
-         answer. */
-      const naa = les(par);
-      const ny = Math.max(0, Math.min(1439, naa + d));
-      $(par + 'T').value = String(Math.floor(ny / 60)).padStart(2, '0');
-      $(par + 'M').value = String(ny % 60).padStart(2, '0');
-      if (par === 'hs') settStart(ny); else settSlutt(ny);
-    });
-  });
-
-  $('hvVal').onchange = () => { e.value = $('hvVal').value; S.ukeRort = true; tegnUke(); };
-  $('hvNull').onchange = () => {
-    // BACnet lets a schedule entry hold Null, which means it stops commanding
-    // rather than commanding something. It is a real value here, not a blank.
-    e.value = $('hvNull').checked ? null : (ukeVerdier()[0] ?? '0');
-    S.ukeRort = true;
-    tegnUke();
-  };
-  $('hvFjern').onclick = () => {
-    dagEntries(v.dag).splice(v.idx, 1);
-    S.ukeValgt = null;
-    S.ukeRort = true;
-    tegnUke();
-  };
-
-  /* Dragging out a new period needs somewhere empty to start the drag, and on
-     these controllers every day is already covered by a single all-day block -
-     there is no empty pixel to grab. Splitting the selected block gives the
-     same result from the block you are already looking at; the times are then
-     typed in above, which is how an exact 11:30 gets entered anyway. */
-  $('hvDel').onclick = () => {
-    const midt = snapMin(fra + (Math.min(til, 1440) - fra) / 2);
-    if (midt <= fra || midt >= til) { toast('Perioden er for kort til å deles', true); return; }
-    nyPeriode(v.dag, midt, Math.min(til, 1440));
-  };
-}
-
-function settStart(min) {
-  const v = S.ukeValgt;
-  if (!v) return;
-  const e = dagEntries(v.dag);
-  const forrige = v.idx > 0 ? timeToMin(e[v.idx - 1].time) : -1;
-  const neste = blokkSlutt(v.dag, v.idx);
-  const ny = Math.max(forrige + 1, Math.min(neste - 1, min));
-  e[v.idx].time = minToTime(ny);
-  S.ukeRort = true;
-  tegnUke();
-}
-
-/* Moving the end moves the NEXT transition. On the last block of the day
-   there is no next one, so a new transition is inserted - carrying whatever
-   was in force before this block, which is what "the period ends here" means.
-*/
-function settSlutt(min) {
-  const v = S.ukeValgt;
-  if (!v) return;
-  const e = dagEntries(v.dag);
-  const start = timeToMin(e[v.idx].time);
-  if (min === 0) min = 1440;                       // 00:00 i sluttfeltet = midnatt
-  if (e[v.idx + 1]) {
-    const etter = e[v.idx + 2] ? timeToMin(e[v.idx + 2].time) : 1440;
-    e[v.idx + 1].time = minToTime(Math.max(start + 1, Math.min(etter - 1, min)));
-  } else if (min < 1440) {
-    const tilbake = v.idx > 0 ? e[v.idx - 1].value : e[0].value;
-    e.push({time: minToTime(Math.max(start + 1, min)), value: tilbake});
-  }
-  S.ukeRort = true;
-  tegnUke();
-}
-
-/* Drag across empty space to lay out a new period. Two transitions go in: one
-   at the start carrying the new value, one at the end putting back whatever
-   was running before - so the rest of the day is left exactly as it was. */
-function startNyPeriode(ev, kropp) {
-  if (ev.button !== 0 || ev.target !== kropp) return;
-  ev.preventDefault();
-  const dag = +kropp.dataset.dag;
-  const r = kropp.getBoundingClientRect();
-  const fra = snapMin(((ev.clientY - r.top) / WK_H) * 1440);
-
-  const spok = document.createElement('div');
-  spok.className = 'wk-ny';
-  kropp.appendChild(spok);
-  let til = fra;
-
-  const tegn = () => {
-    const a = Math.min(fra, til), b = Math.max(fra, til);
-    spok.style.top = (a / 1440) * WK_H + 'px';
-    spok.style.height = Math.max(2, ((b - a) / 1440) * WK_H) + 'px';
-    spok.innerHTML = `<b>${minToTime(a)} - ${minToTime(b === 1440 ? 0 : b)}</b>`;
-  };
-  tegn();
-
-  const flytt = m => {
-    til = snapMin(((m.clientY - r.top) / WK_H) * 1440);
-    tegn();
-  };
-  const slipp = () => {
-    document.removeEventListener('mousemove', flytt);
-    document.removeEventListener('mouseup', slipp);
-    document.body.classList.remove('drar');
-    spok.remove();
-    const a = Math.min(fra, til), b = Math.max(fra, til);
-    // A click without a drag should not silently create anything.
-    if (b - a < SNAP_MIN) { velgBlokk(-1, -1); return; }
-    nyPeriode(dag, a, b);
-  };
-  document.body.classList.add('drar');
-  document.addEventListener('mousemove', flytt);
-  document.addEventListener('mouseup', slipp);
-}
-
-function nyPeriode(dag, fra, til) {
-  const e = dagEntries(dag);
-  const spans = spansFromEntries(e);
-  const gjeldende = spans.find(sp => fra >= sp.from && fra < sp.to);
-
-  /* What the day returns to when the new period ends. Normally that is
-     whatever was running there already. A day with no entries at all has no
-     such value - the schedule falls back to its default - so the default is
-     what the closing transition carries. Getting this wrong made the new
-     period the same value as the rest of the day: three blocks, one colour,
-     nothing to see. */
-  const valg = ukeVerdier();
-  const tilbake = gjeldende ? gjeldende.value
-    : (S.ukeKladd.value !== null && S.ukeKladd.value !== undefined
-        ? String(S.ukeKladd.value) : (valg[0] ?? '0'));
-
-  // And the period itself has to differ from that, or it changes nothing.
-  const nyVerdi = valg.find(x => String(x) !== String(tilbake)) ?? tilbake;
-
-  const uten = (t) => { const i = e.findIndex(x => timeToMin(x.time) === t); if (i >= 0) e.splice(i, 1); };
-  uten(fra); uten(til);
-  e.push({time: minToTime(fra), value: nyVerdi});
-  if (til < 1440) e.push({time: minToTime(til), value: tilbake});
-
-  S.ukeRort = true;
-  const sortert = dagEntries(dag);
-  S.ukeValgt = {dag, idx: sortert.findIndex(x => timeToMin(x.time) === fra)};
-  tegnUke();
-}
-
-/* The values a schedule may take are whatever it already uses - offering a
-   free text box invites a type the controller will reject. */
-function ukeVerdier() {
-  const sett = new Set();
-  (S.ukeKladd.weekly || []).forEach(d => (d.entries || []).forEach(e => {
-    // null is offered by its own checkbox, not as an entry in the list.
-    if (e.value !== null && e.value !== undefined) sett.add(String(e.value));
-  }));
-  if (S.ukeKladd.value !== null && S.ukeKladd.value !== undefined) {
-    sett.add(String(S.ukeKladd.value));
-  }
-  return [...sett].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
-}
-
-function fjernSkift(el) {
-  const dag = +el.dataset.dag, idx = +el.dataset.idx;
-  const entries = dagEntries(dag);
-  if (!entries[idx]) return;
-  entries.splice(idx, 1);
-  S.ukeRort = true;
-  tegnUke();
-}
-
-/* The seven days as a plain comparable string, so "did anything actually
-   change" is a question with an answer. */
-function ukeSignatur(sch) {
-  return (sch.weekly || []).map(d => (d.entries || [])
-    .slice().sort((a, b) => timeToMin(a.time) - timeToMin(b.time))
-    .map(e => `${e.time}=${e.value === null ? '\u2400null' : String(e.value ?? '')}`)
-    .join(',')).join('|');
-}
-
-async function lagreUke() {
-  const sch = S.ukeKladd;
-
-  /* Refuse to send an unchanged schedule. The button is disabled until
-     something is edited, but the function can still be reached another way -
-     and it was: two writes reached a live controller during testing carrying
-     exactly the values it already held. Nothing changed on the plant, but a
-     write that cannot change anything has no business going out at all.
-     Comparing against what was read makes that structural rather than a
-     matter of which button is enabled. */
-  if (S.ukeOrig && ukeSignatur(sch) === ukeSignatur(S.ukeOrig)) {
-    S.ukeRort = false;
-    tegnUke();
-    toast('Ukeprogrammet er uendret: ingenting å skrive');
-    return;
-  }
-
-  const dager = (sch.weekly || []).map(d => (d.entries || [])
-    .slice().sort((a, b) => timeToMin(a.time) - timeToMin(b.time))
-    .map(e => ({time: e.time,
-                value: e.value === null ? null : String(e.value ?? '')})));
-  const antall = dager.reduce((n, d) => n + d.length, 0);
-
-  const linjer = dager.map((d, i) => `  ${schedDag(i)}: ` +
-    (d.length ? d.map(e => `${e.time}=${e.value === null ? 'null' : e.value}`).join('  ')
-              : '(ingen)')).join('\n');
-  if (!await nabeBekreft(T(`Skrive ukeprogrammet til ${sch.name || sch.objid}?\n\n`
-             + `Dette endrer når anlegget går, fra nå av.\n\n${linjer}\n\n`
-             + `${antall} skift totalt.`, `Write the schedule to ${sch.name || sch.objid}?\n\n`
-             + `This changes when the plant runs, from now on.\n\n${linjer}\n\n`
-             + `${antall} changes in all.`), {hold: true})) return;
-
-  const b = $('ukeLagre');
-  if (b) { b.disabled = true; b.textContent = 'Skriver…'; }
-  let d;
-  try {
-    d = await api('/api/schedule/write',
-                  {address: (S.urDev || S.activeDev).address, objid: sch.objid, dager});
-  } catch (e) {
-    d = {status: 'error', error: e.message};
-  }
-  if (d.status !== 'done') {
-    toast(d.error || 'Skrivingen feilet', true);
-    if (b) { b.disabled = false; b.textContent = 'Lagre til kontroller'; }
-    return;
-  }
-  toast(T(`Ukeprogrammet er skrevet (${d.skift} skift, ${d.verdi_type})`, `The schedule is written (${d.skift} changes, ${d.verdi_type})`));
-  S.ukeOrig = JSON.parse(JSON.stringify(S.ukeKladd));
-  S.ukeRort = false;
-  // Read it back: what the controller stored is the truth, not what we sent.
-  await openSchedules(sch.objid, (S.urDev || S.activeDev).address, true);
-}
-
-/* The list, not a tab strip: a controller with thirty schedules has to be
-   navigable, and the shared name prefix is stripped so what is left is the bit
-   that tells them apart. Filtering matches the name, the description and the
-   object id, because on site you are as likely to be given "3004247" as a
-   name. */
-/* The schedules of every device that has been scanned, not only the open one: a plant has
-   its time programs spread over the controllers, and the one you want is rarely on the
-   device you happen to be looking at. Each device is read once, a few at a time in the
-   background, and the list fills in as they answer. Order: the sites as they were
-   scanned, the devices by name (numbers in their natural order), the schedules by name. */
-S.urCache = S.urCache || {};
-const cmpAdr = (x, y) => {
-  const p = String(x).split('.').map(Number), q = String(y).split('.').map(Number);
-  for (let i = 0; i < 4; i++) { const d = (p[i] || 0) - (q[i] || 0); if (d) return d; }
-  return String(x).localeCompare(String(y));
-};
-function urEnheter(bare) {
-  const rekke = S.scanRanges || [];
-  const plass = d => { const i = rekke.indexOf(d._range); return i < 0 ? 1e6 : i; };
-  let ut = S.devices.slice();
-  if (bare && S.activeDev) ut = ut.filter(d => d.address === S.activeDev.address);
-  return ut.sort((a, b) => plass(a) - plass(b) || NORSK.compare(a.object_name || '', b.object_name || '') || cmpAdr(a.address, b.address));
-}
-async function urLes(d, tvang) {
-  const c = S.urCache[d.address];
-  if (c && c.henter) return c.henter;
-  if (c && c.klar && !tvang) return c;
-  const lopende = api('/api/device/schedules', {address: d.address, device_instance: d.device_instance})
-    .then(r => { S.urCache[d.address] = {klar: true, schedules: r.status === 'done' ? (r.schedules || []) : [], feil: r.status === 'done' ? '' : (r.error || 'Feil'), trend: r.trend_logs || [], calendars: r.calendars || []}; })
-    .catch(e => { S.urCache[d.address] = {klar: true, schedules: [], feil: e.message, trend: []}; });
-  S.urCache[d.address] = {henter: lopende};
-  await lopende;
-  return S.urCache[d.address];
-}
-/* A few at a time: a plant of forty controllers should not be forty requests at once. */
-async function urLesAlle(enheter, etterHver) {
-  const ko = enheter.filter(d => !(S.urCache[d.address] && S.urCache[d.address].klar));
-  const arbeid = async () => {
-    for (let d = ko.shift(); d; d = ko.shift()) { await urLes(d); if (etterHver) etterHver(); }
-  };
-  await Promise.all([arbeid(), arbeid(), arbeid()]);
-}
-function urBygg(bare) {
-  const flat = [];
-  let leser = 0;
-  for (const d of urEnheter(bare)) {
-    const c = S.urCache[d.address];
-    if (!c || !c.klar) { leser++; continue; }
-    const rekke = (c.schedules || []).slice().sort((x, y) => NORSK.compare(x.name || x.objid, y.name || y.objid));
-    for (const s of rekke) { s._adr = d.address; s._dev = d.object_name || d.address; s._omr = d._range || ''; flat.push(s); }
-  }
-  S.schedules = flat;
-  return leser;
-}
-function urNokkel(s) { return s ? `${s._adr}|${s.objid}` : ''; }
-
-function tegnUrListe(filter) {
-  const boks = $('schTabs');
-  if (!boks) return;
-  if (filter !== undefined) S.urFilter = filter;
-  const q = (S.urFilter || '').toLowerCase().trim();
-  const bare = S.urModus === 'en';
-  const leser = urBygg(bare);
-  const valgt = S.urValgtNokkel;
-  S.urValgt = valgt ? S.schedules.findIndex(s => urNokkel(s) === valgt) : -1;
-  const treff = S.schedules.map((s, i) => ({s, i})).filter(({s}) => !q
-    || (s.name || '').toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q)
-    || s.objid.toLowerCase().includes(q) || s._dev.toLowerCase().includes(q) || s._adr.includes(q));
-  const enheter = urEnheter(bare);
-  const utenUr = enheter.filter(d => { const c = S.urCache[d.address]; return c && c.klar && !(c.schedules || []).length; }).length;
-  $('schCount').textContent = T(`${S.schedules.length} ur på ${new Set(S.schedules.map(s => s._adr)).size} enheter`,
-                                `${S.schedules.length} schedules on ${new Set(S.schedules.map(s => s._adr)).size} devices`);
-  if (!treff.length) {
-    boks.innerHTML = `<div class="gs-empty" style="padding:10px">${leser ? T('Leser enhetene…', 'Reading the devices…')
-      : T('Ingen ur matcher', 'No schedules match')}</div>`;
-    return;
-  }
-  const flereSteder = new Set(treff.map(({s}) => s._omr).filter(Boolean)).size > 1;
-  let sisteDev = '', sisteOmr = null, html = '';
-  for (const {s, i} of treff) {
-    if (flereSteder && s._omr !== sisteOmr) {
-      sisteOmr = s._omr;
-      const nn = (typeof nettNavn === 'function' && nettNavn(s._omr)) || s._omr || T('Ukjent nett', 'Unknown network');
-      html += `<div class="sch-sted">${esc(nn)}</div>`;
-    }
-    if (s._adr !== sisteDev) {
-      sisteDev = s._adr;
-      const n = treff.filter(x => x.s._adr === s._adr).length;
-      html += `<div class="sch-dev"><b>${esc(s._dev)}</b><span>${esc(s._adr)}</span><i>${n}</i></div>`;
-    }
-    const delt = s._dev && (s.name || '').startsWith(s._dev) ? (s.name || '').slice(s._dev.length).replace(/^[._\-\s]+/, '') : '';
-    const navn = delt || s.name || s.objid;
-    const st = s.entry_count === 0 ? T('tomt', 'empty') : T(`${s.entry_count} skift`, `${s.entry_count} changes`);
-    html += `<button class="sch-tab${i === S.urValgt ? ' sel' : ''}" data-i="${i}" title="${esc((s.name || s.objid) + ' · ' + s._dev)}">${esc(navn)}<span class="st-sub">${esc(s.objid)} · ${st}</span></button>`;
-  }
-  html += `<div class="sch-fot">${leser ? T(`Leser ${leser} enheter til…`, `Reading ${leser} more devices…`)
-    : utenUr ? T(`${utenUr} enheter uten ukeprogram`, `${utenUr} devices without a schedule`) : ''}</div>`;
-  boks.innerHTML = html;
-  boks.querySelectorAll('.sch-tab').forEach(b => b.onclick = () => showSchedule(+b.dataset.i));
-}
-
-async function openSchedules(velgObjid, velgAdr, tvang) {
-  if (typeof velgObjid !== 'string') velgObjid = null;
-  if (!S.devices.length) { toast(T('Skann et anlegg først', 'Scan a site first'), true); return; }
-  $('schOverlay').hidden = false;
-  S.urModus = loadPrefs().urModus === 'en' && S.activeDev ? 'en' : 'alle';
-  // Two choices above the list, made once.
-  if (!$('schModus')) {
-    const m = document.createElement('div');
-    m.id = 'schModus'; m.className = 'sch-modus';
-    m.innerHTML = `<button type="button" data-m="alle">${T('Alle enheter', 'All devices')}</button><button type="button" data-m="en">${T('Denne enheten', 'This device')}</button>`;
-    $('schFilter').before(m);
-    m.onclick = (e) => {
-      const b = e.target.closest('button[data-m]');
-      if (!b || S.urModus === b.dataset.m || (b.dataset.m === 'en' && !S.activeDev)) return;
-      savePrefs({urModus: b.dataset.m});
-      S.urModus = b.dataset.m;
-      urSynkModus();
-      tegnUrListe();
-      urLesAlle(urEnheter(S.urModus === 'en'), () => tegnUrListe());
-    };
-  }
-  urSynkModus();
-  $('schTabs').innerHTML = `<div class="gs-empty" style="padding:10px"><span class="spin"></span> ${T('Leser skjema…', 'Reading schedules…')}</div>`;
-  const f = $('schFilter');
-  if (f) { f.value = ''; S.urFilter = ''; f.oninput = () => tegnUrListe(f.value); }
-  const forst = (velgAdr && S.devices.find(d => d.address === velgAdr)) || S.activeDev || urEnheter(false)[0];
-  if (forst) await urLes(forst, tvang);
-  S.trendLogs = (S.urCache[(S.activeDev || forst || {}).address] || {}).trend || [];
-  S.urValgtNokkel = '';
-  tegnUrListe();
-  const valgNokkel = velgObjid ? `${(forst || {}).address}|${velgObjid}` : '';
-  let i = valgNokkel ? S.schedules.findIndex(x => urNokkel(x) === valgNokkel) : -1;
-  if (i < 0 && forst) i = S.schedules.findIndex(x => x._adr === forst.address);
-  if (i < 0) i = 0;
-  if (S.schedules.length) { showSchedule(i); $('schTabs').querySelector('.sch-tab.sel')?.scrollIntoView({block: 'center'}); }
-  else $('schBody').innerHTML = `<div class="gs-empty">${esc(T('Enheten har ingen skjema-objekter. Resten leses fortsatt.', 'The device has no schedule objects. The rest is still being read.'))}</div>`;
-  await urLesAlle(urEnheter(S.urModus === 'en'), () => { if (!$('schOverlay').hidden) tegnUrListe(); });
-  if (!$('schOverlay').hidden) {
-    tegnUrListe();
-    if (!S.schedules.length) $('schBody').innerHTML = `<div class="gs-empty">${esc(T('Ingen av enhetene har skjema-objekter.', 'None of the devices has schedule objects.'))}</div>`;
-    else if (!S.ukeKladd) showSchedule(0);
-  }
-}
-function urSynkModus() {
-  document.querySelectorAll('#schModus button').forEach(b => b.classList.toggle('sel', b.dataset.m === S.urModus));
-  const en = document.querySelector('#schModus [data-m="en"]');
-  if (en) en.disabled = !S.activeDev;
-}
-function closeSchedules() {
-  if (S.ukeRort) {
-    nabeBekreft(T('Ulagrede endringer i ukeprogrammet går tapt. Lukke likevel?', 'Unsaved changes to the schedule will be lost. Close anyway?'))
-      .then(ja => { if (ja) { S.ukeRort = false; closeSchedules(); } });
-    return;
-  }
-  S.ukeRort = false;
-  $('schOverlay').hidden = true;
-}
-
-function showSchedule(i) {
-  const s = S.schedules[i];
-  if (!s) return;
-  if (S.ukeRort) {
-    nabeBekreft(T('Du har ulagrede endringer i ukeprogrammet. Forkaste dem?', 'You have unsaved changes to the schedule. Discard them?'))
-      .then(ja => { if (ja) { S.ukeRort = false; showSchedule(i); } });
-    return;
-  }
-  S.urValgt = i;
-  S.urValgtNokkel = urNokkel(s);
-  S.urDev = S.devices.find(d => d.address === s._adr) || S.activeDev;
-  const boks = $('schTabs');
-  if (boks) boks.querySelectorAll('.sch-tab').forEach(b =>
-    b.classList.toggle('sel', +b.dataset.i === i));
-  // Edit a copy, never the read result - "Forkast" has to have something to
-  // go back to, and a failed write must not leave the grid showing values the
-  // controller never accepted.
-  S.ukeOrig = JSON.parse(JSON.stringify(s));
-  S.ukeKladd = JSON.parse(JSON.stringify(s));
-  S.ukeRort = false;
-  S.ukeValgt = null;
-  $('schMeta').textContent = (s._dev ? `${s._dev} · ${s._adr} · ` : '') +
-    T(`${s.objid} · ${s.entry_count} tidspunkt · skriver på prioritet ${s.priority ?? '?'}`, `${s.objid} · ${s.entry_count} times · writes at priority ${s.priority ?? '?'}`)
-    + (s.description ? ' · ' + s.description : '');
-  tegnUke();
-}
-
-/* -------------------------------------------------------------- EDE compare */
-/* Load a delivered EDE file and hold it up against what the controller
-   actually reports. This is the documentation check that otherwise happens
-   by eye in Excel. */
-const EDE_TYPE_NAME = Object.fromEntries(
-  Object.entries(EDE_OBJ_TYPE).map(([name, code]) => [String(code), name]));
-
-function splitCsvLine(line) {
-  const out = [];
-  let cur = '', q = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (q) {
-      if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; }
-      else if (c === '"') q = false;
-      else cur += c;
-    } else if (c === '"') q = true;
-    else if (c === ';') { out.push(cur); cur = ''; }
-    else cur += c;
-  }
-  out.push(cur);
-  return out;
-}
-
-function parseEDE(text) {
-  const lines = text.split(/\r?\n/).filter(l => l.trim() !== '');
-  // The header is the first line naming the mandatory EDE columns; anything
-  // before it is free-form project commentary.
-  let hi = lines.findIndex(l => /object-name/i.test(l) && /object-type/i.test(l));
-  if (hi < 0) return {error: 'Fant ikke EDE-kolonneoverskriften (object-name / object-type).'};
-
-  const head = splitCsvLine(lines[hi]).map(h => h.trim().toLowerCase());
-  const col = n => head.findIndex(h => h === n || h.startsWith(n));
-  const iName = col('object-name');
-  const iType = col('object-type');
-  const iInst = col('object-instance');
-  const iDesc = col('description');
-  const iDev  = col('device obj');
-  if (iName < 0 || iType < 0 || iInst < 0) {
-    return {error: 'EDE-filen mangler object-name, object-type eller object-instance.'};
-  }
-
-  const rows = [];
-  for (const line of lines.slice(hi + 1)) {
-    if (line.trim().startsWith('#')) continue;
-    const f = splitCsvLine(line);
-    const typeRaw = (f[iType] || '').trim();
-    const typeName = EDE_TYPE_NAME[typeRaw] || typeRaw.toLowerCase();
-    const inst = parseInt((f[iInst] || '').trim(), 10);
-    if (!typeName || isNaN(inst)) continue;
-    rows.push({
-      objid: `${typeName},${inst}`,
-      name: (f[iName] || '').trim(),
-      description: iDesc >= 0 ? (f[iDesc] || '').trim() : '',
-      device: iDev >= 0 ? (f[iDev] || '').trim() : '',
-    });
-  }
-  return {rows};
-}
-
-function compareEDE(edeRows) {
-  const live = new Map(S.points.map(p => [p.objid, p]));
-  const ede = new Map(edeRows.map(r => [r.objid, r]));
-
-  const missing = [];   // in the file, not in the controller
-  const renamed = [];   // same object, different name
-  const extra = [];     // in the controller, not in the file
-  let same = 0;
-
-  for (const [objid, r] of ede) {
-    const p = live.get(objid);
-    if (!p) { missing.push(r); continue; }
-    if ((p.name || '').trim() !== r.name.trim()) renamed.push({objid, ede: r.name, live: p.name || ''});
-    else same++;
-  }
-  for (const [objid, p] of live) if (!ede.has(objid)) extra.push(p);
-
-  return {missing, renamed, extra, same, edeCount: edeRows.length, liveCount: S.points.length};
-}
-
-function renderEdeResult(r, filename) {
-  const sec = (title, items, render, cls) => items.length
-    ? `<div class="ede-sec"><div class="ede-h ${cls}">${title} <span>${items.length}</span></div>
-       ${items.slice(0, 150).map(render).join('')}
-       ${items.length > 150 ? `<div class="ede-more">${T(`…og ${items.length - 150} til`, `…and ${items.length - 150} more`)}</div>` : ''}</div>`
-    : '';
-
-  $('edeMeta').textContent =
-    T(`${esc(filename)} · ${r.edeCount} punkter i fil · ${r.liveCount} i anlegg · ${r.same} like`, `${esc(filename)} · ${r.edeCount} points in the file · ${r.liveCount} in the plant · ${r.same} the same`);
-
-  $('edeBody').innerHTML =
-    (r.missing.length || r.renamed.length || r.extra.length
-      ? ''
-      : `<div class="gs-empty">${T('Ingen avvik: filen stemmer med anlegget.', 'No differences: the file matches the plant.')}</div>`)
-    + sec(T('Mangler i anlegget', 'Missing in the plant'), r.missing,
-        x => `<div class="ede-row"><code>${esc(x.objid)}</code><span>${esc(x.name)}</span>
-              <em>${esc(x.description)}</em></div>`, 'bad')
-    + sec('Ulikt navn', r.renamed,
-        x => `<div class="ede-row"><code>${esc(x.objid)}</code>
-              <span><s>${esc(x.ede)}</s> → ${esc(x.live)}</span><em>fil → anlegg</em></div>`, 'warn')
-    + sec('Finnes bare i anlegget', r.extra,
-        x => `<div class="ede-row"><code>${esc(x.objid)}</code><span>${esc(x.name || '')}</span>
-              <em>${esc(x.description || '')}</em></div>`, 'info');
-
-  $('edeOverlay').hidden = false;
-}
-function closeEde() { $('edeOverlay').hidden = true; }
-
-function startEdeCompare() {
-  if (!S.activeDev || !S.points.length) { toast('Åpne en enhet først', true); return; }
-  $('edeFile').value = '';
-  $('edeFile').click();
-}
-
-async function onEdeFile(ev) {
-  const f = ev.target.files && ev.target.files[0];
-  if (!f) return;
-  const text = await f.text();
-  const parsed = parseEDE(text);
-  if (parsed.error) { toast(parsed.error, true); return; }
-  if (!parsed.rows.length) { toast('Fant ingen punkter i filen', true); return; }
-  renderEdeResult(compareEDE(parsed.rows), f.name);
-}
-
-/* EDE keeps state texts out of the main sheet: that sheet carries a reference
-   number and the labels live in a companion "<navn>_StateTexts.csv", one list
-   per row. Both YABE and Beckhoff write exactly that pair, and their files are
-   what this follows - down to the header wording, since that is what the tools
-   reading these files expect to find.
-
-   A binary point counts here too. Its labels arrive as inactive-text and
-   active-text rather than a state-text array, but they are state texts all the
-   same: in a YABE export from one of these sites, 2004 of 2031 references are
-   binary. Identical lists share a row, so a controller with hundreds of alarm
-   points still needs only a handful. */
-function buildStateTexts(rows) {
-  const tabell = [];
-  const sett = new Map();
-  const ref = new Map();
-  rows.forEach(p => {
-    const st = p.state_text;
-    if (!Array.isArray(st) || !st.length) return;
-    if (!st.some(x => String(x ?? '').trim() !== '')) return;
-    const k = st.join('\u0001');
-    if (!sett.has(k)) { tabell.push(st); sett.set(k, tabell.length); }
-    ref.set(p.objid, sett.get(k));
-  });
-  return {tabell, ref};
-}
-
-function exportEDE() {
-  const dev = S.activeDev;
-  if (!dev) return;
-  const rows = actionRows();
-  const {filer, st} = byggEde(dev, rows);
-  // Chrome drops downloads fired in the same tick as a popup burst.
-  filer.forEach(([tekst, navn], i) =>
-    setTimeout(() => downloadText(tekst, navn, false), i * 350));
-
-  toast(T(`${rows.length} punkter eksportert som EDE i ${filer.length} filer`, `${rows.length} points exported as EDE in ${filer.length} files`)
-    + (st.tabell.length ? T(` · ${st.tabell.length} tilstandslister`, ` · ${st.tabell.length} state lists`) : '')
-    + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : ''));
-}
-
-/* Filene for én enhet: EDE, tilstandstekster og de to oppslagstabellene. Punktene får enhetens egen instans og sine egne
-   objektnummer, så en fil er alltid riktig for akkurat den enheten, uansett hvor punktene ble funnet. */
-function byggEde(dev, rows, navnDel, valg = {}) {
-  const st = buildStateTexts(rows);
-
-  /* EDE is a semicolon file with no quoting at all - the delimiter is simply
-     not allowed inside a field. Quoting every field, which is what a normal
-     CSV wants, is what made our files unreadable to the tools that consume
-     EDE. Strip separators and line breaks instead. */
-  const f = v => String(v ?? '').replace(/[;\r\n]+/g, ' ').trim();
-
-  // present-value-default is numeric in EDE; a binary point's "active" has to
-  // go in as the state number the controller actually holds.
-  const pv = p => {
-    const v = p.value;
-    if (v === null || v === undefined || v === '') return '';
-    if (v === 'active') return 1;
-    if (v === 'inactive') return 0;
-    return typeof v === 'number' ? v : f(v);
-  };
-
-  // OBJECT_ANALOG_VALUE:3002175 - the type name in EDE's own spelling.
-  const keyname = p => (window.nabeEksport ? window.nabeEksport.nokkel(valg.mal, dev, p)
-    : `OBJECT_${String(p.type || '').toUpperCase().replace(/-/g, '_')}:${p.instance}`);
-  // Egenskapene som må spørres om: uten dem står kolonnene tomme, de gjettes aldri
-  const ekstra = (valg.ekstra && valg.ekstra.punkter) || {};
-  const covEnhet = valg.ekstra ? valg.ekstra.cov : null;
-  const KAN_COV = /^(analog|binary|multi-state)-(input|output|value)$/;
-  const abc = !!valg.abc && !!window.nabeEksport;
-
-  const KOL = abc ? 21 : 18;
-  const pad = (felt, bredde = KOL) => {
-    const ut = felt.slice();
-    while (ut.length < bredde) ut.push('');
-    return ut.join(';');
-  };
-
-  const n = new Date();
-  const to = x => String(x).padStart(2, '0');
-  // dd.MM.yyyy HH:mm, as the format sheet has it - not ISO.
-  const stempel = `${to(n.getDate())}.${to(n.getMonth() + 1)}.${n.getFullYear()} `
-                + `${to(n.getHours())}:${to(n.getMinutes())}`;
-
-  const lines = [
-    pad(['#Engineering-Data-Exchange']),
-    pad(['PROJECT_NAME', f(tagInnstillinger().prosjekt
-        || dev.object_name || `Enhet ${dev.device_instance}`)]),
-    pad(['TIMESTAMP_OF_LAST_CHANGE', stempel]),
-    pad(['AUTHOR_OF_LAST_CHANGE', 'NABE']),
-    pad(['VERSION_OF_LAYOUT', '2.2']),
-    ['#mandatory', 'mandatory', 'mandatory', 'mandatory', 'mandatory',
-     ...Array.from({length: KOL - 5}, () => 'optional')].join(';'),
-    [
-      '# keyname', 'device-object-instance', 'object-name', 'object-type',
-      'object-instance', 'description', 'present-value-default',
-      'min-present-value', 'max-present-value', 'settable', 'supports COV',
-      'hi-limit', 'low-limit', 'state-text-reference', 'unit-code',
-      'vendor-specific-address', 'notification-class', 'cov-increment',
-      ...(abc ? ['description-a', 'description-b', 'description-c'] : []),
-    ].join(';'),
-  ];
-
-  rows.forEach(p => {
-    const x = ekstra[p.objid] || {};
-    const tall = v => (v === null || v === undefined ? '' : f(v));
-    lines.push(pad([
-      keyname(p),
-      dev.device_instance,
-      f(p.name),
-      EDE_OBJ_TYPE[p.type] ?? '',
-      p.instance ?? '',
-      f(p.description),
-      pv(p),
-      tall(x.min), tall(x.max),
-      p.writable ? 'Y' : 'N',
-      covEnhet === null || covEnhet === undefined ? '' : covEnhet && KAN_COV.test(p.type) ? 'Y' : 'N',
-      tall(x.hi), tall(x.lo),
-      st.ref.get(p.objid) ?? '',
-      EDE_UNIT[p.units] ?? '',
-      '',
-      tall(x.nc), tall(x.covinc),
-      ...(abc ? window.nabeEksport.delAbc(p.description).map(f) : []),
-    ]));
-  });
-
-  // The companion files are found by base name, so the four have to agree on
-  // it: "<basis>_EDE.csv" alongside "<basis>_StateTexts.csv" is how YABE and
-  // Beckhoff name them, and it is how a reader pairs them up.
-  const dato = new Date().toISOString().slice(0, 10);
-  const basis = `Device${dev.device_instance}${navnDel ? '_' + navnDel : ''}_${dato}`;
-  // No BOM: the reference files have none, and a BOM ahead of
-  // "#Engineering-Data-Exchange" turns the format marker into an unknown line.
-  const filer = [[lines.join('\r\n') + '\r\n', `${basis}_EDE.csv`]];
-
-  if (st.tabell.length) {
-    const bredde = Math.max(...st.tabell.map(t => t.length));
-    // Header wording copied from the files YABE and Beckhoff produce - the
-    // first two texts are named for the binary case they usually describe.
-    const stLinjer = [
-      '#State Text Reference',
-      ['#Reference Number', 'Text 1 or Inactive-Text', 'Text 2 or Active-Text',
-       ...Array.from({length: Math.max(0, bredde - 2)}, (_, i) => `Text ${i + 3}`)].join(';'),
-    ];
-    // Rows are not padded out to the header width; YABE writes each list at
-    // its own length and readers cope with that.
-    st.tabell.forEach((t, i) => stLinjer.push([i + 1, ...t.map(x => f(x))].join(';')));
-    filer.push([stLinjer.join('\r\n') + '\r\n', `${basis}_StateTexts.csv`]);
-  }
-
-
-  // Static lookup tables. They carry no site data, but Beckhoff ships them
-  // with every export and a reader that expects the set should find it. The
-  // spelling is theirs, not ours: object types in CamelCase, units with
-  // underscores, because that is what these files contain everywhere else.
-  const objT = ['#Encoding of BACnet Object Types', '#Code, Object Type'];
-  Object.entries(EDE_OBJ_TYPE).sort((a, b) => a[1] - b[1])
-    .forEach(([navn, kode]) => objT.push(
-      `${kode};${navn.split('-').map(x => x[0].toUpperCase() + x.slice(1)).join('')}`));
-  filer.push([objT.join('\r\n') + '\r\n', `${basis}_ObjTypes.csv`]);
-
-  const enh = ['#Encoding of BACnet Engineering Units', '#Code; UnitText'];
-  Object.entries(EDE_UNIT).sort((a, b) => a[1] - b[1])
-    .forEach(([navn, kode]) => enh.push(`${kode};${navn.replace(/-/g, '_')}`));
-  filer.push([enh.join('\r\n') + '\r\n', `${basis}_Units.csv`]);
-  return {filer, st};
-}
-
-/* ZIP uten komprimering: nok til å samle filer i én nedlasting uten et bibliotek. */
-const CRC_TABELL = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
-function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_TABELL[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
-function lagZip(poster) {
-  const enc = new TextEncoder(), deler = [], sentral = [];
-  let pos = 0;
-  for (const [navn, tekst] of poster) {
-    const n = enc.encode(navn), d = enc.encode(tekst), crc = crc32(d);
-    const lh = new Uint8Array(30 + n.length), v = new DataView(lh.buffer);
-    v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true);
-    v.setUint16(10, 0, true); v.setUint16(12, 0x21, true); v.setUint32(14, crc, true); v.setUint32(18, d.length, true);
-    v.setUint32(22, d.length, true); v.setUint16(26, n.length, true); v.setUint16(28, 0, true); lh.set(n, 30);
-    const ch = new Uint8Array(46 + n.length), c = new DataView(ch.buffer);
-    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
-    c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true);
-    c.setUint16(28, n.length, true); c.setUint32(42, pos, true); ch.set(n, 46);
-    deler.push(lh, d); sentral.push(ch);
-    pos += lh.length + d.length;
-  }
-  const sLen = sentral.reduce((a, x) => a + x.length, 0), slutt = new Uint8Array(22), e = new DataView(slutt.buffer);
-  e.setUint32(0, 0x06054b50, true); e.setUint16(8, poster.length, true); e.setUint16(10, poster.length, true); e.setUint32(12, sLen, true); e.setUint32(16, pos, true);
-  return new Blob([...deler, ...sentral, slutt], {type: 'application/zip'});
-}
-
-/* Søket i anlegget kan eksporteres: hver enhet med treff får sine egne EDE-filer med bare de punktene, i en mappe per enhet i én zip. */
-function exportGlobalEde() {
-  const hits = globalMatches($('gsInput').value, Infinity);
-  if (!hits.length) return;
-  const per = new Map();
-  for (const h of hits) { if (!h.dev) continue; if (!per.has(h.ip)) per.set(h.ip, {dev: h.dev, rows: []}); per.get(h.ip).rows.push(h.p); }
-  const trygt = (t) => String(t || '').replace(/[^A-Za-z0-9ÆØÅæøå_.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
-  const poster = [];
-  let antall = 0;
-  for (const {dev, rows} of per.values()) {
-    const mappe = `${trygt(dev.object_name) || 'Device'}_${dev.device_instance}`;
-    const del = trygt(dev.object_name);
-    // Samme rekkefølge som i enheten: etter objekttype og instans
-    rows.sort((a, b) => String(a.type).localeCompare(String(b.type)) || (a.instance ?? 0) - (b.instance ?? 0));
-    const {filer} = byggEde(dev, rows, del);
-    for (const [tekst, navn] of filer) poster.push([`${mappe}/${navn}`, tekst]);
-    antall += rows.length;
-  }
-  const blob = lagZip(poster), a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `NABE_sok_EDE_${new Date().toISOString().slice(0, 10)}.zip`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  toast(T(`${antall} punkter fra ${per.size} enheter eksportert som EDE, en mappe per enhet`, `${antall} points from ${per.size} devices exported as EDE, one folder per device`));
-}
-
-function downloadText(text, filename, bom = true) {
-  // BOM keeps æøå intact when the file is opened in Excel - but EDE files are
-  // read by machines that expect the first byte to be '#', so those pass false.
-  const blob = new Blob([(bom ? '﻿' : '') + text], {type: 'text/csv;charset=utf-8'});
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
-
 /* --------------------------------------------------- watch history export */
 function exportWatchHistory() {
   if (!S.watch.length) { toast(T('Ingen punkter i overvåkingen', 'No points being watched'), true); return; }
@@ -10090,7 +8860,13 @@ async function kobleTilPaaNytt(ip) {
   if (KOBLER_NYTT) return;
   KOBLER_NYTT = true;
   $('connText').textContent = T('Kobler til på nytt…', 'Reconnecting…');
+  $('gjenkobleBtn')?.classList.add('snurrer');
   try {
+    // A sweep or a read still running belongs to the sockets about to be closed. Left alone it waits out
+    // every timeout, and the next scan looks as stuck as the one before.
+    await cancelScan().catch(() => {});
+    prefetchStop();
+    PRE.failed.clear();
     const d = await api('/api/reconnect', ip ? {ip} : {});
     await refreshStatus();
     if (d.status !== 'done') { toast(d.error || T('Klarte ikke koble til', 'Could not connect'), true); return; }
@@ -10103,11 +8879,16 @@ async function kobleTilPaaNytt(ip) {
       toast(T(`Koblet til på nytt: ${d.kort.map(navn).join(', ')}.`, `Reconnected: ${d.kort.map(navn).join(', ')}.`));
     }
     document.dispatchEvent(new CustomEvent('nabe:reconnect', {detail: {ok: !feil.length}}));
-    if (S.devices.length && !feil.length) setTimeout(() => rescanOnce(true), 900);
+    // Nothing in the list is why one reconnects: then the scan is the next thing wanted
+    if (!feil.length) setTimeout(() => {
+      if (S.devices.length) rescanOnce(true);
+      else if ($('rangeInput').value.trim() && !document.body.classList.contains('skanner')) runScan();
+    }, 900);
   } catch (e) {
     toast(e.message, true);
   } finally {
     KOBLER_NYTT = false;
+    $('gjenkobleBtn')?.classList.remove('snurrer');
   }
 }
 $('reconnBtn').onclick = () => { closeMenus(); kobleTilPaaNytt(); };
@@ -10172,7 +8953,7 @@ $('snapBtn').onclick = takeSnapshot;
 $('csvBtn').onclick = exportCSV;
 $('xlsxBtn').onclick = exportXlsx;
 $('watchClear').onclick = () => { S.watch = []; renderWatch(); renderPoints(); };
-$('edeBtn').onclick = exportEDE;
+$('edeBtn').onclick = () => exportEDE();
 $('varBtn').onclick = () => { closeMenus(); aapneNabo(); };
 document.querySelectorAll('.cmd-segk').forEach(b =>
   b.onclick = () => settCmdSeg(b.dataset.seg));
@@ -10200,7 +8981,7 @@ $('gsInput').oninput = () => {
 // Firing an action from a menu should also dismiss it.
 ['snapBtn','csvBtn','xlsxBtn','edeBtn','edeCmpBtn','schBtn','wlogBtn','reconnBtn','denseBtn','roBtn']
   .forEach(id => { const el = $(id); if (el) el.addEventListener('click', () => closeMenus()); });
-$('edeCmpBtn').onclick = startEdeCompare;
+$('edeCmpBtn').onclick = () => startEdeCompare();
 $('colsBtn').onclick = openCols;
 $('colsReset').onclick = () => {
   savePrefs({colOrder: null, colHidden: []});
@@ -10354,9 +9135,9 @@ function bevegelseAv() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-const GROUP_AKSER = ['auto', 'vendor', 'range', 'none'];
-const GROUP_NAVN = {auto: 'automatisk', vendor: 'leverandør', range: 'nett', none: 'av'};
-const GROUP_EN = {auto: 'automatic', vendor: 'vendor', range: 'network', none: 'off'};
+const GROUP_AKSER = ['auto', 'vendor', 'range', 'system', 'none'];
+const GROUP_NAVN = {auto: 'automatisk', vendor: 'leverandør', range: 'nett', system: 'system', none: 'av'};
+const GROUP_EN = {auto: 'automatic', vendor: 'vendor', range: 'network', system: 'system', none: 'off'};
 $('groupBtn').onclick = () => {
   aapneValg($('groupBtn'), GROUP_AKSER.map(k => [k, T(GROUP_NAVN[k], GROUP_EN[k])]), grupperingsValg(), (neste) => {
     savePrefs({groupBy: neste, groupVendor: neste !== 'none'});
@@ -10407,8 +9188,8 @@ $('reloadBtn').onclick = () => {
   delete S.cache[ip]; delete S.cacheMeta[ip];
   selectDevice(ip, {force: true});
 };
-$('schBtn').onclick = openSchedules;
-$('edeFile').onchange = onEdeFile;
+$('schBtn').onclick = () => openSchedules();
+$('edeFile').onchange = (e) => onEdeFile(e);
 $('wlogBtn').onclick = showWriteLog;
 $('roBtn').onclick = async () => {
   const d = await api('/api/readonly', {enabled: !S.readOnly});
@@ -11136,6 +9917,8 @@ const ORDBOK = {
 
   /* --- search and filtering --- */
   'Søk i punkter': 'Search points',
+  'Søk i tabellen (/)': 'Search the table (/)',
+  'Kurver sammen…': 'Curves together…',
   'Søk… (/): flere ord = alle må treffe': 'Search… (/): several words = all must match',
   'Søk i alle enheter…': 'Search every device…',
   'Søk i punkter, enheter og handlinger…': 'Search points, devices and actions…',

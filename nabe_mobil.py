@@ -442,14 +442,20 @@ def navn_fra_ua(ua: str) -> str:
 
 
 def par_les() -> Dict[str, Any]:
-    try:
-        d = json.loads(PAR_FIL.read_text(encoding="utf-8")) if PAR_FIL else {}
-        if isinstance(d, dict):
-            d.setdefault("enheter", [])
-            d.setdefault("lan", False)
-            return d
-    except Exception:
-        pass
+    # Windows can refuse the file for an instant (a writer swapping it, a virus scanner). Giving up at once would
+    # hand back an empty list, and the next write would then forget every paired phone.
+    for _ in range(10):
+        try:
+            d = json.loads(PAR_FIL.read_text(encoding="utf-8")) if PAR_FIL else {}
+            if isinstance(d, dict):
+                d.setdefault("enheter", [])
+                d.setdefault("lan", False)
+                return d
+            break
+        except PermissionError:
+            time.sleep(0.05)
+        except Exception:
+            break
     return {"v": 1, "enheter": [], "lan": False}
 
 
@@ -458,6 +464,12 @@ def par_skriv(d: Dict[str, Any]) -> None:
         return
     tmp = PAR_FIL.with_suffix(".tmp")
     tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    for _ in range(10):
+        try:
+            os.replace(tmp, PAR_FIL)
+            return
+        except PermissionError:
+            time.sleep(0.05)
     os.replace(tmp, PAR_FIL)
 
 

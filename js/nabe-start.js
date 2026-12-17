@@ -206,6 +206,15 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.59': [
+    ['Ett felt øverst til venstre finner enheter, punkter og anlegg, og tar fortsatt IP og område', 'One field at the top left finds devices, points and sites, and still takes IPs and ranges'],
+    ['Bytt anlegg fra overskriften over enhetslista, og grupper enhetene på system', 'Switch site from the heading above the device list, and group devices by system'],
+    ['«Koble på nytt» ligger synlig, sier fra hva som er galt og følger nettverkskortet til ny adresse', '“Reconnect” is in plain sight, says what is wrong and follows the adapter to a new address'],
+    ['Enhetslista står stille mens det skannes og oppdateres', 'The device list stays still while scanning and updating'],
+    ['«Koble direkte» viser enheter du har brukt, og prøver selv neste adresse om den valgte er opptatt', '“Connect directly” lists devices you have used, and tries the next address itself if the chosen one is taken'],
+    ['Kurver sammen: historikk fra flere trendlogger og enheter på samme tidsakse, med jevnere kurver', 'Curves together: history from several trend logs and devices on one time axis, with smoother curves'],
+    ['Live kunne vise en gammel verdi som fersk etter brudd i abonnementet. Det er rettet', 'Live could show an old value as current after a broken subscription. Fixed'],
+  ],
   '2.58': [
     ['Mindre hakking med mange enheter og flere anlegg', 'Far less stutter with many devices and several sites'],
     ['Anlegg, leverandører og bussgrupper folder rolig der de står, uten hopp i listen', 'Sites, vendors and bus groups fold quietly where they are, without the list jumping'],
