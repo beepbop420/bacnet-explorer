@@ -1787,7 +1787,7 @@ function renderDevices() {
         // Under a heading of its own bus, a group that is only the name of that bus (Modbus, KNX) has nothing more to say
         const likt = flereProt && akse !== 'range' && g.prot !== 'bacnet' && g.v.label === PROT_NAVN[g.prot];
         return `${skille}${fra}<div class="vgroup${av && !likt ? ' av' : ''}${likt ? ' uten-hode' : ''}" style="--vc:${g.v.color}">
-          <button class="vgroup-head" data-vendor="${esc(g.v.label)}">
+          <button class="vgroup-head" data-vendor="${esc(g.v.label)}" data-kort="${esc(stripeNavn(akse === 'range' ? nettNavn(g.v.label) || `Nett ${gi + 1}` : g.v.label, akse === 'range' ? 6 : 4))}" data-n="${g.enheter.length}" title="${esc(akse === 'range' ? nettNavn(g.v.label) || g.v.label : g.v.label)}">
             <span class="vgroup-bar"></span>
             <span class="vgroup-name${akse === 'range' ? ' nett' : ''}"${g.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + g.v.grunn)}"` : ''}>${akse === 'range' ? esc(nettNavn(g.v.label) || g.v.label) : akse === 'system' ? esc(g.v.label) : (flereProt && g.prot !== 'bacnet' ? esc(g.v.label.replace(/^Modbus · /, '')) : levLogo(g.v.label, g.v.color))}</span>
             ${akse === 'range' ? `<span class="vgroup-edit" role="button" tabindex="0" data-navngi="${esc(g.v.label)}" title="${esc(T('Gi anlegget et navn', 'Name this site'))}" aria-label="${esc(T('Gi anlegget et navn', 'Name this site'))}">${IKON_BLYANT}</span>` : ''}
@@ -1936,6 +1936,9 @@ function navngiNett(label, head) {
 /* A big network with more than one maker is split by maker inside it - a
    line, not another heading you have to open. A small one is not: four
    cards need no sections, and their colour already says the maker. */
+/* The few letters that fit on the folded strip. */
+const stripeNavn = (navn, n = 4) => String(navn).replace(/^Modbus · /, '').slice(0, n).trim().toUpperCase();
+
 function nettInnhold(g, kort) {
   // Inside one network: first by bus (BACnet, Modbus, KNX), then by maker, and every sub-group can be closed
   const per = new Map();
@@ -1955,7 +1958,7 @@ function nettInnhold(g, kort) {
       const nokkel = 'sub:' + g.v.label + '|' + u.prot + '|' + u.v.label;
       const av = skjulte.has(nokkel);
       const navn = flereProt && u.prot !== 'bacnet' && u.v.label === PROT_NAVN[u.prot] ? PROT_NAVN[u.prot] : u.v.label.replace(/^Modbus · /, '');
-      return `<button type="button" class="vsub vsub-knapp${av ? ' av' : ''}" style="--vc:${u.v.color}" data-vendor="${esc(nokkel)}" aria-expanded="${!av}"${u.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + u.v.grunn)}"` : ''}>`
+      return `<button type="button" class="vsub vsub-knapp${av ? ' av' : ''}" style="--vc:${u.v.color}" data-vendor="${esc(nokkel)}" data-kort="${esc(stripeNavn(u.v.label))}" data-n="${u.enheter.length}" aria-expanded="${!av}"${u.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + u.v.grunn)}"` : ''}>`
         + `${flereProt ? `<i class="vsub-prikk p-${u.prot}"></i>` : ''}<span class="vsub-navn">${u.prot === 'bacnet' ? levLogo(u.v.label, u.v.color) : esc(navn)}</span><span class="vsub-n">${u.enheter.length}</span><b class="prot-chev">⌃</b></button>`
         + `<div class="vsub-kropp fold${av ? ' av' : ''}"><div class="vgroup-inner">${u.enheter.map(kort).join('')}</div></div>`;
     }).join('');

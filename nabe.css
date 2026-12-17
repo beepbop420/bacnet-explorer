@@ -7402,3 +7402,24 @@ body.liste-smal .anlegg-meny,body.sk-stor .anlegg-meny{display:none}
 @media (prefers-reduced-motion:no-preference){
   body.glatt .lk-enhet{animation:hjem-inn .28s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i) * 28ms)}
 }
+
+/* The folded strip, side by side with the points: one column of equal tiles, each group under a few letters of its name.
+   Alarm and fault are told by a shape beside the number, not by colour alone. */
+@media (min-width:761px){
+  :is(body.liste-smal,body.sk-stor) .pane-devices{flex-basis:64px !important;min-width:64px !important;width:64px}
+  :is(body.liste-smal,body.sk-stor) #devList{padding:0 0 10px;scrollbar-width:none}
+  :is(body.liste-smal,body.sk-stor) #devList .vgroup{margin:0}
+  :is(body.liste-smal,body.sk-stor) #devList .vgroup+.vgroup{margin-top:8px;border-top:1px solid var(--line)}
+  :is(body.liste-smal,body.sk-stor) #devList :is(.vgroup-head,.vsub-knapp){display:block;width:100%;margin:0;padding:9px 2px 5px;border:0;border-radius:0;text-align:center}
+  :is(body.liste-smal,body.sk-stor) #devList :is(.vgroup-head,.vsub-knapp)>*{display:none !important}
+  :is(body.liste-smal,body.sk-stor) #devList .vsub-knapp::before{display:none}
+  :is(body.liste-smal,body.sk-stor) #devList :is(.vgroup-head,.vsub-knapp)::after{content:attr(data-kort);display:block;position:static;width:auto;height:auto;background:none;transform:none;font:600 9.5px/1.35 var(--mono);letter-spacing:.05em;color:var(--fg-3);white-space:pre;overflow:hidden}
+  :is(body.liste-smal,body.sk-stor) #devList :is(.vgroup.av>.vgroup-head,.vsub-knapp.av)::after{content:attr(data-kort) "\A+" attr(data-n)}
+  :is(body.liste-smal,body.sk-stor) #devList .vgroup>.vgroup-head+.vgroup-body .vsub-knapp:first-child{padding-top:3px}
+  :is(body.liste-smal,body.sk-stor) #devList .prot-skille{display:none}
+  :is(body.liste-smal,body.sk-stor) #devList .dev{margin:3px 8px;min-height:32px;padding:6px 0;border:1px solid transparent;border-radius:var(--radius);box-shadow:none !important;background:color-mix(in srgb,var(--fg) 5%,transparent)}
+  :is(body.liste-smal,body.sk-stor) #devList .dev:hover{background:var(--hover)}
+  :is(body.liste-smal,body.sk-stor) #devList .dev.sel{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+  :is(body.liste-smal,body.sk-stor) #devList .dev.st-bad>.dev-smal::after{content:"\25B2";margin-left:2px;font-size:7px;vertical-align:2px}
+  :is(body.liste-smal,body.sk-stor) #devList .dev.st-feil>.dev-smal::after{content:"\25C6";margin-left:2px;font-size:7px;vertical-align:2px}
+}
