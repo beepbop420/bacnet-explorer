@@ -7423,3 +7423,54 @@ body.liste-smal .anlegg-meny,body.sk-stor .anlegg-meny{display:none}
   :is(body.liste-smal,body.sk-stor) #devList .dev.st-bad>.dev-smal::after{content:"\25B2";margin-left:2px;font-size:7px;vertical-align:2px}
   :is(body.liste-smal,body.sk-stor) #devList .dev.st-feil>.dev-smal::after{content:"\25C6";margin-left:2px;font-size:7px;vertical-align:2px}
 }
+
+/* Systembilde: the whole plant on one drawing (nabe-anleggsbilde.js). */
+.gs-modal.ab-modal{width:min(1500px,96vw);max-width:96vw;height:92vh;max-height:92vh;display:flex;flex-direction:column}
+.ab-meta{margin-left:12px;font-size:12px;color:var(--fg-3)}
+.ab-inni{flex:1 1 auto;min-height:0;display:flex}
+.ab-kropp{flex:1 1 auto;min-width:0;overflow:auto;padding:14px}
+.ab-svg{display:block;width:100%;min-width:760px;height:auto;max-width:1500px;margin:0 auto}
+.ab-side{flex:0 0 270px;overflow:auto;border-left:1px solid var(--line);padding:12px 10px}
+.ab-fot{padding:8px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--fg-3)}
+.ab-t{padding:0 6px 8px;font-size:12px;font-weight:600;color:var(--fg-2)}
+.ab-t span{font-weight:400;color:var(--fg-3);margin-left:4px}
+.ab-ingen{padding:0 6px;font-size:12px;color:var(--fg-3)}
+.ab-rad{display:grid;grid-template-columns:16px 1fr;column-gap:4px;width:100%;padding:7px 6px;border:0;border-radius:var(--radius);background:none;color:inherit;font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.ab-rad:hover,.ab-rad:focus-visible{background:var(--hover)}
+.ab-rad i{grid-row:span 3;font-style:normal;font-size:12px;line-height:18px;color:var(--fg-2)}
+.ab-rad small{color:var(--fg-3);font-size:11px}
+.ab-rad.alarm i,.ab-rad.alarm span{color:var(--err)}
+.ab-rad.tall span{color:var(--fg)}
+.ab-svg text{font-family:inherit;fill:var(--fg)}
+.ab-svg .ab-sted{font-size:18px;font-weight:600}
+.ab-svg .ab-sone{font-size:13px;font-weight:600;fill:var(--fg-2)}
+.ab-svg .ab-navn{font-size:14px;font-weight:600}
+.ab-svg .ab-under,.ab-svg .ab-sp,.ab-svg .ab-etikett{font-size:11px;fill:var(--fg-3)}
+.ab-svg .ab-drift{font-size:11px;fill:var(--fg-2)}
+.ab-svg .ab-tall{font-size:18px;font-weight:600;font-family:var(--mono)}
+.ab-svg .ab-merk{font-size:11.5px;fill:var(--fg-2)}
+.ab-svg .ab-merk.alarm{fill:var(--err);font-weight:600}
+.ab-svg .ab-merk.tall{fill:var(--warn)}
+.ab-del{cursor:pointer;outline:none}
+.ab-boks{fill:var(--panel);stroke:var(--line-2);stroke-width:1;transition:stroke .15s ease}
+.ab-del.har-avvik .ab-boks{stroke:var(--fg-3);stroke-width:1.5}
+.ab-del:hover .ab-boks{stroke:var(--accent)}
+.ab-del:focus-visible .ab-boks{stroke:var(--accent);stroke-width:2.5}
+.ab-ror{fill:none;stroke-width:3;stroke-linecap:round}
+.ab-ror.varme{stroke:var(--err)}
+.ab-ror.kjol{stroke:var(--accent)}
+.ab-ror.retur{stroke-dasharray:7 6;opacity:.65}
+.ab-kanal{fill:none;stroke:var(--line-2);stroke-width:14;stroke-linecap:butt}
+.ab-kanal.fra{stroke-dasharray:26 3}
+.ab-pil{fill:none;stroke:var(--fg-2);stroke-width:1.8;stroke-linejoin:round}
+.ab-vifte circle,.ab-pumpe circle{fill:var(--panel);stroke:var(--fg-3);stroke-width:1.5}
+.ab-blad path,.ab-pumpe path{fill:var(--fg-3)}
+.ab-vifte.gaar circle,.ab-pumpe.gaar circle{stroke:var(--ok);stroke-width:2.5}
+.ab-vifte.gaar path,.ab-pumpe.gaar path{fill:var(--fg)}
+.ab-gjv rect{fill:var(--panel);stroke:var(--fg-3);stroke-width:1.3}
+.ab-gjv path{fill:none;stroke:var(--fg-3);stroke-width:1}
+body.glatt .ab-vifte.gaar .ab-blad{animation:ab-snurr 2.4s linear infinite}
+@keyframes ab-snurr{to{transform:rotate(360deg)}}
+body.uten-bevegelse .ab-blad{animation:none !important}
+@media (prefers-reduced-motion:reduce){html:not(.med-bevegelse) .ab-blad{animation:none !important}}
+@media (max-width:900px){.ab-inni{flex-direction:column}.ab-side{flex:0 0 34%;border-left:0;border-top:1px solid var(--line)}}

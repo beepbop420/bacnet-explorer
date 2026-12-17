@@ -260,7 +260,7 @@ def t(nb: str, en: str) -> str:
     return en if SPRAAK_VAR.get() == "en" else nb
 
 
-VERSJON = "2.59"
+VERSJON = "2.60"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -1014,7 +1014,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
         try:
             return _tall(bc.serialize(await asyncio.wait_for(
                 app_.read_property(device_address(adresse), objid, "present-value"), timeout=4)))
-        except Exception:
+        except COMM_ERRORS:
             return None
 
     def rel() -> float:
@@ -1077,7 +1077,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
         st["status"] = "avbrutt"
         if st["steg"]:
             st["resultat"] = nsv.oppsummer(st["steg"], b.pause_s)
-    except Exception as e:
+    except COMM_ERRORS as e:
         st["status"] = "feil"
         st["feil"] = str(e)
     finally:
@@ -1089,7 +1089,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
                     if r.get("status") == "done":
                         st["sluppet"] = True
                         break
-                except Exception:
+                except COMM_ERRORS:
                     _feil("vent_til")
                     pass
                 await asyncio.sleep(1)
@@ -5801,7 +5801,7 @@ async def routers():
         try:
             svar = await asyncio.wait_for(
                 bacnet_app.nse.who_is_router_to_network(destination=dest), timeout=3)
-        except Exception:
+        except COMM_ERRORS:
             return
         for _adapter, npdu in svar or []:
             nett = getattr(npdu, "iartnNetworkList", None) or []

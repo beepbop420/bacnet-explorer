@@ -206,6 +206,12 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.60': [
+    ['Systembilde i ⋯-menyen: hele anlegget på én tegning, med aggregater og kurser, avvik i klartekst og verdier som oppdateres', 'System picture in the ⋯ menu: the whole plant on one drawing, air handlers and circuits, deviations spelled out and values that stay fresh'],
+    ['Enhetslista står stille når du folder en leverandør, og varselraden hakker ikke lenger', 'The device list stays put when you fold a maker, and the warning row no longer flickers'],
+    ['Ryddig sammenfoldet sidemeny, og riktig overskrift når flere anlegg er åpne', 'A tidy folded sidebar, and the right heading when several sites are open'],
+    ['Responstesten og rutersøket tåler at en enhet avslår eller avbryter', 'The response test and the router search cope with a device that refuses or aborts'],
+  ],
   '2.59': [
     ['Ett felt øverst til venstre finner enheter, punkter og anlegg, og tar fortsatt IP og område', 'One field at the top left finds devices, points and sites, and still takes IPs and ranges'],
     ['Bytt anlegg fra overskriften over enhetslista, og grupper enhetene på system', 'Switch site from the heading above the device list, and group devices by system'],

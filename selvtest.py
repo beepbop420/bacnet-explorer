@@ -372,6 +372,10 @@ def royktest():
               "  savePrefs({kortLast: '9.9.9.9/32'}); const borte = kortLaast() === false;"
               "  savePrefs({kortLast: ''}); sel.innerHTML = alt;"
               "  return fri && laast && borte; })(),"
+              " anleggsbilde: !!window.nabeAnleggsbilde && !!document.getElementById('anleggsbildeBtn') && (() => {"
+              "  const f = (o) => nabeAnleggsbilde.avvik(Object.assign({gaar: 1, drift: 1}, o)).map(a => a.form).join('');"
+              "  return f({alarm: 1, haand: 1, hoved: {v: 7, sp: 20, u: '°C'}}) === '▲◆■' && f({hoved: {v: 19, sp: 20, u: '°C'}}) === ''"
+              "    && f({gaar: 0, hoved: {v: 7, sp: 20, u: '°C'}}) === '' && f({hoved: {v: 7, sp: 0, u: '°C'}}) === ''; })(),"
               " sistnaabar: typeof sistNaabar === 'function' && (() => {"
               "  const sel = document.getElementById('localAddr'), alt = sel.innerHTML, gammel = SK.anlegg, p = loadPrefs().iface;"
               "  const o = document.createElement('option'); o.value = '172.25.4.153/32'; sel.append(o);"
@@ -736,7 +740,7 @@ def pendling():
     s = {x["navn"].split(" (")[0]: x for x in e.get("serier", [])}
     rt = s.get("360.003-RT402", {})
     sjekk("pendling: opptak av simulert enhet som svinger, periode 5 s",
-          st.get("status") == "done" and rt.get("score", 0) >= 40 and abs((rt.get("periode_s") or 0) - 5) <= 1.5, str(rt))   # 60 when the machine is quiet, lower with timing jitter
+          st.get("status") == "done" and rt.get("score", 0) >= 40 and abs((rt.get("periode_s") or 0) - 5) <= 1.5, f"{rt} start={st.get('status')} serier={list(s)}")   # 60 when the machine is quiet, lower with timing jitter
     # Under last kan pådraget havne under terskelen, og da heter dommen «forstyrrelse». Selve klassifiseringen er testet med regnede serier over.
     sjekk("pendling: opptaket gir et par som pendler", [p["dom"] for p in e.get("par", [])] in (["sloyfe"], ["forstyrrelse"]), str(e.get("par")))
 
@@ -3001,6 +3005,73 @@ def statiske_filer():
     sjekk("statiske filer: ukjent skript gir 404", c4 == 404)
 
 
+def navnekollisjoner(node):
+    """The scripts share one global scope. A name declared twice stops the second file, or silently replaces a
+    function, and checking each file on its own sees neither."""
+    import collections
+    filer = [HER / s for s in re.findall(r'<script[^>]*src="/([^"?]+)', (HER / "index.html").read_text(encoding="utf-8"))]
+    with tempfile.TemporaryDirectory() as d:
+        alt = Path(d) / "alt.js"
+        alt.write_text("\n;\n".join(f.read_text(encoding="utf-8") for f in filer), encoding="utf-8")
+        p = subprocess.run([node, "--check", str(alt)], capture_output=True, text=True)
+    feil = [x for x in p.stderr.splitlines() if "Error" in x][:2]
+    sjekk("skriptene deler ett navnerom uten kollisjon", p.returncode == 0, "; ".join(feil))
+    navn = collections.defaultdict(list)
+    for f in filer:
+        for m in re.finditer(r"^(?:async\s+)?function\s+([\w$]+)", f.read_text(encoding="utf-8"), re.M):
+            navn[m[1]].append(f.name)
+    to = {k: v for k, v in navn.items() if len(v) > 1}
+    sjekk("ingen funksjon overskriver en annen med samme navn", not to, str(to)[:300])
+
+
+def bacnet_feilfangst():
+    """bacpypes3 raises Error, Reject and Abort as BaseException, so «except Exception» around a BACnet call
+    lets them through. Every such block has to catch COMM_ERRORS."""
+    import ast
+    kall_navn = {"read_property", "write_property", "read_property_multiple", "request", "who_is", "read_retry",
+                 "refresh_subscription", "change_of_value", "who_is_router_to_network", "who_has", "read_range",
+                 "time_synchronization", "get_value"}
+    traer = {f: ast.parse((HER / f).read_text(encoding="utf-8")) for f in ("server.py", "bacnet_core.py", "nabe_ur.py", "nabe_mobil.py", "nabe_igang.py")}
+    funksjoner = [n for t in traer.values() for n in ast.walk(t) if isinstance(n, ast.AsyncFunctionDef)]
+
+    def bred(h):
+        s = ast.unparse(h.type) if h.type else "BARE"
+        return any(k in s for k in ("COMM_ERRORS", "ErrorRejectAbortNack", "BaseException", "BARE"))
+
+    def aapne(kropp, navn):
+        """Calls in these statements that no inner block catches BACnet errors from."""
+        ut = []
+
+        def gaa(x, vernet):
+            if isinstance(x, ast.Try):
+                v = vernet or any(bred(h) for h in x.handlers)
+                for y in x.body:
+                    gaa(y, v)
+                for y in [*x.handlers, *x.orelse, *x.finalbody]:
+                    gaa(y, vernet)
+                return
+            if isinstance(x, ast.Call) and not vernet:
+                nm = x.func.attr if isinstance(x.func, ast.Attribute) else getattr(x.func, "id", "")
+                if nm in navn:
+                    ut.append(nm)
+            for y in ast.iter_child_nodes(x):
+                gaa(y, vernet)
+        for s in kropp:
+            gaa(s, False)
+        return ut
+
+    farlig = set(kall_navn)
+    for _ in range(6):
+        farlig |= {n.name for n in funksjoner if aapne(n.body, farlig)}
+    funn = []
+    for f, t in traer.items():
+        for n in ast.walk(t):
+            if (isinstance(n, ast.Try) and not any(bred(h) for h in n.handlers)
+                    and any("Exception" in ast.unparse(h.type) for h in n.handlers if h.type) and aapne(n.body, farlig)):
+                funn.append(f"{f}:{n.lineno}")
+    sjekk("BACnet-kall fanges med COMM_ERRORS, ikke bare Exception", not funn, ", ".join(funn))
+
+
 def cov_feil():
     """Avslag og tidsavbrudd fra BACnet er BaseException. Lytteren bak Live skal tåle dem."""
     kode = r'''
@@ -3181,7 +3252,7 @@ def kjor_tester():
             ugyldige.append(navn)
     sjekk("logoene er gyldig XML (Edge forkaster dem ellers)", not ugyldige, str(ugyldige))
 
-    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor", "nabe-ytelse", "nabe-mbtest", "nabe-ukeprogram", "nabe-ede", "nabe-kurver", "nabe-venstre"):
+    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor", "nabe-ytelse", "nabe-mbtest", "nabe-ukeprogram", "nabe-ede", "nabe-kurver", "nabe-venstre", "nabe-anleggsbilde"):
         try:
             with urllib.request.urlopen(f"{BASE}/js/{fil}.js", timeout=5) as rr:
                 ok = rr.status == 200
@@ -3199,6 +3270,8 @@ def kjor_tester():
             if p.returncode:
                 feil.append(f"{js.name}: {(p.stderr.strip().splitlines() or ['?'])[-1]}")
         sjekk("all JavaScript lar seg tolke", not feil, "; ".join(feil))
+        navnekollisjoner(node)
+    bacnet_feilfangst()
     royktest()
     v = kall("/api/ny-versjon")
     sjekk("versjonssjekk svarer (med eller uten nett)", v.get("status") == "done", f"her {v.get('her')}, github {v.get('github')}")
