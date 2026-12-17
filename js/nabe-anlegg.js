@@ -126,7 +126,20 @@ function startskjermViker(cidr) {
 function asNokkel() {
   return (S.scanRanges || []).map(r => r.trim()).filter(Boolean).sort().join(' ');
 }
+/* Several sites can be open side by side, while the key above is only the range scanned last. The name then has to
+   come from the devices that are in the list. Empty when they are all from one range. */
+function flereSteder() {
+  const omr = [...new Set(S.devices.map(d => d._range).filter(Boolean))];
+  if (omr.length < 2) return '';
+  const samlet = typeof MINNE !== 'undefined' && MINNE[omr.slice().sort().join(' ')]?.navn;
+  if (samlet) return samlet;
+  const navn = [...new Set(omr.map(r => (typeof nettNavn === 'function' && nettNavn(r)) || r))];
+  return navn.length < 3 ? navn.join(' + ') : T(`${navn.length} anlegg`, `${navn.length} sites`);
+}
+
 function asNavn() {
+  const flere = flereSteder();
+  if (flere) return flere;
   const k = asNokkel();
   const a = SK.anlegg.find(x => x.key === k);
   const n = (a && a.navn) || (typeof MINNE !== 'undefined' && MINNE[k] && MINNE[k].navn) || '';

@@ -157,7 +157,7 @@
     const nu = performance.now(), grupper = new Map();
     for (const m of liste) {
       if (!m.addedNodes.length || m.target === document.body || m.target === document.documentElement) continue;
-      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,#skjemaWrap,#ctxBar,.ctx-bar,.filterbar,.trend-wrap,.trend-meta,.watch-val,.watch-r2,.watch-row,#watchList,.insp-val,.insp-sub,.hist-wrap,.logg,[data-live],[data-ingen-flyt],#anleggStatus,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
+      if (m.target.closest && m.target.closest('.glid,.toast,tbody,table,.statusbar,#skjemaWrap,#ctxBar,.ctx-bar,.filterbar,.trend-wrap,.trend-meta,.watch-val,.watch-r2,.watch-row,#watchList,.insp-val,.insp-sub,.hist-wrap,.logg,[data-live],[data-ingen-flyt],#anleggStatus,#dupWarn,#anleggListe,.scanbox,.pane-devices .pane-head,#protFilter')) continue;
       /* Enhetslista tegnes på nytt hele tiden og animerer selv. Bare veiledningen og forklaringene når den er tom, animeres her. */
       const liste = m.target.id === 'devList' || (m.target.closest && m.target.closest('#devList'));
       const noder = liste ? [...m.addedNodes].filter((n) => n.nodeType === 1 && n.matches && n.matches('.tomt-skann,.ctx-empty')) : [...m.addedNodes];

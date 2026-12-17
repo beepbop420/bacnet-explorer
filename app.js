@@ -1324,7 +1324,7 @@ function renderSiteWarnings() {
   const foer = JSON.stringify(S._varsel || null);
   S._varsel = merke;
   if (foer !== JSON.stringify(merke) && typeof tegnAnlegg === 'function') tegnAnlegg();
-  if (!seksjoner.length || (!apen && S._anKompakt)) { el.hidden = true; el.innerHTML = ''; return; }
+  if (!seksjoner.length || (!apen && S._anKompakt)) { el.hidden = true; el.innerHTML = ''; el._html = ''; return; }
   el.hidden = false;
 
   const ikon = seksjoner.length === 1 && seksjoner[0].nokkel === 'klokke' ? KLOKKE_IKON : '<i class="bjelle"></i>';
@@ -1368,10 +1368,14 @@ function renderSiteWarnings() {
     </div>`).join('') + '</div>';
 
   el.classList.toggle('severe', alvorlige > 0);
+  // The list is drawn many times over; the warning is written again only when it says something else.
+  if (el._html === hode + kropp && el.firstChild) return;
+  el._html = hode + kropp;
   el.innerHTML = hode + kropp;
   el.querySelector('#warnToggle').onclick = () => {
     savePrefs({warnOpen: !apen});
     renderSiteWarnings();
+    if (!apen && !bevegelseAv()) el.querySelector('.warn-body')?.animate([{opacity: 0, transform: 'translateY(-6px)'}, {opacity: 1, transform: 'none'}], {duration: 200, easing: 'ease-out'});
   };
   // The point of listing a device is to go and look at it.
   el.querySelectorAll('[data-goto]').forEach(b =>
@@ -1814,6 +1818,7 @@ function renderDevices() {
       if (!boks) { renderDevices(); return; }
       // The cards are copied before the group folds (closing), or from where they will stand (opening).
       if (lukker) window.nabeGlatt?.eske(boks, b, true);
+      if (lukker) holdVedFolding(el, boks);
       boks.classList.toggle('av', lukker);
       if (!lukker) window.nabeGlatt?.eske(boks, b, false);
       if (n.startsWith('sub:')) b.classList.toggle('av', lukker);
@@ -1834,6 +1839,29 @@ function renderDevices() {
   // Arrivals still opening carry on where they were, on the new elements.
   fortsettAnkomster();
   nabeKortEgg();
+}
+
+/* Folding takes height away, and the list must not move under the pointer for that. A heading that is stuck to the top
+   is put where its group starts, so it stays put and nothing above it is pulled away. Near the end, the room that
+   disappears is held open until it is scrolled past. */
+function holdVedFolding(liste, boks) {
+  if (boks.matches('.vgroup')) {
+    const over = liste.getBoundingClientRect().top - boks.getBoundingClientRect().top;
+    if (over > 1) liste.scrollTop -= over;
+  }
+  const kropp = boks.matches('.vgroup') ? boks.querySelector(':scope > .vgroup-body') : boks;
+  if (!kropp) return;
+  const mangler = liste.scrollTop - Math.max(0, liste.scrollHeight - kropp.offsetHeight - liste.clientHeight);
+  if (mangler <= 0) return;
+  const fyll = (n) => { liste._fyll = n; liste.style.paddingBottom = n ? `calc(10px + ${n}px)` : ''; };
+  fyll((liste._fyll || 0) + Math.ceil(mangler));
+  if (liste._fyllLytter) return;
+  liste._fyllLytter = true;
+  liste.addEventListener('scroll', () => {
+    if (!liste._fyll || performance.now() < (S._foldTil || 0)) return;
+    const til_overs = liste.scrollHeight - liste.clientHeight - liste.scrollTop;
+    if (til_overs >= 1) fyll(Math.max(0, liste._fyll - Math.floor(til_overs)));
+  }, {passive: true});
 }
 
 /* Under a network heading: the adapter it is reached through, a name it was

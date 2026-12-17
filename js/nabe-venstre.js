@@ -185,7 +185,7 @@
   function tegnVelger() {
     if (!velger) return;
     const k = herNokkel();
-    const navn = k ? (navnPaa(SK.anlegg.find(a => a.key === k)) || MINNE[k]?.navn || '') : '';
+    const navn = k ? (flereSteder() || navnPaa(SK.anlegg.find(a => a.key === k)) || MINNE[k]?.navn || '') : '';
     const tekst = navn || T('Enheter', 'Devices');
     const span = velger.querySelector('span');
     if (span.textContent !== tekst) {
@@ -205,17 +205,19 @@
   function aapneMeny() {
     const her = herNokkel();
     const rader = SK.anlegg.slice(0, 8);
+    const aapne = new Set(S.devices.map(d => d._range));
+    const erHer = (a) => a.key === her || (!!her && a.key.split(' ').every(r => aapne.has(r)));
     meny.innerHTML = rader.map((a, i) => {
       const deler = [`${a.enheter} ${a.enheter === 1 ? T('enhet', 'device') : T('enheter', 'devices')}`,
-        a.key === her ? T('du er her', 'you are here') : a.naabar ? T('nåbar', 'in reach') : T('ingen rute nå', 'no route now')];
-      return `<button type="button" role="menuitem" class="am-rad${a.key === her ? ' her' : ''}${a.naabar ? '' : ' av'}" data-i="${i}">
+        erHer(a) ? T('du er her', 'you are here') : a.naabar ? T('nåbar', 'in reach') : T('ingen rute nå', 'no route now')];
+      return `<button type="button" role="menuitem" class="am-rad${erHer(a) ? ' her' : ''}${a.naabar ? '' : ' av'}" data-i="${i}">
         <span class="an-tittel">${esc(navnPaa(a) || a.key)}</span><span class="an-under">${esc(deler.join(' · '))}</span></button>`;
     }).join('') + `<button type="button" role="menuitem" class="am-rad am-ny">${T('Skann et nytt område', 'Scan a new range')}</button>`;
     meny.querySelectorAll('.am-rad').forEach(b => b.onclick = () => {
       lukkMeny();
       if (b.classList.contains('am-ny')) { ri.focus(); ri.select(); return; }
       const a = rader[+b.dataset.i];
-      if (a.key !== her) _bruk({type: 'anlegg', a}, {skann: true});
+      if (!erHer(a)) _bruk({type: 'anlegg', a}, {skann: true});
     });
     const p = velger.getBoundingClientRect();
     meny.style.left = Math.max(6, p.left) + 'px';
