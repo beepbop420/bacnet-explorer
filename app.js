@@ -991,7 +991,7 @@ async function runScan() {
      than rediscovering from scratch. Scanning a different range starts over,
      because then the old list really is about somewhere else. */
   /* Another range replaces only what is read through the same adapter. A building
-     behind a different adapter (Hoppensprett next to a plant over the VPN) stays,
+     behind a different adapter (one site next to a plant over the VPN) stays,
      so two sites can be open side by side. Cleared here, once the routes are known. */
   const sammeOmraader = omraader.join(' ') === (S.scanRanges || []).join(' ');
   const viaLaast = kortLaast() ? String(loadPrefs().kortLast).split(/[\/:]/)[0] : '';
@@ -10548,8 +10548,8 @@ const ORDBOK = {
   'Åpne NABO': 'Open NABO',
   'NABO: tagger og Variabel-fil…': 'NABO - tags and the Variabel file...',
   'NABO · tagger og Variabel-fil…': 'NABO · tags and Variabel file…',
-  'Tagger og Variabel-fil for NTI-import i Niagara, fra anlegget og EDE-filer':
-    'Tags and the Variabel file for NTI import into Niagara, from the plant and EDE files',
+  'Tagger og Variabel-fil til import i Niagara, fra anlegget og EDE-filer':
+    'Tags and the Variabel file for import into Niagara, from the plant and EDE files',
   'Navn, IP eller instans. Enter åpner den første.': 'Name, IP or instance. Enter opens the first.',
   /* Deliberately absent: Av, På, Ja, Nei. Those are state texts, and a
      controller supplies them - translating one would be editing what the

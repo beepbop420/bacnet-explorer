@@ -86,7 +86,7 @@ setInterval(kortvakt, 3000);
 
    The one place the old generator gets it wrong is field 3: it takes the device from the
    EDE file name (Device1234_2026-10-23_EDE becomes ABC.2026_10_23). Here it
-   is the device's own name, so NTI finds the device in the station. */
+   is the device's own name, so the import finds the device in the station. */
 const VAR_TYPE = {
   'analog-input': 0, 'analog-output': 1, 'analog-value': 2,
   'binary-input': 3, 'binary-output': 4, 'binary-value': 5,

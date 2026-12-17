@@ -1,7 +1,7 @@
 /* NABO - Not Another BACnet Object-namer.
 
    The neighbour of NABE. NABE reads the plant; NABO gives every point the
-   name Niagara will know it by, and writes the «Variabel» file NTI imports -
+   name Niagara will know it by, and writes the «Variabel» file Niagara imports -
    the job the old generator does, with the devices read live and EDE files side by side.
 
    What it takes in: the devices NABE has read, and any number of EDE files
@@ -127,7 +127,7 @@ function naboInnst() {
           // RT401_K, SB500_Gn, RD001_SP. Per site, since sites differ.
           haleAuto: !!(her.haleAuto ?? (p.sistValg || {}).haleAuto),
           // What an ending is called in the station, per kind of component.
-          // Which family of PX templates in nmNxFiles the site is drawn with.
+          // Which family of PX templates the site is drawn with.
           // Its word list comes first; your own lines are added after it.
           // Without a choice for this site: what the site itself suggests.
           pxModul: PX_MODULER[her.pxModul] ? her.pxModul : pxForslag(),
@@ -295,18 +295,17 @@ function kompHale(sti, navn) {
    Volume in cubic metres and m3 for the flow in cubic metres per hour. */
 const ORDLISTE_STD = 'OE: Energy=kWh, Power=kW, Flow=m3, FT=RT4, RT=RT5, TurTemp=RT4, ReturTemp=RT5, DiffTemp=DT, Volum=Volume, Err=Err';
 
-/* The PX templates in nmNxFiles bind to fixed signal names, and each family
+/* The PX templates bind to fixed signal names, and each family
    has its own. Read off the module's 608 PX files:
    - freeTag: the TFM signal codes - A alarm, C output, D running, S start,
      KMD command, XS switch - and an energy meter linked freely (the station
      here has kWh, kW, m3, Volume, RT4, RT5, DT, Err).
-   - nordomatic and statsbygg: the same codes; meters as MV1..MV6.
+   - statsbygg: the same codes; meters as MV1..MV6.
    - Beckhoff TC2: words - Drift, Feil, Start, Auto, AO; Energy, Power,
      TurTemp, ReturTemp, Flow on a meter.
    A line starting with * applies to every kind of component. */
 const PX_MODULER = {
   freeTag: {navn: 'freeTag', liste: ORDLISTE_STD + '\n*: Gn=C, Err=A, Feil=A, Alm=A, Alarm=A, Drift=D, Start=S, Kmd=KMD'},
-  nordomatic: {navn: 'nordomatic', liste: '*: Gn=C, Err=A, Feil=A, Alm=A, Alarm=A, Drift=D, Start=S, Kmd=KMD'},
   statsbygg: {navn: T('Statsbygg (TFM, understrek)', 'Statsbygg (TFM, underscore)'), liste: '*: Gn=C, Err=A, Feil=A, Alm=A, Alarm=A, Drift=D, Start=S, Kmd=KMD', statsbygg: true},
   tc2: {navn: 'Beckhoff TC2', liste: 'OE: kWh=Energy, kW=Power, RT4=TurTemp, RT5=ReturTemp, FT=TurTemp, RT=ReturTemp, DT=DiffTemp, m3=Flow\n*: D=Drift, Err=Feil, A=Feil, S=Start, Gn=AO, C=AO'},
   ingen: {navn: T('ingen', 'none'), liste: ''},
@@ -569,7 +568,7 @@ function naboResultat() {
   const anlegg = (t.anleggsnavn || '').trim();
   const rader = [];
   let hoppet = 0;
-  // Two devices that end up with the same name would be one device to NTI.
+  // Two devices that end up with the same name would be one device in the import.
   const navnBrukt = new Map();
   for (const k of NABO.kilder) if (!k.av) {
     const e = enhetsfelt(k, t);
@@ -599,7 +598,7 @@ function naboResultat() {
       // No warning for a short path: a controller's own points (.avDTempHeat01)
       // never follow the plant's naming, and nothing can be done about them here.
       if (r.normert === false) r.adv.push(T('Passer ikke normaliseringen, vanlig sti brukt', 'Does not fit the normalisation, plain path used'));
-      // + and = are the old generator's own +01=360.001 format; Niagara escapes them and NTI expects it.
+      // + and = are the old generator's own +01=360.001 format; Niagara escapes them and the import expects it.
       const rare = [...new Set((r.sti.match(/[^A-Za-z0-9_.$+=]/g) || []))];
       if (rare.length) r.adv.push(T(`Niagara må escape ${rare.map(c => c === ' ' ? 'mellomrom' : c).join(' ')}`,
                                     `Niagara has to escape ${rare.map(c => c === ' ' ? 'space' : c).join(' ')}`));
@@ -988,7 +987,7 @@ function eksporterVariabel(bare) {
   if (bare) r.rader = bare;
   const feil = r.rader.filter(x => x.feil.length).length;
   if (!r.rader.length) { toast(T('Ingen punkter å eksportere', 'No points to export'), true); return; }
-  /* A file with errors in it is NTI's problem an hour later on site. The
+  /* A file with errors in it is the import's problem an hour later on site. The
      first click shows what is wrong; a second within a few seconds means
      you have looked and want it anyway. */
   if (feil && !(NABO.bekreft && Date.now() - NABO.bekreft < 6000)) {
@@ -1162,7 +1161,7 @@ function tegnKutt(r, o) {
   const kanHale = vanlige.filter(x => kompHale(x.stiRen, x.navn) !== x.stiRen).length;
   const ordAnt = ordKart(o.ordliste).size;
   // The PX family the site is drawn with decides the signal names.
-  const pxValg = `<label class="kutt-valg" title="${esc(T('PX-malene i nmNxFiles binder mot faste signalnavn, og hver familie har sine. Taggene følger familien du velger.', 'The PX templates in nmNxFiles bind to fixed signal names, and each family has its own. The tags follow the family you pick.'))}">PX
+  const pxValg = `<label class="kutt-valg" title="${esc(T('PX-malene binder mot faste signalnavn, og hver familie har sine. Taggene følger familien du velger.', 'The PX templates bind to fixed signal names, and each family has its own. The tags follow the family you pick.'))}">PX
       <select data-px class="kutt-px">${Object.entries(PX_MODULER).map(([k, m]) => `<option value="${k}"${k === o.pxModul ? ' selected' : ''}>${esc(m.navn)}</option>`).join('')}</select></label>`;
   const ordLenke = `${pxValg} <button type="button" class="kutt-lenke" data-ordliste title="${esc(T('Hva endelsene heter i stasjonen, per komponenttype.', 'What the endings are called in the station, per kind of component.'))}">${T(`Ordliste (${ordAnt})`, `Word list (${ordAnt})`)}</button>`;
   const ordPanel = NABO.ordApen ? `<div class="kutt-ord">
@@ -1525,7 +1524,7 @@ function tegnNabo(helt) {
   $('naboSum').innerHTML = `<b>${r.rader.length}</b> ${T('variabler', 'variables')} · <b>${enh}</b>${avAlle} ${T(enh === 1 && !avAlle ? 'enhet' : 'enheter', enh === 1 && !avAlle ? 'device' : 'devices')}`
     + (feil ? ` · <span class="f">${feil} ${T('med feil', 'with errors')}</span>` : '')
     + (r.hoppet ? ` · <span title="${T('Kalendere, ukeplaner, trendlogger og andre typer blir ikke variabler', 'Calendars, schedules, trend logs and other types do not become variables')}">${r.hoppet} ${T('hoppet over', 'skipped')}</span>` : '');
-  // Several devices under one name would be one device to NTI. The fix is one click: the
+  // Several devices under one name would be one device in the import. The fix is one click: the
   // instance number goes behind the name, in NABO only, never on the controller.
   const dupper = naboDupEnheter();
   if (dupper.length) {
@@ -1586,7 +1585,7 @@ function tegnDiff(r, q) {
           · <b>${d.like}</b> ${T('like', 'unchanged')}</span></div>
       <button class="btn" id="naboFasitVelg">${T('Annen fil', 'Another file')}</button>
       <button class="btn" id="naboBareEndr" ${d.nye.length + d.endret.length ? '' : 'disabled'}
-        title="${T('Bare radene NTI må importere på nytt', 'Only the rows NTI needs to import again')}">${T('Fil med bare nye og endrede', 'File with only new and changed')}</button>
+        title="${T('Bare radene som må importeres på nytt', 'Only the rows that need importing again')}">${T('Fil med bare nye og endrede', 'File with only new and changed')}</button>
     </div>
     ${d.omdopt.length ? `<div class="nabo-diff-omdopt">${d.omdopt.map(([a, b]) =>
       `<span>${T('Enhetsnavn', 'Device name')} <s>${esc(a)}</s> → <b>${esc(b)}</b></span>`).join('')}</div>` : ''}

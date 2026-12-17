@@ -34,7 +34,7 @@
     let sys = '', etterSys = 0, m, romNavn = '';
     // A room unit: "OU601.613.-RT601" is room 613 on unit OU601, and "KJ12_BOS1.325.-RT600" is room 325.
     // The room number sits between two dots with the code of the part after it.
-    // An ETS group name in the Nordomatic pattern: "563.9-303-RT601 HtrGn SDw" is system 563.9, room 303, part RT601.
+    // An ETS group name in a common pattern: "563.9-303-RT601 HtrGn SDw" is system 563.9, room 303, part RT601.
     // Two rooms share a name as 303/304, and 99999 means no room.
     const mk = /^(\d{3}\.\d{1,3})-(\d{3}[A-Za-z]?(?:\/\d{3}[A-Za-z]?)*|\d{5})-([A-Z]{2}\d{3})\s*/.exec(n);
     if (mk) {

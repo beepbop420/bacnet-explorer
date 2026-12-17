@@ -1603,11 +1603,11 @@ def lokal_fil():
     """Koble direkte: ledig adresse, validering, skript og de tre rutene. Selftesten endrer aldri kortet."""
     sys.path.insert(0, str(HER))
     import lokalnett as ln
-    n = ln.nett_for("10.42.12.1", 24)
-    sjekk("lokal: foreslår .200 i enhetens nett", ln.foreslaa_ip(n, ["10.42.12.1"]) == "10.42.12.200")
-    sjekk("lokal: hopper over adresser som er tatt", ln.foreslaa_ip(n, ["10.42.12.200"]) == "10.42.12.201")
-    sjekk("lokal: adressen du brukte sist vinner, men bare i riktig nett", ln.foreslaa_ip(n, [], "10.42.12.77") == "10.42.12.77"
-          and ln.foreslaa_ip(n, [], "10.9.9.77") == "10.42.12.200")
+    n = ln.nett_for("10.20.30.1", 24)
+    sjekk("lokal: foreslår .200 i enhetens nett", ln.foreslaa_ip(n, ["10.20.30.1"]) == "10.20.30.200")
+    sjekk("lokal: hopper over adresser som er tatt", ln.foreslaa_ip(n, ["10.20.30.200"]) == "10.20.30.201")
+    sjekk("lokal: adressen du brukte sist vinner, men bare i riktig nett", ln.foreslaa_ip(n, [], "10.20.30.77") == "10.20.30.77"
+          and ln.foreslaa_ip(n, [], "10.9.9.77") == "10.20.30.200")
     sjekk("lokal: et lite nett gir en adresse som ikke er enheten selv", ln.foreslaa_ip(ln.nett_for("192.168.1.10", 30), ["192.168.1.10"]) == "192.168.1.9")
     sjekk("lokal: validering stopper link-lokal, feil maske og navn som ikke finnes",
           ln.valider("Ethernet", "169.254.1.1", 24, ["Ethernet"]) is not None
@@ -1615,20 +1615,20 @@ def lokal_fil():
           and ln.valider("Ethernet; calc", "10.1.1.200", 24, ["Ethernet"]) is not None
           and ln.valider("Ethernet", "10.1.1.255", 24, ["Ethernet"]) is not None
           and ln.valider("Ethernet", "10.1.1.200", 24, ["Ethernet"]) is None)
-    sk = ln.bygg_skript("static", "Ethernet 3", "10.42.12.200", 24)
+    sk = ln.bygg_skript("static", "Ethernet 3", "10.20.30.200", 24)
     sjekk("lokal: skriptet slår av DHCP, setter adressen og siterer navnet",
-          "-Dhcp Disabled" in sk and "'10.42.12.200'" in sk and "-PrefixLength 24" in sk and "$n = 'Ethernet 3'" in sk, sk[:200])
+          "-Dhcp Disabled" in sk and "'10.20.30.200'" in sk and "-PrefixLength 24" in sk and "$n = 'Ethernet 3'" in sk, sk[:200])
     sjekk("lokal: tilbake gir DHCP igjen og fjerner adressen",
-          "-Dhcp Enabled" in ln.bygg_skript("tilbake", "Ethernet", "10.42.12.200", 24, True)
-          and "-Dhcp Enabled" not in ln.bygg_skript("tilbake", "Ethernet", "10.42.12.200", 24, False))
+          "-Dhcp Enabled" in ln.bygg_skript("tilbake", "Ethernet", "10.20.30.200", 24, True)
+          and "-Dhcp Enabled" not in ln.bygg_skript("tilbake", "Ethernet", "10.20.30.200", 24, False))
     sjekk("lokal: I-Am gir enhetsinstansen", ln.les_i_am(bytes.fromhex("810b001401" + "20ffff00ff" + "1000c402000064")) == 100
           and ln.les_i_am(b"hei") is None)
     kort = [{"navn": "Ethernet", "opp": True, "adresser": [{"ip": "169.254.7.3", "prefix": 16}], "linklokal": True, "virtuell": False, "kabel": True},
             {"navn": "Wi-Fi", "opp": True, "adresser": [{"ip": "192.168.50.95", "prefix": 24}], "linklokal": False, "virtuell": False, "kabel": True}]
-    hort = [{"ip": "10.42.12.1", "instans": 100, "via": None}, {"ip": "192.168.50.7", "instans": 5, "via": None}]
+    hort = [{"ip": "10.20.30.1", "instans": 100, "via": None}, {"ip": "192.168.50.7", "instans": 5, "via": None}]
     f = ln.lag_forslag(hort, kort, {}, None, [])
     sjekk("lokal: bare enheter utenfor PC-ens nett gir forslag, og kortet uten adresse velges",
-          len(f) == 1 and f[0]["nett"] == "10.42.12.0/24" and f[0]["ip"] == "10.42.12.200" and f[0]["kort"] == "Ethernet", str(f))
+          len(f) == 1 and f[0]["nett"] == "10.20.30.0/24" and f[0]["ip"] == "10.20.30.200" and f[0]["kort"] == "Ethernet", str(f))
     st = kall("/api/lokal")
     sjekk("lokal: status gir kort, huskede nett og det NABE har satt", st.get("status") == "done" and isinstance(st.get("kort"), list)
           and isinstance(st.get("husket"), list) and isinstance(st.get("satt"), list), str(st)[:200])
@@ -1986,8 +1986,8 @@ def mobil_fil():
     nm.M["okter"] = {}
 
     # Test oppsettet: ren funksjon fra fakta til en liste, hver linje med status og hva du kan gjøre.
-    kabel_ok = {"navn": "Ethernet", "kabel": True, "opp": True, "adresser": [{"ip": "10.42.12.50", "prefix": 24}]}
-    bra = nm.sjekkliste({"kort": [kabel_ok], "mobil_paa": True, "port": 8093, "nar": {"10.42.12.50": True}, "skriv": False, "brannmur": True,
+    kabel_ok = {"navn": "Ethernet", "kabel": True, "opp": True, "adresser": [{"ip": "10.20.30.50", "prefix": 24}]}
+    bra = nm.sjekkliste({"kort": [kabel_ok], "mobil_paa": True, "port": 8093, "nar": {"10.20.30.50": True}, "skriv": False, "brannmur": True,
                          "hotspot": {"paa": True, "ssid": "NABE", "klienter": 1}, "arp": 3, "wifi": None})
     sjekk("oppsett: alt i orden gir bare ok, og skriving av er ok", all(r["status"] == "ok" for r in bra) and {r["id"] for r in bra} >= {"kabel", "mobil", "nar", "brannmur", "hotspot", "arp", "skriv"}, str([(r["id"], r["status"]) for r in bra]))
     darlig = {r["id"]: r for r in nm.sjekkliste({"kort": [dict(kabel_ok, adresser=[{"ip": "169.254.3.4", "prefix": 16}])], "mobil_paa": True, "port": 8093,

@@ -1149,7 +1149,7 @@
     clearInterval(KT.timer);
     KT.timer = setInterval(tikk, document.body.classList.contains('skanner') ? 600 : 6000);
   };
-  /* A site name typed in the scan field stands for its ranges: "Hoppensprett" becomes 10.111.125.0/24. Whole names, or the start of
+  /* A site name typed in the scan field stands for its ranges: "Nordbygget" becomes 10.20.30.0/24. Whole names, or the start of
      one when only one site starts that way. Anything that looks like an address is left alone. */
   let NAVN = [];
   async function lastNavn() {

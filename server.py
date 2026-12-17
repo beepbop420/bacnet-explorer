@@ -1244,7 +1244,7 @@ def ruter_via(ip: str) -> List[Dict[str, Any]]:
 
 # ------------------------------------------------------------- saving files
 # A download in the window always lands in Downloads. NABO's files belong
-# where the old generator puts them, or wherever the project keeps its NTI files, so the
+# where the old generator puts them, or wherever the project keeps its import files, so the
 # server writes them there itself.
 
 _ULOVLIG_FILNAVN = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
@@ -2601,7 +2601,7 @@ class LoadPointsBody(BaseModel):
 
 
 class PollBody(BaseModel):
-    # {"10.42.12.10": ["analog-input,10000", ...], ...}
+    # {"10.20.30.10": ["analog-input,10000", ...], ...}
     targets: Dict[str, List[str]]
     cov: bool = True                  # false: every value is asked for, none is left to the device to report by itself
     behold: bool = False              # true: ask for the values and leave the subscriptions of the live view alone

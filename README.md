@@ -28,60 +28,38 @@ No administrator rights needed. Everything else in the zip is tucked away;
 
 ## What it does
 
-- **Finds controllers the way the network allows.** *Auto* sends a real
-  BACnet broadcast on your own subnet (so MS/TP devices behind routers answer
-  too) and a patient unicast sweep over VPN, where broadcasts never arrive.
-- **One building on a shared VPN.** *BBMD mode* registers as a foreign device
-  with the building's BBMD and finds that building only - and tells you which
-  other BBMDs the building has.
-- **Ranges the way you think of them:** `10.0.1.0/24`, a single IP, or
-  `10.0.1.10-40`.
-- **Uses several network adapters at once.** Every address goes out of the
-  adapter the routing table sends it through, so a FortiClient tunnel, a
-  WireGuard tunnel and the cable can all be scanned and read at the same time.
-  It opens each adapter when it is needed and drops one when its tunnel goes.
-- **Reads every object** on a device: values, descriptions, state texts,
-  units, priority arrays, weekly schedules, trend logs, **active alarms**.
-- **Live values by COV** where the controller allows it, polling otherwise.
-- **One scan for everything.** Three switches under the scan field (BACnet, Modbus, KNX) say what a scan looks for. Modbus TCP is looked for on port 502 and KNXnet/IP gateways on UDP 3671; what answers joins the list next to the BACnet devices, with a filter per protocol above the list. A KNX gateway with no ETS list, or a Modbus device showing raw registers, has the import and explore actions on its row.
-- **Modbus TCP, read only.** Scans for Modbus servers and the units behind them, and reads registers and
-  bits. A register map (CSV or JSON) gives the registers names, types, scale and units; without one the
-  first registers are shown as they are. The points sit in the same table, watch list, recording, export
-  and schematic as the BACnet ones. The code has no function that writes. Modbus RTU works on a serial port
-  (pyserial) and as RTU bytes in a TCP socket for serial gateways. Modbus has no object list: *Explore* finds
-  which registers answer, and a register map (CSV, JSON or a Regin EXOL list) gives them names.
-- **KNX, read only.** Finds KNXnet/IP gateways, opens one tunnel and listens to the bus: values arrive as
-  they change, and an address nobody has spoken on is asked for once, five a second at most. The group
-  addresses and their names come from the ETS project (the .knxproj file or the CSV export). The only
-  telegram NABE can send is a read. Names like `563.9-303-RT601` become room cards in the schematic.
-  *Listen to routing* joins the multicast group 224.0.23.12 instead, so no tunnel is taken from any gateway
-  (same network as a KNX router needed, not over VPN; it cannot ask for values). KNX Secure is not
-  supported and the gateway says so.
-- **Writes with care:** confirmation, priority shown, optional automatic
-  release, and a write log for handover.
-- **Exports** EDE 2.3, CSV, and a **«Variabel» file** for Niagara NTI
-  import - with the device field right.
-- **Diagnoses silence:** port conflicts, the wrong adapter, the Windows
-  firewall, and the plant you can only reach from a remote desktop.
-- **Remembers sites:** devices, notes, the scan mode that worked, and how many
-  points were left overridden when you went home.
-- **Picks up where you left off:** the points you pinned to Watch come back
-  the next time that site is opened.
-- **Reads colour and shape.** Colour vision in Settings gives three palettes that keep
-  alarm, fault and warning apart for red-green and blue-yellow colour blindness, and
-  high contrast. Shapes (▲ alarm, ◆ fault, ● overridden) sit beside the colour.
-- **Says it when it helps.** NABE points out devices that share a name, a plant whose
-  clocks disagree and a clock stuck on a factory date, once per site. NABO makes device
-  names unique in one click. The mood (Quiet, Normal, Chaos) is set in Settings.
-- **Runs a site without the plant.** The *Simulator* starts what you have read
-  as BACnet devices on this PC (127.0.0.x): same names, descriptions, units and
-  values, writable, and with RT/SB loops that can be made to hunt. It is saved,
-  so you can practise, demonstrate or test name checks without a VPN. It is
-  marked SIMULATOR everywhere and never remembered as a site.
-- **Updates itself, and checks the signature first.** An installed NABE says when
-  a new release is out. One button downloads it, verifies the maintainer's
-  signature, closes NABE, installs and starts it again. A file that does not
-  verify is thrown away and nothing changes.
+### Find the plant
+- Real BACnet broadcast on your own subnet, patient unicast sweep over VPN, or
+  through the building's BBMD to see one building on a shared network.
+- Ranges as you think of them: `10.0.1.0/24`, one IP, or `10.0.1.10-40`.
+- Several network adapters at once: VPN tunnels and the cable side by side.
+- One scan for BACnet, Modbus TCP and KNXnet/IP.
+
+### Read it
+- Values, descriptions, state texts, units, priority arrays, schedules, trend
+  logs and active alarms. Live by COV where the controller allows it.
+- Drawings of air handling units and heating and cooling circuits, and a system
+  picture of the whole plant, made from the point names.
+- Modbus (TCP and RTU) and KNX are **read only**: there is no code that writes.
+
+### Find what is wrong
+- Alarms, faults, overridden points, clocks that disagree, devices that share a
+  name, and loops that hunt.
+- Says why a device is silent: port conflict, wrong adapter, firewall.
+
+### Change it, carefully
+- Writes ask first, show the priority, can release by themselves, and end up in
+  a write log for handover.
+
+### Hand it over
+- **NABO** turns the points into tags for Niagara: a «Variabel» file for import,
+  EDE 2.3 and CSV, with find and replace and a comparison with the last file.
+
+### Live with it
+- Remembers sites, notes and pinned points.
+- A simulator that runs a site you have read, so you can practise without it.
+- Colour-blind palettes, and shapes beside every colour.
+- Updates itself, after checking the release signature.
 
 ---
 
