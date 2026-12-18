@@ -206,6 +206,12 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.62': [
+    ['NABU er ny: den tredje fanen lager bog-filer og ferdige px-mapper for Niagara, rett fra anlegget', 'NABU is new: the third tab makes bog files and ready px folders for Niagara, straight from the plant'],
+    ['Velg mappeoppsett etter modulen eller etter stasjonen, og samlet eller spredt Energisentral', 'Choose the folder layout after the module or after the station, and a joined or spread Energisentral'],
+    ['Rapport når filene er laget: hva som må og bør sjekkes, også som Custom/Rapport.txt', 'A report when the files are made: what must and should be checked, also as Custom/Rapport.txt'],
+    ['Custom/Generert får tabeller for punkter ingen bilder viser, og tekniske signaler tar bare det systembildene ikke bruker', 'Custom/Generert gets tables for points no picture shows, and technical signals take only what the system pictures do not use'],
+  ],
   '2.61': [
     ['NABO er mye raskere: tabellen tegner bare det som endrer seg, og resten av radene kommer når du ruller', 'NABO is much faster: the table only redraws what changes, and the rest of the rows arrive as you scroll'],
     ['NABO har heldekkende bakgrunn, mer luft, og tegn i tillegg til farge på feil og advarsler', 'NABO has a solid background, more air, and marks as well as colour on errors and warnings'],
