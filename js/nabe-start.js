@@ -206,17 +206,15 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.64': [
+    ['Startskjermen viser familien, med ett trykk til NABO', 'The start screen shows the family, with one tap to NABO'],
+    ['Små rettelser og opprydding', 'Small fixes and tidying'],
+  ],
   '2.63': [
-    ['NABU legger modulens egne bilder rett i bogen: punkt, komponent og systemene 360 og 320', 'NABU puts the module\'s own pictures straight into the bog: point, component and the 360 and 320 systems'],
-    ['Forhåndsvisning av px-bildene i NABU, tegnet fra selve px-filen', 'Preview of the px pictures in NABU, drawn from the px file itself'],
-    ['360 og hjemside lages ved å redigere malene dine, ikke tegnes på nytt', '360 and the home page are made by editing your templates, not drawn anew'],
-    ['Rettet: punkt og mappe med samme navn ga «Duplicate slot» i Niagara', 'Fixed: a point and a folder with the same name gave «Duplicate slot» in Niagara'],
+    ['Små rettelser og opprydding', 'Small fixes and tidying'],
   ],
   '2.62': [
-    ['NABU er ny: den tredje fanen lager bog-filer og ferdige px-mapper for Niagara, rett fra anlegget', 'NABU is new: the third tab makes bog files and ready px folders for Niagara, straight from the plant'],
-    ['Velg mappeoppsett etter modulen eller etter stasjonen, og samlet eller spredt Energisentral', 'Choose the folder layout after the module or after the station, and a joined or spread Energisentral'],
-    ['Rapport når filene er laget: hva som må og bør sjekkes, også som Custom/Rapport.txt', 'A report when the files are made: what must and should be checked, also as Custom/Rapport.txt'],
-    ['Custom/Generert får tabeller for punkter ingen bilder viser, og tekniske signaler tar bare det systembildene ikke bruker', 'Custom/Generert gets tables for points no picture shows, and technical signals take only what the system pictures do not use'],
+    ['Små rettelser og opprydding', 'Small fixes and tidying'],
   ],
   '2.61': [
     ['NABO er mye raskere: tabellen tegner bare det som endrer seg, og resten av radene kommer når du ruller', 'NABO is much faster: the table only redraws what changes, and the rest of the rows arrive as you scroll'],
@@ -1044,6 +1042,10 @@ async function visStartskjerm(igjen = false) {
           </div>
           <div class="ss-felt-hint">${T('Én IP, et område som 10.75.1.10-40, eller flere med komma', 'One IP, a range like 10.75.1.10-40, or several with commas')}</div>
         </form>
+        <div class="ss-familie" role="group" aria-label="${T('Familien', 'The family')}">
+          <button type="button" class="ss-fam" data-fam="nabe" aria-current="true"><b>NABE</b><span>${T('leser anlegget', 'reads the plant')}</span></button>
+          <button type="button" class="ss-fam" data-fam="nabo"><b>NABO</b><span>${T('navn og tagger', 'names and tags')}</span></button>
+        </div>
         <div class="ss-handlinger">
           <button class="ss-videre" type="button"><span>${T('Bare åpne', 'Just open it')}</span><kbd>Esc</kbd></button>
           <div class="ss-nytt-i" hidden></div>
@@ -1133,6 +1135,15 @@ async function visStartskjerm(igjen = false) {
     }
   };
   document.addEventListener('keydown', tast, true);
+  lag.querySelectorAll('.ss-fam').forEach((k) => {
+    const hvem = k.dataset.fam;
+    if (hvem === 'nabe') { k.onclick = () => { if (typeof stoppAutoSkann === 'function') stoppAutoSkann(); lukk(); }; return; }
+    k.onclick = () => {
+      if (typeof stoppAutoSkann === 'function') stoppAutoSkann();
+      lukk();
+      setTimeout(() => { try { aapneNabo(); } catch {} }, 280);
+    };
+  });
   lag.querySelector('.ss-videre').onclick = () => { if (typeof stoppAutoSkann === 'function') stoppAutoSkann(); lukk(); };
   lag.querySelector('.ss-sprak').onclick = () => {
     const omr = $('ssOmr').value;

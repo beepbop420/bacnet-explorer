@@ -4494,6 +4494,14 @@ button:focus:not(:focus-visible){outline:none;box-shadow:none}
 .ss-felt .btn{height:30px;padding:0 14px}
 .ss-felt-hint{font-size:10.5px;color:var(--fg-3);margin-top:5px;line-height:1.4}
 
+.ss-familie{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:16px}
+.ss-fam{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:1px solid var(--line);
+  border-radius:8px;background:none;color:var(--fg-2);cursor:pointer;text-align:left;font:inherit;
+  transition:border-color .15s var(--bev-std),background .15s var(--bev-std)}
+.ss-fam b{font-size:12px;letter-spacing:.06em;color:var(--fg)}
+.ss-fam span{font-size:10.5px;color:var(--fg-3);line-height:1.3}
+.ss-fam:hover,.ss-fam:focus-visible{border-color:var(--fg-3);background:var(--bg-2,transparent)}
+.ss-fam[aria-current="true"]{border-color:var(--fg-2)}
 .ss-handlinger{margin-top:16px;border-top:1px solid var(--line);padding-top:6px}
 .ss-videre{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;
   padding:6px 2px;border-radius:5px;color:var(--fg-2);font-size:12px;cursor:pointer;text-align:left}
