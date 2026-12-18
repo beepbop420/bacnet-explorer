@@ -206,8 +206,11 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.65': [
+    ['Startskjermen viser hele familien ved siden av NABE', 'The start screen shows the whole family beside NABE'],
+  ],
   '2.64': [
-    ['Startskjermen viser familien, med ett trykk til NABO', 'The start screen shows the family, with one tap to NABO'],
+    ['Startskjermen viser hele familien ved siden av NABE', 'The start screen shows the whole family beside NABE'],
     ['Små rettelser og opprydding', 'Small fixes and tidying'],
   ],
   '2.63': [
@@ -1042,10 +1045,6 @@ async function visStartskjerm(igjen = false) {
           </div>
           <div class="ss-felt-hint">${T('Én IP, et område som 10.75.1.10-40, eller flere med komma', 'One IP, a range like 10.75.1.10-40, or several with commas')}</div>
         </form>
-        <div class="ss-familie" role="group" aria-label="${T('Familien', 'The family')}">
-          <button type="button" class="ss-fam" data-fam="nabe" aria-current="true"><b>NABE</b><span>${T('leser anlegget', 'reads the plant')}</span></button>
-          <button type="button" class="ss-fam" data-fam="nabo"><b>NABO</b><span>${T('navn og tagger', 'names and tags')}</span></button>
-        </div>
         <div class="ss-handlinger">
           <button class="ss-videre" type="button"><span>${T('Bare åpne', 'Just open it')}</span><kbd>Esc</kbd></button>
           <div class="ss-nytt-i" hidden></div>
@@ -1135,15 +1134,6 @@ async function visStartskjerm(igjen = false) {
     }
   };
   document.addEventListener('keydown', tast, true);
-  lag.querySelectorAll('.ss-fam').forEach((k) => {
-    const hvem = k.dataset.fam;
-    if (hvem === 'nabe') { k.onclick = () => { if (typeof stoppAutoSkann === 'function') stoppAutoSkann(); lukk(); }; return; }
-    k.onclick = () => {
-      if (typeof stoppAutoSkann === 'function') stoppAutoSkann();
-      lukk();
-      setTimeout(() => { try { aapneNabo(); } catch {} }, 280);
-    };
-  });
   lag.querySelector('.ss-videre').onclick = () => { if (typeof stoppAutoSkann === 'function') stoppAutoSkann(); lukk(); };
   lag.querySelector('.ss-sprak').onclick = () => {
     const omr = $('ssOmr').value;

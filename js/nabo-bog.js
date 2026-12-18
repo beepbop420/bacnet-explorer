@@ -750,3 +750,23 @@ if (typeof naboLagre === 'function') {
   }, 1000);
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#naboTilBog')) sist = null; }, true);
 })();
+
+// On the start screen NABU stands on the other side of NABE, and is a way in.
+(() => {
+  const paaStart = () => {
+    const l = $('startskjerm');
+    const logo = l && l.querySelector('.ss-logo');
+    if (!logo || logo.querySelector('.ss-nabu')) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ss-nabu';
+    b.title = 'NABU';
+    b.innerHTML = NABU_SVG;
+    b.onclick = () => { l.querySelector('.ss-videre')?.click(); setTimeout(aapneBog, 280); };
+    logo.appendChild(b);
+  };
+  const _start = visStartskjerm;
+  visStartskjerm = function () { const r = _start.apply(this, arguments); paaStart(); return r; };
+  paaStart();
+  setTimeout(paaStart, 300);
+})();
