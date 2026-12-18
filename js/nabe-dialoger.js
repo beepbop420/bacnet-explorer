@@ -35,9 +35,9 @@
     return [p[0], p.slice(1).join(' | ')];
   };
   const linje = (s) => {
-    const o = /^O: /.test(s), n = /^N: /.test(s);
-    const [nb, en] = del(o || n ? s.slice(3) : s);
-    return {hvem: o ? 'nabo' : 'nabe', nb, en};
+    const o = /^O: /.test(s), n = /^N: /.test(s), u = /^U: /.test(s);
+    const [nb, en] = del(o || n || u ? s.slice(3) : s);
+    return {hvem: u ? 'nabu' : o ? 'nabo' : 'nabe', nb, en};
   };
   const fyll = (t, c) => String(t).replace(/\{(\w+)\}/g, (_, k) => (c[k] ?? ''));
   window.nabeDialogDel = del;
@@ -79,7 +79,8 @@
     }
     const l = linje(e);
     const tekst = T(fyll(l.nb, c), fyll(l.en, c));
-    if (l.hvem === 'nabo') { if (typeof brorSkriv === 'function') brorSkriv(tekst, {holde: 3200, tvang: !!c._tvang}); else return false; }
+    if (l.hvem === 'nabu') { if (typeof buSkriv === 'function') buSkriv(tekst, {holde: 3200, tvang: !!c._tvang}); else return false; }
+    else if (l.hvem === 'nabo') { if (typeof brorSkriv === 'function') brorSkriv(tekst, {holde: 3200, tvang: !!c._tvang}); else return false; }
     else nabeSier(tekst, null, null, false);
     return true;
   }
@@ -374,8 +375,10 @@
       D.brukt[k + '#' + i] = 1;
       return arr[i];
     };
-    if (r < 0.35) si('O: ' + tekstLinje(DIA_NABO_SOLO, 'nabo'), {});
-    else if (r < 0.65) si(tekstLinje(DIA_NABE_SOLO, 'nabe'), {});
+    const nabuSolo = typeof DIA_NABU_SOLO !== 'undefined' && typeof buSkriv === 'function';
+    if (r < 0.28) si('O: ' + tekstLinje(DIA_NABO_SOLO, 'nabo'), {});
+    else if (nabuSolo && r < 0.42) si(tekstLinje(DIA_NABU_SOLO, 'nabu'), {});
+    else if (r < 0.68) si(tekstLinje(DIA_NABE_SOLO, 'nabe'), {});
     else si(tekstLinje(DIA_PRAT, 'prat'), {});
     D.sist = Date.now();
     skriv();

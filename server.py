@@ -65,6 +65,9 @@ import bacnet_core as bc
 import nabe_ur as nur
 from bacnet_core import COMM_ERRORS
 import nabe_modbus as nm
+import nabo_bog
+import nabu_px
+import nabu_fasit
 import nabe_knx as nkx
 import nabe_nyhetsbrev
 from bacpypes3.apdu import ErrorRejectAbortNack, ErrorPDU, RejectPDU, AbortPDU
@@ -1340,6 +1343,90 @@ def var_fasit():
 @app.get("/api/mapper")
 def mapper():
     return {"status": "done", "nedlastinger": _nedlastinger(), "eksport": _eksport_mappe()}
+
+
+class BogLaasBody(BaseModel):
+    kode: str = ""
+
+
+class BogBody(BaseModel):
+    token: str = ""
+    enheter: List[Dict[str, Any]] = []
+    valg: Dict[str, Any] = {}
+    anlegg: str = ""
+
+
+@app.get("/api/nabo/bog/status")
+def bog_status(token: str = ""):
+    """Whether the module is open for this token, and whether a local profile is in use."""
+    return {"apen": nabo_bog.token_ok(token), "profil": nabo_bog.les_profil().get("punkttype") != "standard"}
+
+
+@app.post("/api/nabo/bog/laas")
+def bog_laas(body: BogLaasBody):
+    tok, melding = nabo_bog.laas_opp(body.kode)
+    if not tok:
+        return {"status": "error", "error": melding}
+    return {"status": "done", "token": tok}
+
+
+@app.post("/api/nabo/bog/forhand")
+def bog_forhand(body: BogBody):
+    if not nabo_bog.token_ok(body.token):
+        return {"status": "error", "error": "laast"}
+    try:
+        return dict(nabu_px.forhand({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg}), status="done")
+    except Exception as e:
+        return {"status": "error", "error": str(e)}
+
+
+@app.post("/api/nabo/bog/lag")
+def bog_lag(body: BogBody):
+    """Builds the files and hands them back. Nothing is written here and nothing goes to a plant."""
+    import base64
+    if not nabo_bog.token_ok(body.token):
+        return {"status": "error", "error": "laast"}
+    try:
+        r = nabu_px.lag({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg})
+    except Exception as e:
+        return {"status": "error", "error": str(e)}
+    # The pictures as one zip with the folders the includes expect (px/Bygg/<bygg>/Tekniske_Signaler/...)
+    zdata = ""
+    if r["px"] or r.get("filer"):
+        import io as _io, zipfile as _zf
+        buf = _io.BytesIO()
+        with _zf.ZipFile(buf, "w", _zf.ZIP_DEFLATED) as z:
+            for navn, tekst in r["px"].items():
+                z.writestr(f"{r['mappe'].rsplit('/', 1)[-1]}/{navn}", tekst.encode("utf-8"))   # the folder to paste into px/Bygg
+            for navn, innhold in (r.get("filer") or {}).items():
+                z.writestr(navn, innhold)
+        zdata = base64.b64encode(buf.getvalue()).decode("ascii")
+    return {"status": "done", "data": base64.b64encode(r["bog"]).decode("ascii") if r["bog"] else "", "rapport": r["rapport"],
+            "kontroll": r["kontroll"], "px": r["px"], "mappe": r["mappe"], "bilderZip": zdata}
+
+
+class FasitBody(BaseModel):
+    token: str = ""
+    navn: str = ""
+    data: str = ""      # base64 of an exported station (.bog), or empty to clear
+
+
+@app.post("/api/nabo/bog/fasit")
+def bog_fasit(body: FasitBody):
+    """A station export as the answer sheet. Kept in memory only; nothing is written and no plant is touched."""
+    import base64
+    if not nabo_bog.token_ok(body.token):
+        return {"status": "error", "error": "laast"}
+    if not body.data:
+        nabu_fasit.tom()
+        return {"status": "done", "fasit": nabu_fasit.status()}
+    try:
+        raw = base64.b64decode(body.data, validate=False)
+        if len(raw) > 60_000_000:
+            return {"status": "error", "error": t("Fila er for stor", "The file is too large")}
+        return {"status": "done", "fasit": nabu_fasit.sett(raw, body.navn)}
+    except ValueError as e:
+        return {"status": "error", "error": str(e)}
 
 
 class LagreBody(BaseModel):

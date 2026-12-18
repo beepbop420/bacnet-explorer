@@ -180,7 +180,7 @@ const REKVISITT = {
 
 /* ---------------------------------------------------------- state */
 const GARD = {kontekst: '', aktivitet: '', sistSamtale: 0, sistInput: 0, laast: null};
-const gardPrefs = () => Object.assign({nabe: {}, nabo: {}, arbeidsklaer: true, kunngjort: []}, loadPrefs().garderobe || {});
+const gardPrefs = () => Object.assign({nabe: {}, nabo: {}, nabu: {}, arbeidsklaer: true, kunngjort: []}, loadPrefs().garderobe || {});
 const gardLagre = (patch) => savePrefs({garderobe: Object.assign(gardPrefs(), patch)});
 const tellerNaa = () => (typeof teller === 'function' ? teller() : {});
 const laastOpp = (p) => !p.krav || (tellerNaa()[p.krav[0]] || 0) >= p.krav[1];
@@ -189,8 +189,8 @@ const pn = (p) => T(p.navn[0], p.navn[1]);
 
 /* Work gear for the moment: what goes on top of the chosen outfit now. */
 function arbeidsklaer() {
-  if (!gardPrefs().arbeidsklaer) return {nabe: {}, nabo: {}};
-  const ut = {nabe: {}, nabo: {}, rekv: {nabe: []}};
+  if (!gardPrefs().arbeidsklaer) return {nabe: {}, nabo: {}, nabu: {}};
+  const ut = {nabe: {}, nabo: {}, nabu: {}, rekv: {nabe: []}};
   const time = new Date().getHours();
   // hidden-attributtet er det som skjuler en popup; å spørre om offsetParent tvang frem layout hver gang
   const dokument = [...document.querySelectorAll('.gs-overlay')].some(o => !o.hidden)
@@ -202,11 +202,13 @@ function arbeidsklaer() {
     const g = gardPrefs();
     if (!(g.nabe || {}).ansikt) ut.nabe.ansikt = 'solbriller';
     if (!(g.nabo || {}).ansikt) ut.nabo.ansikt = 'solbriller';
+    if (!(g.nabu || {}).ansikt) ut.nabu.ansikt = 'solbriller';
   }
   if (time >= 21 || time < 6) ut.nabe.hode = 'hodelykt';
   if (S.live) ut.nabo.hode = 'hodetelefoner';
   if (skriver) ut.nabe.hode = 'hjelm';
-  if (dokument) { ut.nabe.ansikt = 'lesebriller'; ut.nabo.ansikt = 'lesebriller'; ut.rekv.nabe.push('lapp'); }
+  if (typeof BOG !== 'undefined' && BOG.bygger) ut.nabu.hode = 'hjelm';
+  if (dokument) { ut.nabe.ansikt = 'lesebriller'; ut.nabo.ansikt = 'lesebriller'; ut.nabu.ansikt = 'lesebriller'; ut.rekv.nabe.push('lapp'); }
   if (GARD.aktivitet === 'kaffe') ut.rekv.nabe.push('kaffe');
   if (GARD.aktivitet === 'lese') { ut.nabe.ansikt = 'lesebriller'; ut.rekv.nabe.push('lapp'); }
   return ut;
@@ -219,6 +221,14 @@ function antrekk(hvem) {
   const arb = (ARB_NAA || arbeidsklaer())[hvem] || {};
   return Object.assign({}, valgt, arb);
 }
+
+/* NABU wears NABO's things, moved onto a box: the lid takes hats, the eyes sit lower and wider, the collar is at the bottom. */
+const NABU_FLYTT = {hode: 'translate(-4 -2.3) scale(1.25 1)', ansikt: 'translate(-3.2 .14) scale(1.2)', hals: 'translate(-4 1.6) scale(1.25 1)', ekstra: ''};
+const plaggTegning = (p, hvem) => {
+  if (p[hvem]) return p[hvem];
+  if (hvem === 'nabu' && p.nabo) return NABU_FLYTT[p.plass] ? `<g transform="${NABU_FLYTT[p.plass]}">${p.nabo}</g>` : p.nabo;
+  return '';
+};
 
 function kle(svg, hvem, fast) {
   // fast: the outfit to draw instead of the live one (the catalog's previews).
@@ -233,7 +243,8 @@ function kle(svg, hvem, fast) {
   const deler = [];
   for (const [plass] of PLASSER) {
     const p = plagg(sett[plass]);
-    if (p && p[hvem]) deler.push(`<g class="plagg plagg-${p.id}">${p[hvem]}</g>`);
+    const tegn = p && plaggTegning(p, hvem);
+    if (tegn) deler.push(`<g class="plagg plagg-${p.id}">${tegn}</g>`);
   }
   for (const r of rekv) deler.push(`<g class="rekv rekv-${r}">${REKVISITT[r] || ''}</g>`);
   g.innerHTML = deler.join('');
@@ -251,6 +262,7 @@ function kleAlle(auto) {
   try {
     document.querySelectorAll('svg.nabe:not(.gard-forhånd)').forEach(s => kle(s, 'nabe'));
     document.querySelectorAll('svg.nabo-fig:not(.gard-forhånd)').forEach(s => kle(s, 'nabo'));
+    document.querySelectorAll('svg.nabu-fig:not(.gard-forhånd)').forEach(s => kle(s, 'nabu'));
   } finally { ARB_NAA = null; }
 }
 
@@ -273,7 +285,7 @@ function aapneGarderobe(fane) {
 }
 
 function forhaand(hvem, sett) {
-  const kilde = hvem === 'nabe' ? NABE_SVG : (typeof NABO_SVG === 'string' ? NABO_SVG : '');
+  const kilde = hvem === 'nabe' ? NABE_SVG : hvem === 'nabu' ? (typeof NABU_SVG === 'string' ? NABU_SVG : '') : (typeof NABO_SVG === 'string' ? NABO_SVG : '');
   return kilde.replace(/<svg /, '<svg data-hvem="' + hvem + '" ');
 }
 
@@ -308,6 +320,7 @@ function tegnGarderobe() {
       <div class="gd-faner" role="tablist">
         <button type="button" role="tab" data-fane="nabe" aria-selected="${hvem === 'nabe'}">NABE</button>
         <button type="button" role="tab" data-fane="nabo" aria-selected="${hvem === 'nabo'}">NABO</button>
+        <button type="button" role="tab" data-fane="nabu" aria-selected="${hvem === 'nabu'}">NABU</button>
         <button type="button" role="tab" data-fane="peker" aria-selected="${hvem === 'peker'}">${T('Peker', 'Pointer')}</button>
       </div>
       <label class="gd-arb"${hvem === 'peker' ? ' hidden' : ''}><input type="checkbox" id="gdArb" ${pr.arbeidsklaer ? 'checked' : ''}>
@@ -331,6 +344,24 @@ function tegnGarderobe() {
   if (stor) { stor.classList.add('gard-forhånd'); kle(stor, hvem, Object.assign({}, valgt)); }
 }
 
+/* One card was put on or taken off: change those few things in place. */
+function gardOppdater() {
+  const lag = $('gardOverlay');
+  if (!lag || lag.hidden || lag.dataset.fane === 'peker') return;
+  const hvem = lag.dataset.fane, valgt = gardPrefs()[hvem] || {};
+  lag.querySelectorAll('.gd-kort[data-plagg]').forEach(k => {
+    const p = plagg(k.dataset.plagg);
+    if (!p) return;
+    const paa = valgt[p.plass] === p.id;
+    if (k.classList.contains('paa') !== paa) k.classList.toggle('paa', paa);
+    const st = k.querySelector('.gd-status');
+    if (st) { const t = paa ? T('På', 'On') : ''; if (st.textContent !== t) st.textContent = t; }
+    if (!k.classList.contains('laast')) k.title = paa ? T('Ta av', 'Take off') : T('Ta på', 'Put on');
+  });
+  const stor = lag.querySelector('#gdStor svg');
+  if (stor) kle(stor, hvem, Object.assign({}, valgt));
+}
+
 function gardKlikk(e) {
   const lag = $('gardOverlay');
   if (e.target === lag || e.target.closest('.gs-close')) { lag.hidden = true; return; }
@@ -341,9 +372,12 @@ function gardKlikk(e) {
     if (pk.classList.contains('laast')) return;
     gardLagre({peker: pk.dataset.peker});
     PK.bruk(pk.dataset.peker);
-    const rull = lag.querySelector('.gd-katalog')?.scrollTop || 0;
-    tegnGarderobe();
-    if (lag.querySelector('.gd-katalog')) lag.querySelector('.gd-katalog').scrollTop = rull;
+    lag.querySelectorAll('.pk-kort').forEach(k => {
+      const paa = k === pk;
+      k.classList.toggle('paa', paa);
+      const st = k.querySelector('.gd-status');
+      if (st) st.textContent = paa ? T('I bruk', 'In use') : '';
+    });
     return;
   }
   if (e.target.id === 'gdArb') { gardLagre({arbeidsklaer: e.target.checked}); kleAlle(); return; }
@@ -355,7 +389,7 @@ function gardKlikk(e) {
   const paa = sett[p.plass] !== p.id;
   if (paa) sett[p.plass] = p.id; else delete sett[p.plass];
   gardLagre({[hvem]: sett});
-  tegnGarderobe();
+  gardOppdater();   // only the cards and the big figure change; nothing is rebuilt
   kleAlle();
   if (paa) setTimeout(() => kommenterPlagg(hvem, p), 350);
 }
@@ -374,6 +408,7 @@ async function samtale(linjer, {tvang = false} = {}) {
     for (const [hvem, nb, en] of linjer) {
       const tekst = T(nb, en);
       if (hvem === 'nabe') { if (typeof nabeSier === 'function') nabeSier(tekst); }
+      else if (hvem === 'nabu') { if (typeof buSkriv === 'function') buSkriv(tekst, {tvang: true, holde: 2200}); }
       else if (typeof brorSkriv === 'function') brorSkriv(tekst, {tvang: true, holde: 2200});
       await new Promise(r => setTimeout(r, 1500 + tekst.length * 55));
     }
@@ -405,6 +440,7 @@ const PLAGG_REPLIKK = {
 function kommenterPlagg(hvem, p) {
   const r = PLAGG_REPLIKK[p.id];
   if (r) samtale(r, {tvang: true});
+  else if (hvem === 'nabu') samtale([['nabu', `${pn(p).toLowerCase()}. ført i manifestet`, `${pn(p).toLowerCase()}. added to the manifest`], ['nabe', 'Det passer lokket.', 'It suits the lid.']], {tvang: true});
   else if (hvem === 'nabe') samtale([['nabo', `fin ${pn(p).toLowerCase()}`, `nice ${pn(p).toLowerCase()}`], ['nabe', 'Jeg vet.', 'I know.']], {tvang: true});
   else samtale([['nabe', `${pn(p)}? På deg?`, `${pn(p)}? On you?`], ['nabo', 'ja', 'yes']], {tvang: true});
 }
@@ -451,9 +487,10 @@ function aktivitet(navn, ms) {
   document.addEventListener('contextmenu', (e) => {
     const nabe = e.target.closest && e.target.closest('.nabe-mark, .ss-logo > svg.nabe');
     const nabo = e.target.closest && e.target.closest('#naboHus, .ss-nabo, .nabo-hus-knapp');
-    if (!nabe && !nabo) return;
+    const nabu = e.target.closest && e.target.closest('#bogHus, #bogHusStor');
+    if (!nabe && !nabo && !nabu) return;
     e.preventDefault();
-    aapneGarderobe(nabo ? 'nabo' : 'nabe');
+    aapneGarderobe(nabu ? 'nabu' : nabo ? 'nabo' : 'nabe');
   });
 
   // NABO says something when clicked, and sometimes his brother answers.
@@ -508,8 +545,13 @@ function aktivitet(navn, ms) {
 
   // Draw now, and again whenever a figure appears or the moment changes.
   let ventende = 0;
-  new MutationObserver(() => { if (!ventende) ventende = setTimeout(() => { ventende = 0; kleAlle(true); }, 120); })
-    .observe(document.body, {childList: true, subtree: true});
+  // Only when a figure itself is added, not for every change anywhere in the app.
+  const FIGUR = 'svg.nabe, svg.nabo-fig, svg.nabu-fig';
+  new MutationObserver((liste) => {
+    if (ventende) return;
+    const ny = liste.some(m => [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches(FIGUR) || n.querySelector(FIGUR))));
+    if (ny) ventende = setTimeout(() => { ventende = 0; kleAlle(true); }, 120);
+  }).observe(document.body, {childList: true, subtree: true});
   setInterval(() => { if (!document.hidden) kleAlle(true); }, 1000);
   setInterval(() => { if (!document.hidden) sjekkNye(); }, 5000);
   setTimeout(sjekkNye, 3000);

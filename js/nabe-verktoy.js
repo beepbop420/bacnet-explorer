@@ -155,7 +155,7 @@ function sisteBesok(k) {
    og når popupen lukkes tegnes de nye verdiene på en gang. */
 (function popupRo() {
   let siste = false, t = 0;
-  const aapen = () => !!document.querySelector('.gs-overlay:not([hidden]), .menu-pop:not([hidden]), .dlg-lag');
+  const aapen = () => !!document.querySelector('.gs-overlay:not([hidden]), #naboOverlay:not([hidden]), .menu-pop:not([hidden]), .dlg-lag');
   function sjekk() {
     t = 0;
     const na = aapen();

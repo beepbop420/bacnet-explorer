@@ -373,6 +373,15 @@ def royktest():
               "  savePrefs({kortLast: ''}); sel.innerHTML = alt;"
               "  return fri && laast && borte; })(),"
               " naboro: typeof naboResultatVist === 'function' && naboResultatVist() === naboResultatVist(),"
+              " nabobog: (() => { aapneBog(); const r = !!document.querySelector('#bogInn .nabo-bog-laas, #bogInn .nabo-bog') && document.body.classList.contains('side-bog') && !!$('bogHus'); lukkBog(true); return r && !document.body.classList.contains('side-bog'); })(),"
+              " naboside: !$('naboOverlay').classList.contains('gs-overlay') && typeof naboTilbake === 'function'"
+              "   && typeof niagaraVennlig === 'function' && niagaraVennlig(' 320 A.RT401.Ør temp ') === '320_A.RT401.Or_temp',"
+              " naboid: (() => { aapneNabo(); const id = [...document.querySelectorAll('[id]')].map(e => e.id); lukkNabo();"
+              "   return new Set(id).size === id.length; })(),"
+              " nabotvilling: (() => { const rad = (d) => ({enhetNavn: d, key: d, sti: 'RT401', linje: ['BacnetNetwork','',d,d + '.RT401','0','1'].join(';')});"
+              "   const r = {rader: [rad('A'), rad('B')]}, gml = NABO.fasit;"
+              "   NABO.fasit = {fil: 't', rader: r.rader.map(x => x.linje.split(';'))};"
+              "   const d = naboDiff(r); NABO.fasit = gml; return d.like === 2 && !d.nye.length && !d.borte.length; })(),"
               " anleggsbilde: !!window.nabeAnleggsbilde && !!document.getElementById('anleggsbildeBtn') && (() => {"
               "  const f = (o) => nabeAnleggsbilde.avvik(Object.assign({gaar: 1, drift: 1}, o)).map(a => a.form).join('');"
               "  return f({alarm: 1, haand: 1, hoved: {v: 7, sp: 20, u: '°C'}}) === '▲◆■' && f({hoved: {v: 19, sp: 20, u: '°C'}}) === ''"
@@ -3228,6 +3237,45 @@ def kjor_tester():
     sjekk("NABO lagrer i valgt mappe, aldri utenfor", r1.get("status") == "done"
           and Path(r1.get("sti", "")).is_file() and r2.get("status") == "error", f"{r1} / {r2}")
 
+    # The bog module: locked until the code is given, then builds a file that passes its own checks.
+    import io as _io, zipfile as _zf
+    import nabo_bog as _nb
+    rader = [[("BacnetNetwork;Anl;Dev.1;360.001.JV401.Start;4;5;0;;0;0=Stopp|1=Start;Vifte start;Interval|00:05:00;;;;;;;;;;;;;;;;;;;;;;;;;;;;").split(";")[i] if i < 30 else "" for i in range(34)],
+             ("BacnetNetwork;Anl;Dev.1;360.001.RT401.MV;0;1;21.5;celsius;1;;Temperatur;;;;;;;;;;;;;;;;;;;;;;;;;;;;").split(";")[:34],
+             ("BacnetNetwork;Anl;Dev.1;360.001.JV401.Feil;3;2;;;0;0=Normal|1=Alarm;Feil;;1;Feil vifte;Anl 360.001-JV401;;;;;;;;;;;;;;;;;;;;;;;;;").split(";")[:34]]
+    rader = [(x + [""] * 34)[:34] for x in rader]
+    bs = {"enheter": [{"navn": "Dev.1", "instans": 1, "rader": rader}], "valg": {"profil": False}, "anlegg": "Anl"}
+    b1 = kall("/api/nabo/bog/lag", dict(bs, token=""))
+    b2 = kall("/api/nabo/bog/laas", {"kode": "feil"})
+    b3 = kall("/api/nabo/bog/laas", {"kode": "selvtest-kode"})
+    tok = b3.get("token", "")
+    b4 = kall("/api/nabo/bog/lag", dict(bs, token=tok))
+    sjekk("bog: låst uten kode, feil kode avvises, riktig kode åpner",
+          b1.get("error") == "laast" and b2.get("status") == "error" and b3.get("status") == "done" and len(tok) > 20, f"{b1} {b2}")
+    xml_ = b""
+    if b4.get("status") == "done":
+        xml_ = _zf.ZipFile(_io.BytesIO(base64.b64decode(b4["data"]))).read("file.xml")
+    sjekk("bog: fila er en zip med file.xml som består egen kontroll",
+          b4.get("status") == "done" and b4.get("kontroll") == [] and b"BacnetPointDeviceExt" in xml_, str(b4.get("kontroll")) + str(b4.get("error")))
+    sjekk("bog: ingen fallback, logg er på, skrivbare punkter er Writable",
+          b"fallback" not in xml_ and b'n="enabled" v="true"' in xml_ and b"c:BooleanWritable" in xml_ and b"c:NumericPoint" in xml_, "")
+    sjekk("bog: alarmklasse og logg for merkede punkter", b4.get("rapport", {}).get("logger", 0) >= 1 and b4.get("rapport", {}).get("alarmer") == 1, str(b4.get("rapport")))
+    sjekk("bog: slot-navn escapes som i Niagara", _nb.slot("360.001") == "$3360$2e001" and _nb.slot("Åpen") == "$c5pen" and _nb.slot("A B") == "A$20B", "")
+    kilde_ = "".join((Path(__file__).parent / f).read_text(encoding="utf-8") for f in ("nabo_bog.py", "js/nabo-bog.js"))
+    sjekk("bog: koden står ikke i klartekst, bare som saltet hash", "nordomat" not in kilde_.lower() and len(_nb._HASH) == 64 and len(_nb._SALT) == 32, "")
+    import nabu_px as _nx
+    _sb = lambda h: "SB501" if tuple(h[-2:]) == ("320", "012") else None
+    sjekk("nabu: stasjonsoppsett, komponent som mappe og resten som slot, enkeltsignal i Diverse, prefikset beholdes",
+          _nx.stasjon_deler("A.320.031.A109.RT603.SP") == (["A", "320", "031", "A109"], "RT603_SP")
+          and _nx.stasjon_deler("360.001.JV40.Start") == (["360", "001", "JV40"], "Start")
+          and _nx.stasjon_deler("A.320.010.RT01") == (["A", "320", "010", "Diverse"], "RT01")
+          and _nx.stasjon_deler("B.320.012.Utekomp.X1", _sb) == (["B", "320", "012", "SB501"], "Utekomp_X1")
+          and _nx.stasjon_deler("A.360.001.SK402.502.KMD") == (["A", "360", "001", "SK402_502"], "KMD")
+          and _nx.stasjon_deler("A.SYSTEM.Reboot") == (["A", "SYSTEM"], "Reboot")
+          and _nx.stasjon_deler("Hallo.Verden") == (["Hallo"], "Verden"), "")
+    b5 = [kall("/api/nabo/bog/laas", {"kode": "x" + str(i)}) for i in range(6)]
+    sjekk("bog: mange feil på rad stenger døra en stund", "forsøk" in (b5[-1].get("error") or "") , str(b5[-1]))
+
     # The local AI: never asked without a source, and off until chosen.
     r5 = kall("/api/ki/svar", {"sporsmal": "x", "kilder": []})
     sjekk("KI svarer aldri uten kilde", r5.get("status") == "error", str(r5))
@@ -3253,7 +3301,7 @@ def kjor_tester():
             ugyldige.append(navn)
     sjekk("logoene er gyldig XML (Edge forkaster dem ellers)", not ugyldige, str(ugyldige))
 
-    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor", "nabe-ytelse", "nabe-mbtest", "nabe-ukeprogram", "nabe-ede", "nabe-kurver", "nabe-venstre", "nabe-anleggsbilde"):
+    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabo-side", "nabo-bog", "nabo-plan", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger-nabu", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor", "nabe-ytelse", "nabe-mbtest", "nabe-ukeprogram", "nabe-ede", "nabe-kurver", "nabe-venstre", "nabe-anleggsbilde"):
         try:
             with urllib.request.urlopen(f"{BASE}/js/{fil}.js", timeout=5) as rr:
                 ok = rr.status == 200
@@ -3334,7 +3382,10 @@ async def main():
     data = tempfile.mkdtemp(prefix="nabe-selvtest-")
     global DATAMAPPE
     DATAMAPPE = data
+    import nabo_bog as _nb
+    _bsalt = _nb.secrets.token_hex(16)
     env = dict(os.environ, NABE_ALLOWED_ORIGINS=BASE, NABE_DATA=data,
+               NABE_BOG_SALT=_bsalt, NABE_BOG_HASH=_nb._hash_av("selvtest-kode", _bsalt, 1000), NABE_BOG_ITER="1000",
                NABE_MB_LEDIG="4", NABE_COV_LIFETIME="6", NABE_COV_PAA_NYTT="3", NABE_TILLAT_LOOPBACK="1", NABE_VAKT_SEK="1", NABE_SYK_MIN_S="20",
                NABE_VIRKNING_MIN="0.3", NABE_FART_S="8", NABE_STORM_WHOIS="5", NABE_STORM_VINDU="4", NABE_MOBIL_PORT="18093", NABE_MOBIL_MAC_TEST="127.0.0.1=02:00:00:aa:bb:cc")
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "server:app", "--host", "127.0.0.1",

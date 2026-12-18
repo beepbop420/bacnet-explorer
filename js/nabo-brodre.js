@@ -20,7 +20,8 @@ function nabeSnakker() { return document.getElementById('nabeBoble')?.classList.
 function brorStille() {
   const h = bror();
   return !h || bevegelseAv() || document.hidden || !!$('startskjerm')
-    || !!document.querySelector('.gs-overlay:not([hidden])') || !!document.querySelector('.nabo-ball');
+    || !!document.querySelector('.gs-overlay:not([hidden])') || !!document.querySelector('.nabo-ball')
+    || document.body.classList.contains('side-nabo') || document.body.classList.contains('side-bog');
 }
 
 function brorKlasse(k, ms) {

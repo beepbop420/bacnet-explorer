@@ -17,3 +17,6 @@ dist/
 .selvtest.log
 vakt/
 .playwright-mcp/
+bog_profil.json
+
+nabu_maler/

@@ -52,7 +52,7 @@
   /* Bare endringer som angår fanerader eller dialoger setter i gang en ny plassering. Tabellen, enhetslista og inspektøren
      endrer seg hele tiden og har ingen faner, og hver plassering leser layout (det er det som tok tiden ved enhetsbytte). */
   const RADVELGER = RADER.map((r) => r[0]).join(',');
-  const VARME = '#pointsWrap,#devList,#inspector,#watchList,.toast,.gl-ghost,.gl-flyer,#filterChips';
+  const VARME = '#naboOverlay,#pointsWrap,#devList,#inspector,#watchList,.toast,.gl-ghost,.gl-flyer,#filterChips';
   const iaktiv = new MutationObserver((liste) => {
     for (const m of liste) {
       const t = m.target;
@@ -105,7 +105,7 @@
      koster én layout-beregning og ikke ti. */
   let innKo = [], innPlanlagt = false;
   function inn(el, forsinkelse, utvid) {
-    if (!paa() || rolig() || !el.classList) return;
+    if (!paa() || rolig() || !el.classList || el.closest('#naboOverlay')) return;   // NABO does not fade or slide in
     innKo.push([el, forsinkelse || 0, utvid]);
     if (innPlanlagt) return;
     innPlanlagt = true;
@@ -370,7 +370,7 @@
     const sett = new Set();
     for (const m of liste) {
       const t = m.target.nodeType === 3 ? m.target.parentElement : m.target;
-      if (t && t.closest) sett.add(t);
+      if (t && t.closest && !t.closest('#naboOverlay')) sett.add(t);   // NABO's numbers just change
     }
     for (const t of sett) {
       const tall = t.closest(TALL);
