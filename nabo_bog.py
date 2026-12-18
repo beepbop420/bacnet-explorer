@@ -282,6 +282,7 @@ VALG_STANDARD = {
     "loggIntervall": 300,             # seconds, when the row has none
     "loggKapasitet": 210240,
     "loggPrefiks": "",
+    "visninger": True,               # px views on points, components and systems, the way NxTagImport sets them
     "alarm": "merket",                # merket | ingen
     "alarmAnalog": "hopp",            # hopp | grenser
     "alarmLav": -40.0, "alarmHoy": 100.0,
@@ -309,6 +310,37 @@ def _mapper(sti: str, struktur: str) -> tuple[list[str], str]:
     if struktur == "enkel" and len(ledd) > 1:
         return [".".join(ledd[:-1])], ledd[-1]
     return ledd[:-1], ledd[-1]
+
+
+MODUL_VIS = "module://nmNxFiles/px/beckhoff/TC2/view"
+# the component picture by the letters of the component, as the plants' own bogs have them
+KOMP_VIS = {"JP": "equipment/pump_single", "JV": "equipment/fan_single", "SB": "equipment/valve", "LX": "equipment/heatexchanger",
+            "LV": "equipment/coil_heating_water", "LK": "equipment/coil_cool_water", "QD": "equipment/filter"}
+SYSTEM_VIS = {"360": "templates/view_system_360", "320": "templates/view_system_320"}
+
+
+def _pxview(navn: str, fil: str):
+    v = N(navn, "b:PxView")
+    v.add(N("media", "b:TypeSpec", "hx:HxPxMedia"), N("pxFile", "b:Ord", fil if fil.startswith(("module:", "file:")) else f"{MODUL_VIS}/{fil}" if not fil.startswith("/") else fil))
+    return v
+
+
+def _legg_visninger(mappe: dict) -> None:
+    """Component and system pictures on the folders: the module's views, which read their signals by relative path."""
+    import re as _re
+    for nk, node in mappe.items():
+        if len(nk) < 2:
+            continue
+        for i in range(len(nk) - 1):
+            if _re.fullmatch(r"\d{3}", nk[i]) and _re.fullmatch(r"\d{3}", nk[i + 1]):
+                if i + 1 == len(nk) - 1 and nk[i] in SYSTEM_VIS:
+                    node.add(_pxview("Systembilde", f"{SYSTEM_VIS[nk[i]]}.px"))
+                elif i + 2 == len(nk) - 1:
+                    pre = _re.match(r"[A-Za-z]+", nk[-1])
+                    vis = KOMP_VIS.get(pre.group(0).upper()) if pre else None
+                    if vis:
+                        node.add(_pxview("Komponentbilde", f"{vis}.px"))
+                break
 
 
 def bygg_bog(spec: dict) -> tuple[bytes, dict]:
@@ -366,6 +398,13 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
             slotsti += "/" + slot(v["samlemappe"].strip())
         slotsti += f"/{eslot}/points"
         ant = 0
+        # a folder and a point share one namespace: a point "1" next to a folder "1" would be a duplicate slot in Niagara
+        mappenavn: dict[tuple, set] = {}
+        for r in rader:
+            if r["type"] in _OBJ:
+                ml, _ = _mapper(r["sti"], v["struktur"])
+                for i_, m_ in enumerate(ml):
+                    mappenavn.setdefault(tuple(ml[:i_]), set()).add(slot(m_))
         for r in rader:
             if r["type"] not in _OBJ:
                 rapport["feil"].append(f"{enavn}: {r['sti']} har ukjent objekttype {r['type']}")
@@ -391,6 +430,7 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
             # name, unique inside its folder
             ps = slot(punkt)
             bruktHer = brukt.setdefault(nokkel, set())
+            bruktHer |= mappenavn.get(nokkel, set())
             ps0 = ps; n = 2
             while ps in bruktHer:
                 ps = f"{ps0}_{n}"; n += 1
@@ -509,11 +549,23 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                            N("alarmClass", None, kn))
                     pt.add(al)
                     rapport["alarmer"] += 1
+            if v["visninger"]:
+                digital = art in ("Boolean", "Enum")
+                grunn = f"{MODUL_VIS}/point/{'digital' if digital else 'analog'}"
+                har_alarm = any(b_.n == "Alarm" for b_ in pt.barn)
+                pt.add(_pxview("Punktbilde", f"{grunn}.px"))
+                if har_alarm:
+                    pt.add(_pxview("PunktbildeAlarm", f"{grunn}Alarm.px"))
+                if logg:
+                    pt.add(_pxview("PunktbildeTrendTabell", f"{grunn}TrendTable.px"))
+                pt.add(_pxview("PunktbildeSettings", f"{grunn}Settings.px"))
             forelder.add(pt)
             ant += 1
             rapport["punkter"] += 1
             if len(rapport["forhandsvisning"]) < 14:
                 rapport["forhandsvisning"].append("/".join(mapper + [punkt]) if mapper else punkt)
+        if v["visninger"]:
+            _legg_visninger(mappe)
         # displayNames, as one NameMap in each folder that has children whose slot name differs
         for nk, mp in navnmap.items():
             mappe_n = mappe.get(nk)
@@ -569,6 +621,15 @@ def valider(bog: bytes) -> list[str]:
             if h in alle_h:
                 feil.append(f"Handle brukt to ganger: {h}")
             alle_h.add(h)
+    # Niagara refuses a file with two slots of the same name under one parent ("Duplicate slot")
+    for el in rot.iter("p"):
+        navn: dict[str, int] = {}
+        for b in el:
+            if b.tag == "p" and b.get("n"):
+                navn[b.get("n")] = navn.get(b.get("n"), 0) + 1
+        for n_, k_ in navn.items():
+            if k_ > 1:
+                feil.append(f"Duplicate slot {n_} under {el.get('n') or 'root'}")
     dekl: dict[str, str] = {"b": "baja"}
     def gaa(el):
         # a declaration holds for the rest of the document, from the element that carries it

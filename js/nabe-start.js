@@ -206,6 +206,12 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.63': [
+    ['NABU legger modulens egne bilder rett i bogen: punkt, komponent og systemene 360 og 320, slik NxTagImport gjør det', 'NABU puts the module\'s own pictures straight into the bog: point, component and the 360 and 320 systems, the way NxTagImport does it'],
+    ['Forhåndsvisning av px-bildene i NABU, tegnet fra selve px-filen', 'Preview of the px pictures in NABU, drawn from the px file itself'],
+    ['360 og hjemside lages ved å redigere malene dine, ikke tegnes på nytt', '360 and the home page are made by editing your templates, not drawn anew'],
+    ['Rettet: punkt og mappe med samme navn ga «Duplicate slot» i Niagara', 'Fixed: a point and a folder with the same name gave «Duplicate slot» in Niagara'],
+  ],
   '2.62': [
     ['NABU er ny: den tredje fanen lager bog-filer og ferdige px-mapper for Niagara, rett fra anlegget', 'NABU is new: the third tab makes bog files and ready px folders for Niagara, straight from the plant'],
     ['Velg mappeoppsett etter modulen eller etter stasjonen, og samlet eller spredt Energisentral', 'Choose the folder layout after the module or after the station, and a joined or spread Energisentral'],

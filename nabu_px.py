@@ -287,7 +287,28 @@ def analyser(spec: dict) -> dict:
     for sy in systemer.values():
         sy["enheter"] = sorted(sy["enheter"])
         sy["kurser"] = _kurser(sy)
-    return {"systemer": list(systemer.values()), "enheter": enheter, "forslag": forslag}
+    return {"systemer": _per_enhet(list(systemer.values())), "enheter": enheter, "forslag": forslag}
+
+
+def _per_enhet(systemer: list[dict]) -> list[dict]:
+    """The same ventilation system number on several controllers is several air handling units. A picture draws one unit,
+    so those systems are split, one per controller, and the id says which."""
+    ut: list[dict] = []
+    for sy in systemer:
+        if sy["system"] not in ("360", "320", "330", "310", "370") or len(sy["enheter"]) < 2:
+            ut.append(sy)
+            continue
+        for dev in sy["enheter"]:
+            komp = {}
+            for kn, ko in sy["komp"].items():
+                pk = [p for p in ko["punkter"] if p["enhet"] == dev]
+                if pk:
+                    komp[kn] = dict(ko, punkter=pk)
+            if komp:
+                ny = dict(sy, id=f"{sy['id']} {dev}", enheter=[dev], komp=komp, dev=dev)
+                ny["kurser"] = _kurser(ny)
+                ut.append(ny)
+    return ut
 
 
 def _kurser(sy: dict) -> list[dict]:
@@ -327,9 +348,21 @@ class Tegning:
         self.f.append({"t": "txt", "x": x, "y": y, "w": w, "h": h, "tekst": tekst, "s": stor, "c": c, "fet": fet, "hal": hal,
                        "lenke": lenke, "bind": bind})
 
-    def inkl(self, x, y, w, h, fil, vars_, navn=""):
-        """A module include (nmNxFiles). Drawn as a labelled box in the preview."""
-        self.f.append({"t": "inc", "x": x, "y": y, "w": w, "h": h, "fil": fil, "vars": vars_, "navn": navn or fil.rsplit("/", 1)[-1]})
+    def inkl(self, x, y, w, h, fil, vars_, navn="", tekster=None, lokal=False):
+        """A module include (nmNxFiles). Drawn as a labelled box in the preview. `tekster` are the String children some
+        includes read (the names printed on the coil); `lokal` writes the module path the way the station's own pages do."""
+        self.f.append({"t": "inc", "x": x, "y": y, "w": w, "h": h, "fil": fil, "vars": vars_, "navn": navn or fil.rsplit("/", 1)[-1],
+                       "str": tekster or {}, "lokal": lokal})
+
+    def ror(self, x1, y1, x2, y2, c, w=20.0, lag="ventLines"):
+        """A duct or pipe, as wide as the module's pages draw it, on a layer the page can switch."""
+        self.f.append({"t": "ror", "x1": x1, "y1": y1, "x2": x2, "y2": y2, "c": c, "w": w, "lag": lag})
+
+    def bilde(self, x, y, w, h, svg, lag=""):
+        self.f.append({"t": "bilde", "x": x, "y": y, "w": w, "h": h, "svg": svg, "lag": lag})
+
+    def symbol(self, x, y, w, h, svg):
+        self.f.append({"t": "sym", "x": x, "y": y, "w": w, "h": h, "svg": svg})
 
     def verdi(self, x, y, w, h, ord_, stor=12, c="#404040", hal="left", lenke=""):
         self.f.append({"t": "val", "x": x, "y": y, "w": w, "h": h, "ord": ord_, "s": stor, "c": c, "hal": hal, "lenke": lenke})
@@ -351,6 +384,14 @@ def tegning_til_px(t: Tegning) -> str:
     for m in ("baja", "bajaui", "converters", "gx", "kitPx", "vykonPro", "workbench"):
         ut.append(f'  <module name="{m}"/>')
     ut += ["</import>", "<content>", f'<CanvasPane viewSize="{_f(t.w)},{_f(t.h)}" scale="fitRatio">', ""]
+    ut += _elementer(t)
+    ut += ["</CanvasPane>", "</content>", "</px>", ""]
+    return "\n".join(ut)
+
+
+def _elementer(t: Tegning) -> list[str]:
+    """The XML of everything drawn on a canvas, one block per element."""
+    ut: list[str] = []
     for s in t.f:
         k = s["t"]
         if k == "line":
@@ -369,7 +410,21 @@ def tegning_til_px(t: Tegning) -> str:
             ut.append(f'  <Polygon stroke={quoteattr(s["c"])}{fyll} geom="{pts}"/>')
         elif k == "inc":
             v = "|".join(f"{n}=s:{_esc_var(o)}" for n, o in s["vars"].items())
-            ut.append(f'  <PxInclude layout="{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}" ord="module://nmNxFiles/px/{s["fil"]}" variables={quoteattr(v)}/>')
+            fil = s["fil"] if s["fil"].startswith(("file:", "module:", "local:")) else f"module://nmNxFiles/px/{s['fil']}"
+            lay = f'{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}'
+            if s.get("str"):
+                barn = "".join(f'\n    <String name={quoteattr(n)} value={quoteattr(str(o))}/>' for n, o in s["str"].items())
+                ut.append(f'  <PxInclude layout="{lay}" ord={quoteattr(fil)} variables={quoteattr(v)}>{barn}\n  </PxInclude>')
+            else:
+                ut.append(f'  <PxInclude layout="{lay}" ord={quoteattr(fil)} variables={quoteattr(v)}/>')
+        elif k == "ror":
+            lag = f'\n    <LayerTag name="LayerTag" layerName={quoteattr(s["lag"])}/>\n  ' if s["lag"] else ""
+            ut.append(f'  <Line stroke={quoteattr(s["c"])} pen="{_f(s["w"])} joinRound" geom="{_f(s["x1"])},{_f(s["y1"])} {_f(s["x2"])},{_f(s["y2"])}">{lag}</Line>')
+        elif k == "bilde":
+            lag = f'\n    <LayerTag name="LayerTag" layerName={quoteattr(s["lag"])}/>\n  ' if s["lag"] else ""
+            ut.append(f'  <Picture layout="{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}" image="module://nmNxFiles/symbols/{s["svg"]}" scale="fitRatio">{lag}</Picture>')
+        elif k == "sym":
+            ut.append(f'  <Label layout="{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}" image="module://nmNxFiles/symbols/{s["svg"]}"/>')
         elif k == "txt":
             font = ("bold " if s["fet"] else "") + f"{_f(s['s'])}pt Tahoma"
             lay = f'{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}'
@@ -385,8 +440,7 @@ def tegning_til_px(t: Tegning) -> str:
                       f'    <BoundLabelBinding ord={quoteattr(s["ord"])} statusEffect="none" popupEnabled="false">\n'
                       f'      <ObjectToString name="text" format="%out.value%"/>\n    </BoundLabelBinding>\n  </BoundLabel>')
         ut.append("")
-    ut += ["</CanvasPane>", "</content>", "</px>", ""]
-    return "\n".join(ut)
+    return ut
 
 
 # --------------------------------------------------------------------------- station paths
@@ -587,6 +641,9 @@ def side_gap(spec: dict, tittel: str, rader: list, tilbake: str) -> Tegning:
 
 
 def side_hjem(spec: dict, an: dict) -> Tegning:
+    if (spec.get("valg") or {}).get("tegning", "standard") == "standard":
+        import nabu_std
+        return nabu_std.side_hjem(spec, an)
     gap_ = _gap_sider(spec, an) if ((spec.get("valg") or {}).get("bilder") or {}).get("custom", True) else {}
     sy = [s for s in an["systemer"] if s["system"] != "-"] or an["systemer"]
     kol = 3
@@ -763,6 +820,9 @@ def _komponent(t: Tegning, spec: dict, k: dict, x: float, y: float, w: float):
 def side_varme(spec: dict, an: dict, s: dict) -> Tegning:
     """The main line along the bottom, supply above return, and each circuit rising from it."""
     valg = spec.get("valg") or {}
+    if valg.get("tegning", "standard") == "standard":
+        import nabu_std
+        return nabu_std.side_varme(spec, an, s)
     kurser = s["kurser"]
     tilordning = valg.get("kursStokk") or {}
     navnkurs = valg.get("kursNavn") or {}
@@ -1264,6 +1324,9 @@ def bygg_bilder(spec: dict, an: dict | None = None) -> dict:
             continue
         if s["system"] in ("320", "330", "310") and s["kurser"]:
             ut[_sidenavn(s)] = side_varme(spec, an, s)
+        elif s["system"] == "360" and (valg.get("tegning", "standard") == "standard") and __import__("nabu_std").har_vifte(s):
+            import nabu_std
+            ut[_sidenavn(s)] = nabu_std.side_vent(spec, an, s)
         else:
             ut[_sidenavn(s)] = side_vent(spec, an, s)
     if inn.get("rom", True):
@@ -1376,7 +1439,8 @@ def forhand(spec: dict) -> dict:
     spec2 = rader_ferdig(spec, an)
     rapport = nb.forhandsvis(spec2)
     an2 = analyser(dict(spec2, valg=dict(spec2.get("valg") or {}, slotNavn="original")))
-    bilder = {n: _scene(t) for n, t in bygg_bilder(spec2, an2).items()}
+    import nabu_vis
+    bilder = {n: dict(_scene(t), svg=nabu_vis.px_til_svg(getattr(t, "xml", None) or tegning_til_px(t))["svg"]) for n, t in bygg_bilder(spec2, an2).items()}
     sl = [{k: v for k, v in s.items() if k != "komp"} | {"komp": [{"navn": k["navn"], "type": k["type"], "n": len(k["punkter"])} for k in s["komp"].values()]} for s in an["systemer"]]
     return {"rapport": rapport, "systemer": sl, "enheter": an["enheter"], "forslag": an["forslag"],
             "anbefalt": anbefaling(an, spec), "bilder": bilder, "mappe": _mappe_for(spec), "fasit": fasit}
@@ -1395,6 +1459,11 @@ def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict,
         add("maa", "Like navn ble nummerert", f"{len(rapport['navnekonflikt'])} punkter fikk samme sti og er nummerert med _2, _3. Bildene bindes til nummerert navn, så sjekk at riktig punkt er koblet. Eksempel: {rapport['navnekonflikt'][0]}")
     if rapport.get("alarmklasser"):
         add("maa", "Alarmklassene må finnes i stasjonen", ", ".join(f"{n} ({c})" for n, c in rapport["alarmklasser"].items()))
+    if v.get("visninger", True):
+        add("info", "Bildene ligger som visninger i bogen", "Punkter, komponenter (pumpe, vifte, ventil, veksler, batteri) og systemene 360 og 320 får modulens egne bilder (PxView) rett på mappa, slik NxTagImport setter dem. De leser signalene med relative stier, så de krever modulen nmNxFiles og modulens standard slotnavn (SYSTEM, IV001, Diverse).")
+    mgl = [(n, m) for n, t in bilder.items() for m in getattr(t, "mangler", [])]
+    if mgl:
+        add("bor", "Malen har koblinger anlegget ikke har", f"{len(mgl)} steder i bildene laget av malene peker på punkter som ikke finnes i dette anlegget. De vises tomme. Eksempel: {mgl[0][1]} i {mgl[0][0]}")
     inc = sum(1 for t in bilder.values() for f in t.f if f["t"] == "inc")
     if inc:
         add("maa", "Modulen må ligge i stasjonen", f"{inc} steder i bildene henter inn komponenter fra modulen (nmNxFiles). Uten modulen blir de tomme.")

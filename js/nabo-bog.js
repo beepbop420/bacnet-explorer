@@ -503,6 +503,8 @@ const farge = (c) => FARGE[String(c || '').toLowerCase()] || c || 'var(--fg)';
 
 /* The pictures are drawn from the same list of shapes that becomes the .px file. */
 function bogSvg(sc) {
+  // The file itself, read back and drawn: what Niagara will show, with the module's parts as small symbols.
+  if (sc.svg) return sc.svg.replace('class="bog-svg"', `class="bog-svg bog-svg-px" role="img" aria-label="${esc(sc.navn)}"`);
   const sk = [];
   for (const s of sc.f) {
     if (s.t === 'line') sk.push(`<line x1="${s.x1}" y1="${s.y1}" x2="${s.x2}" y2="${s.y2}" stroke="${farge(s.c)}" stroke-width="${s.w}"${s.st ? ' stroke-dasharray="8 4"' : ''} stroke-linecap="round"/>`);
@@ -545,7 +547,7 @@ function bogTegnHoyre() {
   } else if (fane === 'bilder') {
     innhold = bilder.length ? `<div class="bog-sider" role="tablist">${bilder.map(([n]) => `<button type="button" role="tab" class="${n === valgtSide ? 'sel' : ''}" data-side="${esc(n)}">${esc(n.split('/').pop().replace(/\.px$/, '').replace(/_/g, '.'))}</button>`).join('')}</div>
       <div class="bog-lerret">${bogSvg(d.bilder[valgtSide])}</div>
-      <p class="bog-merk">${T('Slik tegnes bildet. Verdiene kommer fra stasjonen. Stiplede bokser er modulens egne deler.', 'This is how the picture is drawn. The values come from the station. Dashed boxes are the module\'s own parts.')}</p>`
+      <p class="bog-merk">${T('Tegnet av selve PX-fila, slik Niagara åpner den. Modulens deler vises som små symboler, verdiene (–) kommer fra stasjonen.', 'Drawn from the PX file itself, the way Niagara opens it. The module\'s parts show as small symbols, values (–) come from the station.')}</p>`
       : `<div class="nabo-bog-tom"><b>${T('Ingen bilder valgt', 'No pictures chosen')}</b><p>${T('Velg hva som skal lages til venstre.', 'Choose what to make on the left.')}</p></div>`;
   } else if (fane === 'forslag') {
     innhold = d.forslag.length ? `<p class="bog-merk">${T('Navn som passer modulens slots. Fjern haken der du vil beholde ditt eget.', 'Names that fit the module\'s slots. Untick where you want to keep your own.')}</p>
