@@ -7819,3 +7819,18 @@ body.uten-bevegelse .bog-fremdrift i{transition:none}
 .plan-uplassert:empty{display:none}
 .plan-uplassert b{font-weight:500;font-size:12px;margin-right:4px}
 body.glatt .plan-rot{transition:none}
+
+/* NABU: the report that opens when the files are made. Levels are told in words and by the rule on the left, never by colour alone. */
+.gs-modal.bog-rapport{width:min(760px,94vw);max-height:88vh;display:flex;flex-direction:column}
+.bog-rapport-kropp{padding:6px 22px 18px;overflow:auto}
+.bog-rapport-inn{margin:10px 0 18px;font-size:14px}
+.bog-rapport-gr{margin:0 0 18px;padding-left:14px;border-left:2px solid var(--line-2)}
+.bog-rapport-maa{border-left:4px solid var(--fg)}
+.bog-rapport-info{border-left-style:dashed}
+.bog-rapport-gr h3{margin:0 0 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3)}
+.bog-rapport-gr h3 i{font-style:normal;margin-left:6px;opacity:.7}
+.bog-rapport-gr ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.bog-rapport-gr li b{display:block;font-size:14px;margin-bottom:2px}
+.bog-rapport-gr li span{display:block;font-size:13px;color:var(--fg-3);line-height:1.5}
+.bog-rapport-fot{display:flex;align-items:center;gap:14px;padding:12px 22px;border-top:1px solid var(--line)}
+.bog-rapport-fot small{color:var(--fg-3)}

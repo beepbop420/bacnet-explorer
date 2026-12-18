@@ -1402,7 +1402,7 @@ def bog_lag(body: BogBody):
                 z.writestr(navn, innhold)
         zdata = base64.b64encode(buf.getvalue()).decode("ascii")
     return {"status": "done", "data": base64.b64encode(r["bog"]).decode("ascii") if r["bog"] else "", "rapport": r["rapport"],
-            "kontroll": r["kontroll"], "px": r["px"], "mappe": r["mappe"], "bilderZip": zdata}
+            "kontroll": r["kontroll"], "px": r["px"], "mappe": r["mappe"], "bilderZip": zdata, "sjekk": r["sjekk"]}
 
 
 class FasitBody(BaseModel):

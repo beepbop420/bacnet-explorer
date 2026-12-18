@@ -418,6 +418,17 @@ def _enhet_ord(spec: dict, enhet: str) -> str:
     return "slot:" + p + "/" + nb.slot(enhet)
 
 
+def _ko_modul(spec: dict, ko: dict) -> str | None:
+    """The component folder an include may be given. In the station layout a component only gets the module's include when
+    it really is a folder of its own that holds slots with the module's names, so the picture looks the same either way."""
+    f = _komp_ord(spec, ko)
+    if not f or (spec.get("valg") or {}).get("oppsett", "modul") != "stasjon":
+        return f
+    siste = f.rsplit("/", 1)[-1]
+    egne = sum(1 for p in ko["punkter"] if p["orig"].upper() in MODUL_SLOTS)
+    return f if siste == nb.slot(ko["navn"]) and egne >= 2 else None
+
+
 def _komp_ord(spec: dict, ko: dict) -> str | None:
     """The folder of a component in the station, or None when the structure has no folder for it."""
     if (nb._valg(spec.get("valg"))["struktur"]) == "flat" or not ko["punkter"]:
@@ -636,7 +647,7 @@ def side_vent(spec: dict, an: dict, s: dict) -> Tegning:
     deler: list = []          # (kind, comp, extra)
     for k in alle:
         pre = _pre(k)
-        ko = _komp_ord(spec, k)
+        ko = _ko_modul(spec, k)
         if k["navn"] in brukt:
             continue
         if modul and ko and pre in ("LV", "LX", "LK") and k["type"] == "batteri" and not k["ledd"]:
@@ -927,6 +938,35 @@ def _tekn_navn(spec: dict, p: dict, modus: str) -> str:
     return f"{mapper[-1] if mapper else ''}-{punkt}"
 
 
+def _vist(an: dict, spec: dict, p: dict) -> bool:
+    brukt = an.get("_brukt")
+    if not brukt:
+        return False
+    o = _ord(spec, p["enhet"], p["sti"], p["slot"])
+    return o in brukt[0] or any(o.startswith(m) for m in brukt[1])
+
+
+def _brukt_i(bilder: dict) -> tuple[set, set]:
+    """What the system pictures bind to: single points, and the component folders their includes read from."""
+    enkelt: set = set()
+    mapper: set = set()
+    def gaa(v):
+        if isinstance(v, str):
+            if v.startswith("slot:"):
+                enkelt.add(v)
+                mapper.add(v.rstrip("/") + "/")
+        elif isinstance(v, dict):
+            for x in v.values():
+                gaa(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                gaa(x)
+    for t in bilder.values():
+        for f in getattr(t, "f", []):
+            gaa(f)
+    return enkelt, mapper
+
+
 def _tekn_rader(spec: dict, an: dict) -> list[dict]:
     """Rows per system, in the order a person would look for them: component, then alarm, status, value."""
     seksjoner = []
@@ -937,6 +977,8 @@ def _tekn_rader(spec: dict, an: dict) -> list[dict]:
         rader = []
         for k in s["komp"].values():
             for p in k["punkter"]:
+                if _vist(an, spec, p):      # a signal a system picture already shows does not belong here
+                    continue
                 a = _tekn_art(k, p)
                 if a:
                     m = _tekn_modus(spec, p)
@@ -1239,6 +1281,7 @@ def bygg_bilder(spec: dict, an: dict | None = None) -> dict:
     if inn.get("custom", True):
         for n_, (tittel_, rader_) in _gap_sider(spec, an).items():
             ut[n_] = side_gap(spec, tittel_, rader_, "Hjemside.px")
+    an["_brukt"] = _brukt_i({n: t for n, t in ut.items() if re.match(r"\d{3}/", n) or n == ENERGI_SIDE})
     if inn.get("teknisk", False):
         samlet = side_teknisk_hosp(spec, an)
         if samlet is not None:
@@ -1339,6 +1382,62 @@ def forhand(spec: dict) -> dict:
             "anbefalt": anbefaling(an, spec), "bilder": bilder, "mappe": _mappe_for(spec), "fasit": fasit}
 
 
+def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict, bilder: dict) -> list[dict]:
+    """What the person who pastes the files must look at, most important first. Each item says what and why, once."""
+    v = spec.get("valg") or {}
+    ut: list[dict] = []
+    add = lambda niva, tittel, tekst: ut.append({"niva": niva, "tittel": tittel, "tekst": tekst})
+    if kontroll:
+        add("maa", "Kontrollen fant feil i bog-fila", "; ".join(str(x) for x in kontroll[:4]) + (f" (+{len(kontroll) - 4})" if len(kontroll) > 4 else ""))
+    if rapport.get("dobbelObjekt"):
+        add("maa", "Samme BACnet-objekt to ganger", f"{len(rapport['dobbelObjekt'])} punkter peker på et objekt som allerede er lagt inn. Eksempel: {rapport['dobbelObjekt'][0]}")
+    if rapport.get("navnekonflikt"):
+        add("maa", "Like navn ble nummerert", f"{len(rapport['navnekonflikt'])} punkter fikk samme sti og er nummerert med _2, _3. Bildene bindes til nummerert navn, så sjekk at riktig punkt er koblet. Eksempel: {rapport['navnekonflikt'][0]}")
+    if rapport.get("alarmklasser"):
+        add("maa", "Alarmklassene må finnes i stasjonen", ", ".join(f"{n} ({c})" for n, c in rapport["alarmklasser"].items()))
+    inc = sum(1 for t in bilder.values() for f in t.f if f["t"] == "inc")
+    if inc:
+        add("maa", "Modulen må ligge i stasjonen", f"{inc} steder i bildene henter inn komponenter fra modulen (nmNxFiles). Uten modulen blir de tomme.")
+    if rapport.get("ukjenteEnheter"):
+        add("bor", "Enheter NABU ikke kjente igjen", ", ".join(f"{n} ({c} punkter)" for n, c in list(rapport["ukjenteEnheter"].items())[:4]))
+    if fasit.get("aktiv"):
+        if fasit.get("ukjent"):
+            add("bor", "Punkter uten treff i eksporten", f"{fasit['ukjent']} punkter fantes ikke i stasjonseksporten og er plassert etter taggen. {fasit.get('ekstra', 0)} punkter står bare i stasjonen.")
+    elif v.get("oppsett", "modul") == "stasjon":
+        add("bor", "Mappene er utledet av taggene", "Komponenten er mappe og resten av navnet slot. Sjekk bokstavprefikset (A, B, CDE), at enkeltsignaler ligger i Diverse, og rommene. Stasjoner som er rettet for hånd kan avvike.")
+    if v.get("oppsett", "modul") != "stasjon" and an.get("forslag"):
+        add("bor", "Slotnavn er endret etter modulen", f"{len(an['forslag'])} slots har fått modulens navn. De står under Forslag, og bildene bruker dem.")
+    ukjent = [p for s_ in an["systemer"] if s_["system"] == "-" for k in s_["komp"].values() for p in k["punkter"]]
+    if ukjent:
+        add("bor", "Tagger uten system", f"{len(ukjent)} punkter har tagger NABU ikke leste som system.nummer.komponent. De ligger samlet i Custom/Generert/Annet.px.")
+    gap = _gap_sider(spec, an) if (v.get("bilder") or {}).get("custom", True) else {}
+    if gap:
+        n_ = sum(len(r_) for _, r_ in gap.values())
+        add("bor", "Punkter uten eget bilde", f"{n_} punkter vises i {len(gap)} tabeller i Custom/Generert. Kopier de du vil beholde opp i Custom og tilpass dem, for Generert byttes ut ved neste kjøring.")
+    if any(n.startswith(f"{ROM_MAPPE}/") for n in bilder):
+        add("bor", "Romlisten", "Rommene er funnet av systemene med romsignaler og delt i plan etter første siffer. Sjekk at planinndelingen stemmer.")
+    if v.get("planer"):
+        add("bor", "Planbilder", f"{len(v['planer'])} planbilder. Markørene er foreslått, så sjekk at hver sitter på riktig rom. Bildefilene ligger i images/Bygg i zip-en og må kopieres sammen med px-mappa.")
+    if rapport.get("utenTekst"):
+        add("bor", "Punkter uten tekst", f"{rapport['utenTekst']} punkter mangler beskrivelse eller tilstandstekst.")
+    if rapport.get("lange"):
+        add("bor", "Lange navn", f"{rapport['lange']} navn er lengre enn Niagara liker.")
+    add("info", "Etter innliming", "Slett punkter med samme navn først. Slå på loggene (Batch Editor, history:HistoryExt, enabled). Match enheten mot riktig device. Åpne ett bilde av hver type i Workbench og oppdater.")
+    return ut
+
+
+def rapport_tekst(anlegg: str, punkter: int, liste: list[dict]) -> str:
+    navn = {"maa": "MÅ SJEKKES", "bor": "BØR SJEKKES", "info": "HUSK"}
+    ut = [f"NABU-rapport for {anlegg or 'anlegget'}", f"{punkter} punkter", ""]
+    for niva in ("maa", "bor", "info"):
+        rader = [x for x in liste if x["niva"] == niva]
+        if rader:
+            ut.append(navn[niva])
+            ut += [f"  - {x['tittel']}: {x['tekst']}" for x in rader]
+            ut.append("")
+    return "\r\n".join(ut)
+
+
 def lag(spec: dict) -> dict:
     spec, fasit = _med_fasit(spec)
     an = analyser(spec)
@@ -1355,7 +1454,10 @@ def lag(spec: dict) -> dict:
         px.update(getattr(t, "ekstra", {}))
         filer.update(getattr(t, "filer", {}))
     rapport = dict(rapport or {}, fasit=fasit)
-    return {"bog": data, "rapport": rapport, "px": px, "filer": filer, "kontroll": nb.valider(data) if data else [], "mappe": _mappe_for(spec)}
+    kontroll = nb.valider(data) if data else []
+    sjekk = sjekkliste(spec2, an2, rapport, kontroll, fasit, bygg_bilder(spec2, an2))
+    px[f"{CUSTOM_MAPPE}/Rapport.txt"] = rapport_tekst(spec.get("anlegg") or "", int(rapport.get("punkter") or 0), sjekk)
+    return {"bog": data, "rapport": rapport, "px": px, "filer": filer, "kontroll": kontroll, "mappe": _mappe_for(spec), "sjekk": sjekk}
 
 
 # --------------------------------------------------------------------------- the standard Beckhoff profile
@@ -1459,7 +1561,5 @@ def rader_ferdig(spec: dict, an: dict) -> dict:
         spec2 = dict(spec, enheter=standardiser(spec, an))
         if v.get("standard", True):
             spec2["valg"] = dict(v, struktur="ledd", alarm="merket", logg=v.get("logg", "trend"))
-            if v.get("oppsett", "modul") == "stasjon":
-                spec2["valg"]["modul"] = False       # the pictures bind to the points where the station has them
         return spec2
     return spec

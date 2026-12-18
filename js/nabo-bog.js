@@ -590,6 +590,39 @@ function bogEndre(e) {
 }
 
 /* ------------------------------------------------------------ making the files */
+/* The report that opens when the files are made: what the person pasting them has to look at, said once each. */
+const BOG_NIVA = {maa: ['Må sjekkes', 'Must be checked'], bor: ['Bør sjekkes', 'Should be checked'], info: ['Husk', 'Remember']};
+function bogRapportVis(sjekk, antall) {
+  let lag = $('bogRapportLag');
+  if (!lag) {
+    lag = document.createElement('div');
+    lag.id = 'bogRapportLag'; lag.className = 'gs-overlay';
+    lag.setAttribute('role', 'dialog'); lag.setAttribute('aria-modal', 'true'); lag.hidden = true;
+    document.body.append(lag);
+    lag.addEventListener('click', (e) => {
+      if (e.target === lag || e.target.closest('.gs-close')) { lag.hidden = true; return; }
+      if (e.target.closest('[data-rapportkopi]')) {
+        const t = lag.querySelector('.bog-rapport-kropp').innerText;
+        navigator.clipboard?.writeText(t).then(() => toast(T('Rapporten er kopiert', 'The report is copied')));
+      }
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; e.stopPropagation(); } }, true);
+  }
+  const grupper = ['maa', 'bor', 'info'].map(n => [n, (sjekk || []).filter(x => x.niva === n)]).filter(([, l]) => l.length);
+  const antMaa = (sjekk || []).filter(x => x.niva === 'maa').length;
+  lag.innerHTML = `<div class="gs-modal bog-rapport"><div class="gs-head"><span class="gd-tittel">${T('Rapport fra NABU', 'Report from NABU')}</span>
+      <button type="button" class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+    <div class="bog-rapport-kropp">
+      <p class="bog-rapport-inn">${antMaa ? T(`${antall} filer er laget. ${antMaa} ting må sjekkes før du limer inn.`, `${antall} files are made. ${antMaa} things must be checked before you paste.`) : T(`${antall} filer er laget. Ingenting må sjekkes, men les gjennom det som bør.`, `${antall} files are made. Nothing must be checked, but read through what should.`)}</p>
+      ${grupper.map(([n, l]) => `<section class="bog-rapport-gr bog-rapport-${n}"><h3>${T(...BOG_NIVA[n])} <i>${l.length}</i></h3>
+        <ul>${l.map(x => `<li><b>${esc(x.tittel)}</b><span>${esc(x.tekst)}</span></li>`).join('')}</ul></section>`).join('')}
+    </div>
+    <div class="gs-fot bog-rapport-fot"><button type="button" class="btn" data-rapportkopi="1">${T('Kopier rapporten', 'Copy the report')}</button>
+      <small>${T('Samme tekst ligger som Custom/Rapport.txt i mappa.', 'The same text is in the folder as Custom/Rapport.txt.')}</small></div></div>`;
+  lag.hidden = false;
+  lag.querySelector('.gs-close').focus();
+}
+
 async function bogLag() {
   if (BOG.bygger) return;
   BOG.bygger = true; bogTegnHoyre();
@@ -619,6 +652,8 @@ async function bogLag() {
       antall += Object.keys(d.px || {}).length;
     } else for (const [navn, tekst] of Object.entries(d.px || {})) { await naboLagre(ren(navn), tekst, 'text/xml'); antall++; }
     BOG.svar = Object.assign({}, BOG.svar, {rapport: d.rapport || BOG.svar.rapport});
+    BOG.sjekk = d.sjekk || [];
+    bogRapportVis(BOG.sjekk, antall);
     setTimeout(() => buSier(d.kontroll && d.kontroll.length ? 'bogKontrollFeil' : 'bogLaget', {n: antall}, {tvang: true}), 900);
     if (d.kontroll && d.kontroll.length) toast(T(`Filene er laget, men kontrollen fant ${d.kontroll.length} ting: `, `The files are made, but the check found ${d.kontroll.length} things: `) + d.kontroll[0], true);
     else toast(T(`${antall} filer laget og kontrollert → ${mappeNavn()}`, `${antall} files made and checked → ${mappeNavn()}`));
