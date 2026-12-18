@@ -282,7 +282,7 @@ VALG_STANDARD = {
     "loggIntervall": 300,             # seconds, when the row has none
     "loggKapasitet": 210240,
     "loggPrefiks": "",
-    "visninger": True,               # px views on points, components and systems, the way NxTagImport sets them
+    "visninger": True,               # px views on points, components and systems
     "alarm": "merket",                # merket | ingen
     "alarmAnalog": "hopp",            # hopp | grenser
     "alarmLav": -40.0, "alarmHoy": 100.0,

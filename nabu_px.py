@@ -1460,7 +1460,7 @@ def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict,
     if rapport.get("alarmklasser"):
         add("maa", "Alarmklassene må finnes i stasjonen", ", ".join(f"{n} ({c})" for n, c in rapport["alarmklasser"].items()))
     if v.get("visninger", True):
-        add("info", "Bildene ligger som visninger i bogen", "Punkter, komponenter (pumpe, vifte, ventil, veksler, batteri) og systemene 360 og 320 får modulens egne bilder (PxView) rett på mappa, slik NxTagImport setter dem. De leser signalene med relative stier, så de krever modulen nmNxFiles og modulens standard slotnavn (SYSTEM, IV001, Diverse).")
+        add("info", "Bildene ligger som visninger i bogen", "Punkter, komponenter (pumpe, vifte, ventil, veksler, batteri) og systemene 360 og 320 får modulens egne bilder (PxView) rett på mappa. De leser signalene med relative stier, så de krever modulen nmNxFiles og modulens standard slotnavn (SYSTEM, IV001, Diverse).")
     mgl = [(n, m) for n, t in bilder.items() for m in getattr(t, "mangler", [])]
     if mgl:
         add("bor", "Malen har koblinger anlegget ikke har", f"{len(mgl)} steder i bildene laget av malene peker på punkter som ikke finnes i dette anlegget. De vises tomme. Eksempel: {mgl[0][1]} i {mgl[0][0]}")
