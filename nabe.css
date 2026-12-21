@@ -5005,6 +5005,10 @@ html.mini .ki-gruppe,html.mini .sb-oppd{display:none !important}
 .wr-sted:first-child{margin-top:2px}
 .wr-sted span{font-weight:600;color:var(--fg-2)}
 .wr-sted b{font:500 10px var(--mono)}
+/* A clock finding said once, its devices under it with what each one showed */
+.wr-diag{margin-top:6px;font-size:11px;letter-spacing:0}
+.wr-diag span{font-weight:500;color:var(--warn)}
+.warn-row.wr-vis .wr-txt{color:var(--fg-3);font-weight:400}
 .as-siter{display:flex;flex-wrap:wrap;gap:2px 12px;padding:3px 9px 0 11px;font-size:11px;color:var(--fg-3)}
 .as-siter b{font-weight:500;color:var(--fg-2)}
 .as-siter .a{color:var(--err)}
@@ -5273,14 +5277,17 @@ body.viser-skjema .filterbar > :not(.sk-bryter):not(.spacer):not(#pollBtn):not(#
 .valg-pop .menu-item.sel{color:var(--fg);font-weight:500}
 .valg-hake{flex:0 0 14px;color:var(--accent);font-size:12px}
 /* The tools menu in two columns with a foot, instead of one list of seventeen. */
-.menu-pop.menu-to:not([hidden]){display:grid;grid-template-columns:auto auto;gap:6px 22px;padding:16px 16px 12px;max-height:none}
+/* The grid holds while the menu fades out too: with it only on the open menu, the closing 130 ms fell back to one
+   long column, and the whole menu flashed up as a list on the way out. */
+.menu-pop.menu-to{display:grid;grid-template-columns:auto auto;gap:6px 22px;padding:16px 16px 12px;max-height:none}
+.menu-pop.menu-to[hidden]{display:none}
 .menu-kol{display:flex;flex-direction:column;gap:2px;min-width:200px}
 .menu-kol .menu-gruppe{padding:0 10px 6px}
 .menu-kol .menu-gruppe-2{padding-top:14px}
 .menu-fot{grid-column:1 / -1;display:flex;flex-wrap:wrap;gap:2px 4px;margin-top:8px;padding-top:10px;border-top:1px solid var(--line)}
 .menu-fot .menu-item{width:auto;flex:0 0 auto;color:var(--fg-2)}
 .menu-fot .menu-tung{margin-left:auto;color:var(--fg)}
-@media (max-width:600px){.menu-pop.menu-to:not([hidden]){grid-template-columns:minmax(0,1fr)}}
+@media (max-width:600px){.menu-pop.menu-to{grid-template-columns:minmax(0,1fr)}}
 /* Rooms as cards. */
 .sk-romgitter{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
 .sk-romkort{display:flex;flex-direction:column;gap:6px;padding:16px 16px 14px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--panel);text-align:left;font:inherit;color:var(--fg-2);cursor:pointer;transition:border-color .15s ease}
@@ -6666,7 +6673,8 @@ body.glatt .sett-rad:active,body.glatt .menu-item:active{transform:scale(.985)}
 }
 
 /* Verktøymenyen: ett smalt løp, søk øverst, grupper som foldes ut én om gangen */
-.menu-pop.menu-to:not([hidden]){display:flex;flex-direction:column;width:min(320px,calc(100vw - 24px));padding:12px;gap:8px;max-height:calc(100vh - 70px);overflow:auto}
+.menu-pop.menu-to{display:flex;flex-direction:column;width:min(320px,calc(100vw - 24px));padding:12px;gap:8px;max-height:calc(100vh - 70px);overflow:auto}
+.menu-pop.menu-to[hidden]{display:none}
 .mt-sok{width:100%;height:32px;flex:0 0 auto}
 .mt-rot{display:flex;flex-direction:column;gap:2px}
 .mt-g>.menu-gruppe{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--vf-r2,6px);cursor:pointer;user-select:none;color:var(--fg-2)}
@@ -6864,7 +6872,7 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
    Tilstand sies med ord og form, ikke bare med farge: alarm har bjelle og tekst, en stoppet vifte sier «står»,
    linjalen har tall og ord ved siden av. Bevegelsen (vifte, strøm i kanalen, tall som ruller, linjal som glir)
    følger «Glatt utseende» og «reduser bevegelse». */
-.tom-hjem{padding:34px 36px 44px;text-align:left;overflow:visible;max-width:1180px;margin:0 auto;display:block}
+.tom-hjem{padding:34px 36px 44px;text-align:left;overflow:visible;max-width:var(--hj-bredde,100%);margin:0;display:block}
 .hj-hode{margin-bottom:26px}
 .hj-hode h2{margin:0 0 8px;font-size:26px;line-height:1.15;font-weight:600;letter-spacing:-.015em;color:var(--fg)}
 .hj-navnknapp{all:unset;cursor:text;border-radius:6px;margin:-2px -6px;padding:2px 6px;transition:background .15s}
@@ -7372,6 +7380,12 @@ body.liste-smal .prot-hent,body.sk-stor .prot-hent{display:none !important}
 .scanbox ~ * .prot-hent,.pane-devices .prot-hent{flex-wrap:nowrap;gap:5px}
 .pane-devices .prot-hent button{display:inline-flex;align-items:center;gap:4px;padding-left:8px;padding-right:8px;white-space:nowrap}
 .pane-devices .prot-hent button b{font-weight:400}
+/* A narrow list: the word "Hent" goes, the buttons share the row, and below that they wrap two and one */
+body.enheter-smal .pane-devices .prot-hent>span{display:none}
+body.enheter-smal .pane-devices .prot-hent button{flex:1 1 0;min-width:0;justify-content:center;padding:0 6px}
+body.enheter-smalest .pane-devices .prot-hent{flex-wrap:wrap}
+body.enheter-smalest .pane-devices .prot-hent button{flex:1 1 56px}
+body.enheter-smal .prot-filter button{padding:0 8px}
 
 /* Venstresiden: ett søk, anlegget øverst (js/nabe-venstre.js) */
 .anlegg-velger{display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:60%;padding:3px 6px;margin-left:-2px;border:0;border-radius:var(--radius);background:none;color:inherit;font:inherit;letter-spacing:inherit;text-transform:inherit}
@@ -7540,6 +7554,10 @@ body.side-nabo .workspace,body.side-nabo #backendWarn,body.side-nabo #portWarn,b
 .nabo-side .nabo-tabell tr,.nabo-side .nabo-tabell td,.nabo-side .nabo-tabell button{animation:none;transition:none}
 /* Changing tab is instant: nothing fades or slides in. */
 #naboOverlay.nabo-side,#naboOverlay.nabo-side .gl-inn{animation:none!important;opacity:1}
+/* Changing page: a short fade and a small rise, only on the opacity and transform that cost nothing to draw. */
+@keyframes side-inn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.side-inn,#naboOverlay.nabo-side.side-inn,#bogOverlay.side-inn{animation:side-inn .24s var(--bev-ut,ease-out) both!important}
+@media (prefers-reduced-motion:reduce){html:not(.med-bevegelse) .side-inn,html:not(.med-bevegelse) #naboOverlay.nabo-side.side-inn,html:not(.med-bevegelse) #bogOverlay.side-inn{animation:none!important}}
 .topbar .side-fane::after{transform:none;top:auto;width:auto;height:2px}
 .nabo-side .nabo-regler .nabo-des-tittel,.nabo-side .nabo-regler .nabo-des-grid{flex:1 0 100%;margin-top:0}
 .nabo-side .nabo-regler .nabo-avansert{margin-top:0;align-items:flex-end}
@@ -7740,6 +7758,20 @@ body.side-nabo .workspace,body.side-nabo #backendWarn,body.side-nabo #portWarn,b
 .bog-faner,.bog-sider{display:flex;gap:6px;flex-wrap:wrap}
 .bog-faner button,.bog-sider button{height:30px;padding:0 12px;border:1px solid var(--line);border-radius:15px;background:var(--panel);color:var(--fg-2);font:inherit;font-size:12px;cursor:pointer}
 .bog-faner button em{font-style:normal;margin-left:6px;color:var(--fg-3);font-family:var(--mono);font-size:11px}
+.bog-sidevelger{display:flex;flex-direction:column;gap:12px}
+.bog-sidegr>span{display:block;margin:0 0 6px 2px;font-size:11px;color:var(--fg-3);letter-spacing:.02em}
+.bog-sider button small{margin-left:7px;font-size:10.5px;color:var(--fg-3);font-family:var(--mono)}
+/* Pictures: the pages as a list on the left, the picture gets the rest of the room */
+.bog-bilder{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:minmax(180px,230px) minmax(0,1fr);gap:18px}
+.bog-bilder .bog-sidevelger{overflow:auto;min-height:0;padding:2px 6px 8px 0;gap:14px}
+.bog-bilder .bog-sider{flex-direction:column;flex-wrap:nowrap;gap:1px}
+.bog-bilder .bog-sider button{display:flex;align-items:baseline;width:100%;height:auto;min-height:28px;padding:5px 10px;border-color:transparent;border-radius:8px;background:none;text-align:left;white-space:nowrap}
+.bog-bilder .bog-sider button small{margin-left:auto;padding-left:8px;overflow:hidden;text-overflow:ellipsis}
+.bog-bilder .bog-sider button:hover{background:var(--panel);color:var(--fg)}
+.bog-bilder .bog-sider button.sel{background:var(--panel);border-color:var(--line);color:var(--fg);box-shadow:inset 2px 0 0 var(--accent)}
+.bog-visning{min-width:0;min-height:0;display:flex;flex-direction:column;gap:8px}
+.bog-visning .bog-lerret{flex:1 1 auto;min-height:0}
+@media (max-width:900px){.bog-bilder{grid-template-columns:minmax(0,1fr)}.bog-bilder .bog-sidevelger{max-height:200px}}
 .bog-faner button.sel,.bog-sider button.sel{border-color:var(--fg-3);color:var(--fg);box-shadow:inset 0 -2px 0 var(--accent)}
 .bog-lerret{border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:10px;overflow:auto;box-shadow:var(--n-skygge)}
 .bog-svg{display:block;width:100%;height:auto;min-width:640px}
@@ -7801,6 +7833,11 @@ body.uten-bevegelse .nabu-fig,body.uten-bevegelse .nabu-fig *{transition:none!im
 .bog-fremdrift i{display:block;height:100%;background:var(--accent);transform-origin:left;transition:transform .25s ease}
 body.uten-bevegelse .bog-fremdrift i{transition:none}
 .nabo-bog-tom .bog-kilde-boks{margin-top:14px;text-align:left;max-width:520px;margin-left:auto;margin-right:auto}
+/* The first thing NABU says: one column, heading, a line, and the three ways in */
+.nabo-bog-tom.bog-start{max-width:560px;margin:9vh auto 0;padding:0 20px}
+.bog-start>b{display:block;font-size:17px;font-weight:600;color:var(--fg);margin-bottom:6px}
+.bog-start>p{margin:0;line-height:1.55;color:var(--fg-2)}
+.bog-start .bog-kilde-boks{max-width:none;margin:22px 0 0}
 
 /* NABU: floor plans */
 .plan-rot{display:flex;flex-direction:column;gap:12px;min-height:200px;border-radius:14px;transition:background .2s ease}
@@ -7837,3 +7874,5 @@ body.glatt .plan-rot{transition:none}
 .bog-rapport-gr li span{display:block;font-size:13px;color:var(--fg-3);line-height:1.5}
 .bog-rapport-fot{display:flex;align-items:center;gap:14px;padding:12px 22px;border-top:1px solid var(--line)}
 .bog-rapport-fot small{color:var(--fg-3)}
+/* NABO: an answer sheet read in before any device is there */
+.nabo-fasit-merk{display:block;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);color:var(--fg-2)}

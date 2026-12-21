@@ -1,0 +1,436 @@
+"""NABU: system pages made from templates, never drawn from scratch.
+
+For every system the candidates are the module's own standard pages (read from the Niagara installation) and the
+pages in the user's library (nabu_maler, and the folders it lists in kilder.txt, such as earlier plants). Each
+candidate is fitted to the plant:
+
+* every path in it, relative to the system folder the way the pages are written (slot:Diverse/RT401, slot:JV401,
+  slot:SYSTEM/yAktMod) or absolute to the plant it was made for, is looked up in this plant. Found as written, or by
+  the component it names (RT401 somewhere in the system, or RT41 where the plant uses two digits), it is bound there;
+* a part whose component the plant does not have is taken out (an include) or hidden (a value, a button);
+* the title and the schedule names get this system's number, and the page's own includes are copied along.
+
+The paths stay relative to the system folder, so the page is the system folder's Systembilde, as in the plants.
+The candidate that finds the most of this plant, and misses the least, is the page. Nothing new is drawn.
+"""
+from __future__ import annotations
+
+import functools
+import hashlib
+import os
+import posixpath
+import re
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import nabu_kilder as nk
+
+MODUL_MALER = {
+    "360": ["ventilation/rotary.px", "ventilation/cross.px", "ventilation/glycol.px", "view_system_360.px", "view_system_360_cross.px"],
+    "320": ["view_system_320.px", "thermal/heat_central.px"],
+    "370": ["view_system_320.px"],
+    "330": ["thermal/cool_central.px"],
+    "310": ["thermal/sanitary_central.px"],
+}
+_KODE = re.compile(r"^([A-Za-zÆØÅ]{1,4})(\d{2,4})([A-Za-z]?)$")
+_PRIM = ("slotPath", "slotPathDig", "slotDevice")
+_WIDGET = {"Label", "BoundLabel", "ImageButton", "Picture", "ToggleButton", "Button", "CheckBox", "Ellipse", "Rect",
+           "Polygon", "Path", "Line", "ActionButton", "TextField", "Spinner", "Slider"}
+
+
+def _dec(s: str) -> str:
+    return re.sub(r"\$([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), s)
+
+
+def _esc_var(s: str) -> str:
+    """A value inside a PxInclude variables list: the characters Niagara escapes there."""
+    return "".join(f"${ord(c):02x}" if c in ":|/$.=; " or ord(c) > 126 else c for c in s)
+
+
+def systype(navn: str, xml: str) -> str | None:
+    """Which system a page is for: by its file name or folder, else by its title."""
+    m = re.search(r"(?<!\d)(3[1-7]0)(?:[_.]\d{2,3})?(?!\d)", Path(navn).name) or re.search(r"(?<!\d)(3[1-7]0)(?!\d)", navn)
+    if m:
+        return m.group(1)
+    low = navn.lower()
+    if "ventilasjon" in low or Path(low).stem == "vent":
+        return "360"
+    if "energisentral" in low:
+        return "320"
+    m = re.search(r'text="(3[1-7]0)\.\d{2,3} ?\|', xml)
+    return m.group(1) if m else None
+
+
+@functools.lru_cache(maxsize=512)
+def _les(sti: str, mtid: float) -> str | None:
+    try:
+        x = Path(sti).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    if "<!-- NABU" in x[:400]:          # NABU's own output is not a template
+        return None
+    return x
+
+
+def kandidater(sys: str) -> list[dict]:
+    ut = []
+    for rel in MODUL_MALER.get(sys, []):
+        x = nk.modul_fil(f"{nk.TC2}/view/templates/{rel}")
+        if x:
+            ut.append({"navn": f"modul:{rel}", "xml": x, "fil": None})
+    for navn, sti in nk.egne_sider():
+        try:
+            x = _les(sti, os.path.getmtime(sti))
+        except OSError:
+            continue
+        if x and systype(navn, x) == sys:
+            ut.append({"navn": navn, "xml": x, "fil": sti})
+    return ut
+
+
+def _alias(kode: str) -> list[str]:
+    """The same component written with three digits or with two: RT401 and RT41, JV501 and JV51."""
+    m = _KODE.match(kode)
+    if not m:
+        return []
+    a, n, b = m.groups()
+    if len(n) == 3 and n[1] == "0":
+        return [f"{a}{n[0]}{n[2]}{b}"]
+    if len(n) == 2:
+        return [f"{a}{n[0]}0{n[1]}{b}"]
+    return []
+
+
+class _Plant:
+    """What exists under one system folder, and how to find a component by its code."""
+
+    def __init__(self, base: str, kjent: set[str], enhet: str):
+        self.base, self.kjent, self.enhet = base, kjent, enhet
+        self.under = sorted(o for o in kjent if o.startswith(base + "/"))
+        self.koder = {d for o in self.under for d in o[len(base) + 1:].split("/") if _KODE.match(_dec(d))}
+        self.etter_navn: dict[str, list[str]] = {}
+        for o in kjent:
+            self.etter_navn.setdefault(o.rsplit("/", 1)[1], []).append(o)
+
+    def _hale(self, hale: str, scope: str | None = None) -> str | None:
+        scope = scope or self.base
+        treff = [x for x in self.etter_navn.get(hale.rsplit("/", 1)[-1], []) if x.endswith("/" + hale) and x.startswith(scope + "/")]
+        if not treff:
+            return None
+        treff.sort(key=len)
+        if len(treff) == 1 or len(treff[0]) < len(treff[1]):
+            return treff[0]
+        return None
+
+    def finn(self, rel: str) -> str | None:
+        """The station path for a path relative to the system folder, or None when the plant has nothing there."""
+        if rel in ("", "."):
+            return self.base
+        deler = [d for d in rel.split("/") if d and d != "."]
+        if deler and all(d == ".." for d in deler):
+            # above the system folder: the system type folder, the points, the device, as in a standard plant
+            return [self.base.rsplit("/", 1)[0], self.base.rsplit("/", 2)[0], self.enhet][min(len(deler), 3) - 1] or None
+        o = posixpath.normpath(self.base + "/" + rel)
+        if o in self.kjent:
+            return o
+        scope = self.base
+        if ".." in deler:
+            # a neighbour system (../../$3320/$3010/Diverse/RT01): look for the component inside that folder
+            n = 0
+            while deler and deler[0] == "..":
+                deler, n = deler[1:], n + 1
+            scope = self.base.rsplit("/", n)[0] if n else self.base
+            if ".." in deler:
+                return None
+            while deler and not _KODE.match(_dec(deler[0])):
+                d = deler.pop(0)
+                if scope + "/" + d in self.kjent:        # a folder the plant has (Diverse may not be there)
+                    scope = scope + "/" + d
+            if deler and scope + "/" + "/".join(deler) in self.kjent:
+                return scope + "/" + "/".join(deler)
+        for j, d in enumerate(deler):
+            if not _KODE.match(_dec(d)):
+                continue
+            for kode in [d] + _alias(d):
+                funnet = self._hale("/".join([kode] + deler[j + 1:]), scope)
+                if funnet:
+                    return funnet
+            break
+        return None
+
+
+def _rebase_abs(v: str, plant: _Plant) -> str | None:
+    """An absolute path to the plant the template was made for: what comes after its system folder, here."""
+    m = re.search(r"/points/(?:[^/]+/)*?\$3\d{3}/\$3\d{2,3}(/.*)?$", v)
+    if not m:
+        return None
+    return plant.finn((m.group(1) or "").lstrip("/"))
+
+
+def _finn_fil(side: str | None, ord_: str) -> Path | None:
+    """The file a page's file:^px/Bygg/... ord points at, looked for next to the page in the library."""
+    if not side:
+        return None
+    m = re.match(r"file:\^px/Bygg/(.+)$", ord_)
+    if not m:
+        return None
+    deler = [d for d in m.group(1).split("/") if d]
+    for opp in list(Path(side).parents)[:6]:
+        for i in range(len(deler) - 1):
+            f = opp.joinpath(*deler[i:])
+            if f.is_file():
+                return f
+    return None
+
+
+def tilpass(mal: dict, plant: _Plant, nr: str, mappe: str) -> dict | None:
+    """The template fitted to the plant: {xml, funnet, mangler, ekstra, dekket}."""
+    try:
+        rot = ET.fromstring(mal["xml"].encode("utf-8"))
+    except ET.ParseError:
+        return None
+    funnet: set[str] = set()
+    mangler: set[str] = set()
+    ekstra: dict[str, str] = {}
+    foreldre = {c: p for p in rot.iter() for c in p}
+    sysnr = nr.replace(".", "")
+
+    def relativ(o: str) -> str:
+        if o == plant.base:
+            return ""
+        if o.startswith(plant.base + "/"):
+            return o[len(plant.base) + 1:]
+        return posixpath.relpath(o, plant.base)
+
+    def los(v: str) -> tuple[str | None, bool]:
+        """(new ord, understood) for an ord the template wrote."""
+        hale = ""
+        m = re.search(r"(\|view:.*|/set|\|bql:.*)$", v)
+        if m and v.startswith(("slot:", "station:|slot:/Drivers", "slot:/Drivers")):
+            hale, v = m.group(1), v[:m.start()]
+        if v.startswith("slot:") and not v.startswith("slot:/"):
+            rel = v[5:]
+            if "/schedules/" in rel or rel.startswith("schedules/"):
+                # the controller's own schedule: the same name with this system's number
+                return "slot:" + re.sub(r"(?<=\$2e)3[1-7]0\d{2,3}(?=\$2e)", sysnr, rel) + hale, True
+            if rel in ("device",):
+                return "slot:" + rel + hale, True
+            o = plant.finn(rel)
+            if o is None:
+                mangler.add(_dec(rel))
+                return None, True
+            funnet.add(o)
+            return "slot:" + relativ(o) + hale, True
+        if v.startswith(("station:|slot:/Drivers", "slot:/Drivers")):
+            o = _rebase_abs(v.replace("station:|", ""), plant)
+            if o is None:
+                mangler.add(_dec(v.rsplit("/points/", 1)[-1]))
+                return None, True
+            funnet.add(o)
+            return "slot:" + relativ(o) + hale, True
+        return v, False
+
+    def kopier(o: str) -> str | None:
+        """A file the page uses from its own plant, copied into this plant's folder. None when it is not there."""
+        f = _finn_fil(mal.get("fil"), o)
+        if f is None:
+            return None
+        try:
+            innhold = f.read_text(encoding="utf-8") if f.suffix.lower() in (".px", ".svg", ".txt") else None
+        except (OSError, UnicodeDecodeError):
+            return None
+        if innhold is None:
+            return None
+        navn = f"Include/{f.parent.name}/{f.name}"
+        if navn in ekstra and ekstra[navn] != innhold:
+            navn = f"Include/{f.parent.name}/{f.stem}_{hashlib.md5(innhold.encode()).hexdigest()[:4]}{f.suffix}"
+        ekstra[navn] = innhold
+        return f"file:^{mappe}/{navn}"
+
+    skjul: set[ET.Element] = set()
+    fjern: set[ET.Element] = set()
+    for el in list(rot.iter()):
+        for attr in ("image", "hyperlink"):
+            v = el.attrib.get(attr, "")
+            if v.startswith("file:^px/Bygg/"):
+                if attr == "hyperlink":
+                    if re.search(r"(hjem|home|forside)[^/]*\.px$", v, re.I):
+                        el.attrib[attr] = f"file:^{mappe}/Hjemside.px"
+                    else:
+                        del el.attrib[attr]
+                else:
+                    ny = kopier(v)
+                    if ny:
+                        el.attrib[attr] = ny
+        if "ord" in el.attrib and el.tag.endswith("Binding"):
+            ny, forstod = los(el.attrib["ord"])
+            if forstod:
+                if ny is None:
+                    w = foreldre.get(el)
+                    if w is not None and (w.tag in _WIDGET or w.tag.endswith(("Label", "Button"))):
+                        skjul.add(w)
+                    else:
+                        fjern.add(el)
+                else:
+                    el.attrib["ord"] = ny
+        if el.tag == "PxInclude":
+            o = el.attrib.get("ord", "")
+            if o.startswith("file:^px/Bygg/"):
+                ny = kopier(o)
+                if ny:
+                    el.attrib["ord"] = ny
+                else:
+                    fjern.add(el)
+                    continue
+            if "variables" in el.attrib:
+                par, prim_ok, noen, ingen = [], None, 0, 0
+                for d in el.attrib["variables"].split("|"):
+                    k, _, v = d.partition("=")
+                    if not v.startswith("s:") or _dec(v[2:]) in ("", "null"):
+                        par.append(d)
+                        continue
+                    ny, forstod = los(_dec(v[2:]))
+                    if not forstod:
+                        par.append(d)
+                        continue
+                    if ny is None:
+                        ingen += 1
+                        ny = "slot:NA"            # a path that does not exist hides that part of the include
+                    else:
+                        noen += 1
+                    if k in _PRIM and prim_ok is None:
+                        prim_ok = ny != "slot:NA"
+                    par.append(f"{k}=s:{_esc_var(ny)}")
+                el.attrib["variables"] = "|".join(par)
+                if prim_ok is False or (prim_ok is None and ingen and not noen):
+                    fjern.add(el)
+    for el in fjern:
+        p = foreldre.get(el)
+        if p is not None and el in list(p):
+            p.remove(el)
+    for w in skjul - fjern:
+        w.attrib["visible"] = "false"
+    # non-ASCII as character references, the way Workbench writes them
+    ut = re.sub(r"^<\?xml[^>]*\?>\s*", "", ET.tostring(rot, encoding="us-ascii").decode("ascii"))
+    m = re.search(r'text="(3[1-7]0\.\d{2,3}) ?\|', ut)
+    if m and m.group(1) != nr:
+        ut = ut.replace(f'text="{m.group(1)}', f'text="{nr}').replace(m.group(1).replace(".", "$2e"), nr.replace(".", "$2e"))
+    # the building the page was drawn for is not this one: "360.001 | Ventilasjonsaggregat Bygg G" keeps the kind only
+    ut = re.sub(r'(text="3[1-7]0\.\d{2,3} ?\|[^"]*?)\s+(?:Bygg|Blokk|Fl&#248;y|Fløy|Hus|Del)\s+[\w&#;-]{1,12}(?=")', r"\1", ut, count=1)
+    ut = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Niagara Presentation XML -->\n' + ut
+    dekket = {d for o in funnet for d in o[len(plant.base) + 1:].split("/") if d in plant.koder}
+    return {"xml": ut, "funnet": len(funnet), "mangler": sorted(mangler), "ekstra": ekstra, "dekket": len(dekket)}
+
+
+def _poeng(r: dict, plant: _Plant) -> float:
+    return r["funnet"] - 0.7 * len(r["mangler"]) + 4.0 * r["dekket"] / max(1, len(plant.koder))
+
+
+def system_base(spec: dict, s: dict) -> str | None:
+    """The station folder of a system: the folder pair named after it (…/$3320/$3012), else the folder its
+    components share."""
+    import nabo_bog as nb
+    import nabu_mal
+    import nabu_px as nx
+    nr = s["id"].split(" ")[0]
+    if "." in nr:
+        a, b = (nb.slot(x) for x in nr.split(".", 1))
+        for k in s["komp"].values():
+            for p in k["punkter"]:
+                d = nx._ord(spec, p["enhet"], p["sti"], p["slot"])[5:].split("/")
+                for i in range(len(d) - 2):
+                    if d[i] == a and d[i + 1] == b:
+                        return "/".join(d[:i + 2])
+    m = nabu_mal.system_mappe(spec, s)
+    return m[5:] if m and m.startswith("slot:") else m
+
+
+def plant_for(spec: dict, an: dict, s: dict) -> _Plant | None:
+    import nabu_mal
+    import nabu_px as nx
+    base = system_base(spec, s)
+    if not base:
+        return None
+    if "_kjent" not in an:
+        an["_kjent"] = {k[5:] if k.startswith("slot:") else k for k in nabu_mal.kjente(spec, an)}
+    p0 = next((p for k in s["komp"].values() for p in k["punkter"]), None)
+    enhet = nx._enhet_ord(spec, p0["enhet"]) if p0 else ""
+    return _Plant(base, an["_kjent"], enhet[5:] if enhet.startswith("slot:") else enhet)
+
+
+@functools.lru_cache(maxsize=1024)
+def _refs(xml: str) -> tuple[str, ...]:
+    """The paths a page reads, relative or absolute, as written (decoded once)."""
+    ut = set(re.findall(r'ord="(slot:[^"]*)"', xml))
+    ut |= {_dec(v) for v in re.findall(r"=s:(slot\$3a[^|\"]+|station\$3a\$7cslot\$3a\$2fDrivers[^|\"]+)", xml)}
+    ut = {re.sub(r"(\|view:.*|/set|\|bql:.*)$", "", o.replace("station:|", "")) for o in ut}
+    return tuple(sorted(o for o in ut if o not in ("slot:", "slot:device") and "schedules" not in o))
+
+
+def _forhand(xml: str, plant: _Plant) -> float:
+    """A quick guess of how well a page fits, before it is fitted: found minus missing of the paths it reads."""
+    f = m = 0
+    for o in _refs(xml):
+        v = o[5:]
+        hit = _rebase_abs(v, plant) if v.startswith("/Drivers") else plant.finn(v)
+        if hit:
+            f += 1
+        else:
+            m += 1
+    return f - 0.7 * m
+
+
+def gjenvinner(s: dict) -> str | None:
+    """The kind of heat recovery of a ventilation unit, from its components and texts: rotary, cross or glycol."""
+    tekst = " ".join(f"{k['navn']} {p.get('beskr') or ''} {p.get('navn') or ''}" for k in s["komp"].values()
+                     for p in k["punkter"] if re.match(r"(LX|LR|LV|VGV|VV)", (k["navn"] or "").upper())
+                     or re.search(r"gjenvinn|veksler|rotor", (p.get("beskr") or "").lower())).lower()
+    if not tekst:
+        return None
+    if re.search(r"kryss|plate|motstr", tekst):
+        return "cross"
+    if re.search(r"glykol|væske|vaeske|batterigjenvinn|run.?around", tekst):
+        return "glycol"
+    if re.search(r"roter|rotor", tekst):
+        return "rotary"
+    return None
+
+
+def beste(spec: dict, an: dict, s: dict):
+    """The page for system s from the best fitting template, or None when no template fits well enough."""
+    import nabu_px as nx
+    plant = plant_for(spec, an, s)
+    if plant is None:
+        return None
+    nr = s["id"].split(" ")[0]
+    mappe = nx._mappe_for(spec)
+    best = None
+    kand = sorted(kandidater(s["system"]), key=lambda k: -_forhand(k["xml"], plant))[:4]
+    for k in kand:
+        r = tilpass(k, plant, nr, mappe)
+        if not r or r["funnet"] < 6 or r["funnet"] / (r["funnet"] + len(r["mangler"])) < 0.5:
+            continue
+        r["poeng"], r["kilde"] = _poeng(r, plant), k["navn"]
+        if k["navn"].startswith("modul:"):
+            # the module's ventilation pages differ only in the heat recovery they draw
+            gj = gjenvinner(s) if s["system"] == "360" else None
+            if gj and gj in k["navn"]:
+                r["poeng"] += 3
+            elif gj and any(x in k["navn"] for x in ("rotary", "cross", "glycol")):
+                r["poeng"] -= 3
+            if "view_system_" in k["navn"]:
+                r["poeng"] -= 0.5           # the older pages, when a newer one fits as well
+        if best is None or r["poeng"] > best["poeng"]:
+            best = r
+    if best is None:
+        return None
+    t = nx.Tegning(1300, 650, nr)
+    t.xml = best["xml"]
+    t.mangler = best["mangler"]
+    t.ekstra = best["ekstra"]
+    t.kilde = best["kilde"]
+    t.relativ = plant.base          # the page reads its signals relative to this folder: it is that folder's view
+    ords = sorted({posixpath.normpath(plant.base + "/" + _dec(o)) for o in re.findall(r'ord="slot:([^"/|][^"|]*)', t.xml)}
+                  | {posixpath.normpath(plant.base + "/" + _dec(o)) for o in re.findall(r"=s:slot\$3a([^|\"]+)", t.xml) if o != "NA"})
+    t.f = [{"t": "inc", "fil": "mal", "x": 0, "y": 0, "w": 0, "h": 0, "navn": nr, "vars": {str(i): "slot:" + o for i, o in enumerate(ords)}}]
+    return t

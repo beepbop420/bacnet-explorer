@@ -206,6 +206,19 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.67': [
+    ['Et anlegg som nettopp svarte på skannet vises som nåbart, også bak en VPN med full tunnel, i stedet for «ingen rute» og grått', 'A site that just answered the scan shows as in reach, also behind a full-tunnel VPN, instead of «no route» and greyed out'],
+    ['Klokkevarselet sier hva som er galt: går på UTC fordi tidssonen ikke er satt, feil sommertid eller et avvik i minutter. Like funn står samlet, med hva hver enhet viste', 'The clock warning says what is wrong: on UTC because the time zone is not set, wrong summer time, or a drift in minutes. Equal findings are grouped, with what each device showed'],
+    ['Hent-knappene for BACnet, Modbus og KNX deler plassen når enhetslista gjøres smal, i stedet for å gå ut over kanten', 'The fetch buttons for BACnet, Modbus and KNX share the room when the device list is narrowed, instead of running off the edge'],
+    ['Verktøymenyen lukkes med én rolig animasjon, uten å vise hele menyen som en lang liste et øyeblikk', 'The tools menu closes with one calm animation, without flashing the whole menu as a long list'],
+    ['Svartiden i statuslinja regner bare med svar. Et tidsavbrudd vises ikke lenger som «8003 ms»', 'The response time in the status line counts answers only. A timeout no longer shows as «8003 ms»'],
+    ['Startskjermen viser ikke PC-ens egne virtuelle nett (Hyper-V, WSL) som mulige anlegg', 'The start screen no longer offers the PC\'s own virtual networks (Hyper-V, WSL) as sites'],
+    ['NABO sier fra når en Variabel-fil er lest inn som fasit før enhetene er der', 'NABO says so when a Variabel file is read in as the answer sheet before the devices are there'],
+  ],
+  '2.66': [
+    ['Raskere og glattere bytte mellom fanene øverst', 'Faster and smoother switching between the tabs at the top'],
+    ['Anleggsoversikten bruker hele vinduet, og bredden kan velges: Smal, Normal eller Full', 'The site overview uses the whole window, and the width can be chosen: Narrow, Normal or Full'],
+  ],
   '2.65': [
     ['Startskjermen viser hele familien ved siden av NABE', 'The start screen shows the whole family beside NABE'],
   ],
@@ -1189,6 +1202,8 @@ async function visStartskjerm(igjen = false) {
   // Networks the PC is on that are not already a site above.
   const andre = [];
   for (const k of nett) for (const b of k.brikker) {
+    // The PC's own virtual switches (Hyper-V, WSL) are never a plant.
+    if (/vEthernet|Default Switch|Hyper-V|\bWSL\b/i.test(k.interface || '')) continue;
     const k2 = b.v.split(', ').join(' ');
     // A site that was scanned and found empty is neither a site nor news.
     if (kjent.has(k2) || ((MINNE || {})[k2] && !((MINNE || {})[k2].enheter || []).length) || andre.some(x => x.v === b.v)) continue;

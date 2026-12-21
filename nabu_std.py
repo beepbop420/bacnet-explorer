@@ -12,7 +12,14 @@ from __future__ import annotations
 import re
 from xml.sax.saxutils import quoteattr
 
+import nabu_kilder
 import nabu_px as nx
+
+
+def _modulnavn() -> str:
+    """The module's name as stations know it (module://<name>/...), read from the module on this PC."""
+    return nabu_kilder.modulnavn()
+
 
 INC = "beckhoff/TC2/include/"
 GUL, BLAA, ROED = "#cea537", "#378bce", "#ce4e37"
@@ -335,7 +342,7 @@ def _bound(x, y, w, h, ord_: str, c=TEKST) -> str:
 
 def _verdi_inc(x, y, ord_: str, fil: str = "other/inc_value_sp_80.px", view: str = "") -> str:
     v = f"slotPath=s:{_enc(ord_)}" + (f"|slotPathView=s:{_enc(view)}" if view else "")
-    return f'<PxInclude layout="{x:.1f},{y:.1f},80.0,20.0" ord="module://nmNxFiles/px/{INC}{fil}" variables={quoteattr(v)}/>'
+    return f'<PxInclude layout="{x:.1f},{y:.1f},80.0,20.0" ord="module://{_modulnavn()}/px/{INC}{fil}" variables={quoteattr(v)}/>'
 
 
 class Kort:
@@ -374,7 +381,7 @@ class Kort:
     def xml(self) -> str:
         hode = (f'<WebWidget layout="0.0,0.0,10.0,10.0" js="file:^web/scripts/shadowFloatingCard.js" preferredSize="0.0,0.0"><Boolean name="enabled" f="3" value="true"/></WebWidget>\n'
                 f'{_lbl(60, 20, 240, 30, self.tittel, "bold 14.0pt Tahoma")}\n'
-                f'<Picture layout="30.0,20.0,30.0,30.0" image="module://nmNxFiles/icons/24/{self.ikon}" scale="fitRatio"/>')
+                f'<Picture layout="30.0,20.0,30.0,30.0" image="module://{_modulnavn()}/icons/24/{self.ikon}" scale="fitRatio"/>')
         kropp = "\n".join(self.rader)
         return ('<ResponsivePane minWidth="pref"><BorderPane name="content" margin="5.0 5.0 5.0 15.0" padding="0.0" border="1.0 solid null">'
                 f'<CanvasPane name="content" viewSize="350.0,{max(250, self.y + 20)}.0">\n{hode}\n{kropp}\n</CanvasPane></BorderPane></ResponsivePane>')
@@ -683,7 +690,7 @@ def side_hjem(spec: dict, an: dict):
     t = _hjem_fra_mal(spec, an)
     if t is not None:
         return t
-    anlegg = spec.get("anlegg") or (spec.get("valg") or {}).get("bygg") or "Anlegg"
+    anlegg = spec.get("anlegg") or (spec.get("valg") or {}).get("bygg") or nx._anlegg_fra_rader(spec) or "Anlegg"
     sy = [s for s in an["systemer"] if s["system"] != "-"]
     vent = [s for s in sy if s["system"] == "360" and har_vifte(s)]
     varme = [s for s in sy if s["system"] in ("320", "330", "310") and s["kurser"]]
@@ -736,13 +743,19 @@ def _fra_mal(spec: dict, an: dict, s: dict):
     nr = s["id"].split(" ")[0]
     dev = s.get("dev") or ""
     mappe = nx._mappe_for(spec)
+    xml = re.sub(r'file:\^px/Bygg/[^"|<]*?/Custom/Include/', lambda _m: f"file:^{mappe}/Custom/Include/", xml)
     bytt = {"360.001 | Ventilasjonsaggregat Bygg A": f"{nr} | Ventilasjonsaggregat" + (f" {dev}" if dev else ""),
-            "360$2e001": nr.replace(".", "$2e"),
-            "file:^px/Bygg/Elverum kommune/Frydenlund skole/Custom/Include/": f"file:^{mappe}/Custom/Include/"}
-    ut, mangler = nabu_mal.tilpass(xml, base, nabu_mal.kjente(spec, an), bytt)
+            "360$2e001": nr.replace(".", "$2e")}
+    kjent = nabu_mal.kjente(spec, an)
+    ut, mangler = nabu_mal.tilpass(xml, base, kjent, bytt)
+    # only where it fits: most of what the template shows must be in this unit
+    funnet = {re.sub(r"\|view:.*$|/set$", "", o) for o in re.findall(r"slot:/Drivers[^|\"<]*", nabu_mal._dec(ut))} & kjent
+    if len(funnet) < 6 or len(funnet) < len(mangler):
+        return None
     t = nx.Tegning(1300, 650, f"Ventilasjon {s['id']}")
     t.xml = ut
     t.mangler = mangler
+    t.kilde = "mal:ventilasjon"
     t.ekstra = {}
     inc = nabu_mal.les("inc_hori_O_D.px")
     if inc:
@@ -758,15 +771,17 @@ def _hjem_fra_mal(spec: dict, an: dict):
     xml = nabu_mal.les("home.px")
     if not xml:
         return None
-    anlegg = spec.get("anlegg") or (spec.get("valg") or {}).get("bygg") or "Anlegg"
+    anlegg = spec.get("anlegg") or (spec.get("valg") or {}).get("bygg") or nx._anlegg_fra_rader(spec) or "Anlegg"
     mappe = nx._mappe_for(spec)
     sy = [s for s in an["systemer"] if s["system"] != "-"]
     vent = [s for s in sy if s["system"] == "360" and har_vifte(s)]
     varme = [s for s in sy if s["system"] in ("320", "330", "310")
              and any(k["navn"] in ("RT41", "RT51") for k in s["komp"].values())]
-    xml = xml.replace("file:^px/Bygg/Elverum kommune/Frydenlund skole/Hjem/", f"file:^{mappe}/Hjem/")
-    xml = re.sub(r'file:\^Bilder/Bygg/[^"]*', f"file:^Bilder/Bygg/{anlegg}/Bygg.png", xml)
-    xml = xml.replace('text="Frydenlund skole"', f'text={quoteattr(anlegg)}').replace('text="2414 Elverum"', 'text=""')
+    xml = re.sub(r'file:\^px/Bygg/[^"|<]*?/Hjem/', lambda _m: f"file:^{mappe}/Hjem/", xml)
+    xml = re.sub(r'file:\^Bilder/Bygg/[^"]*', lambda _m: f"file:^Bilder/Bygg/{anlegg}/Bygg.png", xml)
+    # the template's building name is its largest label up top, the address the small one beside it
+    xml = re.sub(r'(<BoundLabel layout="540\.0,60\.0,[^"]*" )text="[^"]*"', lambda m_: m_.group(1) + f"text={quoteattr(anlegg)}", xml, count=1)
+    xml = re.sub(r'(<Label layout="550\.0,100\.0,[^"]*" )text="[^"]*"', lambda m_: m_.group(1) + 'text=""', xml, count=1)
     xml = re.sub(r'\s*<BorderPane layout="540\.0,150\.0,500\.0,130\.0".*?</BorderPane>', "", xml, flags=re.S)
 
     def rad(fil: str, s: dict) -> str:
@@ -785,5 +800,6 @@ def _hjem_fra_mal(spec: dict, an: dict):
     ut = "".join(deler)
     t = nx.Tegning(1100, 600, "Hjemside")
     t.xml = ut
+    t.kilde = "mal:hjemside"
     t.ekstra = {f"Hjem/{f}": nabu_mal.les(f) for f in ("Oversikt_Overskrifter.px", "OversiktTC3.px", "VsTurReturOverskrift.px", "VsTurReturTC3.px") if nabu_mal.les(f)}
     return t

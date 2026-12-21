@@ -176,7 +176,11 @@ async function hentKortMs() {
   try {
     const d = await (await fetch('/api/trafikk?etter=999999999', {cache: 'no-store'})).json();
     const ut = {};
-    for (const [ip, o] of Object.entries(d.kort || {})) if (o.antall >= 5) ut[ip] = Math.round(o.snitt);
+    // Only what the answers took: a timed-out request is no answer, and showing "8003 ms" for a silent plant misleads.
+    for (const [ip, o] of Object.entries(d.kort || {})) {
+      const svar = o.svar ?? o.antall, ms = o.svartid ?? o.snitt;
+      if (svar >= 5 && ms != null) ut[ip] = Math.round(ms);
+    }
     if (JSON.stringify(ut) !== JSON.stringify(S.kortMs || {})) { S.kortMs = ut; tegnVei(); }
   } catch { /* the next round tries again */ }
 }
@@ -318,10 +322,12 @@ function radHtml(r, i) {
       <span class="an-under">${r.r.egen ? T('eget nett · ikke skannet før', 'own subnet · not scanned yet')
         : T('rute gjennom kortet · ikke skannet før', 'routed through the adapter · not scanned yet')}</span></span></button>`;
   const a = r.a;
-  const n = a.naabar;
+  // A site whose devices are on screen answered, whatever the route table says.
+  const her = anleggErApent(a);
+  const n = a.naabar || (her ? {interface: T('skannet nå', 'scanned now'), ip: ''} : null);
   const deler = [`${a.enheter} ${a.enheter === 1 ? T('enhet', 'device') : T('enheter', 'devices')}`, naarKort(a.sist)];
   if (a.overstyrt) deler.push(`<span class="an-over">${a.overstyrt} ${T('overstyrt', 'overridden')}</span>`);
-  if (!n) deler.push(T('ingen rute nå', 'no route now'));
+  if (!n) deler.push(a.svarer === null ? T('spør anlegget', 'asking the site') : T('ingen rute nå', 'no route now'));
   else if (a.leverandorer?.length) deler.push(esc(a.leverandorer.map(l => `${l[0]} ${l[1]}`).join(' · ')));
   const tittel = n ? T(`Nåbar via ${n.interface} ${n.ip}`, `Reachable via ${n.interface} ${n.ip}`)
     : T('Ingen kabel eller VPN går dit nå', 'No cable or VPN goes there right now');
@@ -371,6 +377,12 @@ etter('renderDevices', () => { const el = $('anleggListe'); if (el && el.hidden 
 
 /* The list refreshes on its own every few seconds. What changed is what the
    app has to say: a site that just became reachable, or one that dropped. */
+function anleggErApent(a) {
+  if (!a || !S.devices.length) return false;
+  const r = new Set(S.devices.map(d => d._range));
+  return a.key.split(' ').every(x => r.has(x));
+}
+
 async function hentAnlegg() {
   if (document.hidden || S.scanJob) return;
   let d;

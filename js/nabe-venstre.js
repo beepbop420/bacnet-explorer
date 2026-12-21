@@ -209,8 +209,8 @@
     const erHer = (a) => a.key === her || (!!her && a.key.split(' ').every(r => aapne.has(r)));
     meny.innerHTML = rader.map((a, i) => {
       const deler = [`${a.enheter} ${a.enheter === 1 ? T('enhet', 'device') : T('enheter', 'devices')}`,
-        erHer(a) ? T('du er her', 'you are here') : a.naabar ? T('nåbar', 'in reach') : T('ingen rute nå', 'no route now')];
-      return `<button type="button" role="menuitem" class="am-rad${erHer(a) ? ' her' : ''}${a.naabar ? '' : ' av'}" data-i="${i}">
+        erHer(a) ? T('du er her', 'you are here') : a.naabar ? T('nåbar', 'in reach') : a.svarer === null ? T('spør anlegget', 'asking the site') : T('ingen rute nå', 'no route now')];
+      return `<button type="button" role="menuitem" class="am-rad${erHer(a) ? ' her' : ''}${a.naabar || erHer(a) ? '' : ' av'}" data-i="${i}">
         <span class="an-tittel">${esc(navnPaa(a) || a.key)}</span><span class="an-under">${esc(deler.join(' · '))}</span></button>`;
     }).join('') + `<button type="button" role="menuitem" class="am-rad am-ny">${T('Skann et nytt område', 'Scan a new range')}</button>`;
     meny.querySelectorAll('.am-rad').forEach(b => b.onclick = () => {

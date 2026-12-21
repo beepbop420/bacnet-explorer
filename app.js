@@ -561,6 +561,11 @@ function applyPaneWidth(which, px) {
   const [lo, hi] = PANE_LIMITS[which];
   const v = Math.max(lo, Math.min(hi, Math.round(px)));
   document.documentElement.style.setProperty('--w-' + which, v + 'px');
+  // A narrow device list lays its rows out tighter: the fetch buttons share the width instead of running out of it.
+  if (which === 'devices') {
+    document.body.classList.toggle('enheter-smal', v < 240);
+    document.body.classList.toggle('enheter-smalest', v < 200);
+  }
   return v;
 }
 
@@ -1294,16 +1299,27 @@ function siteWarnings() {
       nokkel: 'klokke',
       tittel: T(`${skjeve.length} ${skjeve.length === 1 ? 'enhet har' : 'enheter har'} feil klokke`, `${skjeve.length} ${skjeve.length === 1 ? 'device has' : 'devices have'} the wrong clock`),
       note: T('Ukeprogram kjører etter enhetens egen klokke, og trendlogger stemples med den.',
-              'Weekly schedules run on the device’s own clock, and trend logs are stamped with it.'),
+              'Weekly schedules run on the device’s own clock, and trend logs are stamped with it.')
+        + (skjeve.some(x => utcAvvik(x.sek)) ? ' ' + T('Går den på UTC, er det tidssonen i regulatoren som må settes, ikke klokka.',
+              'If it runs on UTC, it is the time zone in the controller that needs setting, not the clock.') : ''),
       rader: skjeve.map(({d, sek}) => ({
         alvorlig: Math.abs(sek) > CLOCK_SEVERE,
         id: String(d.device_instance ?? '?'), adresse: d.address, ip: d.address,
         navn: d.object_name || '', omr: d._range || '',
         tekst: klokkeTekst(sek, (S.identity[d.address] || {})['device-time']),
+        viser: klokkeViser((S.identity[d.address] || {})['device-time']),
       })),
     });
   }
   return ut;
+}
+
+/* What the device's own clock said when it was read: the time, and the date too when it is another day. */
+function klokkeViser(t) {
+  if (!t) return '';
+  const s = String(t), dag = s.slice(0, 10), kl = s.slice(11, 16);
+  const idag = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return T('viste ', 'showed ') + (dag === idag ? kl : `${dag} ${kl}`);
 }
 
 function renderSiteWarnings() {
@@ -1346,13 +1362,23 @@ function renderSiteWarnings() {
       ? `<span class="wr-fiks" data-synk="${esc(r.ip)}" title="${esc(T('Sett klokka på denne enheten fra denne PC-en', 'Set this device’s clock from this PC'))}">${T('Still klokka', 'Set clock')}</span>` : '';
     const ping = r.savnet
       ? `<span class="wr-fiks" data-pingen="${esc(r.ip)}" title="${esc(T('Svarer denne adressen på ping?', 'Does this address answer a ping?'))}">Ping</span>` : '';
-    return `<button class="warn-row${r.alvorlig ? ' severe' : ''}" data-goto="${esc(r.ip)}" title="${esc(T('Gå til', 'Go to') + ' ' + r.adresse)}">
+    return `<button class="warn-row${r.alvorlig ? ' severe' : ''}${r.vis ? ' wr-vis' : ''}" data-goto="${esc(r.ip)}" title="${esc(T('Gå til', 'Go to') + ' ' + r.adresse)}">
         <span class="wr-navn">${esc(navn)}<small>${esc(kortAdr(r.adresse, grp || s.rader))}</small></span>
         <span class="wr-txt">${esc(r.tekst)}</span>${fiks}${ping}
       </button>`;
   };
   // Several networks in one list: a heading per network, so "which plant" is answered at a glance.
   const grupper = (s) => {
+    if (s.nokkel === 'klokke') {
+      /* Seven controllers on UTC is one finding, not seven lines saying the same. The finding is said once as a
+         heading, and each row says what that device's clock showed. */
+      const g = new Map();
+      for (const r of s.rader) { if (!g.has(r.tekst)) g.set(r.tekst, []); g.get(r.tekst).push(r); }
+      if ([...g.values()].some(rs => rs.length > 1)) {
+        return [...g].map(([k, rs]) => `<div class="wr-sted wr-diag"><span>${esc(k)}</span><b>${rs.length}</b></div>`
+          + rs.map(r => rad(s, Object.assign({}, r, {tekst: r.viser || '', vis: true}), s.rader)).join('')).join('');
+      }
+    }
     const omr = [...new Set(s.rader.map(r => r.omr).filter(Boolean))];
     if (omr.length < 2) return s.rader.map(r => rad(s, r, s.rader)).join('');
     return omr.map(o => {
@@ -2186,7 +2212,15 @@ const SOMMER_TOL = 120;   // seconds either side of the hour
 function sommertidAvvik(sek) {
   return Math.abs(Math.abs(sek) - 3600) <= SOMMER_TOL ? Math.sign(sek) : 0;
 }
+/* A clock that is behind by exactly the PC's own distance from UTC is not wrong, it is on UTC: the time zone was never
+   set. That is common on controllers that keep UTC inside (a Beckhoff on TwinCAT/BSD, say). It is still a fault for
+   the plant, since schedules run on local time, but setting the clock does not cure it: the zone has to be set. */
+function utcAvvik(sek) {
+  const pc = -new Date().getTimezoneOffset() * 60;     // +3600 in a Norwegian winter, +7200 in summer
+  return pc !== 0 && Math.abs(sek + pc) <= SOMMER_TOL;
+}
 function klokkeTekst(sek, deviceTime) {
+  if (utcAvvik(sek)) return T('går på UTC, tidssonen er ikke satt', 'runs on UTC, the time zone is not set');
   const sa = sommertidAvvik(sek);
   if (!sa) return driftText(sek, deviceTime);
   return T(`feil sommertid/vintertid, 1 t ${sa > 0 ? 'foran' : 'etter'}`,
@@ -10789,7 +10823,8 @@ const HOPP_OVER = /^(SCRIPT|STYLE|CODE|SVG|PATH)$/;
    the device list also holds the getting-started text and the watch pane its
    own empty state, and both of those are the tool talking. */
 const DATA_SONE = 'tbody, .nabe-boble, .startskjerm, #alarmSect, .ruter-info, .dev-name, .dev-ip, .dev-note, '
-  + '.watch-name, .watch-ip, .insp-title, .insp-sub, .insp-val, .data-verdier, .cmp-navn, .cmp-v, .omr-forslag, #naboOverlay, .skann-ny, .fo-post.egen';
+  + '.watch-name, .watch-ip, .insp-title, .insp-sub, .insp-val, .data-verdier, .cmp-navn, .cmp-v, .omr-forslag, #naboOverlay, .skann-ny, .fo-post.egen, '
+  + '.bog-lerret, .bog-sider, .bog-rapport-kropp';
 
 function iDataSone(n) {
   const el = n.nodeType === 1 ? n : n.parentElement;

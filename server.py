@@ -263,7 +263,7 @@ def t(nb: str, en: str) -> str:
     return en if SPRAAK_VAR.get() == "en" else nb
 
 
-VERSJON = "2.65"
+VERSJON = "2.67"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -1377,7 +1377,9 @@ def bog_forhand(body: BogBody):
     try:
         return dict(nabu_px.forhand({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg}), status="done")
     except Exception as e:
-        return {"status": "error", "error": str(e)}
+        import traceback
+        sist = traceback.extract_tb(e.__traceback__)[-1]
+        return {"status": "error", "error": f"{type(e).__name__}: {e} ({sist.filename.split(chr(92))[-1]}:{sist.lineno})"}
 
 
 @app.post("/api/nabo/bog/lag")
@@ -1888,13 +1890,20 @@ async def _app_for(address, via: Optional[str] = None):
             return prim
 
 
+# When each device last answered a scan, by address. A site whose devices answered minutes ago is in reach,
+# whatever the routing table says: behind a full-tunnel VPN there is no route of its own to see.
+HORT: Dict[str, float] = {}
+
+
 def _noter_enheter(devices: List[Dict[str, Any]], ip: Optional[str]) -> None:
     """Remember which adapter found each device, so reads go the same way."""
     if not ip:
         return
+    naa = time.time()
     for d in devices:
         if d.get("address"):
             DEVICE_KORT[str(d["address"])] = ip
+            HORT[str(d["address"])] = naa
 
 
 def _hovedkort_etter_funn(kort: Optional[str], funnet: int) -> None:
@@ -3733,6 +3742,14 @@ def anlegg_liste():
         ranges = s.get("ranges") or key.split(" ")
         nb = naabar(ranges[0], kort) if ranges else None
         sv = svarer(key, s) if ranges and nb else False
+        # Devices of this site that answered a scan in the last ten minutes, through an adapter that is still up:
+        # in reach now, and through that adapter. A full-tunnel VPN has no route of its own, so this is what tells.
+        nylig = [str(d.get("address")) for d in enheter if time.time() - HORT.get(str(d.get("address")), 0) < 600]
+        if nylig:
+            e1 = next((e for e in kort if e["ip"] == DEVICE_KORT.get(nylig[0])), None)
+            if e1 and not str(e1["ip"]).startswith("127."):
+                nb = nb or {"ip": e1["ip"], "interface": e1["interface"], "cidr": e1["cidr"], "standard": True}
+                sv = True
         if ranges and nb is None and enheter and prov < 3 and s.get("sist") and time.time() - s["sist"] < 30 * 86400:
             # No route says it is there. A full-tunnel VPN (FortiClient, say) holds
             # only the default route, and the site behind it still answers. Only
@@ -3749,6 +3766,10 @@ def anlegg_liste():
                 e0 = next((e for e in kort if e["ip"] == ip0), None)
                 if e0 and not str(e0["ip"]).startswith("127."):
                     nb = {"ip": e0["ip"], "interface": e0["interface"], "cidr": e0["cidr"], "standard": True}
+                    sv = True
+                elif ip0 and not str(ip0).startswith("127."):
+                    # It answered, so it is in reach, even when the adapter it went out on is not in the list.
+                    nb = {"ip": ip0, "interface": _kort_navn(ip0) or "VPN", "cidr": f"{ip0}/32", "standard": True}
                     sv = True
         ut.append({
             "key": key, "navn": s.get("navn") or "", "enheter": len(enheter),
@@ -7280,6 +7301,7 @@ async def trafikk(etter: int = 0):
     # The same per adapter, since each has its own link and its own troubles.
     pk: Dict[str, List[float]] = {}
     pkf: Dict[str, int] = {}
+    pks: Dict[str, List[float]] = {}
     for r in TRAFIKK:
         # A silent address in a sweep is the sweep working, not the adapter failing.
         if r["svar"] == "sendt" or not r.get("kort") or str(r.get("obj", "")).endswith(",4194303"):
@@ -7287,11 +7309,16 @@ async def trafikk(etter: int = 0):
         pk.setdefault(r["kort"], []).append(r["ms"])
         if r["svar"] != "ok":
             pkf[r["kort"]] = pkf.get(r["kort"], 0) + 1
+        else:
+            pks.setdefault(r["kort"], []).append(r["ms"])
     kort = {}
     for k, ms in pk.items():
         ms.sort()
+        svar = pks.get(k) or []
+        # The response time is what the answers took. A request that timed out is counted as a fault, not as an 8 s answer.
         kort[k] = {"antall": len(ms), "feil": pkf.get(k, 0), "snitt": round(sum(ms) / len(ms), 1),
-                   "p95": ms[min(len(ms) - 1, int(len(ms) * 0.95))]}
+                   "p95": ms[min(len(ms) - 1, int(len(ms) * 0.95))],
+                   "svar": len(svar), "svartid": round(sum(svar) / len(svar), 1) if svar else None}
     return {"status": "done", "seq": _TRAFIKK_SEQ[0], "rader": rader, "oppsummering": oppsummering, "kort": kort}
 
 

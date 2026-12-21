@@ -288,8 +288,9 @@
     const ulest = enheterHer.filter((d) => d && d.address && !S.cache[d.address]).slice(0, 8);
     const ulestHtml = ulest.length && !(window.nabeLesing && window.nabeLesing.html().includes('ls-hode')) ? `<div class="hj-ulest"><span>${T('Ikke lest ennå', 'Not read yet')}</span>${ulest.map((d) => `<button type="button" class="tom-valg" data-adr="${esc(d.address)}"><b>${esc(d.object_name || ('Enhet ' + d.device_instance))}</b><small>${esc(String(d.address).replace(/^mb:|^kx:/, ''))}</small></button>`).join('')}</div>` : '';
 
-    const verktoy = sys > 6 ? `<div class="hj-verktoy">
-      <span class="hj-veksle" role="group" aria-label="${esc(T('Visning', 'View'))}"><button type="button" data-visning="kort" aria-pressed="${visning === 'kort'}">${T('Kort', 'Cards')}</button><button type="button" data-visning="liste" aria-pressed="${visning === 'liste'}">${T('Liste', 'List')}</button></span></div>` : '';
+    const bredde = `<span class="hj-veksle" role="group" aria-label="${esc(T('Bredde', 'Width'))}">${[['smal', T('Smal', 'Narrow')], ['normal', T('Normal', 'Normal')], ['full', T('Full', 'Full')]].map(([k, n]) => `<button type="button" data-bredde="${k}" aria-pressed="${hjBredde() === k}">${n}</button>`).join('')}</span>`;
+    const verktoy = sys > 0 ? `<div class="hj-verktoy">${bredde}
+      ${sys > 6 ? `<span class="hj-veksle" role="group" aria-label="${esc(T('Visning', 'View'))}"><button type="button" data-visning="kort" aria-pressed="${visning === 'kort'}">${T('Kort', 'Cards')}</button><button type="button" data-visning="liste" aria-pressed="${visning === 'liste'}">${T('Liste', 'List')}</button></span>` : ''}</div>` : '';
     const steg = window.nabeLesing ? window.nabeLesing.html() : '';
     return {hode, steg, opp, siden: sidenSist(), verktoy, midt, ulestHtml};
   }
@@ -307,6 +308,17 @@
     return `<div class="empty tom-hjem">${s.html}</div>`;
   };
 
+  /* How wide the overview is: narrow, normal or the whole window. It follows the window either way. */
+  const BREDDER = {smal: '1000px', normal: '1500px', full: '100%'};
+  function hjBredde(sett) {
+    if (sett && BREDDER[sett]) { try { localStorage.setItem('nabe_hj_bredde', sett); } catch { /* private window */ } }
+    let k = 'full';
+    try { k = localStorage.getItem('nabe_hj_bredde') || 'full'; } catch { /* private window */ }
+    if (!BREDDER[k]) k = 'full';
+    document.documentElement.style.setProperty('--hj-bredde', BREDDER[k]);
+    return k;
+  }
+  hjBredde();
   let tid = null;
   function planlegg() { clearTimeout(tid); tid = setTimeout(oppdater, 400); }
   function oppdater() {
@@ -351,6 +363,8 @@
     }
     const f = e.target.closest('[data-filter]');
     if (f) { HJ.filter = HJ.filter === f.dataset.filter ? '' : f.dataset.filter; oppdater(); return; }
+    const br = e.target.closest('[data-bredde]');
+    if (br) { hjBredde(br.dataset.bredde); oppdater(); return; }
     const v = e.target.closest('[data-visning]');
     if (v) { HJ.visning = v.dataset.visning; savePrefs({hjemVisning: HJ.visning}); oppdater(); return; }
     const g = e.target.closest('[data-grupper]');

@@ -1141,17 +1141,34 @@ function aapneNabo() {
   const ov = $('naboOverlay');
   const vaar = ov.hidden;
   ov.hidden = false;
+  if (typeof lukkBog === 'function') lukkBog(true);   // never two pages at once
   document.body.classList.add('side-nabo');
   $('naboHus')?.setAttribute('aria-current', 'page');
-  // Drawn once: coming back to the tab keeps the place and only takes what has changed.
-  if (vaar) tegnNabo();
+  // Drawn when something changed since last time; otherwise the page is as it was left.
+  if (vaar) {
+    const sig = naboSideSig();
+    if (!NABO.tegnetSig || NABO.tegnetSig !== sig) { tegnNabo(); NABO.tegnetSig = sig; }
+  }
   // The entrance plays once, when the page opens. Redraws afterwards stay perfectly still.
-  if (vaar) { ov.classList.add('ny'); setTimeout(() => ov.classList.remove('ny'), 900); }
+  if (vaar) sideInn(ov);
   // NABE looks over at the neighbour's when you go next door.
   if (typeof blikk === 'function') blikk(2.2, -0.4, 1600);
   if (typeof figur === 'function') figur('hopp', 550);
   if (typeof nabeSier === 'function' && Math.random() < 0.35)
     nabeSier(T('Hils på naboen. Han tagger alt.', 'Say hi to the neighbour. He tags everything.'), 'fornoyd', 'nabo-hei');
+}
+/* A page comes in with a short fade and a small rise. Nothing is worked out in the meantime. */
+function sideInn(el) {
+  if (!el) return;
+  el.classList.remove('side-inn');
+  void el.offsetWidth;
+  el.classList.add('side-inn');
+  clearTimeout(el._sideTid);
+  el._sideTid = setTimeout(() => el.classList.remove('side-inn'), 320);
+}
+/* What NABO's page is made of: the devices and points it holds, and the settings it reads. */
+function naboSideSig() {
+  try { return naboAnleggKilder().map(k => k.id + ':' + k.punkter.length).join() + '|' + JSON.stringify(naboInnst()); } catch { return ''; }
 }
 function lukkNabo() {
   const ov = $('naboOverlay');
@@ -1159,6 +1176,7 @@ function lukkNabo() {
   ov.hidden = true;
   document.body.classList.remove('side-nabo');
   $('naboHus')?.removeAttribute('aria-current');
+  if (!document.body.classList.contains('side-bog')) sideInn(document.querySelector('.workspace'));
   // And waves when you come back.
   if (typeof nabeKlasse === 'function') setTimeout(() => nabeKlasse('vink', 1100), 180);
 }
@@ -1541,6 +1559,7 @@ function tegnNabo(helt) {
         <b>${T('Slipp EDE-filene her', 'Drop the EDE files here')}</b>
         <span>${T('eller', 'or')} <u>${T('velg filer', 'choose files')}</u> · ${T('_StateTexts og en Header-ini kan være med', '_StateTexts and a header .ini may come along')}</span>
         <small>${T('Enheter du har åpnet i NABE kommer med av seg selv.', 'Devices you have opened in NABE come along by themselves.')}</small>
+        ${NABO.fasit ? `<small class="nabo-fasit-merk">${esc(T(`${NABO.fasit.fil} er lest inn som fasit (${NABO.fasit.rader.length} rader). Den sammenlignes med taggene når enhetene er her.`, `${NABO.fasit.fil} is read in as the answer sheet (${NABO.fasit.rader.length} rows). It is compared with the tags once the devices are here.`))}</small>` : ''}
         <input type="file" class="nabo-start-fil" accept=".csv,.txt,.ini" multiple hidden></label>`;
     if (er) {
       const alle = er.bareViste ? vis : r.rader;
@@ -2286,7 +2305,7 @@ function naboHusTittel() {
     b.innerHTML = `${NABO_SVG}<span>NABO</span>`;
     // Beside the brand link, not in it: a button inside a link would navigate.
     (merke.closest('a') || merke).insertAdjacentElement('afterend', b);
-    b.onclick = aapneNabo;
+    b.onclick = () => aapneNabo();   // looked up when clicked: NABU wraps it, and the wrap must run
     b.addEventListener('mouseenter', () => { if (typeof blikk === 'function') blikk(2.4, 0, 1200); });
     naboHusTittel();
   }

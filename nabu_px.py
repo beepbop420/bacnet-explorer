@@ -12,7 +12,14 @@ from pathlib import Path
 from xml.sax.saxutils import quoteattr
 
 import nabo_bog as nb
+import nabu_kilder
 import nabu_fasit as nf
+
+
+def _modulnavn() -> str:
+    """The module's name as stations know it (module://<name>/...), read from the module on this PC."""
+    return nabu_kilder.modulnavn()
+
 
 SYSTEMER = {"310": "Tappevann", "320": "Varme", "330": "Kjøling", "340": "Sprinkler", "360": "Ventilasjon",
             "370": "Kulde", "380": "Prosess", "400": "Elkraft", "430": "Belysning", "500": "Tele"}
@@ -349,7 +356,7 @@ class Tegning:
                        "lenke": lenke, "bind": bind})
 
     def inkl(self, x, y, w, h, fil, vars_, navn="", tekster=None, lokal=False):
-        """A module include (nmNxFiles). Drawn as a labelled box in the preview. `tekster` are the String children some
+        """A module include. Drawn as a labelled box in the preview. `tekster` are the String children some
         includes read (the names printed on the coil); `lokal` writes the module path the way the station's own pages do."""
         self.f.append({"t": "inc", "x": x, "y": y, "w": w, "h": h, "fil": fil, "vars": vars_, "navn": navn or fil.rsplit("/", 1)[-1],
                        "str": tekster or {}, "lokal": lokal})
@@ -379,7 +386,7 @@ def _esc_var(ord_: str) -> str:
 
 def tegning_til_px(t: Tegning) -> str:
     ut = ['<?xml version="1.0" encoding="UTF-8"?>', "<!-- Niagara Presentation XML -->",
-          f"<!-- NABU: {nb.xml(t.navn)}. Tegnet uten includes, så den virker uten nmNxFiles. -->",
+          f"<!-- NABU: {nb.xml(t.navn)}. Tegnet uten includes, så den virker uten modulen. -->",
           '<px version="1.0" media="hx:HxPxMedia">', "<import>"]
     for m in ("baja", "bajaui", "converters", "gx", "kitPx", "vykonPro", "workbench"):
         ut.append(f'  <module name="{m}"/>')
@@ -410,7 +417,7 @@ def _elementer(t: Tegning) -> list[str]:
             ut.append(f'  <Polygon stroke={quoteattr(s["c"])}{fyll} geom="{pts}"/>')
         elif k == "inc":
             v = "|".join(f"{n}=s:{_esc_var(o)}" for n, o in s["vars"].items())
-            fil = s["fil"] if s["fil"].startswith(("file:", "module:", "local:")) else f"module://nmNxFiles/px/{s['fil']}"
+            fil = s["fil"] if s["fil"].startswith(("file:", "module:", "local:")) else f"module://{_modulnavn()}/px/{s['fil']}"
             lay = f'{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}'
             if s.get("str"):
                 barn = "".join(f'\n    <String name={quoteattr(n)} value={quoteattr(str(o))}/>' for n, o in s["str"].items())
@@ -422,9 +429,9 @@ def _elementer(t: Tegning) -> list[str]:
             ut.append(f'  <Line stroke={quoteattr(s["c"])} pen="{_f(s["w"])} joinRound" geom="{_f(s["x1"])},{_f(s["y1"])} {_f(s["x2"])},{_f(s["y2"])}">{lag}</Line>')
         elif k == "bilde":
             lag = f'\n    <LayerTag name="LayerTag" layerName={quoteattr(s["lag"])}/>\n  ' if s["lag"] else ""
-            ut.append(f'  <Picture layout="{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}" image="module://nmNxFiles/symbols/{s["svg"]}" scale="fitRatio">{lag}</Picture>')
+            ut.append(f'  <Picture layout="{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}" image="module://{_modulnavn()}/symbols/{s["svg"]}" scale="fitRatio">{lag}</Picture>')
         elif k == "sym":
-            ut.append(f'  <Label layout="{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}" image="module://nmNxFiles/symbols/{s["svg"]}"/>')
+            ut.append(f'  <Label layout="{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}" image="module://{_modulnavn()}/symbols/{s["svg"]}"/>')
         elif k == "txt":
             font = ("bold " if s["fet"] else "") + f"{_f(s['s'])}pt Tahoma"
             lay = f'{_f(s["x"])},{_f(s["y"])},{_f(s["w"])},{_f(s["h"])}'
@@ -518,8 +525,17 @@ def _alarm(ko: dict) -> dict | None:
 
 
 # --------------------------------------------------------------------------- pages
+def _anlegg_fra_rader(spec: dict) -> str:
+    """The plant name the rows carry (the second column), when nothing else names it."""
+    import collections
+    c = collections.Counter(str(r[1]).strip() for e in spec.get("enheter") or [] for r in (e.get("rader") or [])[:400]
+                            if len(r) > 1 and str(r[1]).strip())
+    return c.most_common(1)[0][0] if c else ""
+
+
 def _mappe_for(spec: dict) -> str:
-    bygg = re.sub(r"[^\w\-. ]", "_", (spec.get("valg") or {}).get("bygg") or spec.get("anlegg") or "Anlegg").strip() or "Anlegg"
+    navn = (spec.get("valg") or {}).get("bygg") or spec.get("anlegg") or _anlegg_fra_rader(spec) or "Anlegg"
+    bygg = re.sub(r"[^\w\-. ]", "_", navn).strip() or "Anlegg"
     return f"px/Bygg/{bygg}"
 
 
@@ -649,7 +665,7 @@ def side_hjem(spec: dict, an: dict) -> Tegning:
     kol = 3
     rad = (len(sy) + kol - 1) // kol
     t = Tegning(1600, 240 + max(rad, 1) * 200 + 120, "Hjemside")
-    t.tekst(40, 30, 1100, 60, (spec.get("anlegg") or (spec.get("valg") or {}).get("bygg") or "Anlegg"), 30, fet=True)
+    t.tekst(40, 30, 1100, 60, (spec.get("anlegg") or (spec.get("valg") or {}).get("bygg") or _anlegg_fra_rader(spec) or "Anlegg"), 30, fet=True)
     t.tekst(40, 95, 1100, 30, "Velg et system", 13, c="silver")
     for i, s in enumerate(sy):
         x, y = 40 + (i % kol) * 520, 160 + (i // kol) * 200
@@ -952,9 +968,8 @@ _TEKN_VAR = ("slotPath", "slotPathLF1", "slotPathLD3", "slotPathLD3N", "slotPath
 
 
 def _modul() -> str:
-    """The folder of the module's includes under px/. Kept in nabu_maler/modul_prefiks.txt, next to the user's own templates."""
-    f = _MAL_MAPPE / "modul_prefiks.txt"
-    return f.read_text(encoding="utf-8").strip() if f.is_file() else "modul"
+    """The folder of the module's older includes under px/ (nabu_maler/modul_prefiks.txt, else found in the module)."""
+    return nabu_kilder.px_prefiks()
 
 
 def _mal(navn: str) -> str | None:
@@ -1319,16 +1334,26 @@ def bygg_bilder(spec: dict, an: dict | None = None) -> dict:
     samlet_ = [s for s in an["systemer"] if _samlet(spec, s) and s["kurser"]]
     if samlet_:
         ut[ENERGI_SIDE] = side_energisentral(spec, an, samlet_)
+    import nabu_modul
     for s in an["systemer"]:
         if not _lager_side(spec, s):
             continue
-        if s["system"] in ("320", "330", "310") and s["kurser"]:
-            ut[_sidenavn(s)] = side_varme(spec, an, s)
+        t_ = None
+        if valg.get("maler", True) and s["system"] in nabu_modul.MODUL_MALER:
+            # a page from the module or the library, fitted to this system, when one fits well
+            t_ = nabu_modul.beste(spec, an, s)
+        if t_ is not None:
+            pass
+        elif s["system"] in ("320", "330", "310") and s["kurser"]:
+            t_ = side_varme(spec, an, s)
         elif s["system"] == "360" and (valg.get("tegning", "standard") == "standard") and __import__("nabu_std").har_vifte(s):
             import nabu_std
-            ut[_sidenavn(s)] = nabu_std.side_vent(spec, an, s)
+            t_ = nabu_std.side_vent(spec, an, s)
         else:
-            ut[_sidenavn(s)] = side_vent(spec, an, s)
+            t_ = side_vent(spec, an, s)
+        t_.base = nabu_modul.system_base(spec, s)
+        t_.sys_id = s["id"]
+        ut[_sidenavn(s)] = t_
     if inn.get("rom", True):
         r_ = side_romliste(spec, an)
         if r_ is not None:
@@ -1433,6 +1458,23 @@ def _med_fasit(spec: dict) -> tuple[dict, dict]:
     return spec, {"aktiv": False}
 
 
+def kilde_tekst(t) -> str:
+    """Where a page came from, in words for the person choosing."""
+    k = getattr(t, "kilde", None)
+    if not k:
+        return ""
+    if k.startswith("modul:"):
+        navn = {"ventilation/rotary.px": "ventilasjon med roterende gjenvinner", "ventilation/cross.px": "ventilasjon med kryssveksler",
+                "ventilation/glycol.px": "ventilasjon med batterigjenvinner", "view_system_360.px": "ventilasjon",
+                "view_system_360_cross.px": "ventilasjon med kryssveksler", "view_system_320.px": "varme",
+                "thermal/heat_central.px": "varmesentral", "thermal/cool_central.px": "kjølesentral",
+                "thermal/sanitary_central.px": "tappevann"}.get(k[6:], k[6:])
+        return f"Modulens mal for {navn}"
+    if k.startswith("mal:"):
+        return f"Din mal for {k[4:]}"
+    return "Ditt bilde " + "/".join(k.replace("\\", "/").split("/")[-4:])
+
+
 def forhand(spec: dict) -> dict:
     spec, fasit = _med_fasit(spec)
     an = analyser(spec)
@@ -1440,58 +1482,92 @@ def forhand(spec: dict) -> dict:
     rapport = nb.forhandsvis(spec2)
     an2 = analyser(dict(spec2, valg=dict(spec2.get("valg") or {}, slotNavn="original")))
     import nabu_vis
-    bilder = {n: dict(_scene(t), svg=nabu_vis.px_til_svg(getattr(t, "xml", None) or tegning_til_px(t))["svg"]) for n, t in bygg_bilder(spec2, an2).items()}
+    bilder = {n: dict(_scene(t), svg=nabu_vis.px_til_svg(getattr(t, "xml", None) or tegning_til_px(t), getattr(t, "ekstra", None))["svg"],
+                      kilde=kilde_tekst(t), mangler=len(getattr(t, "mangler", []) or []))
+              for n, t in bygg_bilder(spec2, an2).items()}
     sl = [{k: v for k, v in s.items() if k != "komp"} | {"komp": [{"navn": k["navn"], "type": k["type"], "n": len(k["punkter"])} for k in s["komp"].values()]} for s in an["systemer"]]
     return {"rapport": rapport, "systemer": sl, "enheter": an["enheter"], "forslag": an["forslag"],
             "anbefalt": anbefaling(an, spec), "bilder": bilder, "mappe": _mappe_for(spec), "fasit": fasit}
 
 
 def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict, bilder: dict) -> list[dict]:
-    """What the person who pastes the files must look at, most important first. Each item says what and why, once."""
+    """What the person who pastes the files must look at, most important first. Each item says what and why, once.
+    Every item carries its English words too, so the report is never half translated."""
     v = spec.get("valg") or {}
     ut: list[dict] = []
-    add = lambda niva, tittel, tekst: ut.append({"niva": niva, "tittel": tittel, "tekst": tekst})
+
+    def add(niva, tittel, tekst, tittel_en, tekst_en):
+        ut.append({"niva": niva, "tittel": tittel, "tekst": tekst, "tittelEn": tittel_en, "tekstEn": tekst_en})
+
     if kontroll:
-        add("maa", "Kontrollen fant feil i bog-fila", "; ".join(str(x) for x in kontroll[:4]) + (f" (+{len(kontroll) - 4})" if len(kontroll) > 4 else ""))
+        liste = "; ".join(str(x) for x in kontroll[:4]) + (f" (+{len(kontroll) - 4})" if len(kontroll) > 4 else "")
+        add("maa", "Kontrollen fant feil i bog-fila", liste, "The check found errors in the bog file", liste)
     if rapport.get("dobbelObjekt"):
-        add("maa", "Samme BACnet-objekt to ganger", f"{len(rapport['dobbelObjekt'])} punkter peker på et objekt som allerede er lagt inn. Eksempel: {rapport['dobbelObjekt'][0]}")
+        n, eks = len(rapport["dobbelObjekt"]), rapport["dobbelObjekt"][0]
+        add("maa", "Samme BACnet-objekt to ganger", f"{n} punkter peker på et objekt som allerede er lagt inn. Eksempel: {eks}",
+            "The same BACnet object twice", f"{n} points point at an object that is already in. Example: {eks}")
     if rapport.get("navnekonflikt"):
-        add("maa", "Like navn ble nummerert", f"{len(rapport['navnekonflikt'])} punkter fikk samme sti og er nummerert med _2, _3. Bildene bindes til nummerert navn, så sjekk at riktig punkt er koblet. Eksempel: {rapport['navnekonflikt'][0]}")
+        n, eks = len(rapport["navnekonflikt"]), rapport["navnekonflikt"][0]
+        add("maa", "Like navn ble nummerert", f"{n} punkter fikk samme sti og er nummerert med _2, _3. Bildene bindes til nummerert navn, så sjekk at riktig punkt er koblet. Eksempel: {eks}",
+            "Equal names were numbered", f"{n} points got the same path and are numbered _2, _3. The pictures bind to the numbered name, so check that the right point is linked. Example: {eks}")
     if rapport.get("alarmklasser"):
-        add("maa", "Alarmklassene må finnes i stasjonen", ", ".join(f"{n} ({c})" for n, c in rapport["alarmklasser"].items()))
+        liste = ", ".join(f"{n} ({c})" for n, c in rapport["alarmklasser"].items())
+        add("maa", "Alarmklassene må finnes i stasjonen", liste, "The alarm classes must exist in the station", liste)
     if v.get("visninger", True):
-        add("info", "Bildene ligger som visninger i bogen", "Punkter, komponenter (pumpe, vifte, ventil, veksler, batteri) og systemene 360 og 320 får modulens egne bilder (PxView) rett på mappa. De leser signalene med relative stier, så de krever modulen nmNxFiles og modulens standard slotnavn (SYSTEM, IV001, Diverse).")
+        add("info", "Bildene ligger som visninger i bogen", "Hvert system får sitt bilde som Systembilde på systemmappa, og komponentene (pumpe, vifte, ventil, veksler, batteri, spjeld, målere) får modulens Komponentbilde etter navn og beskrivelse. Punktene får Punktbilde, Alarm, Trend og Innstillinger. Bildene leser signalene med relative stier, så mappene må ligge slik bogen har dem.",
+            "The pictures sit as views in the bog", "Each system gets its picture as Systembilde on the system folder, and the components (pump, fan, valve, exchanger, coil, damper, meters) get the module's Komponentbilde by name and description. The points get Punktbilde, Alarm, Trend and Innstillinger. The pictures read the signals by relative paths, so the folders must stay as the bog has them.")
+    fra_mal = [t for t in bilder.values() if getattr(t, "kilde", None)]
+    if fra_mal:
+        add("info", "Systembilder fra maler", f"{len(fra_mal)} systembilder er laget av en mal som passet: modulens egne eller dine tidligere anlegg. Deler anlegget ikke har er tatt bort, resten er koblet om.",
+            "System pictures from templates", f"{len(fra_mal)} system pictures are made from a template that fitted: the module's own or your earlier plants. Parts the plant does not have are taken out, the rest is linked anew.")
     mgl = [(n, m) for n, t in bilder.items() for m in getattr(t, "mangler", [])]
     if mgl:
-        add("bor", "Malen har koblinger anlegget ikke har", f"{len(mgl)} steder i bildene laget av malene peker på punkter som ikke finnes i dette anlegget. De vises tomme. Eksempel: {mgl[0][1]} i {mgl[0][0]}")
+        add("bor", "Deler av malene er tatt bort", f"{len(mgl)} koblinger i malene fant ikke noe i dette anlegget, og de delene er fjernet eller skjult. Eksempel: {mgl[0][1]} i {mgl[0][0]}",
+            "Parts of the templates are taken out", f"{len(mgl)} links in the templates found nothing in this plant, and those parts are removed or hidden. Example: {mgl[0][1]} in {mgl[0][0]}")
     inc = sum(1 for t in bilder.values() for f in t.f if f["t"] == "inc")
     if inc:
-        add("maa", "Modulen må ligge i stasjonen", f"{inc} steder i bildene henter inn komponenter fra modulen (nmNxFiles). Uten modulen blir de tomme.")
+        add("maa", "Modulen må ligge i stasjonen", f"{inc} steder i bildene henter inn komponenter fra modulen. Uten modulen blir de tomme.",
+            "The module must be in the station", f"{inc} places in the pictures bring in components from the module. Without the module they are empty.")
     if rapport.get("ukjenteEnheter"):
-        add("bor", "Enheter NABU ikke kjente igjen", ", ".join(f"{n} ({c} punkter)" for n, c in list(rapport["ukjenteEnheter"].items())[:4]))
+        par = list(rapport["ukjenteEnheter"].items())[:4]
+        add("bor", "Enheter NABU ikke kjente igjen", ", ".join(f"{n} ({c} punkter)" for n, c in par),
+            "Devices NABU did not recognise", ", ".join(f"{n} ({c} points)" for n, c in par))
     if fasit.get("aktiv"):
         if fasit.get("ukjent"):
-            add("bor", "Punkter uten treff i eksporten", f"{fasit['ukjent']} punkter fantes ikke i stasjonseksporten og er plassert etter taggen. {fasit.get('ekstra', 0)} punkter står bare i stasjonen.")
+            add("bor", "Punkter uten treff i eksporten", f"{fasit['ukjent']} punkter fantes ikke i stasjonseksporten og er plassert etter taggen. {fasit.get('ekstra', 0)} punkter står bare i stasjonen.",
+                "Points not found in the export", f"{fasit['ukjent']} points were not in the station export and are placed by their tag. {fasit.get('ekstra', 0)} points are only in the station.")
     elif v.get("oppsett", "modul") == "stasjon":
-        add("bor", "Mappene er utledet av taggene", "Komponenten er mappe og resten av navnet slot. Sjekk bokstavprefikset (A, B, CDE), at enkeltsignaler ligger i Diverse, og rommene. Stasjoner som er rettet for hånd kan avvike.")
+        add("bor", "Mappene er utledet av taggene", "Komponenten er mappe og resten av navnet slot. Sjekk bokstavprefikset (A, B, CDE), at enkeltsignaler ligger i Diverse, og rommene. Stasjoner som er rettet for hånd kan avvike.",
+            "The folders come from the tags", "The component is the folder and the rest of the name the slot. Check the letter prefix (A, B, CDE), that single signals sit in Diverse, and the rooms. Stations fixed by hand can differ.")
     if v.get("oppsett", "modul") != "stasjon" and an.get("forslag"):
-        add("bor", "Slotnavn er endret etter modulen", f"{len(an['forslag'])} slots har fått modulens navn. De står under Forslag, og bildene bruker dem.")
+        n = len(an["forslag"])
+        add("bor", "Slotnavn er endret etter modulen", f"{n} slots har fått modulens navn. De står under Forslag, og bildene bruker dem.",
+            "Slot names follow the module", f"{n} slots got the module's names. They are listed under Suggestions, and the pictures use them.")
     ukjent = [p for s_ in an["systemer"] if s_["system"] == "-" for k in s_["komp"].values() for p in k["punkter"]]
     if ukjent:
-        add("bor", "Tagger uten system", f"{len(ukjent)} punkter har tagger NABU ikke leste som system.nummer.komponent. De ligger samlet i Custom/Generert/Annet.px.")
+        add("bor", "Tagger uten system", f"{len(ukjent)} punkter har tagger NABU ikke leste som system.nummer.komponent. De ligger samlet i Custom/Generert/Annet.px.",
+            "Tags without a system", f"{len(ukjent)} points have tags NABU did not read as system.number.component. They are gathered in Custom/Generert/Annet.px.")
     gap = _gap_sider(spec, an) if (v.get("bilder") or {}).get("custom", True) else {}
     if gap:
         n_ = sum(len(r_) for _, r_ in gap.values())
-        add("bor", "Punkter uten eget bilde", f"{n_} punkter vises i {len(gap)} tabeller i Custom/Generert. Kopier de du vil beholde opp i Custom og tilpass dem, for Generert byttes ut ved neste kjøring.")
+        add("bor", "Punkter uten eget bilde", f"{n_} punkter vises i {len(gap)} tabeller i Custom/Generert. Kopier de du vil beholde opp i Custom og tilpass dem, for Generert byttes ut ved neste kjøring.",
+            "Points without a picture of their own", f"{n_} points show in {len(gap)} tables in Custom/Generert. Copy the ones you want to keep up into Custom and adjust them, as Generert is replaced on the next run.")
     if any(n.startswith(f"{ROM_MAPPE}/") for n in bilder):
-        add("bor", "Romlisten", "Rommene er funnet av systemene med romsignaler og delt i plan etter første siffer. Sjekk at planinndelingen stemmer.")
+        add("bor", "Romlisten", "Rommene er funnet av systemene med romsignaler og delt i plan etter første siffer. Sjekk at planinndelingen stemmer.",
+            "The room list", "The rooms are found from the systems with room signals and split into floors by the first digit. Check that the floors are right.")
     if v.get("planer"):
-        add("bor", "Planbilder", f"{len(v['planer'])} planbilder. Markørene er foreslått, så sjekk at hver sitter på riktig rom. Bildefilene ligger i images/Bygg i zip-en og må kopieres sammen med px-mappa.")
+        n = len(v["planer"])
+        add("bor", "Planbilder", f"{n} planbilder. Markørene er foreslått, så sjekk at hver sitter på riktig rom. Bildefilene ligger i images/Bygg i zip-en og må kopieres sammen med px-mappa.",
+            "Plan pictures", f"{n} plan pictures. The markers are suggested, so check that each sits on the right room. The image files are in images/Bygg in the zip and must be copied along with the px folder.")
     if rapport.get("utenTekst"):
-        add("bor", "Punkter uten tekst", f"{rapport['utenTekst']} punkter mangler beskrivelse eller tilstandstekst.")
+        n = rapport["utenTekst"]
+        add("bor", "Punkter uten tekst", f"{n} punkter mangler beskrivelse eller tilstandstekst.",
+            "Points without text", f"{n} points have no description or state text.")
     if rapport.get("lange"):
-        add("bor", "Lange navn", f"{rapport['lange']} navn er lengre enn Niagara liker.")
-    add("info", "Etter innliming", "Slett punkter med samme navn først. Slå på loggene (Batch Editor, history:HistoryExt, enabled). Match enheten mot riktig device. Åpne ett bilde av hver type i Workbench og oppdater.")
+        n = rapport["lange"]
+        add("bor", "Lange navn", f"{n} navn er lengre enn Niagara liker.", "Long names", f"{n} names are longer than Niagara likes.")
+    add("info", "Etter innliming", "Slett punkter med samme navn først. Slå på loggene (Batch Editor, history:HistoryExt, enabled). Match enheten mot riktig device. Åpne ett bilde av hver type i Workbench og oppdater.",
+        "After pasting", "Delete points with the same name first. Turn the histories on (Batch Editor, history:HistoryExt, enabled). Match the device to the right one. Open one picture of each kind in Workbench and refresh.")
     return ut
 
 
@@ -1507,24 +1583,56 @@ def rapport_tekst(anlegg: str, punkter: int, liste: list[dict]) -> str:
     return "\r\n".join(ut)
 
 
+def nav_fil(spec: dict, mappe: str, bilder: dict) -> str:
+    """The navigation file the plants have (auto_gen.nav): Hjem with the overview pages, then one node per system,
+    pointing at the system folder so it opens on its Systembilde."""
+    from xml.sax.saxutils import quoteattr as q
+    hjem = f"file:^{mappe}/Hjemside.px" if "Hjemside.px" in bilder else "null"
+    ut = ['<?xml version="1.0" encoding="UTF-8" standalone="no"?><nav version="1.0">',
+          f'<node icon="module://icons/x16/home.png" name="Hjem" ord={q(hjem)}>']
+    for n, navn, ikon in (("Topologi.px", "Topologi", "module://icons/x16/tree.png"),
+                          (ENERGI_SIDE, "Energisentral", "module://icons/x16/folder.png"),
+                          (f"{TEKN_MAPPE}/TekniskeSignaler.px", "Tekniske signaler", "module://icons/x16/list.png"),
+                          (f"{ROM_MAPPE}/Romoversikt.px", "Romoversikt", "module://icons/x16/list.png"),
+                          ("Spjeldliste.px", "Spjeldliste", "module://icons/x16/list.png")):
+        if n in bilder:
+            ut.append(f'<node icon="{ikon}" name={q(navn)} ord={q(f"file:^{mappe}/{n}")}/>')
+    sett = set()
+    for n, t in sorted(bilder.items(), key=lambda x: x[0]):
+        b_ = getattr(t, "base", None)
+        if not b_ or b_ in sett:
+            continue
+        sett.add(b_)
+        navn = getattr(t, "sys_id", None) or re.sub(r"_", ".", Path(n).stem, count=1)
+        ut.append(f'<node icon="module://icons/x16/folder.png" name={q(navn)} ord={q("station:|slot:" + b_)}/>')
+    ut.append("</node></nav>")
+    return "".join(ut)
+
+
 def lag(spec: dict) -> dict:
     spec, fasit = _med_fasit(spec)
     an = analyser(spec)
     spec2 = rader_ferdig(spec, an)
-    data, rapport = nb.bygg_bog(spec2) if (spec.get("valg") or {}).get("lagBog", True) else (b"", {})
     an2 = analyser(dict(spec2, valg=dict(spec2.get("valg") or {}, slotNavn="original")))
+    bilder = bygg_bilder(spec2, an2)
+    # every system page is the Systembilde of its system folder, the way the plants are set up
+    mappe = _mappe_for(spec)
+    sv = {"slot:" + t.base: f"file:^{mappe}/{n}" for n, t in bilder.items() if getattr(t, "base", None)}
+    spec3 = dict(spec2, valg=dict(spec2.get("valg") or {}, systemVisninger=sv))
+    data, rapport = nb.bygg_bog(spec3) if (spec.get("valg") or {}).get("lagBog", True) else (b"", {})
     px, filer = {}, {}
     px[f"{CUSTOM_MAPPE}/LESMEG.txt"] = ("Her legger du egne PX-er.\r\n\r\nCustom/Generert er tegnet av NABU av punktene ingen andre bilder viser (systemer uten bilde, signaler uten komponent). "
                                          "Ta en kopi opp i Custom og tilpass den, for Generert byttes ut ved hver kjøring. NABU skriver aldri andre steder i Custom. "
                                          "Resten av mappa (systembilder, Tekniske_Signaler, Romliste, Planbilder og Include) kan byttes ut med en ny kjøring. Slett den gamle mappa i stasjonen før du limer inn en ny, men ta vare på Custom først.\r\n\r\n"
                                          "Include = byggeklosser andre bilder henter inn (PxInclude). Alt ellers er bilder du åpner (views).\r\n")
-    for n, t in bygg_bilder(spec2, an2).items():
+    for n, t in bilder.items():
         px[n] = getattr(t, "xml", None) or tegning_til_px(t)
         px.update(getattr(t, "ekstra", {}))
         filer.update(getattr(t, "filer", {}))
+    px["auto_gen.nav"] = nav_fil(spec, mappe, bilder)
     rapport = dict(rapport or {}, fasit=fasit)
     kontroll = nb.valider(data) if data else []
-    sjekk = sjekkliste(spec2, an2, rapport, kontroll, fasit, bygg_bilder(spec2, an2))
+    sjekk = sjekkliste(spec2, an2, rapport, kontroll, fasit, bilder)
     px[f"{CUSTOM_MAPPE}/Rapport.txt"] = rapport_tekst(spec.get("anlegg") or "", int(rapport.get("punkter") or 0), sjekk)
     return {"bog": data, "rapport": rapport, "px": px, "filer": filer, "kontroll": kontroll, "mappe": _mappe_for(spec), "sjekk": sjekk}
 

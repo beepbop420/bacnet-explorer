@@ -283,6 +283,7 @@ VALG_STANDARD = {
     "loggKapasitet": 210240,
     "loggPrefiks": "",
     "visninger": True,               # px views on points, components and systems
+    "systemVisninger": None,         # station path of a system folder -> the page drawn for it (filled in by NABU)
     "alarm": "merket",                # merket | ingen
     "alarmAnalog": "hopp",            # hopp | grenser
     "alarmLav": -40.0, "alarmHoy": 100.0,
@@ -312,34 +313,96 @@ def _mapper(sti: str, struktur: str) -> tuple[list[str], str]:
     return ledd[:-1], ledd[-1]
 
 
-MODUL_VIS = "module://nmNxFiles/px/beckhoff/TC2/view"
-# the component picture by the letters of the component, as the plants' own bogs have them
-KOMP_VIS = {"JP": "equipment/pump_single", "JV": "equipment/fan_single", "SB": "equipment/valve", "LX": "equipment/heatexchanger",
-            "LV": "equipment/coil_heating_water", "LK": "equipment/coil_cool_water", "QD": "equipment/filter"}
-SYSTEM_VIS = {"360": "templates/view_system_360", "320": "templates/view_system_320"}
+def _modul_vis() -> str:
+    """Where the module keeps its views, by the name the module on this PC has."""
+    import nabu_kilder
+    return f"module://{nabu_kilder.modulnavn()}/px/beckhoff/TC2/view"
+
+
+def modul_vis_fil(fil: str) -> str | None:
+    """The view file as the module on this PC has it. Some module versions renamed a view (view_360_settings.px is
+    view_360_settings_settings.px in newer ones): the closest name in the same folder is used, and a view the module
+    does not have at all gives None, so no view points at nothing. Without the module the name is trusted."""
+    import nabu_kilder
+    filer = nabu_kilder.modul_filer()
+    if not filer:
+        return fil
+    rot = "px/beckhoff/TC2/view/"
+    if rot + fil in filer:
+        return fil
+    mappe, _, navn = (rot + fil).rpartition("/")
+    stamme = navn[:-3] if navn.endswith(".px") else navn
+    like = [f for f in filer if f.startswith(mappe + "/" + stamme + "_") and f.endswith(".px") and "/" not in f[len(mappe) + 1:]]
+    # view_360_settings -> view_360_settings_settings before view_360_settings_utek
+    sist = stamme.rsplit("_", 1)[-1]
+    like.sort(key=lambda f: (not f.endswith(f"_{sist}.px"), len(f)))
+    return like[0][len(rot):] if like else None
 
 
 def _pxview(navn: str, fil: str):
     v = N(navn, "b:PxView")
-    v.add(N("media", "b:TypeSpec", "hx:HxPxMedia"), N("pxFile", "b:Ord", fil if fil.startswith(("module:", "file:")) else f"{MODUL_VIS}/{fil}" if not fil.startswith("/") else fil))
+    v.add(N("media", "b:TypeSpec", "hx:HxPxMedia"), N("pxFile", "b:Ord", fil if fil.startswith(("module:", "file:")) else f"{_modul_vis()}/{fil}"))
     return v
 
 
-def _legg_visninger(mappe: dict) -> None:
-    """Component and system pictures on the folders: the module's views, which read their signals by relative path."""
+def komponent_visninger(navn: str, beskr: str, i_360: bool) -> list[tuple[str, str]]:
+    """The views a component folder gets, by the letters of its name and the words in its description: the same rules
+    the import tool the plants are built with follows, so a pasted bog looks like one made there."""
+    n, b = navn.upper(), (beskr or "").lower()
+    if n.startswith("JP"):
+        return [("Komponentbilde", "equipment/pump_double.px" if "_JP" in n else "equipment/pump_single.px")]
+    if n.startswith("JV"):
+        return [("Komponentbilde", "equipment/fan_single.px")]
+    if n.startswith("SQ"):
+        return [("Komponentbilde", "damper/mp/vav.px")]
+    if n.startswith("SK"):
+        return [("Komponentbilde", "damper/mp/cav.px")]
+    if n.startswith("OE"):
+        return [("Komponentbilde", "meters/view_thermal.px")]
+    if n.startswith(("RE", "RF")):
+        return [("Komponentbilde", "meters/view_electrical.px")]
+    if n.startswith("RD") and i_360:
+        return [("Komponentbilde", "equipment/filter.px")]
+    if n.startswith(("LX", "LR")) and i_360:
+        if "roterende varmegj" in b:
+            return [("Komponentbilde", "equipment/heatexchanger.px")]
+        if "vifte" in b:
+            return [("Komponentbilde", "equipment/fan_single.px")]
+        return []
+    if n.startswith("SB"):
+        if i_360:
+            if "varmebatteri" in b:
+                return [("Komponentbilde", "equipment/coil_heating_water.px")]
+            if "kjølebatteri" in b or "kjolebatteri" in b:
+                return [("Komponentbilde", "equipment/coil_cool_water.px")]
+            return [("Komponentbilde", "equipment/valve.px")]
+        if "kurs" in b:
+            return [("Komponentbilde", "equipment/valve_radiator.px"), ("KomponentbildeUtekomp", "equipment/valve_radiator_utek.px"),
+                    ("KomponentbildeSettings", "equipment/valve_radiator_settings.px"), ("KomponentbildeTidkanal", "equipment/valve_radiator_schedule.px")]
+        return [("Komponentbilde", "equipment/valve.px")]
+    if n.startswith("SYSTEM") and i_360:
+        return [("Komponentbilde", "system/ventilation/view_360_settings.px"), ("Utekompensering", "system/ventilation/view_360_settings_utek.px")]
+    return []
+
+
+def _legg_visninger(mappe: dict, sti: str, beskr: dict, systemer: dict) -> None:
+    """Component and system pictures on the folders. A system gets the page NABU drew for it (systemer: station path of
+    the folder -> file ord); a component gets the module's view, which reads its signals by relative path."""
     import re as _re
     for nk, node in mappe.items():
         if len(nk) < 2:
             continue
+        o = "slot:/Drivers/" + sti + "/" + "/".join(slot(x) for x in nk)
+        if o in systemer:
+            node.add(_pxview("Systembilde", systemer[o]))
+            continue
         for i in range(len(nk) - 1):
-            if _re.fullmatch(r"\d{3}", nk[i]) and _re.fullmatch(r"\d{3}", nk[i + 1]):
-                if i + 1 == len(nk) - 1 and nk[i] in SYSTEM_VIS:
-                    node.add(_pxview("Systembilde", f"{SYSTEM_VIS[nk[i]]}.px"))
-                elif i + 2 == len(nk) - 1:
-                    pre = _re.match(r"[A-Za-z]+", nk[-1])
-                    vis = KOMP_VIS.get(pre.group(0).upper()) if pre else None
-                    if vis:
-                        node.add(_pxview("Komponentbilde", f"{vis}.px"))
+            if _re.fullmatch(r"\d{3}", nk[i]) and _re.fullmatch(r"\d{2,3}", nk[i + 1]):
+                if i + 2 == len(nk) - 1 or (i + 3 == len(nk) - 1 and nk[i + 2] == "Diverse"):
+                    for vn, fil in komponent_visninger(nk[-1], beskr.get(nk, ""), nk[i] == "360"):
+                        fil = modul_vis_fil(fil)
+                        if fil:
+                            node.add(_pxview(vn, fil))
                 break
 
 
@@ -391,6 +454,7 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
         pts = tre.h(N("points", "bac:BacnetPointDeviceExt"))
         dev.add(pts)
         mappe: dict[tuple, N] = {(): pts}
+        mappe_beskr: dict[tuple, str] = {}
         brukt: dict[tuple, set] = {}
         navnmap: dict[tuple, dict] = {}
         slotsti = f"{v['nettverk'] or 'BacnetNetwork'}"
@@ -492,6 +556,8 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                    N("dataType", None, dtype))
             pt.add(px)
             beskr = trygg_tekst(r["beskr"] or r["navn"] or punkt)
+            if nokkel:
+                mappe_beskr[nokkel] = (mappe_beskr.get(nokkel, "") + " " + beskr.lower())[:2000]
             pt.add(N("description", "b:String" if prof.get("beskrivelseTyped", True) else None, beskr))
             for ex in prof.get("ekstra", []):
                 if ex == "nmDescription":
@@ -551,7 +617,7 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                     rapport["alarmer"] += 1
             if v["visninger"]:
                 digital = art in ("Boolean", "Enum")
-                grunn = f"{MODUL_VIS}/point/{'digital' if digital else 'analog'}"
+                grunn = f"{_modul_vis()}/point/{'digital' if digital else 'analog'}"
                 har_alarm = any(b_.n == "Alarm" for b_ in pt.barn)
                 pt.add(_pxview("Punktbilde", f"{grunn}.px"))
                 if har_alarm:
@@ -565,7 +631,7 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
             if len(rapport["forhandsvisning"]) < 14:
                 rapport["forhandsvisning"].append("/".join(mapper + [punkt]) if mapper else punkt)
         if v["visninger"]:
-            _legg_visninger(mappe)
+            _legg_visninger(mappe, slotsti, mappe_beskr, v.get("systemVisninger") or {})
         # displayNames, as one NameMap in each folder that has children whose slot name differs
         for nk, mp in navnmap.items():
             mappe_n = mappe.get(nk)

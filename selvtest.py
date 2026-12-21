@@ -356,6 +356,8 @@ def royktest():
               " sommer: typeof sommertidAvvik === 'function' && sommertidAvvik(3600) === 1 && sommertidAvvik(-3590) === -1"
               "   && sommertidAvvik(3000) === 0 && sommertidAvvik(7200) === 0 && sommertidAvvik(0) === 0"
               "   && /sommertid|summer/.test(klokkeTekst(3600)) && !/sommertid|summer/.test(klokkeTekst(1800)),"
+              " utc: typeof utcAvvik === 'function' && (() => { const o = new Date().getTimezoneOffset() * 60;"
+              "  return o === 0 ? !utcAvvik(0) : (utcAvvik(o) && /UTC/.test(klokkeTekst(o)) && !utcAvvik(-o) && !/UTC/.test(klokkeTekst(1800))); })(),"
               " pendling: !!window.nabePendling && (() => {"
               "  S.cache['9.9.9.9'] = [{objid:'analog-input,1', name:'360.003-RT401', unit_symbol:'C', value:21},"
               "    {objid:'analog-output,1', name:'360.003-SB401'}, {objid:'analog-value,1', name:'360.003-RT401-SP', value:21},"
@@ -3130,6 +3132,35 @@ asyncio.run(main())
     sjekk("COV: avbrutt fornyelse gir lesing, ikke en gammel verdi", "ETTER 0 1 True" in p.stdout, p.stdout + p.stderr[-300:])
 
 
+def anlegg_svarte():
+    """Bak en VPN med full tunnel finnes ingen egen rute. Et anlegg som svarte på skannet for litt siden er likevel nåbart."""
+    kode = r'''
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import server as s
+s.list_interfaces = lambda: [{"interface": "VPN 1", "ip": "172.16.9.9", "prefix": 32, "cidr": "172.16.9.9/32"}]
+s.rutetabell = lambda: []
+s.SITES.clear()
+s.SITES["10.20.30.1/24"] = {"ranges": ["10.20.30.1/24"], "sist": time.time() - 5, "enheter": [{"address": "10.20.30.10", "device_instance": 1210}]}
+s.SITES["10.43.0.1/24"] = {"ranges": ["10.43.0.1/24"], "sist": time.time() - 9, "enheter": [{"address": "10.43.0.10", "device_instance": 1}]}
+s._noter_enheter([{"address": "10.20.30.10"}], "172.16.9.9")
+a = {x["key"]: x for x in s.anlegg_liste()["anlegg"]}
+f, g = a["10.20.30.1/24"], a["10.43.0.1/24"]
+print("NAABAR", bool(f["naabar"]), f["svarer"], (f["naabar"] or {}).get("interface"), "ANNET", bool(g["naabar"]))
+s.HORT["10.20.30.10"] = time.time() - 900
+f = {x["key"]: x for x in s.anlegg_liste()["anlegg"]}["10.20.30.1/24"]
+print("GAMMELT", bool(f["naabar"]))
+'''
+    with tempfile.TemporaryDirectory() as d:
+        p = subprocess.run([sys.executable, "-c", kode, str(HER)], capture_output=True, text=True, timeout=90,
+                           env=dict(os.environ, NABE_DATA=d, PYTHONUTF8="1"))
+    sjekk("anlegg: svarte nettopp bak full tunnel gir nåbar via kortet, ikke «ingen rute»",
+          "NAABAR True True VPN 1 ANNET False" in p.stdout and "GAMMELT False" in p.stdout, p.stdout + p.stderr[-300:])
+    js = (HER / "js" / "nabe-skann.js").read_text(encoding="utf-8")
+    sjekk("anlegg: et anlegg med enhetene på skjermen vises aldri som grått i lista",
+          "function anleggErApent" in js and "a.naabar || (her ?" in js)
+
+
 def kjor_tester():
     s = kall("/api/start", {"local_address": "127.0.0.1/8"})
     sjekk("kobler til", s.get("status") == "done", s.get("local_address", s.get("error", "")))
@@ -3273,6 +3304,62 @@ def kjor_tester():
           and _nx.stasjon_deler("A.360.001.SK402.502.KMD") == (["A", "360", "001", "SK402_502"], "KMD")
           and _nx.stasjon_deler("A.SYSTEM.Reboot") == (["A", "SYSTEM"], "Reboot")
           and _nx.stasjon_deler("Hallo.Verden") == (["Hallo"], "Verden"), "")
+    # Views by the import tool's rules: by the letters, and by the words in the description where letters are not enough.
+    _kv = lambda n, b_="", i3=False: [f.rsplit("/", 1)[-1] for _, f in _nb.komponent_visninger(n, b_, i3)]
+    sjekk("nabu: komponentbilder etter navn og beskrivelse",
+          _kv("JP401") == ["pump_single.px"] and _kv("JP401_JP") == ["pump_double.px"] and _kv("JV401") == ["fan_single.px"]
+          and _kv("SB401", "varmebatteri", True) == ["coil_heating_water.px"] and _kv("SB401", "kjølebatteri", True) == ["coil_cool_water.px"]
+          and _kv("LX401", "roterende varmegjenvinner", True) == ["heatexchanger.px"]
+          and _kv("SB501", "radiatorkurs") == ["valve_radiator.px", "valve_radiator_utek.px", "valve_radiator_settings.px", "valve_radiator_schedule.px"]
+          and _kv("SYSTEM", "", True) == ["view_360_settings.px", "view_360_settings_utek.px"] and _kv("XS401") == [], str(_kv("SB501", "radiatorkurs")))
+    import nabu_kilder as _nk
+    _gml = _nk.modul_filer
+    try:
+        _nk.modul_filer = lambda: {"px/beckhoff/TC2/view/system/ventilation/view_360_settings_settings.px",
+                                    "px/beckhoff/TC2/view/system/ventilation/view_360_settings_utek.px", "px/beckhoff/TC2/view/equipment/valve.px"}
+        _mv = [_nb.modul_vis_fil(f) for f in ("system/ventilation/view_360_settings.px", "equipment/valve.px", "equipment/finnes_ikke.px")]
+        _nk.modul_filer = lambda: set()
+        _mv.append(_nb.modul_vis_fil("equipment/finnes_ikke.px"))
+    finally:
+        _nk.modul_filer = _gml
+    sjekk("nabu: visning modulen ikke har byttes med nærmeste navn eller droppes", _mv == [
+        "system/ventilation/view_360_settings_settings.px", "equipment/valve.px", None, "equipment/finnes_ikke.px"], str(_mv))
+    import nabu_modul as _nm
+    _b = "slot:/Drivers/N/D/points/$3360/$3001"
+    _pl = _nm._Plant(_b, {_b, _b + "/Diverse", _b + "/Diverse/RT41", _b + "/JV41", _b + "/SYSTEM", _b + "/SYSTEM/yAktMod"}, "slot:/Drivers/N/D")
+    _mal = {"navn": "t", "fil": None, "xml": '<px version="1.0" media="hx:HxPxMedia"><content><CanvasPane viewSize="400,200">'
+            '<BoundLabel layout="0,0,200,20" text="360.009 | Ventilasjonsaggregat Bygg Q"/>'
+            '<PxInclude layout="10,10,60,90" ord="module://m/px/a/inc_O.px" variables="slotPath=s:slot$3aDiverse$2fRT401"/>'
+            '<PxInclude layout="80,10,60,90" ord="module://m/px/a/inc_V.px" variables="slotPath=s:slot$3aJV401"/>'
+            '<PxInclude layout="150,10,60,90" ord="module://m/px/a/inc_O.px" variables="slotPath=s:slot$3aDiverse$2fRT999"/>'
+            '<BoundLabel layout="0,100,90,20"><BoundLabelBinding ord="slot:SYSTEM/yAktMod"/></BoundLabel>'
+            '<BoundLabel layout="0,130,90,20"><BoundLabelBinding ord="slot:SYSTEM/Borte"/></BoundLabel>'
+            '</CanvasPane></content></px>'}
+    _t = _nm.tilpass(_mal, _pl, "360.001", "px/Bygg/X") or {}
+    _x = _t.get("xml", "")
+    sjekk("nabu: malen kobles om med relative stier, RT401 finner RT41, det anlegget mangler tas bort",
+          _t.get("funnet") == 3 and "RT999" not in _x and "slot$3aDiverse$2fRT41" in _x and "slot$3aJV41" in _x
+          and 'ord="slot:SYSTEM/yAktMod"' in _x and ("SYSTEM/Borte" not in _x or 'visible="false"' in _x)
+          and 'text="360.001 | Ventilasjonsaggregat"' in _x, _x[-700:])
+    import nabu_vis as _nv
+    _side = ('<px version="1.0"><content><GridPane columnCount="1"><PxInclude ord="file:^px/Bygg/X/Hjem/rad.px" variables="slotPath=s:station$3a$7cslot$3a$2fD$2f$3360$2f$3001"/></GridPane>'
+             '<CanvasPane viewSize="200,60"><Picture layout="0,0,10,10" image="module://m/a.svg"><ValueBinding ord="slot:x"><IStatusToSimple name="image"><Image name="ok" value="null"/></IStatusToSimple></ValueBinding></Picture>'
+             '<Label layout="0,20,100,20" visible="false" text="SKJULT"/></CanvasPane></content></px>')
+    _rad = ('<px version="1.0"><content><CanvasPane viewSize="300,22"><BoundLabel layout="0,0,100,20"><BoundLabelBinding ord="$(slotPath)">'
+            '<ObjectToString name="text" format="%parent.displayName%.%displayName%"/></BoundLabelBinding></BoundLabel></CanvasPane></content></px>')
+    _svg = _nv.px_til_svg(_side, {"Hjem/rad.px": _rad})["svg"]
+    sjekk("nabu: forhåndsvisningen tegner sidens egne includes og navn, og skjuler det Niagara skjuler",
+          ">360.001</text>" in _svg and "SKJULT" not in _svg and "<use" not in _svg, _svg[:400])
+    _kilde = "".join((Path(__file__).parent / f).read_text(encoding="utf-8").lower() for f in
+                     ("nabo_bog.py", "nabu_px.py", "nabu_std.py", "nabu_mal.py", "nabu_vis.py", "nabu_kilder.py", "nabu_modul.py", "js/nabo-bog.js")
+                     if (Path(__file__).parent / f).is_file())
+    # The names themselves are not written here either, only a hash of each: every run of letters is tried from
+    # every position at the lengths the names have.
+    import hashlib as _hl
+    _forbudt = {"2091b95d657a880f", "29cf4cb520d844de", "f0c3aa4dcfbf6077", "b7f05c3473ce8f77", "fb9d5f566d33de98", "9f1c03d36d86264d"}
+    _treff = sorted({o[i:i + n] for o in re.findall(r"[a-z]+", _kilde) for n in (4, 6, 7, 8, 10, 11) for i in range(0, max(0, len(o) - n) + 1)
+                     if _hl.sha256(o[i:i + n].encode()).hexdigest()[:16] in _forbudt})
+    sjekk("nabu: ingen firma-, modul- eller anleggsnavn i koden, de leses fra maskinen", not _treff, f"{len(_treff)} treff")
     b5 = [kall("/api/nabo/bog/laas", {"kode": "x" + str(i)}) for i in range(6)]
     sjekk("bog: mange feil på rad stenger døra en stund", "forsøk" in (b5[-1].get("error") or "") , str(b5[-1]))
 
@@ -3328,6 +3415,7 @@ def kjor_tester():
     excel()
     standardregler()
     cov_feil()
+    anlegg_svarte()
     mobil_fil()
 
 
