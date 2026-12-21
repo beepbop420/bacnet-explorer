@@ -22,7 +22,8 @@ HER = Path(__file__).parent
 
 def _linjer(src: str, versjon: str):
     m = re.search(r"'" + re.escape(versjon) + r"': \[(.*?)\n  \],", src, re.S)
-    return re.findall(r"\['(?:[^'\\]|\\.)*', '((?:[^'\\]|\\.)*)'\]", m.group(1)) if m else []
+    # The lines are JavaScript strings: an escaped quote is a quote in the notes, not a backslash and a quote.
+    return [l.replace("\\'", "'") for l in re.findall(r"\['(?:[^'\\]|\\.)*', '((?:[^'\\]|\\.)*)'\]", m.group(1))] if m else []
 
 
 def _tall(v: str):

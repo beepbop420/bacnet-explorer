@@ -3552,11 +3552,16 @@ class NyhetsbrevBody(BaseModel):
 
 @app.get("/api/nyhetsbrev")
 def nyhetsbrev_status():
-    return {"status": "done", **nabe_nyhetsbrev.status(DATA_DIR)}
+    st = nabe_nyhetsbrev.status(DATA_DIR)
+    if MINI:
+        st["oppsatt"] = False      # Mini makes no call out to the internet, so the sign-up is not offered there
+    return {"status": "done", **st}
 
 
 @app.post("/api/nyhetsbrev/meld")
 def nyhetsbrev_meld(body: NyhetsbrevBody):
+    if MINI:
+        return {"status": "error", "error": t("NABE Mini kobler seg ikke til internett.", "NABE Mini does not connect to the internet.")}
     try:
         return {"status": "done", **nabe_nyhetsbrev.meld_paa(DATA_DIR, body.epost, body.samtykke)}
     except nabe_nyhetsbrev.Feil as e:

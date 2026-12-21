@@ -207,6 +207,7 @@ const FAKTA = [
 ];
 const NYTT = {
   '2.67': [
+    ['NABE Mini starter igjen. Pakken manglet en fil, så den stoppet før vinduet kom opp', 'NABE Mini starts again. The package was missing a file, so it stopped before the window came up'],
     ['Et anlegg som nettopp svarte på skannet vises som nåbart, også bak en VPN med full tunnel, i stedet for «ingen rute» og grått', 'A site that just answered the scan shows as in reach, also behind a full-tunnel VPN, instead of «no route» and greyed out'],
     ['Klokkevarselet sier hva som er galt: går på UTC fordi tidssonen ikke er satt, feil sommertid eller et avvik i minutter. Like funn står samlet, med hva hver enhet viste', 'The clock warning says what is wrong: on UTC because the time zone is not set, wrong summer time, or a drift in minutes. Equal findings are grouped, with what each device showed'],
     ['Hent-knappene for BACnet, Modbus og KNX deler plassen når enhetslista gjøres smal, i stedet for å gå ut over kanten', 'The fetch buttons for BACnet, Modbus and KNX share the room when the device list is narrowed, instead of running off the edge'],

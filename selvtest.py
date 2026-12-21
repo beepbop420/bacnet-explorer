@@ -3132,6 +3132,35 @@ asyncio.run(main())
     sjekk("COV: avbrutt fornyelse gir lesing, ikke en gammel verdi", "ETTER 0 1 True" in p.stdout, p.stdout + p.stderr[-300:])
 
 
+def pakkene_har_alt():
+    """Every module of our own that the server imports is in the packages. One left out starts in the folder you
+    build from and fails on every other machine: the installed NABE and Mini do not start at all."""
+    import ast
+
+    def lokale(start, bare_topp):
+        sett, ko = set(), [start]
+        while ko:
+            f = ko.pop()
+            if f in sett or not (HER / f).is_file():
+                continue
+            sett.add(f)
+            tre = ast.parse((HER / f).read_text(encoding="utf-8"))
+            for n in (tre.body if bare_topp else ast.walk(tre)):
+                navn = ([a.name for a in n.names] if isinstance(n, ast.Import)
+                        else [n.module] if isinstance(n, ast.ImportFrom) and n.module and not n.level else [])
+                ko += [m.split(".")[0] + ".py" for m in navn if (HER / (m.split(".")[0] + ".py")).is_file()]
+        return sett
+
+    def liste(fil):
+        return set(ast.literal_eval(re.search(r"^APPFILER = (\[.*?\])", (HER / fil).read_text(encoding="utf-8"), re.S | re.M).group(1)))
+
+    mangler = sorted((lokale("server.py", False) | lokale("nabe_app.py", False)) - liste("lag_portabel.py"))
+    sjekk("pakken: installasjonen har med hver modul serveren og vinduet importerer", not mangler, str(mangler))
+    # Mini leaves out what only self-update uses, but what the server imports at the top it needs to start at all.
+    mangler = sorted(lokale("server.py", True) - liste("lag_mini.py"))
+    sjekk("pakken: Mini har med hver modul serveren importerer ved start", not mangler, str(mangler))
+
+
 def anlegg_svarte():
     """Bak en VPN med full tunnel finnes ingen egen rute. Et anlegg som svarte på skannet for litt siden er likevel nåbart."""
     kode = r'''
@@ -3416,6 +3445,7 @@ def kjor_tester():
     standardregler()
     cov_feil()
     anlegg_svarte()
+    pakkene_har_alt()
     mobil_fil()
 
 
