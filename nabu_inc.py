@@ -106,6 +106,9 @@ def roller(plant, o: str, tekst: dict[str, str] | None = None) -> dict[str, str]
         art = getattr(plant, "art", {}).get(o)
         return {"S": o, "D": o, "A": o, "PV": o} if art == "bool" else {"PV": o, "C": o} if art else {"PV": o, "C": o, "S": o}
     ut = _roller_av(pkt, o, tekst)
+    navn = nm._dec(o.rsplit("/", 1)[-1])
+    if (e := next((p for n, p in pkt.items() if nm._dec(n) == navn), None)) and getattr(plant, "art", {}).get(e) == "num":
+        ut["PV"] = e                                     # QD40/QD40: the one that has the name of the folder is what it measures
     if (l := loest(plant, o)) and l not in ut.values():
         t = (tekst or {}).get(l, "").lower()
         if getattr(plant, "art", {}).get(l) == "bool":

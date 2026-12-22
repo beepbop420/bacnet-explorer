@@ -31,6 +31,7 @@ import xml.etree.ElementTree as ET
 import nabu_inc
 import nabu_kilder as nk
 import nabu_modul as nm
+import nabu_regler
 
 TYPER = ("320", "370", "330", "310")          # all but ventilation
 KJOLIG = ("370", "330", "350")                 # drawn in the colours of cooling
@@ -136,7 +137,8 @@ class _Sys:
                 self.beskr[o], self.art[o] = str(p.get("beskr") or ""), p["art"]
         if self.plant:
             self.plant.art = self.art                     # nabu_inc asks whether a lone point is on/off or a value
-        self.v = ((spec.get("valg") or {}).get("sys") or {}).get(s["id"]) or {}      # what the user chose for this system
+        self.alle_v = (spec.get("valg") or {}).get("sys") or {}
+        self.v = self.alle_v.get(s["id"]) or {}      # what the user chose for this system
         self.auto_navn = _systemnavn(s, tekst)
         self.navn = self.v.get("navn") or self.auto_navn
         self.rom = self._rom()
@@ -213,7 +215,11 @@ def _systemnavn(s: dict, tekst: str) -> str:
         k = m.group(1) or m.group(2)
         return f"Før {k}varmeveksler" if k else "Før veksler"
     teller: dict[str, int] = {}
+    kald = s["system"] in KJOLIG
+    tekst = re.sub(r"\bvent\w*\.?\s?kurs\b", "ventilasjonskurs", tekst)               # Turtemperatur Vent.kurs
     for w in re.findall(r"[a-zæøå]+", tekst):
+        if kald and re.match(r"(varme|radiator|gulvvarme)", w):                      # a text that came along from the heating does not name the cooling
+            continue
         if (w.endswith("kurs") and len(w) > 5 and w != "varmekurs") or w == "hovedstokk":
             teller[w] = teller.get(w, 0) + 1
     if teller:
@@ -224,7 +230,7 @@ def _systemnavn(s: dict, tekst: str) -> str:
         return max(treff, key=lambda x: x[0])[1]
     if re.search(r"romtemperatur|rommodus|varmep[åa]drag", tekst):
         return "Radiatorkurs"
-    return "Varmekurs" if "varmekurs" in tekst else ""
+    return "Varmekurs" if "varmekurs" in tekst and not kald else ""
 
 
 def _er_primar(x: _Sys) -> bool:
@@ -355,7 +361,7 @@ def plan(spec: dict, an: dict) -> list[dict]:
                 continue                        # one pump is not a tap water system to draw: its signals stand in a table
             mer = [x for x in kurser if primar and _dekade(x.nr) == _dekade(primar.nr) and not x.v.get("rolle")
                    and not (x.har("JP") or x.har("SB"))] if hoved and primar and _dekade(hoved.nr) != _dekade(primar.nr) else []
-            kurser = [x for x in kurser if x not in mer]
+            kurser = [g for x in kurser if x not in mer for g in _grener(x) if g.v.get("rolle") != "skjult"]
             deler.append({"i_gruppa": medl, "primar_mer": mer, "enhet_mappe": enhet_mappe, "typ": typ, "typmappe": medl[0].base.rsplit("/", 1)[0],
                           "primar": primar, "hoved": hoved, "kurser": kurser, "alle": medl,
                           "pref": nm._dec(enhet_mappe.rsplit("/", 1)[1] if not enhet_mappe.endswith("/points") else enhet_mappe.rsplit("/", 2)[1])})
@@ -566,6 +572,7 @@ class _Binder:
         self.base, self.ute = side_base, ute
         self.funnet: set[str] = set()
         self.mangler: set[str] = set()
+        self.ekstra: dict[str, str] = {}                  # copies of the module's files that go along with the page
 
     def ord(self, o: str) -> str:
         if o == self.base:
@@ -859,6 +866,9 @@ def _etikett(x: float, y: float, w: float, h: float, tekst: str) -> ET.Element:
     return ET.Element("Label", {"layout": f"{x:.1f},{y:.1f},{w:.1f},{h:.1f}", "text": tekst, "font": "12.0pt Tahoma", "foreground": "#404040"})
 
 
+_ETT_TRYKK = re.compile(r"trykk ?(giver|f[øo]ler|transm\w*)? ?(varmekurs|kj[øo]lekurs|ekspansjon\w*|anlegg|statisk|p[åa]fyll\w*)|statisk trykk|anleggstrykk|systemtrykk", re.I)      # Trykkgiver ekspansjonskar
+
+
 def _farger(typ: str) -> tuple[str, str]:
     return ("dodgerBlue", "lightSkyBlue") if typ in KJOLIG else ("orangeRed", "salmon")
 
@@ -869,6 +879,7 @@ def _hoveddel(m: _Mal, b: _Binder, d: dict, koder: set[str]) -> tuple[list[ET.El
     inc: list[tuple[ET.Element, str]] = []
     ut: list[ET.Element] = []
     kjenn: dict[int, str] = {}
+    enkle: list[tuple[ET.Element, str]] = []
     for el in m.lerret:
         r = m.region[id(el)]
         if r not in ("H", "fot_H", "ramme"):
@@ -889,6 +900,13 @@ def _hoveddel(m: _Mal, b: _Binder, d: dict, koder: set[str]) -> tuple[list[ET.El
                 mm = re.search(r"/TC2/include/((?:pump|valve|sensor)/inc_[A-Za-z0-9_]+\.px)$", e.get("ord", ""))
                 if mm and "delta" not in mm.group(1):
                     nabu_inc.sett(e, mm.group(1), hoved.plant, prim, b.ord, m.modul, hoved.beskr)
+            if prim and "inc_delta" in e.get("ord", "") and (t := (hoved.beskr.get(prim) or "").lower() if hoved else "") and _ETT_TRYKK.search(t) and not re.search(r"diff|\bdp\b|over (pumpe|veksler)", t):
+                # the pressure of the plant and not the difference between its pipes: one sensor, on the pipe it names
+                paa_tur = bool(re.search(r"\btur\b", t))
+                ny = _del("sensor/inc_O.px" if paa_tur else "sensor/inc_N.px", _midt(_boks(e))[0] - 45, m.ytur - 90 if paa_tur else m.yret, 60, 90, hoved, prim, b, m)
+                inc[-1] = (ny, prim)
+                enkle.append(inc[-1])
+                e = ny
             kjenn[id(e)] = "ute" if "inc_vegg" in e.get("ord", "") else (kode.group(1) if kode else "")
         elif r == "fot_H" or not _bind_widget(e, b, hoved):
             continue
@@ -901,6 +919,11 @@ def _hoveddel(m: _Mal, b: _Binder, d: dict, koder: set[str]) -> tuple[list[ET.El
     for e, _ in [x for x in inc if "duo" in x[0].get("ord", "")]:
         bx = _boks(e)
         ut = [q for q in ut if q is e or "/pump/" not in q.get("ord", "") or (qb := _boks(q)) is None or qb[2] <= bx[0] or qb[0] >= bx[2] or qb[3] <= bx[1] or qb[1] >= bx[3]]
+    # a sensor that was moved to the pipe it measures: the template's other places for it are left empty
+    for e, q in enkle:
+        bort_ = {id(z) for z, o in inc if o == q and z is not e}
+        inc[:] = [z for z in inc if id(z[0]) not in bort_]
+        ut = [z for z in ut if id(z) not in bort_]
     if d["typ"] == "310" and hoved and hoved.plant:
         ut = _etter_mening(ut, inc, hoved, b, m)
     bort = _velg_blant(inc, hoved)
@@ -938,6 +961,11 @@ def _etter_mening(ut: list[ET.Element], inc: list, x: _Sys, b: _Binder, m: _Mal)
     """The sensors and pumps of the tap water by what they are said to measure: the hot water on the hot line, the
     circulation on the return, the cold on the intake. The template's numbers seldom are the plant's."""
     kode = lambda o: _UTSTYR.match(nm._dec(o.rsplit("/", 1)[-1])) if o else None
+    # the valve that mixes hot and cold, whatever letters it has: the template keeps a place for it
+    if not any("/valve/" in e.get("ord", "") for e, _ in inc) and (sa := next((o for pre in ("SA", "SV", "SB") for _, o in x._av(pre)), None)):
+        e = _del("valve/inc_3_H_O.px", 630, 90, 60, 90, x, sa, b, m)
+        ut.append(e)
+        inc.append((e, sa))
     egne = [(c, o) for pre in ("JP", "RT") for c, o in x._av(pre) if not c.startswith("RT9")]
     if not egne:
         return ut
@@ -948,13 +976,16 @@ def _etter_mening(ut: list[ET.Element], inc: list, x: _Sys, b: _Binder, m: _Mal)
     plass = {("JP", "vv"): [("pump/inc_H_O.px", 260, 100, 60, 80)], ("JP", "vvc"): [("pump/inc_V_N.px", 260, 210, 60, 80)], ("JP", "kv"): [],
              ("RT", "vv"): [("sensor/inc_O.px", q, 70, 60, 90) for q in (720, 380, 800, 180, 880)], ("RT", "vvc"): [("sensor/inc_N.px", q, 230, 60, 90) for q in (380, 180, 460)],
              ("RT", "kv"): [("sensor/inc_O.px", q, y_inn - 90, 60, 90) for q in (530, 430, 210)]}
+    # before the hot and the cold are mixed, and after
+    foer, etter = r"etter veksler|f[øo]r bland|ut av (veksler|bereder)", r"etter bland|blandet|ut p[åa] nett|til forbruk"
     for c, o in egne:
         t = " ".join(v for p, v in x.beskr.items() if p == o or p.startswith((o + "/", o + "_"))).lower()
         hva = "kv" if re.search(r"kaldt|\bkv\b|inntak|nettvann", t) else "vvc" if re.search(r"\bvvc|sirkulasjon(?!s?pumpe)|\bretur", t) or _UTSTYR.match(c).group(2)[0] == "5" else "vv"
         ledig = plass[c[:2].upper(), hva]
         if not ledig:
             continue
-        e = _del(*ledig.pop(0), x, o, b, m)
+        i = next((i for i, q in enumerate(ledig) if q[1] < 600), 0) if re.search(foer, t) and hva == "vv" else next((i for i, q in enumerate(ledig) if q[1] > 700), 0) if re.search(etter, t) and hva == "vv" else 0
+        e = _del(*ledig.pop(i), x, o, b, m)
         ut.append(e)
         inc.append((e, o))
     return ut
@@ -1044,6 +1075,15 @@ _TOVEIS = re.compile(r"\b(2|to)-?\s?veis|\b2-?way|two-?way", re.I)
 _BLODER = re.compile(r"bl[øo]der|by-?pass|oml[øo]p|bleed", re.I)
 
 
+def _av_paa(k, o: str) -> str:
+    """The signal of a valve that is only open or shut: it has a yes or no and nothing in between. "" for one that regulates."""
+    pkt = [p for p in k.beskr if p == o or p.startswith((o + "/", o + "_"))]
+    if not pkt or any(k.art.get(p) == "num" for p in pkt):
+        return ""
+    ja = [p for p in pkt if k.art.get(p) == "bool"]
+    return next((p for p in ja if re.search(r"(^|_)(BO|DO|S|Start|C)$", nm._dec(p.rsplit("/", 1)[-1]))), "") or next((p for p in ja if not re.search(r"feil|alarm", k.beskr[p], re.I)), "")
+
+
 def kobling(k, valg: dict | None = None) -> dict:
     """How the valve and the pump of a circuit are piped: {ventil, side, pumpe, sikker}. What the person has said goes first,
     then what the points say in words, then what the person has said about the whole plant. The number of a valve only tells
@@ -1056,6 +1096,8 @@ def kobling(k, valg: dict | None = None) -> dict:
         plant = str((valg or {}).get("ventiler") or "")
         if _TREVEIS.search(t):
             ventil = "3"
+        elif sb and _av_paa(k, sb):                                     # open or shut: it cannot mix, so it has two ways
+            ventil = "2"
         elif _BLODER.search(t):
             ventil = "2b"
         elif _TOVEIS.search(t):
@@ -1075,10 +1117,55 @@ def bloder(modul: str, xt: float, xr: float, y: float, farge: str) -> list[ET.El
     return [_linje(xr, y, xt, y, farge), ET.Element("Picture", {"layout": f"{(xt + xr) / 2 - 15:.1f},{y - 10:.1f},30.0,20.0", "image": f"module://{modul}/symbols/valve/manual_horizontal_up.svg", "scale": "fitRatio"})]
 
 
+def _bred_maaler(b: "_Binder", mer: float = 14.0) -> str:
+    """The module's energy meter is as wide as the pipes usually stand apart. Where the return has moved out for a twin
+    pump, a copy goes along with its right half moved as much, and the loop between the two sensors stretched."""
+    navn = "energimaler_bred.px"
+    if navn not in b.ekstra:
+        x = nk.modul_fil("px/freeTag/include/energymeter/vert_right.px") or ""
+        flytt = lambda v: v + (mer if v >= 130 else mer / 2 if v > 110 else 0)
+
+        def geom(g):
+            if re.fullmatch(r"[\d.]+(,[\d.]+){3}", g[2]) and "Rect" in x[max(0, g.start() - 160):g.start()].rsplit("<", 1)[-1]:
+                a, resten = g[2].split(",", 1)
+                return f'{g[1]}"{flytt(float(a)):.1f},{resten}"'
+            return f'{g[1]}"' + re.sub(r"(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)", lambda q: f"{flytt(float(q[1])):.1f},{q[2]}", g[2]) + '"'
+        ny = re.sub(r'(geom=)"([^"]*)"', geom, x)
+        ny = re.sub(r'layout="([\d.]+),', lambda g: f'layout="{float(g[1]) + (mer if float(g[1]) >= 95 else 0):.1f},', ny)
+        b.ekstra[navn] = re.sub(r'viewSize="290\.0,', f'viewSize="{290 + mer:.1f},', ny, count=1)
+    return navn
+
+
+def _grener(x: _Sys) -> list[_Sys]:
+    """A circuit that divides after its meter: SB401 with RT401 for the radiators, SB402 with RT402 for the air curtain. Each
+    valve with a sensor that says something else than the first is drawn as a circuit, under the number they share."""
+    if hasattr(x, "gren_"):
+        return x.gren_
+    import nabu_samlesys as ns
+    x.gren_ = [x]
+    sb, rt = [c for c, _ in x._av("SB")], [c for c, _ in x._av("RT", "4")]
+    if x.har("JP") or len(sb) < 2 or len(rt) < 2:
+        return x.gren_
+    ord_ = lambda c: ns._ord(x.beskr.get(x.komp[c]) or ns._grunn(x, x.komp[c]))
+    for c, r in zip(sb[1:], rt[1:]):
+        o, forste = ord_(r) - ord_(rt[0]), ord_(rt[0]) - ord_(r)                   # what the one says and the other does not
+        if not o or not forste or c[-1] != r[-1]:
+            continue
+        navn = max(o, key=len)
+        q = ns._pseudo(x, navn[:1].upper() + navn[1:], {c: x.komp[c], r: x.komp[r]})
+        q.v = ((getattr(x, "alle_v", None) or {}).get(q.s["id"])) or {}
+        q.navn, q.gren = q.v.get("navn") or q.navn, True
+        x.gren_.append(q)
+    for q in x.gren_[1:]:
+        for c in q.komp:
+            x.komp.pop(c, None)
+    return x.gren_
+
+
 def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list[ET.Element]:
     """One circuit: the template's column with this circuit's parts in the places the plants use."""
     tur, retur = _farger(typ)
-    egen_navn = "#" in str(k.s.get("id") or "") and bool(re.search(r"[a-zæøå]{3}", k.navn or ""))
+    egen_navn = "#" in str(k.s.get("id") or "") and not getattr(k, "gren", False) and bool(re.search(r"[a-zæøå]{3}", k.navn or ""))
     lv = k.har("LV") and any(m.kol_med_lv(i) for i in range(len(m.kol)))
     i = next((i for i in range(len(m.kol)) if m.kol_med_lv(i) == lv), 0)
     dx = x0 - m.kol[i][0]
@@ -1153,7 +1240,14 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
             ut.append(_del("valve/inc_3_O_V.px", xt - 70, 370, 90, 60, k, sb, b, m) if tur_ else _del("valve/inc_3_N_H.px", xr - 20, 370, 90, 60, k, sb, b, m))
         else:
             vy = 360.0 if jp else 330.0
-            ut.append(_del("valve/inc_2_V_V.px", xt - 70, vy, 90, 60, k, sb, b, m) if tur_ else _del("valve/inc_2_V_H.px", xr - 20, vy, 90, 60, k, sb, b, m))
+            if dig := _av_paa(k, sb):
+                e = ET.Element("PxInclude", {"layout": f"{xt - 70 if tur_ else xr - 10:.1f},{vy:.1f},90.0,60.0", "ord": f"module://{m.modul}/px/freeTag/include/valve/digital/2_vert_{'right' if tur_ else 'left'}.px",
+                                             "variables": f"slotPathS=s:{nm._esc_var(b.ord(dig))}|slotPathUteKompSPK=s:slot$3aNA"})
+                ET.SubElement(e, "String", {"name": "Tag", "value": nm._dec(sb.rsplit("/", 1)[-1])})
+                b.funnet.add(dig)
+                ut.append(e)
+            else:
+                ut.append(_del("valve/inc_2_V_V.px", xt - 70, vy, 90, 60, k, sb, b, m) if tur_ else _del("valve/inc_2_V_H.px", xr - 20, vy, 90, 60, k, sb, b, m))
             if kob["ventil"] == "2b":
                 ut += bloder(m.modul, xt, xr, 350.0 if jp else 425.0, retur)
     if jp and k.tvilling(jp) and len(nm._dec(jp.rsplit("/", 1)[-1])) > 4 and not i_rom:
@@ -1162,6 +1256,10 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
             if e.tag == "Line":
                 p = [q.split(",") for q in (e.get("geom") or "").split()]
                 e.set("geom", " ".join(f"{float(x) + (14 if abs(float(x) - xr) < 1.5 else 0):.1f},{y}" for x, y in p))
+            elif e.tag == "PxInclude" and e.get("ord", "").endswith("energymeter/vert_right.px"):
+                e.set("ord", f"file:^@MAPPE@/Include/{_bred_maaler(b)}")
+                lx = e.get("layout").split(",")
+                e.set("layout", ",".join([lx[0], lx[1], f"{float(lx[2]) + 14:.1f}", lx[3]]))
             elif e.get("layout") and ("arrow/" in e.get("image", "") and abs(_boks(e)[0] + (_boks(e)[2] - _boks(e)[0]) / 2 - xr) < 12 or (e.tag == "PxInclude" and _boks(e)[0] >= xr - 21)):
                 _flytt(e, 14)
     # lines first, then what stands on them
@@ -1279,6 +1377,21 @@ def tappvalg(x, tekst: str, koder: set[str]) -> dict:
             "sikker": bool(varme or tank or veksler) and (isinstance(vvc, bool) or har_vvc)}
 
 
+def _vannmaalere(x: _Sys | None) -> list[tuple[str, str, dict[str, str]]]:
+    """(name, folder, its signals) of the water meters of a tap water system: what has run, and how much runs now."""
+    ut = []
+    for c, o in x._av("RF") + x._av("OF") + x._av("VM") if x is not None else []:
+        pkt = [p for p in x.beskr if p.startswith(o + "/") and x.art.get(p) == "num"]
+        if not pkt or not re.search(r"forbruk|vannm|volum|liter|m3|lekkasje", " ".join(x.beskr[p] for p in pkt), re.I):
+            continue
+        navn = {nm._dec(p.rsplit("/", 1)[-1]): p for p in pkt}
+        finn = lambda *m_: next((p for w in m_ for n, p in navn.items() if re.fullmatch(w, n, re.I)), None)
+        r = {"FLOW": finn(r"flow|mengde|m3h|\w*m3_T", r"\w*forbruk_l_T"), "VOLUM": finn(r"total\w*|volum\w*|m3|sum\w*", r"PV|MV|verdi", r"aktdag")}
+        a = next((p for p in x.beskr if p.startswith(o + "/") and x.art.get(p) == "bool" and re.search(r"alarm|lekkasje|feil", nm._dec(p.rsplit("/", 1)[-1]) + x.beskr[p], re.I)), None)
+        ut.append((c, o, {k: p for k, p in (r | {"A": a}).items() if p}))
+    return ut
+
+
 def _tappevann(ut: list[ET.Element], tekst: str, v: dict | None = None) -> list[ET.Element]:
     """The template of the tap water is of one building, with cold water to offices and to flats, and its arrows point the
     wrong way in two places. What every plant has stays, and the rest is there when this one has it."""
@@ -1293,11 +1406,11 @@ def _tappevann(ut: list[ET.Element], tekst: str, v: dict | None = None) -> list[
         for e in ut:
             if e.tag == "Line" and (q := _boks(e)) and q[1] == q[3] == 230.0 and q[2] > 1000:
                 _strekk(e, None, 690.0)
-    bort = {id(e) for e in ut if (bx := _boks(e)) and (e.get("text") == "K.V bolig" or e.tag == "Line" and bx[1] == bx[3] == 490.0 or e.tag == "Picture" and bx[:2] == (1126.0, 480.0))}
+    bort = set() if v.get("grener") else {id(e) for e in ut if (bx := _boks(e)) and (e.get("text") == "K.V bolig" or e.tag == "Line" and bx[1] == bx[3] == 490.0 or e.tag == "Picture" and bx[:2] == (1126.0, 480.0))}
     ut = [e for e in ut if id(e) not in bort]
     for e in ut:
         bx = _boks(e)
-        if e.get("text") == "K.V kontor":
+        if e.get("text") in ("K.V kontor", "K.V bolig"):
             e.set("text", "K.V.")
         elif (e.get("text") or "").startswith("Fjernvarmeveksler"):
             e.set("text", "Fjernvarmeveksler" if "fjernvarme" in tekst else "Veksler")
@@ -1346,7 +1459,11 @@ def _en_del(d: dict, b: _Binder, valg: dict | None = None) -> dict | None:
         if d["typ"] == "310":
             if sum("tank/horizontal_outlets" in e.get("image", "") for e in ut) < 2:           # the hot line is whole only now, so now it is seen whether it hangs together
                 ut = _lukk_hull(ut, [e for e in m.lerret if "tank/horizontal_outlets" in e.get("image", "") or e.tag == "Line" and (q := _boks(e)) and q[2] - q[0] > 1 and q[3] - q[1] > 1])
-            ut = _tanknavn(_tappevann(ut, tekst, tapp))
+            maalere = _vannmaalere(d["hoved"])
+            ut = _tanknavn(_tappevann(ut, tekst, tapp | {"grener": len(maalere) > 1}))
+            for (c, o, r), slag, x_, y in zip(maalere, ("vannmaler", "vannmaler_ned"), (840.0, 840.0), (420.0 - 79, 490.0 - 11)):      # one above its pipe and one below, for the pipes are close
+                b.funnet.update([o, *r.values()])
+                ut += nabu_regler.lag_del(slag, c, x_, y, r, o, b.ord)
             for el in ut:
                 if uten_merke and el.get("text") == "NW001":
                     el.set("text", "Bereder")
@@ -1705,7 +1822,7 @@ def bygg(spec: dict, an: dict) -> dict:
         t = nx.Tegning(w_, h_, sd["side"].rsplit("/", 1)[-1][:-3])
         t.xml = xml
         t.mangler = sorted(b.mangler)
-        t.ekstra = {k: x for d in sd["deler"] for k, x in (d.get("ekstra") or {}).items()}
+        t.ekstra = {k: x for d in sd["deler"] for k, x in (d.get("ekstra") or {}).items()} | {f"Include/{k}": x for k, x in b.ekstra.items()}
         t.xml = t.xml.replace("file:^@MAPPE@/", f"file:^{nx._mappe_for(spec)}/")
         t.kilde = "modul:" + MAL[sd["deler"][0]["typ"]]
         t.relativ = sd["base"]

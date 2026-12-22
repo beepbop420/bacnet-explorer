@@ -328,14 +328,18 @@ const PX_MODULER = {
 };
 let ORD_CACHE = {k: null, kart: null};
 
+const AGGREGAT_FABRIKAT = /swegon|\bgold\b|systemair|flexit|fl[äa]kt|\bciat\b|carrier|daikin|mitsubishi|climaveneta|aermec|trox|vallox|grundfos|wilo|kamstrup|danfoss|belimo/i;
+
 /* Which family a site most likely is, when nobody has chosen: Statsbygg
    when the controllers carry a building number (111096_OUA01), Beckhoff's
    TC2 words when most of them are Beckhoff, freeTag otherwise. */
 function pxForslag() {
   const enheter = (typeof S !== 'undefined' && S.devices) || [];
   if (typeof sbErAnlegg === 'function' && sbErAnlegg()) return 'statsbygg';
-  const beck = enheter.filter(d => /beckhoff/i.test(d.vendor_name || '')).length;
-  return enheter.length && beck / enheter.length > 0.5 ? 'tc2' : 'freeTag';
+  // a unit that comes with its own controls has names of its own and says nothing about how the plant is named
+  const vaare = enheter.filter(d => !AGGREGAT_FABRIKAT.test(`${d.vendor_name || ''} ${d.object_name || ''}`));
+  const beck = vaare.filter(d => /beckhoff/i.test(d.vendor_name || '')).length;
+  return vaare.length && beck / vaare.length > 0.5 ? 'tc2' : 'freeTag';
 }
 
 /* Statsbygg's own marks are made in nabo-statsbygg.js. */

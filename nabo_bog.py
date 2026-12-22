@@ -518,7 +518,7 @@ def _legg_visninger(mappe: dict, sti: str, beskr: dict, systemer: dict, bib=None
 _STYR = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufffe\uffff\ud800-\udfff\U00010000-\U0010ffff]")
 # nothing one can see, and half of it no file may hold. The last are the signs past FFFF, emoji most of them: Niagara reads
 # them as something else in a bog and cannot open a page that has one
-_VALGTYPE = {"bilder": dict, "sys": dict, "planer": list, "bare": dict, "slotOverstyr": dict, "forsyning": dict, "enhet": dict, "svar": dict, "endringer": dict,
+_VALGTYPE = {"bilder": dict, "sys": dict, "planer": list, "bare": dict, "slotOverstyr": dict, "forsyning": dict, "enhet": dict, "svar": dict, "endringer": dict, "aggregat": dict,
              "systemVisninger": dict, "romnavn": dict, "henger": dict, "linje": dict, "egne": list, "energiForm": str, "statsbygg": dict, "byggbilde": str, "adresse": str, "prefiks": str, "romsystem": str, "fasit": bool}
 
 

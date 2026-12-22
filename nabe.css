@@ -8242,6 +8242,16 @@ body.uten-bevegelse .nn *{transition:none !important}
 .nk-ting label{display:flex;align-items:center;gap:13px;padding:9px 0;cursor:pointer}
 .nk-ting span{display:flex;flex-direction:column;gap:1px}
 .nk-ting b{font-size:13.5px;font-weight:500;color:var(--fg)}.nk-ting small{font-size:12px;color:var(--fg-3)}
+.nk-agg{list-style:none;margin:0;padding:0 2px 18px !important;display:flex;flex-direction:column;gap:18px}
+.nk-agg li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:26px}
+.nk-agg li>span:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nk-agg b{font-size:13.5px;font-weight:500;color:var(--fg);overflow-wrap:anywhere}.nk-agg small{font-size:12px;color:var(--fg-3)}
+.nk-agg label{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--fg-3)}
+.nk-agg .field{width:96px;height:32px;font-size:13.5px}.nk-agg .field[aria-invalid]{border-color:var(--fg)}
+.nk-agg em{font-style:normal;font-size:11.5px;color:var(--fg-3)}
+.nk-aggfot{padding-top:0 !important}
+.nk-agg+p{margin:0;padding-top:0 !important;padding-bottom:18px !important;max-width:62ch;font-size:12.5px;line-height:1.55;color:var(--fg-3)}
+@media (max-width:760px){.nk-agg li{grid-template-columns:1fr;gap:10px}}
 .nk-valgrad{display:flex;align-items:center;justify-content:space-between;gap:24px;font-size:13px;line-height:1.5;color:var(--fg-2)}
 .nk-valgrad .nk-svar{flex:none;margin:0}
 .nk .nabo-bog-valg{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0 40px;border:0;align-items:start}

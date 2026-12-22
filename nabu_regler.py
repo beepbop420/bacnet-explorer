@@ -66,6 +66,7 @@ SLAG: dict[str, Slag] = {
     "energimaler_r": Slag(_F + "energymeter/hori_down.px", 140, 170, _MAALER, "Tag", "sensors/simple_down.svg", 20, 20),
     "energimaler_v": Slag(_F + "energymeter/vert_right.px", 290, 70, _MAALER, "Tag", "sensors/simple_right.svg", 20, 20),
     "vannmaler": Slag(_F + "watermeter/hori_up.px", 80, 90, (("slotPathFlow", "FLOW"), ("slotPathVolume", "VOLUM|PV"), ("slotPathA", "A"), ("slotPathPopup", "*")), "Tag", "sensors/simple_up.svg", 20, 20),
+    "vannmaler_ned": Slag(_F + "watermeter/hori_down.px", 80, 90, (("slotPathFlow", "FLOW"), ("slotPathVolume", "VOLUM|PV"), ("slotPathA", "A"), ("slotPathPopup", "*")), "Tag", "sensors/simple_down.svg", 20, 20),
     "snosmelt": Slag(_F + "coil/snowmelt.px", 100, 120, (("slotPath", "*"), ("slotPathMoisture", "FUKT"), ("slotPathSnow", "SNO"), ("slotPathSnowMelt", "S|D"), ("slotPathTempGround", "BAKKE"),
                                                         ("slotPathTempSurface", "FLATE|PV")), "Tag", "coil/ground_grosch.svg", 60, 30, (("Snow", "Snø"), ("Moisture", "Fukt"))),
     "bakkefoler": Slag("", 60, 70, (("slotPath", "PV"),), "", "sensors/ground_up.svg", 30, 40),

@@ -1731,7 +1731,7 @@ def _les_om(spec: dict, fasit: dict) -> dict:
         return spec
     import nabu_tagg
     ny, endret = nabu_tagg.les_om(spec)
-    return dict(ny, _lest=endret) if endret else spec
+    return dict(ny, _lest=endret) if endret else ny
 
 
 def _flere_visninger(sider: dict) -> dict[str, list]:
@@ -1847,7 +1847,7 @@ def forhand(spec: dict) -> dict:
     return {"rapport": rapport, "systemer": sl, "enheter": an["enheter"], "forslag": an["forslag"],
             "anbefalt": anbefaling(an, spec), "bilder": bilder, "filer": filer, "plante": plante,
             "varianter": {"grupper": nabu_niagara.varianter()}, "palett": nabu_regler.palett(), "symboler": nabu_niagara.symbolbibliotek(), "sporsmal": sporsmal, "statsbygg": {"bygg": sorted({d[0] for d, _ in kart.plass.values() if re.fullmatch(r"\d{6}", d[0])}), "stil": "vanlig" if not egne else "statsbygg"} if kart else None,
-            "mappe": _mappe_for(spec), "fasit": fasit}
+            "mappe": _mappe_for(spec), "fasit": fasit, "aggregat": spec.get("_aggregat") or []}
 
 
 def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict, bilder: dict) -> list[dict]:
@@ -1870,6 +1870,11 @@ def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict,
         n, eks = len(rapport["dobbelObjekt"]), rapport["dobbelObjekt"][0]
         add("maa", "Samme BACnet-objekt to ganger", f"{n} punkter peker på et objekt som allerede er lagt inn. Eksempel: {eks}",
             "The same BACnet object twice", f"{n} points point at an object that is already in. Example: {eks}")
+    if agg := spec.get("_aggregat"):
+        eks = ", ".join(f"{a['navn']} er {a['system']}" for a in agg[:4]) + (f" (+{len(agg) - 4})" if len(agg) > 4 else "")
+        eks_en = ", ".join(f"{a['navn']} is {a['system']}" for a in agg[:4]) + (f" (+{len(agg) - 4})" if len(agg) > 4 else "")
+        add("maa" if any(a["gjettet"] for a in agg) else "info", "Aggregater med egen automatikk", f"Punktene fra {agg[0]['slag']} er plassert etter objektnummeret. Sjekk at nummeret på aggregatene er riktig: {eks}.",
+            "Units with their own controls", f"The points from {agg[0]['slag']} are placed by their object numbers. Check that the units have the right numbers: {eks_en}.")
     if rapport.get("navnekonflikt"):
         n, eks = len(rapport["navnekonflikt"]), rapport["navnekonflikt"][0]
         add("maa", "Like navn ble nummerert", f"{n} punkter fikk samme sti og er nummerert med _2, _3. Bildene bindes til nummerert navn, så sjekk at riktig punkt er koblet. Eksempel: {eks}",
@@ -2291,9 +2296,13 @@ def harmoniser(rader: list, vaner: dict | None = None) -> list[tuple[str, str]]:
             for s, f in p.items():                                       # RADKURS.OST.Utekomp.X1: one side only, and the curve page reads Utekomp_X1
                 til(f, f"{m}.{s[len(g.group(0)):]}")
         elif re.fullmatch(r"SB\d+", komp):
+            if {s.upper() for s in p} <= {"AM", "BO", "KMD"}:                 # a valve that only opens and closes: its two signals keep their names
+                continue
             for s, f in p.items():
                 if s.upper() in _VENTIL and _VENTIL[s.upper()] not in p:
                     til(f, f"{m}.{_VENTIL[s.upper()]}")
+        elif re.fullmatch(r"J[PV]\d+\w*", komp) and "DR" in p and "Drift" not in p and any(s in p for s in ("Start", "Feil", "Auto")):
+            til(p["DR"], f"{m}.Drift")                                      # the others are whole words, and so is this
         elif re.fullmatch(r"JP\d+[/_]JP\d+", komp):
             for s, f in p.items():
                 g = re.fullmatch(r"([SDA])([12])", s)

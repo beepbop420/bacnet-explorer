@@ -31,8 +31,18 @@ def _dekod(t: str) -> str:
 
 
 def _seksifret(t: str) -> str:
-    """360101 is 360.101."""
+    """360101 is 360.101, and so is s360101: a program cannot begin a name with a digit, so it gets a letter in front."""
+    if m := re.match(r"[a-z]([1-9]\d{2})(\d{3})(?=\.)", t):
+        return f"{m.group(1)}.{m.group(2)}{t[m.end():]}"
     return re.sub(rf"(^|\.)({SYS})(\d{{3}})(?=\.)", r"\1\2.\3", t, count=1)
+
+
+def _romfoler(t: str, b: str) -> str:
+    """370.002.RT601.223 with the text Rom 223: the room is the folder, the sensor is in it. r223, for a folder cannot begin with a digit."""
+    m = re.fullmatch(r"((?:.*\.)?[1-9]\d{2}\.\d{2,3}\.)(R[TYHB]\d{3})[._](\d{3,4}[A-Za-z]?)((?:\.\w+)?)", t)
+    if m and re.search(rf"\brom\s*{re.escape(m.group(3))}\b", b, re.I):
+        return f"{m.group(1)}r{m.group(3)}.{m.group(2)}{m.group(4)}"
+    return t
 
 
 def rom_i(t: str, b: str) -> tuple[str, str, str] | None:
@@ -64,9 +74,49 @@ def _plannavn(p: str) -> str:
     return "Plan_" + (p.lstrip("0") or "0")
 
 
-def _nr_i_navn(navn: str) -> tuple[str, str] | None:
-    m = re.search(r"(?<!\d)(3[1-7]\d)[._ -]?(\d{3})(?!\d)", navn)
-    return (m.group(1), m.group(2)) if m else None
+def _nr_i_navn(navn: str, siffer: int = 3) -> tuple[str, str] | None:
+    """The system a controller is named after: 360.002, 360002, and 36002 where the last two digits are the number."""
+    m = re.search(r"(?<!\d)(3[1-7]\d)[._ -]?(\d{3})(?!\d)", navn) or re.search(r"(?<!\d)(3[1-7]\d)[._ -]?(\d{2})(?!\d)", navn)
+    return (m.group(1), m.group(2).zfill(siffer)) if m else None
+
+
+def _aggregater(spec: dict, enheter: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Units with their own controls (nabu_gold) get their points picked and put in place. The system number is the one the
+    user gave, else the one in the name of the controller, else what the tags say, else the next free one, and then it is
+    said to be a guess."""
+    import nabu_gold
+    v = {k: x for k, x in ((spec.get("valg") or {}).get("aggregat") or {}).items() if isinstance(x, dict)}
+    slag = [nabu_gold.kjenn(e.get("rader", [])) for e in enheter]
+    if not any(slag):
+        return enheter, []
+    ut, info, tatt = list(enheter), [], set()
+    nr: dict[int, tuple[str, str, bool]] = {}
+    for i, e in enumerate(enheter):
+        if not slag[i]:
+            continue
+        eget = v.get(str(e.get("navn") or "")) or {}
+        m = re.fullmatch(r"\s*(3[1-7]\d)\D?(\d{2,3})\s*", str(eget.get("system") or ""))
+        funnet = m.groups() if m else _nr_i_navn(str(e.get("navn") or ""))
+        if not funnet and slag[i] == "merket":
+            c = Counter(k.groups() for f in e.get("rader", []) if (k := re.match(r"(36\d)\.(\d{2,3})\.", _tag(f))))
+            funnet = c.most_common(1)[0][0] if c and c.most_common(1)[0][0] not in tatt else None
+        if funnet:
+            tatt.add(funnet)
+            nr[i] = (*funnet, False)
+    n = 1
+    for i in range(len(enheter)):
+        if slag[i] and i not in nr:
+            while ("360", f"{n:03d}") in tatt:
+                n += 1
+            tatt.add(("360", f"{n:03d}"))
+            nr[i] = ("360", f"{n:03d}", True)
+    for i, (sy, nummer, gjettet) in nr.items():
+        e = enheter[i]
+        alle = (v.get(str(e.get("navn") or "")) or {}).get("alle") is True
+        rader, uten = nabu_gold.plasser(e.get("rader", []), sy, nummer, alle)
+        ut[i] = dict(e, rader=rader)
+        info.append({"navn": str(e.get("navn") or "Enhet"), "slag": "Swegon GOLD", "system": f"{sy}.{nummer}", "gjettet": gjettet, "med": len(rader), "av": len(rader) + uten, "alle": alle, "raa": slag[i] == "raa"})
+    return ut, info
 
 
 def les_om(spec: dict) -> tuple[dict, list[tuple[str, str, str, str]]]:
@@ -76,6 +126,11 @@ def les_om(spec: dict) -> tuple[dict, list[tuple[str, str, str, str]]]:
     if v.get("lesOm") is False:
         return spec, []
     romsys = str(v.get("romsystem") or "563")
+    enheter, aggregat = _aggregater(spec, enheter)
+    ren = [_sdkoder(e.get("rader", [])) for e in enheter]
+    if aggregat or any(r is not e.get("rader", []) and r != e.get("rader") for r, e in zip(ren, enheter)):
+        enheter = [dict(e, rader=r) for r, e in zip(ren, enheter)]
+        spec = dict(spec, enheter=enheter, **({"_aggregat": aggregat} if aggregat else {}))
     endret: list[tuple[str, str, str, str]] = []
     alle: list[list[str]] = []
     for e in enheter:
@@ -85,7 +140,7 @@ def les_om(spec: dict) -> tuple[dict, list[tuple[str, str, str, str]]]:
         if len(buss) == 1:
             tagger = [_BUSS.sub("", t) for t in tagger]
         # XQ112.EM24.Data.VoltL1.L2: the phase is a part of the name
-        alle.append([re.sub(r"(?<=\w)\.(L[1-3]N?)$", r"_\1", _seksifret(t)) for t in tagger])
+        alle.append([_romfoler(re.sub(r"(?<=\w)\.(L[1-3]N?)$", r"_\1", _seksifret(t)), _beskr(f)) for t, f in zip(tagger, rader)])
 
     # the same system number on several controllers, each with a number of its own in its name: copies of the first one
     par = [Counter(m.groups() for t in l if (m := re.match(r"(?:[^\d.]+\.)?(3[1-7]\d)\.(\d{2,3})\.", t))) for l in alle]
@@ -121,6 +176,7 @@ def les_om(spec: dict) -> tuple[dict, list[tuple[str, str, str, str]]]:
                 if enkel != rom and ".".join(hale) not in forste.get(enkel, ()):
                     rom = enkel
                 tagger[j] = ".".join([romsys, _plannavn(plan), rom, *hale])
+        _i_egen_mappe(tagger, sum(bool(re.match(r"[a-z][1-9]\d{5}\.", _tag(f))) for f in rader) >= 5)
         _navnloese(rader, tagger)
         _dobbel(rader, tagger)
 
@@ -136,6 +192,42 @@ def les_om(spec: dict) -> tuple[dict, list[tuple[str, str, str, str]]]:
             rader.append(f)
         ut.append(dict(e, rader=rader))
     return (dict(spec, enheter=ut), endret) if endret else (spec, [])
+
+
+_SDKODE = re.compile(r"^SD(\d)([0T])\s+(?=\S)")
+
+
+def _sdkoder(rader: list) -> list:
+    """SD2T Turtemperatur: the program's own word for how the station shall treat the point. The digit is the priority of its
+    alarm, none for 0, and T says it is logged. The code is put to use and taken out of the text."""
+    if sum(bool(_SDKODE.match(_beskr(f))) for f in rader) < 3:
+        return rader
+    ut = []
+    for f in rader:
+        if m := _SDKODE.match(_beskr(f)):
+            f = list(f) + [""] * (34 - len(f))
+            f[10] = f[10][m.end():]
+            if m.group(1) != "0" and not str(f[12]).strip():
+                f[12], f[13] = m.group(1), f[13] or f[10]
+            if m.group(2) == "T" and not str(f[11]).strip():
+                f[11] = "Interval|00:05:00"
+        ut.append(f)
+    return ut
+
+
+def _i_egen_mappe(tagger: list[str], understrek: bool = True) -> None:
+    """310.001.RF401_Alarm beside 310.001.RF401.Volum: the meter has a folder, and this is one of its signals. So is
+    RF401Forbruk.Uke. Without a folder of its own only the alarm of a switch gets one, RD401L_AL."""
+    mapper = {m.group(1) for t in tagger if (m := re.match(r"((?:.*\.)?[1-9]\d{2}\.\d{2,3}\.[A-ZÆØÅ]{2}\d{3})\.\w", t))}
+    har = set(tagger)
+    for j, t in enumerate(tagger):
+        m = re.fullmatch(r"((?:.*\.)?[1-9]\d{2}\.\d{2,3}\.[A-ZÆØÅ]{2}\d{3}[HL]?)(?:_(\w+)|([A-Z][a-zæøå]\w*)\.([\w.]+))", t)
+        if not m or m.group(1) not in mapper and m.group(2) != "AL" or m.group(2) and not understrek:
+            continue
+        ny = f"{m.group(1)}.{m.group(2) or m.group(3) + '_' + m.group(4).replace('.', '_')}"
+        if ny not in har and not re.fullmatch(r"\d+\w?", m.group(2) or ""):          # JP401_402 is a pair, not a signal
+            har.add(ny)
+            tagger[j] = ny
 
 
 def _navnloese(rader: list, tagger: list[str]) -> None:

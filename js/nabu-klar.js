@@ -19,6 +19,9 @@ function nkRader() {
   const kou = koUsikre().length;
   if (koListe().length || koMer().length) ut.push({id: 'kobling', tittel: T('Slik er det koblet', 'How it is piped'), tekst: kou ? T('Ventiler, bløder, pumper, tank og tappevann. Punktene sier det ikke.', 'Valves, bleeds, pumps, tank and tap water. The points do not say.') : T('Ventiler, pumper, tank og tappevann.', 'Valves, pumps, tank and tap water.'),
     status: kou ? T(`${kou} gjettet`, `${kou} guessed`) : T('Avklart', 'Settled'), ma: kou > 0, inn: koHtml});
+  const agg = (d && d.aggregat) || [], agu = agg.filter(x => x.gjettet).length;
+  if (agg.length) ut.push({id: 'aggregat', tittel: T('Aggregater med egen automatikk', 'Units with their own controls'), tekst: agu ? T('Navnet på enheten sier ikke hvilket system det er. Skriv nummeret.', 'The name of the device does not say which system it is. Write the number.') : T('Kjent igjen på objektnumrene. Punktene er plassert og har fått norske tekster.', 'Known by their object numbers. The points are placed and have their texts.'),
+    status: agu ? T(`${agu} gjettet`, `${agu} guessed`) : nkTelt(agg.length, T('aggregat', 'unit'), T('aggregater', 'units')), ma: agu > 0, inn: nkAggHtml});
   const navnlos = !(v.bygg || BOG.anleggVist);
   ut.push({id: 'bygget', tittel: T('Bygget', 'The building'), tekst: navnlos ? T('Navnet brukes i stiene til bildene, i alarmklassene og øverst på hjemsiden.', 'The name is used in the paths of the pages, the alarm classes and at the top of the home page.') : T('Bildet, navnet og adressen øverst på hjemsiden.', 'The picture, name and address at the top of the home page.'),
     status: navnlos ? T('Mangler navn', 'Needs a name') : v.byggbilde ? T('Bilde lagt inn', 'Picture added') : T('Uten bilde', 'No picture'), ma: navnlos, inn: nkByggHtml});
@@ -46,6 +49,16 @@ function nkByggHtml() {
       <label><span>${T('Adresse', 'Address')}</span><input class="field" data-nkbog="adresse" value="${esc(v.adresse || '')}" placeholder="${T('Gateveien 1, 0001 Byen', '1 Street, Town')}" spellcheck="false"></label>
       ${v.byggbilde ? `<button type="button" class="btn" data-nkbildebort="1">${T('Fjern bildet', 'Remove the picture')}</button>` : ''}</div></div>`;
 }
+/* Units that come with their own controls and some two thousand objects each: which system each one is, and whether the points
+   the pages use are enough or every one of them is wanted. */
+function nkAggHtml() {
+  const l = (BOG.svar && BOG.svar.aggregat) || [], n = l.filter(a => a.gjettet).length;
+  return `<ul class="nk-agg">${l.map(a => `<li><span><b>${esc(a.navn)}</b><small>${esc(a.slag)}</small></span>
+    <label><span>${T('System', 'System')}</span><input class="field" data-nkagg="${esc(a.navn)}" value="${esc(a.system)}" inputmode="decimal" spellcheck="false" aria-label="${T('Systemnummer for', 'System number of')} ${esc(a.navn)}">${a.gjettet ? `<em>${T('gjettet', 'a guess')}</em>` : ''}</label>
+    ${a.raa ? `<span class="ko-seg" role="radiogroup" aria-label="${T('Punkter fra', 'Points from')} ${esc(a.navn)}">${[[0, T('De vanlige', 'The usual')], [1, T(`Alle ${a.av}`, `All ${a.av}`)]].map(([v, t]) => `<button type="button" role="radio" data-nkaggalle="${esc(a.navn)}" data-v="${v}" aria-checked="${!!v === a.alle}">${t}</button>`).join('')}</span>` : ''}</li>`).join('')}</ul>
+    <p>${T('De vanlige er temperaturer, trykk, luftmengder, pådrag, settpunkter og alarmene for det et aggregat kan ha. Resten er innstillinger man sjelden ser på fra SD-anlegget.', 'The usual ones are temperatures, pressures, air flows, outputs, setpoints and the alarms for what a unit can have. The rest are settings that are seldom looked at from the station.')}</p>${n ? `<div class="nk-aggfot"><button type="button" class="btn" data-nkaggok="1">${n === 1 ? T('Nummeret stemmer', 'The number is right') : T('Numrene stemmer', 'The numbers are right')}</button></div>` : ''}`;
+}
+function nkAggSett(navn, x) { BOG.valg.aggregat = Object.assign({}, BOG.valg.aggregat, {[navn]: Object.assign({}, (BOG.valg.aggregat || {})[navn], x)}); bogLagreValg(); }
 /* A Statsbygg plant: whose templates, the number of the property, and what the buildings are called. */
 function nkStatsbyggHtml() {
   const v = BOG.valg.statsbygg || {}, l = (BOG.svar && BOG.svar.statsbygg && BOG.svar.statsbygg.bygg) || [], van = v.stil === 'vanlig';
@@ -149,6 +162,8 @@ function nkKobl(el) {
     if (k.classList.contains('nk-hode')) { nkAapne(k.closest('.nk-rad').dataset.nk); return; }
     if (k.dataset.svar !== undefined) { k.parentNode.querySelectorAll('button').forEach(x => { x.setAttribute('aria-pressed', String(x === k)); x.classList.remove('forslag'); }); nnSvar(k.dataset.sp, k.dataset.svar); return; }
     if (k.dataset.nkenergi) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett('energi', k.dataset.nkenergi); bogForhand(naboResultatVist(), true); return; }
+    if (k.dataset.nkaggok) { for (const a of BOG.svar.aggregat) if (a.gjettet) nkAggSett(a.navn, {system: a.system}); bogForhand(naboResultatVist(), true); return; }
+    if (k.dataset.nkaggalle !== undefined) { nkAggSett(k.dataset.nkaggalle, {alle: k.dataset.v === '1'}); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === k))); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nksb !== undefined) { nkSbSett('stil', k.dataset.nksb); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nkvalg) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett(k.dataset.nkvalg, k.dataset.verdi); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nkbildebort) { delete BOG.valg.byggbilde; delete BOG.valg.byggmaal; bogLagreValg(); nkTegn(); bogForhand(naboResultatVist(), true); }
@@ -160,6 +175,11 @@ function nkKobl(el) {
   });
   el.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.dataset.nkagg) {
+      const m = t.value.trim().match(/^(3[1-7]\d)\D?(\d{2,3})$/); t.toggleAttribute('aria-invalid', !m);
+      if (m) { nkAggSett(t.dataset.nkagg, {system: `${m[1]}.${m[2]}`}); bogForhand(naboResultatVist()); }
+      return;
+    }
     if (t.dataset.nksbfelt || t.dataset.nksbbygg) { nkSbSett(t.dataset.nksbfelt, t.value.trim(), t.dataset.nksbbygg); bogForhand(naboResultatVist()); return; }
     if (!t.dataset.nkbog || t.type === 'checkbox') return;
     bogSett(t.dataset.nkbog, t.value); bogForhand(naboResultatVist());

@@ -391,6 +391,9 @@ def royktest():
               "   === 'CDE.36.01.8BD1.S1.AL|B.320.010.JP41.S1|JP401.S1|432.001.QE01|360.001.RT401|36.01.8BD1.SP',"
               " naboid: (() => { aapneNabo(); const id = [...document.querySelectorAll('[id]')].map(e => e.id); lukkNabo();"
               "   return new Set(id).size === id.length; })(),"
+              # units with controls of their own do not decide what the plant calls its signals
+              " naboaggregat: (() => { const g = S.devices; S.devices = [{vendor_name: 'Beckhoff Automation'}, ...Array(4).fill({vendor_name: 'Swegon', object_name: 'GOLD'})]; const a = pxForslag();"
+              "   S.devices = [{vendor_name: 'Distech'}, {vendor_name: 'Beckhoff'}]; const b = pxForslag(); S.devices = g; return a === 'tc2' && b === 'freeTag'; })(),"
               " nabotvilling: (() => { const rad = (d) => ({enhetNavn: d, key: d, sti: 'RT401', linje: ['BacnetNetwork','',d,d + '.RT401','0','1'].join(';')});"
               "   const r = {rader: [rad('A'), rad('B')]}, gml = NABO.fasit;"
               "   NABO.fasit = {fil: 't', rader: r.rader.map(x => x.linje.split(';'))};"
@@ -3482,6 +3485,33 @@ def kjor_tester():
     _lt = [r_[3] for r_ in _lo["enheter"][0]["rader"]]
     sjekk("nabu: bussen foran, $34 for sifferet 4 og like tagger leses ut av resten", _lt[:4] == ["360.101.JP401 Drift pumpe", "434.014.OU001.HB", "310.001.RT502.PV", "310.001.RT401.PV"]
           and _lt[4:] == [f"563.20002_{n_}.Rom.{s_}" for n_ in (1, 2) for s_ in ("RT601.PV", "RT601.SP", "VARME.C")], str(_lt))
+    # a program that puts a letter in front of the number, keeps the meter's alarm beside the meter, and says with SD2T how a point is to be treated
+    _lo, _ = _ng.les_om({"enheter": [{"navn": "OU1", "rader": [_rd("s310001.RF401.Total", "SD0T Total", 1), _rd("s310001.RF401.AktDag", "SD0T Forbruk", 2), _rd("s310001.RF401_VannforbrukAlarm", "SD20 Lekkasje", 3, "3"), _rd("s310001.RF401Forbruk.L_T", "Snitt", 4),
+                                      _rd("s320001.JP401_402.StartA", "SD00 Start", 5, "4"), _rd("s370002.RT601_223", "SD3T RT601 Temperatur Rom 223", 6), _rd("s370002.RT401", "RT401 Turtemperatur", 7)]}]})
+    _lr = _lo["enheter"][0]["rader"]
+    sjekk("nabu: s310001 er 310.001, og det som hører til en måler ligger hos måleren", [r_[3] for r_ in _lr] == ["310.001.RF401.Total", "310.001.RF401.AktDag", "310.001.RF401.VannforbrukAlarm", "310.001.RF401.Forbruk_L_T", "320.001.JP401_402.StartA", "370.002.r223.RT601", "370.002.RT401"], str([r_[3] for r_ in _lr]))
+    sjekk("nabu: SD-koden setter alarmprioritet og logg, og blir borte fra teksten", [(r_[10], r_[12], bool(r_[11])) for r_ in _lr[:6]] == [("Total", "", True), ("Forbruk", "", True), ("Lekkasje", "2", False), ("Snitt", "", False), ("Start", "", False), ("RT601 Temperatur Rom 223", "3", True)], str([(r_[10], r_[12], r_[11]) for r_ in _lr]))
+    _hr = [_rd("320.002.SB401.AM", "", 1, "19"), _rd("320.002.SB401.BO", "", 2, "4"), _rd("320.002.SB501.AM", "", 3, "19"), _rd("320.002.SB501.AO", "", 4, "1"), _rd("310.001.JP501.DR", "", 5, "3"), _rd("310.001.JP501.Start", "", 6, "4")]
+    _nx.harmoniser(_hr)
+    sjekk("nabu: en ventil som bare åpner og stenger beholder navnene sine, en som regulerer får modulens", [r_[3].rsplit(".", 1)[-1] for r_ in _hr] == ["AM", "BO", "SB_Auto", "SB_AO", "Drift", "Start"], str([r_[3] for r_ in _hr]))
+    # units with controls of their own: two thousand objects in English, known by their numbers
+    import nabu_gold as _go
+    _ty = {v_: k_ for k_, v_ in _go.TYPE.items()}
+    _nrf = [(n_, k_) for (t_, n_), (k_, _, _) in _go.TABELL.items() if (m_ := re.fullmatch(r"(\d+):(\d+)", k_)) and (t_ != "3" or int(n_) != 500 + 15 * (int(m_[1]) - 1) + int(m_[2]))]
+    sjekk("nabu: alarm g:n på et GOLD-aggregat er alltid objekt 500 + 15(g-1) + n, og ingen to punkter har samme plass", not _nrf and len({x_[1] for x_ in _go.TABELL.values()}) == len(_go.TABELL) > 160, str(_nrf[:5]))
+    def _goldraa(mer_=()):
+        return [_rd(f"Alarm {k_} something" if ":" in k_ else f"Point {n_}", "AL_Triggered02" if ":" in k_ else k_, n_, t_) for (t_, n_), (k_, _, _) in _go.TABELL.items()] + [_rd(x_, "", n_, "2") for n_, x_ in mer_]
+    for _r in (_gr := _goldraa([(4001, "Season heat start value"), (4002, "ReCO2 set point")])):
+        if (_r[4], _r[5]) == ("0", "105"): _r[6] = "99.9"
+    _gs = {"enheter": [{"navn": "XX_36003", "rader": [list(r_) for r_ in _gr]}, {"navn": "GOLD", "rader": [list(r_) for r_ in _gr]}]}
+    _lo, _ = _ng.les_om(_gs)
+    _g1, _g2 = ({(r_[4], r_[5]): r_ for r_ in e_["rader"]} for e_ in _lo["enheter"])
+    sjekk("nabu: et GOLD-aggregat kjennes igjen, nummeret kommer fra navnet på enheten, og ellers sies det at det er gjettet", [(a_["system"], a_["gjettet"], a_["med"], a_["av"]) for a_ in _lo["_aggregat"]] == [("360.003", False, len(_go.TABELL), len(_go.TABELL) + 2), ("360.001", True, len(_go.TABELL), len(_go.TABELL) + 2)], str(_lo.get("_aggregat")))
+    sjekk("nabu: punktene på aggregatet får mappe, norsk tekst, tilstander og alarm", _g1[("0", "64")][3] == "360.003.Diverse.RT40" and _g1[("0", "64")][10] == "Tilluftstemperatur" and _g1[("3", "536")][3] == "360.003.LV400.Valve monitoring trip" and _g1[("3", "536")][12] == "2"
+          and _g1[("19", "793")][9].startswith("1=Auto|2=Totalstopp") and "roterende" in _g1[("0", "105")][10] and _g1[("3", "38")][12] == "", str(_g1[("0", "64")][:12]))
+    _lo, _ = _ng.les_om(dict(_gs, valg={"aggregat": {"GOLD": {"system": "360.012", "alle": True}, "tull": 3}}))
+    sjekk("nabu: brukeren bestemmer nummeret, og kan ta med alt aggregatet har", (_a2 := _lo["_aggregat"][1])["system"] == "360.012" and _a2["med"] == len(_go.TABELL) + 2 and not _a2["gjettet"] and any(r_[3].startswith("360.012.Alle.") for r_ in _lo["enheter"][1]["rader"]), str(_a2))
+    sjekk("nabu: en vanlig undersentral er ikke et GOLD-aggregat", _go.kjenn([_rd(f"360.001.RT4{n_:02d}.PV", "Temperatur", n_) for n_ in range(300)]) == "" and _go.kjenn([]) == "")
     # what a hand-made list can hold, and what Niagara refuses a whole file for
     _va = _nb.vask({"enheter": [{"navn": None, "instans": "abc", "rader": [["N", "", "", "360.001.JV401.S\x01", 3.0, " 7 "], [], None, [None] * 34, ["", "", "", "..", "0", "1"], ["", "", "", "a.b", "0", "99999999"]]}, "tull"], "valg": {"bilder": [], "sys": {"x": 1}}})
     sjekk("nabu: en liste med hull og rare tegn vaskes, og det som ikke blir med blir sagt", _va["enheter"][0]["navn"] == "Enhet" and _va["enheter"][0]["instans"] is None and [r_[3:6] for r_ in _va["enheter"][0]["rader"]] == [["360.001.JV401.S", "3", "7"]]
@@ -3567,6 +3597,30 @@ def kjor_tester():
     sjekk("nabu: kjøling er 330, 350 og 370", len(_ek["kjol"]) >= 2 and all(x_[:3] in ("330", "350", "370") for x_ in _ek["kjol"]), str(_ek["kjol"]))
     __import__("selvtest_statsbygg").kjor(sjekk)
     if __import__("nabu_kilder").har_modul():
+        # the pages of such a unit, and a central with a valve that only opens, a circuit that divides, a mixing valve and water meters
+        _gf = _nx.forhand({"enheter": [{"navn": "XX_36003", "rader": [list(r_) for r_ in _gr]}], "anlegg": "T", "valg": {}})
+        _gx = next(b_ for n_, b_ in _gf["bilder"].items() if n_.startswith("360/"))
+        _gp = _gx["px"]
+        sjekk("nabu: siden for et GOLD-aggregat har rotor, spjeld, filtertrykk, returføler, SFP og sine egne kort", _gx["styring"]["gjenvinner"] == "rotary" and "vgv_rot" in _gp and _gp.count("Damper$2fSpjeld") == 2 and "QD40$2fQD40" in _gp and "LV400$2fRT55" in _gp and "slot:LX40/SFP" in _gp
+              and all(f'text="{t_}"' in _gp for t_ in ("Drift", "Temperatur", "Vifter", "Filtervakter", "A-alarm")) and re.search(r"LV400\$2fValve\$\w*20output", _gp),
+              str([_gx["styring"]["gjenvinner"], *(t_ in _gp for t_ in ("vgv_rot", "Damper$2fSpjeld", "QD40$2fQD40", "LV400$2fRT55", "slot:LX40/SFP", 'text="Drift"', 'text="A-alarm"'))]) + " ".join(re.findall(r"slotPathMV=s:[^|\"]*", _gp)))
+        _vr = lambda s_, d_, t_="0": _rd(s_, d_, next(_vt), t_)
+        _vt = iter(range(1, 999))
+        _vs = [_vr("320.001.RT401", "Turtemperatur hovedstokk"), _vr("320.001.RT501", "Returtemperatur hovedstokk"), _vr("320.001.JP401.Start", "Hovedpumpe", "4"), _vr("320.001.JP401.Feil", "Hovedpumpe feil", "3"),
+               _vr("320.002.RT401", "RT401 Turtemperatur radiatorkurs"), _vr("320.002.RT402", "RT402 Turtemperatur luftgardin"), _vr("320.002.RT501", "Returtemperatur radiatorkurs"), *(_vr(f"320.002.SB40{n_}.{s_}", d_, t_) for n_ in (1, 2) for s_, d_, t_ in (("AM", "1=Av 2=Manuell 3=Auto", "19"), ("BO", "Digital utgang", "4"))),
+               _vr("310.001.RT400", "RT400 Turtemperatur etter veksler"), _vr("310.001.RT402", "RT402 Turtemperatur etter blanding"), _vr("310.001.RT500", "RT500 Returtemperatur etter veksler"), _vr("310.001.JP501.Start", "Pumpe forbruksvann", "4"), _vr("310.001.JP501.Feil", "Pumpe feil", "3"),
+               _vr("310.001.SA401.AO", "Analog utgang", "1"), _vr("310.001.SA401.SP", "Settpunkt", "2"), *(_vr(f"310.001.RF40{n_}.{s_}", d_, "2") for n_ in (1, 2) for s_, d_ in (("Total", "Vannforbruk totalt"), ("AktDag", "Forbruk aktuell dag")))]
+        _vf = _nx.forhand({"enheter": [{"navn": "OU1", "rader": _vs}], "anlegg": "T", "valg": {"energi": "samlet", "energiValgt": True}})["bilder"]["320/Energisentral.px"]
+        _vp = _vf["px"]
+        _plass = lambda kode_: next((float(m_.group(1)) for m_ in re.finditer(r'<PxInclude layout="([\d.]+),[^>]*?>', _vp) if re.search(r"\$243310\$2f[^|\"]*" + kode_ + r"\b", m_.group(0))), -1.0)
+        sjekk("nabu: en ventil som bare åpner og stenger har to veier, og en kurs som deler seg får en grein hver", _vp.count("digital/2_vert_right.px") == 2 and "Luftgardin" in _vp and "SB402$2fBO" in _vp, str(re.findall(r"valve/[\w/]+\.px", _vp)))
+        sjekk("nabu: blandeventilen på tappevannet står mellom føleren før og føleren etter, og vannmålerne er med", 0 < _plass("RT400") < _plass("SA401") < _plass("RT402") and "RF401$2fTotal" in _vp and "RF402$2fTotal" in _vp, str([_plass(k_) for k_ in ("RT400", "SA401", "RT402")]))
+        import nabu_luft as _nlu, xml.etree.ElementTree as _ET
+        _tr = _ET.fromstring('<px><content><ScrollPane><CanvasPane viewSize="1300,80"><BoundLabel layout="0,0,900,50" font="bold 30.0pt Tahoma" text="Storgata 1 | 360.004 | Ventilasjon"/></CanvasPane><W><String name="title" value="360.004 | Ventilasjon 3. etg"/></W></ScrollPane></content></px>')
+        _ta = type("A", (), {"nr": "360.001", "x": type("X", (), {"v": {}, "base": "/Drivers/B/U/points/$3360/$3001"})()})()
+        _nlu._tittel(_tr, _ta, {})
+        sjekk("nabu: en side lånt fra et annet bygg bærer ikke med seg navnet på det", "Storgata" not in _ET.tostring(_tr, encoding="unicode") and "3. etg" not in _ET.tostring(_tr, encoding="unicode"), _ET.tostring(_tr, encoding="unicode")[:300])
+        sjekk("nabu: ingen mal som følger med peker inn i et bestemt anlegg", not [n_ for n_, x_ in _nl.vedlegg().items() if re.search(r'"station:\|slot:/\w', x_)])
         _e1 = _nx.forhand(_es)["bilder"]["320/Energisentral.px"]
         sjekk("nabu: pumpa på en tavle og ventilen på en annen er én kurs", _e1["px"].split('text="Logger')[0].count('text="320.002"') == 1 and "OU2$2fpoints$2f$243320$2f$243002" in _e1["px"], str(_e1["px"].count('text="320.002"')))
         _mor = {k_["nr"]: k_["mor"] for k_ in _e1["styring"]["koblinger"]}

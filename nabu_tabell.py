@@ -1103,8 +1103,8 @@ def vedlegg() -> dict[str, str]:
     ut = {}
     for f in ("Romoversikt.px", "inc_romliste_overskrift_v7.px", "inc_romliste_rad_v7.px", "Spjeldoversikt.px", "Spjeld_Oversikt_Overskrift.px", "Spjeld_Oversikt_spjeldType1.px",
               "tekniskSignalHode.px", "tekniskSignalRad.px", "inc_astrour_kort.px", "maaler_hode.px", "maaler_rad.px", "maaler_rad_tall.px", "maaler_el_hode.px", "maaler_el_rad.px", "maaler_vann_hode.px", "maaler_vann_rad.px", "view_room_overview_radiator.px"):
-        x = nk.mal(f)
-        if x:
+        x = _uten_kommentar(nk.mal(f) or "")
+        if x and not re.search(r'"station:\|slot:/\w', x):           # a page with the path of the plant it was made for would work on that plant
             ut[f"{MAL}/{f}"] = x
     if ut:
         ut[f"{MAL}/LESMEG.txt"] = ("Malene sidene er laget fra, slik de var før NABU tilpasset dem. De brukes ikke av noe annet bilde.\r\n"

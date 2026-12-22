@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
+import nabu_gold
 import nabu_inc
 import nabu_kilder as nk
 import nabu_modul as nm
@@ -48,6 +49,8 @@ class _Del:
         self.enkel = o in x.beskr                               # it is a point itself, whatever stands beside it
         self.tekst = (x.beskr[o] if self.enkel and kode[:1] == "R" else " ".join(x.beskr[p] for p in pkt)).lower()
         self.regel = nr.kjenn(kode, self.tekst)
+        if kode[:2] == "RY" and re.search(r"brannalarm|fire alarm", self.tekst):             # the detector in the duct, by what it sets off
+            self.regel = nr._VED_ID["roykdetektor"]
         m = re.match(r"^([A-Za-zÆØÅ]+)(\d*)", kode)
         self.pre, self.nr = (m.group(1).upper(), m.group(2)) if m else (kode.upper(), "")
         self.brukt = False
@@ -82,6 +85,11 @@ class Aggregat:
             else:
                 rot = f"{b}/{d[0]}"
             kode = nm._dec(d[0])
+            if kode == "Damper" and len(d) == 2 and self.x.art.get(o) == "bool" and re.search(r"spjeld", self.x.beskr[o], re.I) and o not in sett:
+                sett.add(o)                                     # one signal for the damper on each side
+                for k_ in ("KA40", "KA50"):
+                    self.deler.append(_Del(k_, o, self.x))
+                continue
             if kode == "temp" and len(d) > 1:                   # sensors kept in a folder of their own
                 rot, kode = "/".join(o.split("/")[:len(rot.split("/")) + 1]), nm._dec(o.split("/")[len(rot.split("/"))])
                 kode = kode.split("_")[-1]
@@ -239,7 +247,10 @@ class Aggregat:
     # ---- the choices, and what the words say when nobody has chosen
     def styring(self) -> dict:
         v = self.x.v
-        t = (self.gjenvinner.tekst if self.gjenvinner else "") + " " + self.x.tekst
+        egen, t = self.gjenvinner.tekst if self.gjenvinner else "", self.x.tekst
+        slag = [m for m in (r"kryss|plateveksler|motstr[øo]m", r"glykol|v[æa]skekob|batterigjenvinn|run.?around", r"roter|rotor") if re.search(m, egen)]
+        # its own words first. A list of alarms names every kind there is, and then it says nothing about this one
+        t = egen if slag else egen + " " + t if sum(bool(re.search(m, t)) for m in (r"kryss|plateveksler|motstr[øo]m", r"glykol|v[æa]skekob|batterigjenvinn|run.?around", r"roter|rotor")) < 2 else egen
         usikker_g = usikker_v = False
         if not self.gjenvinner:
             gj = "ingen"
@@ -441,7 +452,8 @@ class _Tegner:
                 y -= 40
             if dp.enkel:
                 self.b.funnet.add(dp.o)
-                self.fil("beckhoff/TC2/include/sensor/inc_delta_hori_fan_up.px", x - 10, y - 130, 110, 120, {"slotPath": self.b.ord(dp.o)})
+                # the other family reads FLOW in a folder, and this is a point with no folder
+                self.fil("freeTag/include/sensor/delta/hori_fan_up.px", x - 15, y - 140, 120, 130, {"slotPathMV": self.b.ord(dp.o), "slotPathKV": "slot:NA", "slotPathSP": "slot:NA", "slotPathSPK": "slot:NA", "slotPathPopup": self.b.ord(dp.o)}, {"Tag": dp.kode})
             else:
                 r = nr.roller_mer(self.a.x.plant, dp.o, self.a.x.beskr)
                 self.fil("freeTag/include/sensor/delta/hori_fan_up.px", x - 15, y - 140, 120, 130, {"slotPathMV": self.o(r.get("PV") or r.get("FLOW") or r.get("DP")), "slotPathKV": self.o(r.get("KV")), "slotPathSP": self.o(r.get("SP")),
@@ -514,6 +526,29 @@ class _Tegner:
                 self.ut[-1].set("ord", f"file:^{self.a.mappe}/Include/vgv_water_combi.px")
         return x + 180
 
+    def sfp(self, p: str, x: float, y: float) -> list[ET.Element]:
+        """The specific fan power stands under the recovery."""
+        n = ET.Element("Label", {"layout": f"{x:.1f},{y:.1f},50.0,20.0", "text": "SFP", "font": "12.0pt Tahoma", "foreground": "#404040", "halign": "right"})
+        v = ET.Element("BoundLabel", {"layout": f"{x + 55:.1f},{y:.1f},110.0,20.0", "font": "12.0pt Tahoma", "foreground": "#404040", "halign": "left", "mouseOver": "highlight"})
+        bl = ET.SubElement(v, "BoundLabelBinding", {"ord": self.o(p), "degradeBehavior": "hide", "popupEnabled": "false", "statusEffect": "none"})
+        ET.SubElement(bl, "ObjectToString", {"name": "text", "format": "%out.value%"})
+        ET.SubElement(v, "PopupBinding", {"ord": self.b.ord(p)})
+        return [n, v]
+
+    def sumalarmer(self, rader: list[tuple[str, str]], x: float, y: float) -> None:
+        """The unit's own summed alarms: the word, a square, and what the square says."""
+        boks = f"module://{self.modul}/symbols/box/box_10x10_"
+        for i, (p, tekst) in enumerate(rader):
+            self.ut.append(ET.Element("Label", {"layout": f"{x:.1f},{y + 24 * i:.1f},70.0,20.0", "text": tekst, "font": "bold 12.0pt Tahoma", "foreground": "#404040", "halign": "left"}))
+            v = ET.Element("BoundLabel", {"layout": f"{x + 75:.1f},{y + 24 * i:.1f},120.0,20.0", "font": "12.0pt Tahoma", "foreground": "#404040", "halign": "left", "mouseOver": "highlight"})
+            bl = ET.SubElement(v, "BoundLabelBinding", {"ord": self.o(p), "degradeBehavior": "hide", "popupEnabled": "false", "statusEffect": "none"})
+            ET.SubElement(bl, "ObjectToString", {"name": "text", "format": "%out.value%"})
+            im = ET.SubElement(bl, "IBooleanToSimple", {"name": "image"})
+            ET.SubElement(im, "Image", {"name": "trueValue", "value": boks + "red.svg"})
+            ET.SubElement(im, "Image", {"name": "falseValue", "value": boks + "white.svg"})
+            ET.SubElement(v, "PopupBinding", {"ord": self.b.ord(p)})
+            self.ut.append(v)
+
     def _navn_verdi(self, navn: str, x: float, y: float, p: str | None, popup: str) -> list[ET.Element]:
         n = nr._navn(x, y, 60, navn)
         ET.SubElement(n, "PopupBinding", {"ord": self.b.ord(popup)})
@@ -546,11 +581,19 @@ class _Tegner:
         # water: the include that shows the valve, the pump, the return sensor and the frost guard together
         bl, slag = slag == "2b", "2v" if slag == "2b" else slag
         rt5, rt4 = (a.retur_kjol, a.tur_kjol) if kjol else (a.retur, a.tur)
+        for p in d.pkt if d else []:                                # LV400/RT55: the sensor on the pipe is kept with the coil
+            if m := re.fullmatch(r"RT([45])\d+", nm._dec(p[len(d.o) + 1:])):
+                if m.group(1) == "5" and rt5 is None:
+                    rt5 = _Del(m.group(0), p, a.x)
+                elif m.group(1) == "4" and rt4 is None:
+                    rt4 = _Del(m.group(0), p, a.x)
         qt = None if kjol else (next((p for p in (d.pkt if d else []) if re.fullmatch(r"QT_DI|QT|Frost_?Feil", nm._dec(p.rsplit("/", 1)[-1]))), None) or (a.frost.o if a.frost else None))
         jp = a._pumpe(kjol)
         under = {nm._dec(p.rsplit("/", 1)[-1]): p for p in d.pkt} if d else {}
         punkt = lambda q: "" if q is None else self.o(q.o if q.enkel else nabu_inc.roller(a.x.plant, q.o, a.x.beskr).get("PV") or q.pkt[0])
         kode = d.kode if d else ("SB402" if kjol else "SB401")
+        if d and not kode.startswith("SB") and (sb := next((n for n in under if re.fullmatch(r"SB\d+", n)), None)):
+            kode = sb                                            # LV400 with a valve in it that has a name of its own
         tall = re.sub(r"\D", "", kode) or "401"
         n5 = "5" + tall[1:]
         if d:
@@ -593,6 +636,8 @@ class _Tegner:
             t["LK"] = "LK" + tall
         else:
             t |= {"QT": a.frost.kode if a.frost else "QT" + tall, "LV": ("LK" if kjol else "LV") + tall}
+        if d and re.fullmatch(r"L[VK]\d+", d.kode):                      # the coil has a name: it is not made from the valve's
+            t |= {k: d.kode for k in ("LV", "LK") if k in t}
         if d and not re.search(r"\d", d.kode):                          # VB with SB_AU and JP_DO in it: the plant has no SB401, so the page shall not name one
             t |= {k: re.sub(r"\d+", "", t[k]) for k in ("SB4", "JP4") if k in t and (k == "SB4" or not jp or not re.search(r"\d", jp.kode))}
             t |= {k: d.kode for k in ("LV", "LK") if k in t}
@@ -714,6 +759,10 @@ def lerret(a: Aggregat, b: ns._Binder, s: dict) -> tuple[list[ET.Element], float
         t.foler(d, kant - 60 * i, YTIL - 100)
     for i, d in enumerate(av):
         t.foler(d, kant - 60 * i, YAV - 100)
+    if (sfp := next((p for p in a.x.beskr if p.startswith(a.x.base + "/") and re.fullmatch(r"SFP(_\w+)?", nm._dec(p.rsplit("/", 1)[-1])) and a.x.art.get(p) == "num"), None)) and s["gjenvinner"] != "ingen":
+        t.ut += t.sfp(sfp, 350 if s["gjenvinner"] == "rotary" else 380, YTIL + 60)
+    if nabu_gold.er_gold(a.x.beskr, a.x.base):
+        t.sumalarmer([(q, tekst) for sti, tekst in nabu_gold.SUMALARM if (q := next((p for p in a.x.beskr if nm._dec(p) == f"{a.x.base}/{sti}" or nm._dec(p[len(a.x.base) + 1:]) == sti), None))], 40, HOYDE - 60)
     # ---- the rest of what the rule book knows: a row under the ducts
     h = HOYDE
     rest = [d for d in a.deler if not d.brukt and d.regel and d.regel.sted in ("kanal", "eget", "hoved", "topp", "batteri") and d.regel.slag in nr.SLAG
@@ -775,6 +824,23 @@ def _egne_kort(spec: dict, a: Aggregat, b: ns._Binder) -> list[ET.Element]:
         if d and not d.enkel:
             grupper.append((f"{navn} {d.kode}", d.pkt))
             dekket |= set(d.pkt)
+    if nabu_gold.er_gold(a.x.beskr, a.x.base):
+        sti = {nm._dec(p[len(a.x.base) + 1:]): p for p in a.x.beskr if p.startswith(a.x.base + "/")}
+        for tittel, linjer in nabu_gold.KORT:
+            rader = [(art, tekst, sti[n], "") for art, tekst, n in linjer if n in sti]
+            for r in rader:
+                b.funnet.add(r[2])
+            k = ns._kort(mal, a.x, rader, b) if rader else None
+            if k is not None:
+                if (tt := next((e for e in k.iter("BoundLabel") if "bold 14" in e.get("font", "")), None)) is not None:
+                    tt.set("text", tittel)
+                    ikon = nabu_gold.IKON.get(tittel, "")
+                    if nk.modul_fil(ikon) and (cv := k.find(".//CanvasPane")) is not None:
+                        lx = [float(v) for v in tt.get("layout").split(",")]
+                        tt.set("layout", f"{lx[0] + 32:.1f},{lx[1]:.1f},{lx[2] - 32:.1f},{lx[3]:.1f}")
+                        cv.append(ET.Element("Picture", {"layout": f"{lx[0]:.1f},{lx[1]:.1f},28.0,28.0", "image": f"module://{nk.modulnavn()}/{ikon}", "scale": "fitRatio"}))
+                ut.append(k)
+        return ut
     system = [p for p in a.x.beskr if p not in dekket and not _ROMMAPPE.match(nm._dec(p[len(a.x.base) + 1:].split("/")[0] if p.startswith(a.x.base + "/") else ""))]
     grupper.insert(0, ("Drift og temperatur", system))
     for tittel, pkt in grupper:
@@ -814,7 +880,8 @@ def side(spec: dict, an: dict, s: dict):
     if not a.x.plant or not a.er_aggregat():
         return None
     st = a.styring()
-    t = nm.beste(spec, an, s) if (spec.get("valg") or {}).get("maler", True) else None
+    # a unit with controls of its own has cards made for it. The pages of earlier plants were made for theirs
+    t = nm.beste(spec, an, s) if (spec.get("valg") or {}).get("maler", True) and not nabu_gold.er_gold(a.x.beskr, a.x.base) else None
     kilde = getattr(t, "kilde", None)
     if t is None:
         mal = next((k for k in nm.kandidater("360") if k["navn"].startswith("modul:") and {"cross": "cross", "glycol": "glycol"}.get(st["gjenvinner"], "rotary") in k["navn"]), None)
@@ -836,6 +903,7 @@ def side(spec: dict, an: dict, s: dict):
     for e in el + skygge:
         c.append(e)
     c.set("viewSize", f"{w:.1f},{h:.1f}")
+    c.attrib.pop("visible", None)                        # the page it is made from may have had its drawing turned off
     _lagdef(rot)
     _tittel(rot, a, an)
     if _har_kort(rot) < 2:
@@ -865,7 +933,8 @@ def bare_soner(spec: dict, an: dict, s: dict) -> bool:
 
 def _tittel(rot: ET.Element, a: Aggregat, an: dict) -> None:
     """360.001 | Ventilasjonsaggregat Bygg A, or the name the user gave it."""
-    e = next((e for e in rot.iter("BoundLabel") if re.match(r"^\s*3\d0[.\d]*\s*[|\-]", e.get("text", ""))), None)
+    e = next((e for e in rot.iter("BoundLabel") if re.match(r"^\s*3\d0[.\d]*\s*[|\-]", e.get("text", ""))), None) or \
+        next((e for e in rot.iter("BoundLabel") if re.search(r"\b3\d0[.\d]*\b", e.get("text", "")) and re.match(r"bold (2[4-9]|3\d)", e.get("font", ""))), None)      # Storgata 1 | 360.001: the place first
     if e is None:
         return
     navn = a.x.v.get("navn")
@@ -877,6 +946,9 @@ def _tittel(rot: ET.Element, a: Aggregat, an: dict) -> None:
         kompakt = "Røykavtrekk" if getattr(a, "royk", False) else {"av": "Avtrekksvifte", "til": "Tilluftsvifte"}[a.kun] if getattr(a, "kun", "") else "Kompakt-ventilasjonsaggregat" if re.search(r"kompakt", e.get("text", ""), re.I) else "Ventilasjonsaggregat"
         navn = kompakt + bygg
     e.set("text", f"{a.nr} | {navn}")
+    for st in rot.iter("String"):                           # and the log goes by the same name, not by the floor of another building
+        if st.get("name") == "title" and re.match(r"^\s*3\d0[.\d]*\s*[|\-]", st.get("value", "")):
+            st.set("value", f"{a.nr} | {navn}")
     # the title runs as wide as the drawing under it, with the line about the controller at its right end
     cv, hoved = next((c for c in rot.iter("CanvasPane") if e in list(c)), None), _hovedlerret(rot)
     if cv is None or hoved is None:

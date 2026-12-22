@@ -109,6 +109,8 @@ def plante(spec: dict, an: dict) -> dict:
                     t = nb.vanlig_tekst("Boolean" if p["art"] == "bool" else "Enum", nm._dec(p["slot"]), b, bool(p.get("alarm")))
                     if t:
                         punkt[o] = (punkt[o] + [""])[:5] + ["|".join(f"{i}={x}" for i, x in t)]
+                elif p["art"] != "num":                                # what the list says goes before what the controller says: the bog gets it from there
+                    punkt[o] = (punkt[o] + [""])[:5] + [p["tekst"]]
                 m = o.rsplit("/", 1)[0]
                 while m and m not in mapper:
                     mapper.add(m)

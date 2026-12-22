@@ -51,7 +51,7 @@ function nnPlante() {
       if (art === 'num' && !isNaN(n) && /\btt\.mm\b/i.test(punkt[abs].b || '')) return {tekst: n.toFixed(2), tall: n};          // a time of day as a number, as the bog has it: 9.37 is 09:37
       const f = art === 'num' && !isNaN(n) ? nnTall(n, p) : fmtVal(p.value).t;
       const paa = art === 'bool' ? /^(1|true|active|on)$/i.test(String(p.value)) : undefined;
-      const tekst = stateTextFor(p) || (punkt[abs].tt && punkt[abs].tt[art === 'bool' ? (paa ? 1 : 0) : n]) || p.value_text || f;
+      const tekst = (punkt[abs].tt && punkt[abs].tt[art === 'bool' ? (paa ? 1 : 0) : n]) || stateTextFor(p) || p.value_text || f;
       return {tekst: (art === 'num' ? `${f} ${p.unit_symbol || ''}` : String(tekst)).trim(), tall: isNaN(n) ? undefined : n, bool: paa, enum: art === 'enum' ? n : undefined};
     },
   };
