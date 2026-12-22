@@ -728,6 +728,14 @@ def trafikklogg():
           str(list(ny["oppsummering"])[:4]))
 
 
+def _hvorfor_stille(ip: str) -> str:
+    """What there is to say about a simulated device that did not answer: the recording, the adapters, one more try, and the last it was asked."""
+    st, op = kall("/api/status"), kall("/api/opptak")
+    p = kall("/api/poll", {"targets": {ip: ["analog-input,2"]}})
+    sist = [(r["kort"], r["svar"], r["kode"]) for r in kall("/api/trafikk")["rader"] if r["til"].startswith(ip)][-3:]
+    return f" opptak={ {k: op.get(k) for k in ('rader', 'bom')} } kort={[k['ip'] for k in st.get('kort', [])]} nytt forsøk={str(p.get('values') or p)[:160]} sist={sist}"
+
+
 def pendling():
     """Hunting is found on a recording, with its amplitude and period, and the
     loop is named when the sensor (RT) and the valve (SB) swing together."""
@@ -762,7 +770,7 @@ def pendling():
     s = {x["navn"].split(" (")[0]: x for x in e.get("serier", [])}
     rt = s.get("360.003-RT402", {})
     sjekk("pendling: opptak av simulert enhet som svinger, periode 5 s",
-          st.get("status") == "done" and rt.get("score", 0) >= 40 and abs((rt.get("periode_s") or 0) - 5) <= 1.5, f"{rt} start={st.get('status')} serier={list(s)}")   # 60 when the machine is quiet, lower with timing jitter
+          st.get("status") == "done" and rt.get("score", 0) >= 40 and abs((rt.get("periode_s") or 0) - 5) <= 1.5, f"{rt} start={st.get('status')} serier={list(s)}{_hvorfor_stille('127.0.0.6') if not rt else ''}")   # 60 when the machine is quiet, lower with timing jitter
     # Under last kan pådraget havne under terskelen, og da heter dommen «forstyrrelse». Selve klassifiseringen er testet med regnede serier over.
     sjekk("pendling: opptaket gir et par som pendler", [p["dom"] for p in e.get("par", [])] in (["sloyfe"], ["forstyrrelse"]), str(e.get("par")))
 
@@ -3332,7 +3340,7 @@ def kjor_tester():
     sjekk("bog: alarmklasse og logg for merkede punkter", b4.get("rapport", {}).get("logger", 0) >= 1 and b4.get("rapport", {}).get("alarmer") == 1, str(b4.get("rapport")))
     sjekk("bog: slot-navn escapes som i Niagara", _nb.slot("360.001") == "$3360$2e001" and _nb.slot("Åpen") == "$c5pen" and _nb.slot("A B") == "A$20B", "")
     kilde_ = "".join((Path(__file__).parent / f).read_text(encoding="utf-8") for f in ("nabo_bog.py", "js/nabo-bog.js"))
-    sjekk("bog: koden står ikke i klartekst, bare som saltet hash", "nordomat" not in kilde_.lower() and len(_nb._HASH) == 64 and len(_nb._SALT) == 32, "")
+    sjekk("bog: koden står ikke i klartekst, bare som saltet hash", len(_nb._HASH) == 64 and len(_nb._SALT) == 32 and _nb._SLAG in ("pbkdf2", "scrypt") and not re.search(r"(kode|passord|password|code)\s*=\s*[\"'][^\"']+[\"']", kilde_, re.I), "")
     import nabu_px as _nx
     _sb = lambda h: "SB501" if tuple(h[-2:]) == ("320", "012") else None
     sjekk("nabu: stasjonsoppsett, komponent som mappe og resten som slot, enkeltsignal i Diverse, prefikset beholdes",
@@ -3584,8 +3592,67 @@ def kjor_tester():
     _treff = sorted({o[i:i + n] for o in re.findall(r"[a-z]+", _kilde) for n in (4, 6, 7, 8, 10, 11) for i in range(0, max(0, len(o) - n) + 1)
                      if _hl.sha256(o[i:i + n].encode()).hexdigest()[:16] in _forbudt})
     sjekk("nabu: ingen firma-, modul- eller anleggsnavn i koden, de leses fra maskinen", not _treff, f"{len(_treff)} treff")
-    b5 = [kall("/api/nabo/bog/laas", {"kode": "x" + str(i)}) for i in range(6)]
-    sjekk("bog: mange feil på rad stenger døra en stund", "forsøk" in (b5[-1].get("error") or "") , str(b5[-1]))
+    b5 = [kall("/api/nabo/bog/laas", {"kode": "x" + str(i)}) for i in range(4)]
+    b6 = kall("/api/nabo/bog/laas", {"kode": "selvtest-kode"})
+    sjekk("bog: mange feil på rad stenger døra en stund, også for riktig kode", b5[2]["laas"].get("vent") == 10 and b5[3]["laas"].get("stengt") and b6.get("status") == "error" and b6["laas"].get("stengt"), str(b5[-1]) + str(b6))
+    sjekk("bog: svaret på feil kode sier aldri noe om koden", all(set(x) == {"status", "error", "laas"} and set(x["laas"]) <= {"bom", "vent", "stengt"} for x in [*b5, b6]))
+    import nabu_laas as _nl
+    with tempfile.TemporaryDirectory() as _ld:
+        _gml = {k: os.environ.get(k) for k in ("NABE_DATA", "NABE_BOG_SALT", "NABE_BOG_HASH", "NABE_BOG_ITER")}
+        os.environ.update(NABE_DATA=_ld, NABE_BOG_SALT="00" * 16, NABE_BOG_HASH=_nb._hash_av("gammel-kode-1", "00" * 16, 1000), NABE_BOG_ITER="1000")
+        try:
+            _a = _nl.laas_opp("gammel-kode-1")
+            _kort, _enkel, _feil = _nl.bytt_kode(_a["token"], "gammel-kode-1", "kort"), _nl.bytt_kode(_a["token"], "gammel-kode-1", "aaaaaaaaaaaa"), _nl.bytt_kode(_a["token"], "feil", "en-helt-ny-kode")
+            _ny = _nl.bytt_kode(_a["token"], "gammel-kode-1", "en-helt-ny-kode")
+            _fil = (Path(_ld) / "nabu_laas.json").read_text(encoding="utf-8")
+            _etter = _nl.laas_opp("gammel-kode-1"), _nl.laas_opp("en-helt-ny-kode")
+            for _i in range(3):
+                _nl.laas_opp("bom")
+            _om = json.loads((Path(_ld) / "nabu_laas.json").read_text(encoding="utf-8"))
+        finally:
+            for k, v in _gml.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    sjekk("bog: maskinen kan få sin egen kode, og da åpner ikke den gamle", [x.get("feil") for x in (_kort, _enkel, _feil)] == ["kort", "enkel", "gammel"] and _ny.get("token") and not _nl.nokkel_ok(_a["token"])
+          and "token" not in _etter[0] and _etter[1].get("token") and "en-helt-ny-kode" not in _fil, str((_kort, _enkel, _feil, _etter)))
+    sjekk("bog: forsøkene telles på disken, så omstart hjelper ikke", _om.get("bom") == 3 and _om.get("til", 0) > time.time() and "egen" in _om, str({k: v for k, v in _om.items() if k != "egen"}))
+    _lj = subprocess.run(["node", "-e", "global.document={addEventListener(){}};const m=require('./js/nabu-laas.js');const l=[...m.LAAS_SVAR,...m.LAAS_KJENT].flatMap(x=>x[1]).concat(m.LAAS_SAMME,m.LAAS_STENGT,m.LAAS_INNE);global.T=(a)=>a;"
+                          "const s=[1,2,3,5,8,12,40].map(n=>m.laasSvar('zz'+n+'q',n,''));console.log(JSON.stringify({l,s,p:m.laasSvar('passord1',1,''),q:m.laasSvar('x','2','x')}))"], cwd=HER, capture_output=True, text=True, encoding="utf-8")
+    _ld2 = json.loads(_lj.stdout or '{"l": [], "s": []}')
+    sjekk("bog: svarene på feil kode finnes på begge språk, og er tørre", len(_ld2["l"]) >= 45 and all(x.count(" | ") == 1 and not re.search(r"[!—–]", x) for x in _ld2["l"]) and all(_ld2["s"]), str([x for x in _ld2["l"] if x.count(" | ") != 1 or re.search(r"[!—–]", x)][:3] or _lj.stderr[-300:]))
+
+    # The designer's drawings. The two here are made for the test, one with its objects packed and one plain.
+    import zlib as _zl
+
+    def _pdf(tekster, pakket):
+        inn = "0.5 w 10 100 m 500 100 l S 10 90 m 500 90 l S " + " ".join(f"BT /F1 {h} Tf 1 0 0 1 {x} {y} Tm ({t}) Tj ET" for x, y, h, t in tekster)
+        strom = _zl.compress(inn.encode("cp1252"))
+        obj = {1: "<</Type/Catalog/Pages 2 0 R>>", 2: "<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 800 600]>>", 3: "<</Type/Page/Parent 2 0 R/Contents 5 0 R/Resources<</Font<</F1 4 0 R>>>>>>",
+               4: "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 32/Widths[" + "500 " * 224 + "]>>"}
+        ut = b"%%PDF-1.6\n5 0 obj<</Filter/FlateDecode/Length %d>>stream\n" % len(strom) + strom + b"\nendstream endobj\n"
+        if pakket:
+            hode, kropp = "", ""
+            for n, o in obj.items():
+                hode += f"{n} {len(kropp)} "
+                kropp += o + " "
+            d = _zl.compress((hode + kropp).encode())
+            return ut + b"6 0 obj<</Type/ObjStm/N %d/First %d/Filter/FlateDecode/Length %d>>stream\n" % (len(obj), len(hode), len(d)) + d + b"\nendstream endobj\n%%EOF"
+        return ut + b"".join(b"%d 0 obj%s endobj\n" % (n, o.encode()) for n, o in obj.items()) + b"trailer<</Root 1 0 R>>\n%%EOF"
+    _t1 = _pdf([(620, 60, 14, "Systemskjema"), (620, 40, 14, "320.001 Varmesentral"), (300, 300, 6, "=320.002-SB401"), (300, 290, 6, "Radiatorer nord"), (120, 300, 6, "=320.003-SB401"), (120, 290, 6, "Gulvvarme"),
+                (60, 200, 6, "JP401"), (80, 200, 6, "RT401"), (100, 200, 6, "RT777"), (40, 320, 6, "=320.009-LV001"), (40, 310, 6, "Varmekurs verksted")], True)
+    _t2 = _pdf([(620, 40, 14, "320.002 Radiatorkurs"), (60, 200, 6, "Varmesentral, se skjema 320.001"), (60, 180, 6, "SB401"), (60, 160, 6, "RT401"), (60, 140, 6, "RT501")], False)
+    _rr = [[""] * 34 for _ in range(6)]
+    for _r, _n in zip(_rr, ("320.001.JP401.S", "320.001.RT401.PV", "320.002.SB401.C", "320.002.RT401.PV", "320.003.SB401.C", "320.002.JP401.S")):
+        _r[3] = _n
+    _fl = [{"navn": n, "data": base64.b64encode(d).decode()} for n, d in (("skjema a.pdf", _t1), ("skjema b.pdf", _t2), ("ikke.pdf", b"hei"))]
+    b7 = kall("/api/nabo/bog/rortegning", {"token": "", "enheter": [], "filer": _fl})
+    import nabu_rortegning as _nr
+    _d = _nr.tolk([(f["navn"], base64.b64decode(f["data"])) for f in _fl], {"enheter": [{"navn": "A", "rader": _rr}]})
+    _k = {x["sys"]: x for x in _d["kurser"]}
+    sjekk("rørtegning: låst uten kode", b7.get("error") == "laast", str(b7))
+    sjekk("rørtegning: leser navn, rekkefølge og hva som henger på hva, også av en pakket PDF", [_k[s]["navn"] for s in ("320.001", "320.002", "320.003")] == ["Varmesentral", "Radiatorkurs", "Gulvvarme"]
+          and [_k["320.003"]["rekke"], _k["320.002"]["rekke"]] == [1, 2] and _k["320.002"]["mor"] == _k["320.003"]["mor"] == "320.001" and not _k["320.001"]["mor"], str(_d["kurser"]))
+    sjekk("rørtegning: sier hva som mangler på den ene eller den andre, og hva den ikke klarte å lese", {(x["sys"], x["komp"]) for x in _d["mangler"]} == {("320.001", "RT777"), ("320.002", "RT501")}
+          and {(x["sys"], x["komp"]) for x in _d["ekstra"]} == {("320.002", "JP401")} and [x["sys"] for x in _d["bare"]] == ["320.009"] and _d["feil"] == [{"fil": "ikke.pdf", "hvorfor": "pdf"}], str({k: _d[k] for k in ("mangler", "ekstra", "bare", "feil")}))
 
     # The local AI: never asked without a source, and off until chosen.
     r5 = kall("/api/ki/svar", {"sporsmal": "x", "kilder": []})
@@ -3696,7 +3763,7 @@ async def main():
     global DATAMAPPE
     DATAMAPPE = data
     import nabo_bog as _nb
-    _bsalt = _nb.secrets.token_hex(16)
+    _bsalt = os.urandom(16).hex()
     env = dict(os.environ, NABE_ALLOWED_ORIGINS=BASE, NABE_DATA=data,
                NABE_BOG_SALT=_bsalt, NABE_BOG_HASH=_nb._hash_av("selvtest-kode", _bsalt, 1000), NABE_BOG_ITER="1000",
                NABE_MB_LEDIG="4", NABE_COV_LIFETIME="6", NABE_COV_PAA_NYTT="3", NABE_TILLAT_LOOPBACK="1", NABE_VAKT_SEK="1", NABE_SYK_MIN_S="20",

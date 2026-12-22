@@ -63,6 +63,7 @@ SLAG: dict[str, Slag] = {
     "torrkjoler": Slag(_F + "coil/dry_cooler.px", 90, 110, (("slotPathS", "S"), ("slotPathD", "D"), ("slotPathA", "A"), ("slotPathKMD", "KMD"), ("slotPathPopup", "*")), "", "fan/down_white.svg", 60, 60),
     "elkjel": Slag(_F + "coil/el_boiler.px", 70, 150, (("slotPathC", "C"), ("slotPathS", "S|D"), ("slotPathA", "A"), ("slotPathKMD", "KMD")), "KompNavn", "heat/electric_boiler_off.svg", 60, 80),
     "energimaler": Slag(_F + "energymeter/hori_up.px", 140, 170, _MAALER, "Tag", "sensors/simple_up.svg", 20, 20),
+    "energimaler_r": Slag(_F + "energymeter/hori_down.px", 140, 170, _MAALER, "Tag", "sensors/simple_down.svg", 20, 20),
     "energimaler_v": Slag(_F + "energymeter/vert_right.px", 290, 70, _MAALER, "Tag", "sensors/simple_right.svg", 20, 20),
     "vannmaler": Slag(_F + "watermeter/hori_up.px", 80, 90, (("slotPathFlow", "FLOW"), ("slotPathVolume", "VOLUM|PV"), ("slotPathA", "A"), ("slotPathPopup", "*")), "Tag", "sensors/simple_up.svg", 20, 20),
     "snosmelt": Slag(_F + "coil/snowmelt.px", 100, 120, (("slotPath", "*"), ("slotPathMoisture", "FUKT"), ("slotPathSnow", "SNO"), ("slotPathSnowMelt", "S|D"), ("slotPathTempGround", "BAKKE"),

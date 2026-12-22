@@ -20,63 +20,32 @@ import functools
 import json
 import os
 import re
-import secrets
-import time
 import zipfile
 from pathlib import Path
 
 HER = Path(__file__).resolve().parent
 
 # ---------------------------------------------------------------- access ---
-# PBKDF2-HMAC-SHA256. Only the salt and the result are kept; the code itself is not in any file.
+# Only the salt and the result are kept; the code itself is not in any file. The door is in nabu_laas.
 _SALT = "6e59ec7bd88eeb4acac666c23f57b4f2"
 _HASH = "d7dec02dcdc409babed8fd0d9338e502cfb3b7c98940b4e7a8cbf0eac81c53aa"
+_SLAG = "pbkdf2"
 _ITER = 240_000
-
-_TOKENS: dict[str, float] = {}
-_FEIL: list[float] = []
-TOKEN_LEVETID = 12 * 3600
 
 
 def _hash_av(pw: str, salt: str, iters: int = _ITER) -> str:
     return hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), bytes.fromhex(salt), iters).hex()
 
 
-def _fasit() -> tuple[str, str, int]:
-    # The self-test brings its own pair so the real one is never needed there.
+def stemmer(kode: str) -> bool:
+    """Whether this is the code the program came with. The self-test brings its own pair, so the real one is never needed there."""
     s, h = os.environ.get("NABE_BOG_SALT"), os.environ.get("NABE_BOG_HASH")
     if s and h:
-        return s, h, int(os.environ.get("NABE_BOG_ITER", "1000"))
-    return _SALT, _HASH, _ITER
-
-
-def lag_hash(pw: str) -> tuple[str, str]:
-    salt = secrets.token_hex(16)
-    return salt, _hash_av(pw, salt)
-
-
-def laas_opp(pw: str) -> tuple[str | None, str]:
-    """(token, melding). Wrong codes are slowed down: five misses in a minute shuts the door for a minute."""
-    naa = time.time()
-    _FEIL[:] = [x for x in _FEIL if naa - x < 60]
-    if len(_FEIL) >= 5:
-        return None, "For mange forsøk. Vent ett minutt."
-    salt, fasit, iters = _fasit()
-    if not salt or salt.startswith("__") or not hmac.compare_digest(_hash_av(pw or "", salt, iters), fasit):
-        _FEIL.append(naa)
-        return None, "Feil kode."
-    _FEIL.clear()
-    tok = secrets.token_urlsafe(24)
-    _TOKENS[tok] = naa + TOKEN_LEVETID
-    return tok, ""
-
-
-def token_ok(tok: str | None) -> bool:
-    if not tok:
-        return False
-    for k in [k for k, v in _TOKENS.items() if v < time.time()]:
-        _TOKENS.pop(k, None)
-    return tok in _TOKENS
+        return hmac.compare_digest(_hash_av(kode, s, int(os.environ.get("NABE_BOG_ITER", "1000"))), h)
+    if _SLAG == "scrypt":
+        import nabu_laas
+        return hmac.compare_digest(nabu_laas._scrypt(kode, _SALT), _HASH)
+    return hmac.compare_digest(_hash_av(kode, _SALT), _HASH)
 
 
 # ----------------------------------------------------------------- units ---

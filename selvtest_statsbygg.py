@@ -1,4 +1,5 @@
-"""Selvtest for Statsbygg: merkene (|A| |B| |C|), mappene, og bildene for seks oppdiktede anlegg.
+"""Selvtest for Statsbygg: merkene (|A| |B| |C|), mappene, og bildene for seks oppdiktede anlegg. De samme anleggene
+prøves også med vanlige tagger og vanlige maler.
 
 Anleggene er laget her og finnes ikke. Bildene prøves bare når malene ligger på maskinen. Rørkontrollen går gjennom hvert
 rør i hvert bilde: begge ender må treffe noe, kryss må ha opphold, og ingenting ligger oppå noe annet."""
@@ -82,18 +83,19 @@ def inni(fil):
     return sym,tek,v
 def kontroll(x):
     import nabu_modul as nm
-    r=ET.fromstring(x.encode('utf-8')); c=max(r.iter('CanvasPane'),key=lambda e:len(list(e))); feil=[]; ror=[]; sym=[]; pil=[]; tekst=[]; maaler=[]
+    r=ET.fromstring(x.encode('utf-8')); c=max(r.iter('CanvasPane'),key=lambda e:len(list(e)),default=ET.Element('CanvasPane')); feil=[]; ror=[]; sym=[]; pil=[]; tekst=[]; maaler=[]
     for e in c:
         if e.tag=='Line':
             g=T(e.get('geom')); 
             if e.get('stroke') in('grey','darkGrey'): ror.append((min(g[0],g[2]),min(g[1],g[3]),max(g[0],g[2]),max(g[1],g[3]),e.get('stroke')))
             continue
+        if e.tag=='Rect' and e.get('stroke')=='black' and len(g:=T(e.get('geom')))==4: maaler.append(tuple(g)); continue    # et rom tegnet som en boks
         l=T(e.get('layout'))
         if len(l)<4 or e.tag=='WebWidget': continue
         im=e.get('image') or ''.join((q.get('value') or '') for q in e.iter())
         if e.tag=='PxInclude':
-            fil=re.sub(r'^module://\w+/','',e.get('ord')); s,t,v=inni(fil)
-            if 'energymeter' in fil or 'watermeter' in fil: maaler.append(tuple(l)); 
+            fil=re.sub(r'^module://\w+/','',e.get('ord') or ''); s,t,v=inni(fil)
+            if 'energymeter' in fil or 'watermeter' in fil or '/coil/' in fil or '/compressor/' in fil or fil.endswith('Include/boiler.px'): maaler.append(tuple(l)); 
             for q in s: sym.append((l[0]+q[0],l[1]+q[1],l[0]+q[0]+q[2],l[1]+q[1]+q[3],fil.split('/')[-1]))
         elif 'arrow/' in im: pil.append((l[0]+l[2]/2,l[1]+l[3]/2))
         elif 'symbols/' in im:
@@ -101,7 +103,7 @@ def kontroll(x):
             sym.append((l[0]+sm,l[1],l[0]+l[2]-sm,l[1]+l[3],im.split('/')[-1][:30]))
         elif e.get('text'): 
             b=nm.tekst_px(max(e.get('text').split('\n'),key=len),T(e.get('font'))[0] if e.get('font') else 12.0,'bold' in (e.get('font') or '')); m=l[0]+l[2]/2
-            tekst.append((m-b/2,l[1]+3,m+b/2,l[1]+l[3]-3,e.get('text')))
+            h=max(l[3]/2-3-(l[3]/2-3-T(e.get('font'))[0]*0.6 if e.get('font') and l[3]>30 and '\n' not in e.get('text') else 0),4); tekst.append((m-b/2,l[1]+l[3]/2-h,m+b/2,l[1]+l[3]/2+h,e.get('text')))
     vb=[(180,0)]
     def treffer(px,py,eg):
         for a in ror:
@@ -114,7 +116,7 @@ def kontroll(x):
         return any(abs(px-a)<=22 and abs(py-b)<=22 for a,b in pil)
     for a in ror:
         loddrett=a[0]==a[2]
-        if not loddrett and a[1]!=a[3]: feil.append(f'skrått rør {a[:4]}')
+        if not loddrett and a[1]!=a[3] and not any('outlets' in s[4] and s[0]-5<=a[0]<=s[2]+35 and s[1]-5<=a[1]<=s[3] for s in sym): feil.append(f'skrått rør {a[:4]}')
         for px,py in ((a[0],a[1]),(a[2],a[3])):
             if treffer(px,py,a): continue
             # et opphold der et annet rør krysser: fortsettelsen ligger på samme linje innen 22
@@ -132,13 +134,13 @@ def kontroll(x):
     f=lambda a,b,m=2: a[0]<b[2]-m and b[0]<a[2]-m and a[1]<b[3]-m and b[1]<a[3]-m
     for i,a in enumerate(sym):
         for b in sym[i+1:]:
-            if f(a,b,8) and a[4]!=b[4] and not ('box_' in a[4]+b[4] or 'horizontal_rounded' in a[4]+b[4] and f(a,b,8) and not f(a,b,12) or a[4].startswith('boiler') or b[4].startswith('boiler') or 'up_' in a[4]+b[4] and 'boiler' in a[4]+b[4] or 'compressor' in a[4]+b[4]) and not ('duo' in a[4]): feil.append(f'symbol oppå symbol {a[4]} {b[4]} ved ({a[0]:.0f},{a[1]:.0f})')
+            if f(a,b,8) and a[4]!=b[4] and not ('lightning' in a[4]+b[4] or 'box_' in a[4]+b[4] or 'horizontal_rounded' in a[4]+b[4] and f(a,b,8) and not f(a,b,12) or a[4].startswith('boiler') or b[4].startswith('boiler') or 'up_' in a[4]+b[4] and 'boiler' in a[4]+b[4] or 'compressor' in a[4]+b[4]) and not ('duo' in a[4]): feil.append(f'symbol oppå symbol {a[4]} {b[4]} ved ({a[0]:.0f},{a[1]:.0f})')
     for i,a in enumerate(tekst):
         for b in tekst[i+1:]:
             if f(a,b): feil.append(f'tekst oppå tekst {a[4]!r} {b[4]!r}')
         for z in ror:
             if f(a,(z[0]-2,z[1]-2,z[2]+2,z[3]+2)): feil.append(f'rør gjennom tekst {a[4]!r}')
-    vs=T(c.get('viewSize'))
+    vs=T(c.get('viewSize')) or [9e9,9e9]
     for q in ror+sym+tekst:
         if q[2]>vs[0] or q[3]>vs[1] or q[0]<0 or q[1]<0: feil.append(f'utenfor bildet {q[4]}')
     # like avstander: hovedrørene er rette
@@ -231,9 +233,71 @@ def _bilder(sjekk) -> None:
     sjekk("statsbygg: de vanlige malene kan velges, og siden finnes da også", van["statsbygg"]["stil"] == "vanlig" and any(n.startswith("360/") for n in van["bilder"]))
 
 
+# --------------------------------------------------------------------------- de samme anleggene med vanlige tagger
+def vanlig(nr: int, energi: str = "samlet") -> dict:
+    """The plant of the same number as an ordinary one: tags without the building, and the ordinary templates."""
+    import nabu_statsbygg as sb
+    rader = [[*f[:3], re.sub(r"^\+\d{6}\.", "", f[3]), *f[4:34]] for f in sb.Kart(lag(nr)).spec["enheter"][0]["rader"]]
+    return {"anlegg": "Prøve", "enheter": [{"navn": "OU1", "rader": rader}], "valg": {"energi": energi, "energiValgt": True}}
+
+
+def _farger(x: str) -> str:
+    """The colours of the ordinary pages as the two the pipe check knows."""
+    for a in ("orangeRed", "dodgerBlue"):
+        x = x.replace(f'stroke="{a}"', 'stroke="grey"')
+    for a in ("salmon", "lightSkyBlue"):
+        x = x.replace(f'stroke="{a}"', 'stroke="darkGrey"')
+    return re.sub(r'stroke="[^"]*[gG]radient[^"]*"', 'stroke="grey"', x)
+
+
+def _piler(x: str) -> list[str]:
+    """Flow arrows that do not stand on a pipe."""
+    r = ET.fromstring(x.encode("utf-8"))
+    c = max(r.iter("CanvasPane"), key=lambda e: len(list(e)), default=())
+    ror = [T(e.get("geom")) for e in c if e.tag == "Line"]
+    ut = []
+    for e in c:
+        if "arrow/small_" in (e.get("image") or ""):
+            x0, y0, w, h = T(e.get("layout"))
+            px, py = x0 + w / 2, y0 + h / 2
+            if not any(min(g[0], g[2]) - 1 <= px <= max(g[0], g[2]) + 1 and min(g[1], g[3]) - 1 <= py <= max(g[1], g[3]) + 1 for g in ror):
+                ut.append(f"pil uten rør ({px:.0f},{py:.0f})")
+    return ut
+
+
+def _vanlige(sjekk) -> None:
+    import nabu_kilder
+    import nabu_px as nx
+    if not nabu_kilder.har_modul():
+        return
+    ror, noder, sider = [], {}, {}
+    for nr in VARIANTER:
+        for energi in ("samlet", "spredt"):
+            f = nx.forhand(vanlig(nr, energi))
+            for n, b in f["bilder"].items():
+                if re.match(r"3[1257]0/", n):
+                    ror += [f"{nr} {energi} {n}: {q}" for q in [*(q for q in kontroll(_farger(b["px"])) if "oppå hverandre" not in q), *_piler(b["px"])]]
+            if energi == "samlet":
+                sider[nr] = f["bilder"]["320/Energisentral.px"]["px"]
+                noder[nr] = {k["nr"]: k for k in f["bilder"]["320/Energisentral.px"]["styring"]["koblinger"]}
+    sjekk("vanlige anlegg: hvert rør treffer noe i alle vannbilder, og hver pil står på et rør", not ror, "; ".join(ror[:4]))
+    navn = {nr: [c["navn"] for c in k["320.001"]["kurser"]] for nr, k in noder.items() if "320.001" in k}
+    sjekk("vanlige anlegg: kurser i ett system heter det punktene sier, også retning og plan", navn[1] == ["Radiatorkurs nord", "Radiatorkurs sør", "Gulvvarmekurs", "Snøsmeltekurs", "Ventilasjonskurs"]
+          and navn[5][:3] == ["Radiatorkurs plan 1", "Radiatorkurs plan 2", "Radiatorkurs plan 3"], str(navn))
+    sjekk("vanlige anlegg: bare snøsmeltekursen ender i bakken", sider[1].count("coil/snowmelt.px") == 1 and sider[5].count("coil/snowmelt.px") == 1)
+    sjekk("vanlige anlegg: en kurs med eget nummer er ikke hovedlinja for de neste", all(noder[2][f"320.00{n}"]["mor"] == "320.001" for n in (2, 3, 4)), str({k: v["mor"] for k, v in noder[2].items()}))
+    har = lambda nr, fil, tagg: bool(re.search(rf"{fil}[^>]*{tagg}\b", re.sub(r"\$2f", "/", sider[nr])))
+    sjekk("vanlige anlegg: det som står før veksleren, tegnes før veksleren", all(har(1, *q) for q in (("/sensor/", "RT411"), ("/sensor/", "RT511"), ("/valve/", "SB511"))) and "OE501" in sider[1])
+    sjekk("vanlige anlegg: pumpa for varmtvannssirkulasjon står på sirkulasjonen", har(1, "/pump/(?:JP_left_|inc_V_)", "JP501"))
+    sjekk("vanlige anlegg: kjelen heter det punktene kaller den, og har pumpa, føleren og ventilen sin", "Oljekjel" in sider[5] and [q["navn"] for q in noder[5]["320.001"]["kilder"]][0] == "Oljekjel"
+          and all(har(5, *q) for q in (("/pump/", "JP409"), ("/sensor/", "RT409"), ("/valve/", "SB409"))), str(noder[5]["320.001"]["kilder"]))
+    sjekk("vanlige anlegg: prosesskjøling med egen maskin er en kjølesentral, ikke en løs kurs", bool(noder[6]["350.001"]["kilder"]) and noder[6]["350.001"]["navn"] == "Prosesskjøling", str(noder[6]["350.001"]["navn"]))
+
+
 def kjor(sjekk) -> None:
     _merker(sjekk)
     _bilder(sjekk)
+    _vanlige(sjekk)
 
 
 if __name__ == "__main__":

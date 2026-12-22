@@ -150,7 +150,7 @@ class Aggregat:
                 k = "tur_kjol" if re.search(r"kj[øo]l", t) else "tur"
             elif re.search(r"inntak|uteluft|friskluft|intake|fresh air|outdoor air", t):
                 k = "inntak"
-            elif re.search(r"etter.{0,8}(varme)?(gjenv|vgv|veksler)|gjenvunnet|after (heat )?(recovery|exchanger)|efficiency sensor", t):
+            elif re.search(r"etter.{0,8}(varme)?(gj\.?env|gj\.?v|gjenv|vgv|veksler)|gjenvunnet|after (heat )?(recovery|exchanger)|efficiency sensor", t):
                 k = "etter"
             elif re.search(r"avkast|exhaust", t):
                 k = "avkast"
@@ -479,6 +479,13 @@ class _Tegner:
             v |= {"slotPath5JpAlarm": self.o(jr.get("A")), "slotPath5JpStart": self.o(jr.get("S") or jr.get("D")), "slotPath5JpView": self.o(jp.o)}
         del deler
         self.fil("freeTag/include/coil/vgv_water_combi.px", x + 90 - 109.5, YAV - 70, 360, 360, v, {"CompName": d.kode if d else ""})
+        if all(v[k] == "slot:NA" for k in ("slotPathControlOutput", "slotPathCalculatedRecoveryEfficiency", "slotPathCalculatedRecoveredPower", "slotPathCalculatedRecoveredEnergy")):
+            # the module keeps its box for output and efficiency also when there is nothing to put in it: a copy without the box goes along
+            xml = nk.modul_fil("px/freeTag/include/coil/vgv_water_combi.px") or ""
+            uten = re.sub(r'\s*<BorderPane name="GridPane1".*?</BorderPane>', "", xml, count=1, flags=re.S)
+            if uten != xml:
+                self.ekstra["Include/vgv_water_combi.px"] = uten
+                self.ut[-1].set("ord", f"file:^{self.a.mappe}/Include/vgv_water_combi.px")
         return x + 180
 
     def _navn_verdi(self, navn: str, x: float, y: float, p: str | None, popup: str) -> list[ET.Element]:

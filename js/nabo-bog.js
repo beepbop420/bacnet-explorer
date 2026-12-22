@@ -57,6 +57,7 @@ function bogSkiftAnlegg(navn) {
   toast(funnet ? T('Valgene du gjorde for dette anlegget er hentet fram igjen.', 'The choices you made for this plant are back.') : T('Nytt anlegg. Valgene for det forrige er tatt vare på.', 'A new plant. The choices for the last one are kept.'));
   return true;
 }
+const bogStatus = async () => { try { return await api('/api/nabo/bog/status', {token: BOG.token}); } catch { return {}; } };
 const bogGlem = () => { BOG.token = ''; BOG.svar = null; try { sessionStorage.removeItem('nabo_bog_token'); } catch { /* */ } };
 
 /* ------------------------------------------------------------ the page and its tab */
@@ -98,9 +99,7 @@ const BOG_SVG = NABU_SVG;
     if (e.key.toLowerCase() === 'n') { e.preventDefault(); e.stopPropagation(); aapneNabo(); }
     else if (e.key.length === 1) e.stopPropagation();
   }, true);
-  fetch('/api/nabo/bog/status?token=' + encodeURIComponent(BOG.token))
-    .then(r => r.json()).then(d => { BOG.profil = !!d.profil; if (!d.apen) bogGlem(); })
-    .catch(() => {});
+  bogStatus().then(d => { if (d.apen === undefined) return; BOG.profil = !!d.profil; BOG.egenKode = !!d.egen; if (!d.apen) bogGlem(); });
 })();
 
 function aapneBog() {
@@ -146,7 +145,7 @@ function tegnBogSide() {
       </header>
       <div class="bog-inn" id="bogInn"></div>
     </div>`;
-    $('bogLaasIgjen').onclick = () => { bogGlem(); $('bogFaner').replaceChildren(); tegnBogSide(); };
+    $('bogLaasIgjen').onclick = () => { api('/api/nabo/bog/laasigjen', {token: BOG.token}).catch(() => {}); bogGlem(); $('bogFaner').replaceChildren(); tegnBogSide(); };
     $('naboBogLag').onclick = () => bogLag();
     $('bogLagMer').onclick = bogLagMeny;
     $('bogFaner').addEventListener('click', (e) => {
@@ -160,47 +159,6 @@ function tegnBogSide() {
     : '';
   tegnBog(r);
   tegnBogKilde();
-}
-
-/* ------------------------------------------------------------ the lock */
-async function bogLaasOpp() {
-  const felt = $('naboBogKode');
-  const kode = felt ? felt.value : '';
-  if (!kode) return;
-  $('naboBogLaasKnapp').disabled = true;
-  try {
-    const d = await api('/api/nabo/bog/laas', {kode});
-    if (d.status === 'done') {
-      BOG.token = d.token;
-      try { sessionStorage.setItem('nabo_bog_token', d.token); } catch { /* */ }
-      BOG.melding = '';
-      const s = await (await fetch('/api/nabo/bog/status?token=' + encodeURIComponent(BOG.token))).json();
-      BOG.profil = !!s.profil;
-      tegnBogSide();
-      return;
-    }
-    BOG.melding = d.error || T('Feil kode.', 'Wrong code.');
-    setTimeout(() => buSier('bogFeilKode'), 500);
-  } catch (e) {
-    BOG.melding = T('Fikk ikke kontakt med NABE.', 'Could not reach NABE.');
-  }
-  const m = $('naboBogMelding');
-  if (m) m.textContent = BOG.melding;
-  if ($('naboBogLaasKnapp')) $('naboBogLaasKnapp').disabled = false;
-  if (felt) { felt.value = ''; felt.focus(); }
-}
-
-function bogLaasHtml() {
-  return `<div class="nabo-bog-laas"><div class="nabo-bog-laas-kort">
-    <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-    <b>${T('NABU er låst', 'NABU is locked')}</b>
-    <p>${T('Skriv inn koden for å lage bog-filer og bilder for Niagara.', 'Enter the code to make bog files and pictures for Niagara.')}</p>
-    <form id="naboBogSkjema" autocomplete="off">
-      <input class="field" id="naboBogKode" type="password" autocomplete="off" spellcheck="false" aria-label="${T('Kode', 'Code')}" placeholder="${T('Kode', 'Code')}">
-      <button class="btn primary" id="naboBogLaasKnapp" type="submit">${T('Åpne', 'Open')}</button>
-    </form>
-    <small id="naboBogMelding" role="alert">${esc(BOG.melding)}</small>
-  </div></div>`;
 }
 
 /* ------------------------------------------------------------ talking to the server */

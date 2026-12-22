@@ -66,6 +66,7 @@ import nabe_ur as nur
 from bacnet_core import COMM_ERRORS
 import nabe_modbus as nm
 import nabo_bog
+import nabu_laas
 import nabu_px
 import nabu_fasit
 import nabe_knx as nkx
@@ -1356,23 +1357,46 @@ class BogBody(BaseModel):
     anlegg: str = ""
 
 
-@app.get("/api/nabo/bog/status")
-def bog_status(token: str = ""):
-    """Whether the module is open for this token, and whether a local profile is in use."""
-    return {"apen": nabo_bog.token_ok(token), "profil": nabo_bog.les_profil().get("punkttype") != "standard"}
+class NokkelBody(BaseModel):
+    token: str = ""
+
+
+@app.post("/api/nabo/bog/status")
+def bog_status(body: NokkelBody):
+    """Whether the module is open for this key, and whether a local profile is in use. The key travels in the body: an address ends up in logs."""
+    return {"apen": nabu_laas.nokkel_ok(body.token), "profil": nabo_bog.les_profil().get("punkttype") != "standard", "egen": nabu_laas.har_egen()}
 
 
 @app.post("/api/nabo/bog/laas")
 def bog_laas(body: BogLaasBody):
-    tok, melding = nabo_bog.laas_opp(body.kode)
-    if not tok:
-        return {"status": "error", "error": melding}
-    return {"status": "done", "token": tok}
+    """Opens the door, or says how many misses there have been and how long it stays shut. Never anything about the code."""
+    r = nabu_laas.laas_opp(body.kode)
+    token = r.pop("token", "")
+    return {"status": "done", "token": token, "laas": r} if token else {"status": "error", "error": "kode", "laas": r}
+
+
+@app.post("/api/nabo/bog/laasigjen")
+def bog_laas_igjen(body: NokkelBody):
+    nabu_laas.laas_igjen(body.token)
+    return {"status": "done"}
+
+
+class NyKodeBody(BaseModel):
+    token: str = ""
+    gammel: str = ""
+    ny: str = ""
+
+
+@app.post("/api/nabo/bog/kode")
+def bog_kode(body: NyKodeBody):
+    """A code of its own for this machine."""
+    r = nabu_laas.bytt_kode(body.token, body.gammel, body.ny)
+    return dict(r, status="done" if r.get("token") else "error")
 
 
 @app.post("/api/nabo/bog/forhand")
 def bog_forhand(body: BogBody):
-    if not nabo_bog.token_ok(body.token):
+    if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     try:
         return dict(nabu_px.forhand({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg}), status="done")
@@ -1390,7 +1414,7 @@ class RessursBody(BaseModel):
 @app.post("/api/nabo/bog/ressurs")
 def bog_ressurs(body: RessursBody):
     """The module's includes and pictures a page asks for, read from the Niagara installation on this PC."""
-    if not nabo_bog.token_ok(body.token):
+    if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     import nabu_niagara
     return {"status": "done", "filer": nabu_niagara.ressurser(body.ords)}
@@ -1409,7 +1433,7 @@ class BogSideBody(BaseModel):
 @app.post("/api/nabo/bog/side")
 def bog_side(body: BogSideBody):
     """One page made again with the user's changes, out of the plant that was read last."""
-    if not nabo_bog.token_ok(body.token):
+    if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     r = nabu_px.en_side(body.side, body.endringer)
     return dict(r, status="done") if r else {"status": "error", "error": "borte"}
@@ -1418,7 +1442,7 @@ def bog_side(body: BogSideBody):
 @app.post("/api/nabo/bog/del")
 def bog_del(body: BogSideBody):
     """The element for one component of the plant, to be put on a page."""
-    if not nabo_bog.token_ok(body.token):
+    if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     import nabu_niagara
     if body.slag:
@@ -1432,7 +1456,7 @@ def bog_del(body: BogSideBody):
 def bog_lag(body: BogBody):
     """Builds the files and hands them back. Nothing is written here and nothing goes to a plant."""
     import base64
-    if not nabo_bog.token_ok(body.token):
+    if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     try:
         r = nabu_px.lag({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg})
@@ -1453,6 +1477,27 @@ def bog_lag(body: BogBody):
             "kontroll": r["kontroll"], "px": r["px"], "mappe": r["mappe"], "bilderZip": zdata, "sjekk": r["sjekk"]}
 
 
+class RortegningBody(BaseModel):
+    token: str = ""
+    enheter: List[Dict[str, Any]] = []
+    filer: List[Dict[str, str]] = []        # [{navn, data: base64}]
+
+
+@app.post("/api/nabo/bog/rortegning")
+def bog_rortegning(body: RortegningBody):
+    """What the designer's drawings say about the plant. Read in memory, nothing is kept and nothing is changed."""
+    import base64
+    import binascii
+    if not nabu_laas.nokkel_ok(body.token):
+        return {"status": "error", "error": "laast"}
+    import nabu_rortegning
+    try:
+        filer = [(str(f.get("navn") or "")[:200], base64.b64decode(f.get("data") or "")) for f in body.filer[:20]]
+    except (binascii.Error, ValueError):
+        return {"status": "error", "error": "lest"}
+    return dict(nabu_rortegning.tolk(filer, {"enheter": body.enheter}), status="done")
+
+
 class FasitBody(BaseModel):
     token: str = ""
     navn: str = ""
@@ -1463,7 +1508,7 @@ class FasitBody(BaseModel):
 def bog_fasit(body: FasitBody):
     """A station export as the answer sheet. Kept in memory only; nothing is written and no plant is touched."""
     import base64
-    if not nabo_bog.token_ok(body.token):
+    if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     if not body.data:
         nabu_fasit.tom()

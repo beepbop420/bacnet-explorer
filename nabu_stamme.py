@@ -76,7 +76,7 @@ class Node:
     @property
     def dump(self) -> bool:
         """What gets rid of heat is no source of it."""
-        return bool(self.kilder) and all(q["slag"] == "torrkjoler" for _, q in self.kilder)
+        return bool(self.kilder) and not (self.kald and self.kurser) and all(q["slag"] == "torrkjoler" for _, q in self.kilder)
 
 
 class Egen:
@@ -147,6 +147,8 @@ def nettverk(spec: dict, an: dict, deler: list[dict]) -> list[Node]:
             tekst[nr] = tekst.get(nr, "") + " " + " ".join(str(p.get("beskr") or "") for k in s["komp"].values() for p in k["punkter"])
             enheter.setdefault(nr, set()).update(s["enheter"])
     noder: list[Node] = []
+    for d in deler:
+        d.setdefault("ekstra", {})                                                   # the files a page needs with it: shared by every copy of the part
     f = an.get("_forsyning") or {}
     rot_d = next((d for d in deler if d["typ"] == "320" and ne._navn(d) == f.get("kilde")), None) if f.get("kilde") else None
     for d in deler:
@@ -403,6 +405,8 @@ def _nodenavn(n: Node) -> str:
     if n.kald:
         if n.typ == "320":
             return "Brønnkrets" if re.search(r"br[øo]nn", t, re.I) else "Kald side"
+        if n.nr.startswith("350"):
+            return "Prosesskjøling"
         return "Komfortkjøling" if re.search(r"komfortkj", t, re.I) else "Hovedkurs kjøling" if re.search(r"hoved", t, re.I) or n.kilder else "Kjøling"
     if n.kilder or n.fjernvarme:
         return "Varmesentral"
@@ -494,33 +498,44 @@ class _Tegner:
                     if q.tag == "Line":
                         q.set("stroke", q.get("stroke", "").replace("orangeRed", "dodgerBlue").replace("salmon", "lightSkyBlue"))
             el, x = h, (m.kol[0][0] + skyv if n.kurser else max([q[2] for e in h if (q := ns._boks(e))] + [300.0]) + 30)
-            if d["hoved"] is not None and n.bygg:
-                for y, t, fet in ((236.0, d["hoved"].nr, True), (256.0, d["hoved"].navn, False)):
-                    e = ns._etikett(60, y, 270, 20, t)
-                    if fet:
-                        e.set("font", "bold 12.0pt Tahoma")
-                    el.append(e)
+            hv = d["hoved"]
+            eier, oe = (hv, q[0][1]) if hv is not None and hv.plant and (q := hv._av("OE")) else d.get("_oe") or (None, None)
+            if oe and (del_ := ny.maaler(eier, oe, self.b, "energimaler_r", x + 10, YT - 50)):
+                el, x = el + del_, x + 140
         elif n.hoved and not n.tapp:
             if n.veksler and not n.fjernvarme:
                 el.append(self.vekslersymbol(20.0))
                 x = 70.0
             h = d["hoved"].komp
-            if any(h.get(k) for k in ("RT401", "RT501", "RP401", "JP401", "SB501")):
+            if any(h.get(k) for k in ("RT401", "RT402", "RT501", "RP401", "RP501", "JP401", "SB501", "OE501", "RD401")) or d.get("_oe"):
                 e, x2 = ny.hoveddel(d if not n.kald else dict(d, typ="370"), self.b, YT, YR, x)
-                el, x = el + e, (x2 if h.get("JP401") or h.get("SB501") else x + 120)
+                el, x = el + e, (x2 if h.get("JP401") or h.get("SB501") or h.get("OE501") or h.get("RD401") or d.get("_oe") else x + 120)
         elif n.veksler:
             el, x = [self.vekslersymbol(20.0)], 90.0
         self.pre[id(n)] = _Bit(el, x)
         return self.pre[id(n)]
+
+    def dumpledd(self, n: Node) -> _Bit:
+        """What stands on the line of a dry cooler, with the exchanger it gives its heat away through when it has one."""
+        gata, bit = n.d.get("fra_gata") or {}, self.ledd(n)
+        if not gata.get("SB501") or n.veksler or "RT401v" in bit.kw:
+            return bit
+        x, el = bit.w + 10, [*bit.el, self.vekslersymbol(bit.w + 10)]
+        for kode, fil, dx, dy in (("SB501", "valve/inc_2_H_N.px", 65, YR - 20), ("RT501", "sensor/inc_N.px", 125, YR), ("RT401", "sensor/inc_O.px", 125, YT - 90)):
+            if gata.get(kode):
+                self.b.funnet.add(gata[kode])
+                el.append(ns._del(fil, x + dx, dy, 60, 90, n.d["hoved"], gata[kode], self.b, self.m))
+        ny_ = _Bit(el, x + (190.0 if gata.get("RT501") or gata.get("RT401") else 135.0), **{**bit.kw, "RT401v": True})
+        self.pre[id(n)] = ny_
+        return ny_
 
     # ---- the sources under the line
     def kilder(self, n: Node, vp: bool) -> tuple[_Bit, list[float]]:
         """The sources of a line, its tank after them, and where the legs of the heat pumps come down."""
         el, x, bunn, bein, start = [], 0.0, YR + 80, [], None
         if n.fjernvarme and not n.d.get("inn") and not n.d.get("primar") and not n.kald:
-            el += [self.symbol(0, YT - 10, "simple_right_black"), self.symbol(0, YR - 10, "simple_left_black"),
-                   self.vekslersymbol(70.0), ns._etikett(30, YT - 44, 140, 20, "Fjernvarme")]
-            x, start = 130.0, 20.0
+            el, v = ny.gatedel(n.d, self.b, YT, YR)
+            x, start = v, 20.0
         eiere: list[tuple] = []
         for s, q in n.kilder:
             if eiere and eiere[-1][0] is s:
@@ -538,7 +553,7 @@ class _Tegner:
                 n.d.setdefault("ekstra", {}).update(d["ekstra"])
             dx = x - 40.0
             for i, q in enumerate(l):
-                xk = (90.0 if l[0]["foler"] else 70.0) + dx + sum(ny.KOL + (80 if z["ret"] else 0) for z in l[:i])
+                xk = (90.0 if l[0]["foler"] else 70.0) + dx + sum(ny.bredde(z) for z in l[:i])
                 if start is None:
                     start = xk + 20
                 if q["slag"] == "kompressor" and vp:
@@ -652,7 +667,7 @@ class _Plan:
             self.biter.append((k, cx, y))
             cx += k.w
         w = max(cx - x, 120.0)
-        self.ramme(x, y, w, n.bygg or ("" if len(kol) == 1 and not p.el and not n.kilder and kol[0].kw["sys"].nr == n.nr and n.typ != "350" else f"{n.nr} - {n.navn}"), h)
+        self.ramme(x, y, w, f"{n.nr} - {n.bygg}" if n.bygg else ("" if len(kol) == 1 and not p.el and not n.kilder and kol[0].kw["sys"].nr == n.nr and n.typ != "350" else f"{n.nr} - {n.navn}"), h)
         return x + w + 20
 
     def under(self, i: int, y: float) -> float:
@@ -832,7 +847,7 @@ def _blokk(p: _Plan, n: Node, kald: Node | None, y: float) -> float:
     if dump and not (n.fjernvarme and not n.d.get("inn")):
         # the dry cooler stands first on the line, as far from the circuits as it can
         dk, _ = t.kilder_bit(dump, False)
-        dp = t.ledd(dump)
+        dp = t.dumpledd(dump)
         p.biter += [(dk, x + 20, y)] + ([(dp, x + 20 + dk.w, y)] if dp.el else [])
         w = max(dk.w + dp.w + 40, 270.0)
         p.ramme(x, y, w, f"{dump.nr} - {dump.navn}", OPP + dk.bunn + 16)
@@ -863,7 +878,7 @@ def _blokk(p: _Plan, n: Node, kald: Node | None, y: float) -> float:
         p.biter.append((q, x, y))
         x += q.w
     w = x - x0
-    navn = n.bygg or f"{n.nr} - {n.navn}"
+    navn = f"{n.nr} - {n.bygg or n.navn}"
     dyp = OPP + k.bunn + 16 if har_kilder and k.bunn > YR + 100 else RAD - 20
     x += 20
     if dyp > RAD - 10:
@@ -938,6 +953,13 @@ def lerret(spec: dict, an: dict, sd: dict, b) -> tuple[list[ET.Element], float, 
     t = _Tegner(b, valg)
     ute = [n for n in noder if n.tegnet == "ute"]
     noder = [n for n in noder if n.tegnet != "ute"]
+    # a meter that reports to another controller than the one that runs the line is still the meter of that line
+    for n in noder:
+        if n.hoved and n.d.get("hoved") is not None and not n.tapp and not any(c.startswith("OE") for c in n.d["hoved"].komp) and "OE501" not in (n.d.get("fra_gata") or {}):
+            for x in ns.alle_sys(spec, an):
+                if x.nr == n.nr and x.plant and x.base != n.d["hoved"].base and not x.har("JP") and (oe := [o for c, o in x._av("OE") if re.fullmatch(r"OE\d?01", c)]):
+                    n.d["_oe"] = (x, oe[0])
+                    break
     rotter = [n for n in noder if not n.mor]
     # the heat pumps join the cooling to the heating: the line their pumps are called after, or the one with the wells
     par: list[tuple[Node, Node | None]] = []
@@ -961,6 +983,7 @@ def lerret(spec: dict, an: dict, sd: dict, b) -> tuple[list[ET.Element], float, 
     blokker = [(n, k) for n, k in par if n.barn or k]
     lose = [n for n, k in par if not (n.barn or k)]
     ut: list[ET.Element] = []
+    p: _Plan | None = None
     y0 = 70.0 if b.ute else 0.0
     w = y = 0.0
     if not noder:
@@ -969,7 +992,7 @@ def lerret(spec: dict, an: dict, sd: dict, b) -> tuple[list[ET.Element], float, 
         best, former = None, set()
         for maks in range(1800, 9001, 100):
             p, y = _legg(t, blokker, float(maks), y0)
-            form = abs(math.log(p.w / (max(y, 400.0) * {"bred": 4.5, "hoy": 1.1}.get(valg.get("energiForm"), 2.2)))) + p.w / 6000 + max(0.0, p.w - 5600) / 1500 + p.tomrom
+            form = abs(math.log(p.w / (max(y, 400.0) * {"bred": 4.5, "hoy": 1.1}.get(valg.get("energiForm"), 2.2)))) + p.w / 6000 + max(0.0, p.w - 5600) / 1500 + p.tomrom + 1.5 * (1 - min(1.0, _fylt(p) / (p.w * max(y, 400.0))))
             former.add((round(p.w / 200), round(y / 200)))
             if best is None or form < best[0] - 0.001:
                 best = (form, maks)
@@ -1019,6 +1042,7 @@ def lerret(spec: dict, an: dict, sd: dict, b) -> tuple[list[ET.Element], float, 
         if egne:
             _, w2, y = ne._hyller(sorted(egne, key=lambda z: ne._rekke(z[1])), ut, 0.0, y if blokker else y0, 0.0)
             w = max(w, w2)
+    ut = ns.strom(ut, t.m.modul, [(x, y + OPP + YT) for x, y, _k, *mot in p.skjoter if mot] if p else [])
     mal = bygde[0]["mal"]
     if not any(e.tag == "WebWidget" for e in ut):
         ut[:0] = [copy.deepcopy(e) for e in mal.lerret if e.tag == "WebWidget"]
@@ -1050,6 +1074,18 @@ def _under(x: float, y: float) -> ET.Element:
     e = ns._etikett(x, y, 220, 20, "Egen krets")
     e.attrib.update({"foreground": "silver", "halign": "left"})
     return e
+
+
+def _fylt(p: _Plan) -> float:
+    """The area the frames cover: a page with a large empty corner is a page to scroll for nothing."""
+    ut = 0.0
+    for r in p.rammer:
+        if isinstance(r[0], list):
+            h = r[0]
+            ut += abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(h, h[1:] + h[:1]))) / 2
+        elif r[0] is not None:
+            ut += r[2] * r[3]
+    return ut
 
 
 def _plass(p: _Plan, w: float, h: float) -> tuple[float, float] | None:

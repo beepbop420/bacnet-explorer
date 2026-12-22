@@ -7714,7 +7714,16 @@ body.side-nabo .workspace,body.side-nabo #backendWarn,body.side-nabo #portWarn,b
 .nabo-bog-laas-kort p{margin:0;font-size:12px;color:var(--fg-3)}
 .nabo-bog-laas-kort form{display:flex;gap:8px;width:100%;margin-top:6px}
 .nabo-bog-laas-kort .field{flex:1;min-width:0}
-.nabo-bog-laas-kort small{min-height:16px;font-size:12px;color:var(--err)}
+.nabo-bog-laas-kort small{font-size:12px;color:var(--fg-3)}
+.laas .laas-fig{width:72px;height:72px;transition:transform .5s cubic-bezier(.3,.7,.2,1)}
+.laas .laas-fig svg{width:100%;height:100%}
+.laas .laas-linje{min-height:36px;max-width:30ch;display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1.4;color:var(--fg-2);text-wrap:balance}
+.laas[data-mine="lei"] .laas-fig{transform:rotate(-9deg) translateY(3px)}
+.laas[data-mine="rygg"] .laas-fig{transform:scaleX(-1) translateY(4px);opacity:.55}
+.laas #naboBogLaasKnapp{min-width:74px;font-variant-numeric:tabular-nums}
+.laas-bytt{display:flex;align-items:center;gap:14px;margin-top:12px;font-size:12px;color:var(--fg-2)}
+@keyframes laas-nei{0%,100%{rotate:0deg}20%{rotate:-7deg}45%{rotate:6deg}70%{rotate:-4deg}}
+@media (prefers-reduced-motion:no-preference){.laas.rister .laas-fig{animation:laas-nei .5s ease-in-out}}
 @media (max-width:900px){.nabo-side .nabo-bog{grid-template-columns:1fr}.nabo-bog-valg{border-right:0;border-bottom:1px solid var(--line)}.nabo-bog-sum{grid-template-columns:repeat(3,1fr)}}
 @media (prefers-reduced-motion:no-preference){
   body.glatt .nabo-bog-laas-kort{animation:n-opp .5s var(--fjaer) both}
@@ -8246,6 +8255,24 @@ body.uten-bevegelse .nn *{transition:none !important}
 .nn-modus.tre i{width:calc(33.333% - 2px)}
 .nn .nn-modus i{transform:translateX(calc(var(--m,0) * 100%))}
 .nn-bygg{--nb-luft:28px;position:relative;display:flex;flex-direction:column;flex:0 0 auto;max-height:54%;min-height:0;border-bottom:1px solid var(--line);background:var(--panel)}
+.nn .rt .nn-tips{padding:0;margin:0 0 12px}
+.nn .rt>p{margin:0 0 14px;font-size:12.5px;line-height:1.45}
+.nn .rt-velg{display:inline-flex;align-items:center;height:30px;padding:0 14px;border:1px solid var(--line);border-radius:7px;font-size:12px;color:var(--fg);cursor:pointer}
+.nn .rt-velg:hover{background:var(--hover)}
+.nn .rt-velg:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.nn .rt-velg input{position:absolute;opacity:0;width:1px;height:1px}
+.nn .rt-feil{margin:0 0 10px;font-size:12px;line-height:1.45;color:var(--fg-2)}
+.nn .rt-liste{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:14px}
+.nn .rt-liste label{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start;cursor:pointer}
+.nn .rt-liste input{margin:2px 0 0}
+.nn .rt-liste b{display:block;font-size:12.5px;font-weight:500;line-height:1.4;color:var(--fg)}
+.nn .rt-liste small{display:block;margin-top:2px;font-size:11.5px;line-height:1.45;color:var(--fg-3)}
+.nn .rt details{margin-top:14px;font-size:12px;color:var(--fg-2)}
+.nn .rt summary{cursor:pointer;line-height:1.45}
+.nn .rt summary span{margin-left:6px;color:var(--fg-3);font-variant-numeric:tabular-nums}
+.nn .rt details ul{list-style:none;margin:8px 0 0;padding:0;max-height:240px;overflow:auto;display:flex;flex-direction:column;gap:6px;color:var(--fg-3)}
+.nn .rt details b{font-weight:500;color:var(--fg-2)}
+.nn-bygg.rt-over{outline:2px dashed var(--accent);outline-offset:-8px}
 .nb-topp{display:flex;align-items:center;gap:8px;flex:none;padding:10px 14px 8px 20px;font-size:12px}
 .nb-topp p{flex:1;min-width:0;margin:0;color:var(--fg-3);line-height:1.4}
 .nn .nb-topp>button{height:27px;padding:0 10px;border:0;border-radius:6px;background:none;font-size:12px;color:var(--fg-2);white-space:nowrap}

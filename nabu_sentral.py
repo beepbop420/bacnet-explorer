@@ -231,13 +231,19 @@ def _er_primar(x: _Sys) -> bool:
     return bool(re.search(r"\bf(?:ø|o)r (?:nærvarme)?veksler|\bnærvarme|\bfjernvarme|\bprimær", x.tekst))
 
 
+def _er_en_kurs(x: _Sys) -> bool:
+    """One the people themselves call a circuit for something: it is not the main line of the others because it stands first."""
+    return bool(re.search(r"kurs$", x.auto_navn, re.I)) and not re.search(r"^(hoved|varme|kj[øo]le)\w*kurs$", x.auto_navn, re.I)
+
+
 def _bare_ute(x: _Sys) -> bool:
     """A system that only holds the outdoor sensors."""
     return not (x.har("JP") or x.har("SB") or x.har("RT", "4") or x.har("RT", "5"))
 
 
-def _roller(medl: list[_Sys]) -> tuple[_Sys | None, _Sys | None, list[_Sys]]:
-    """(the side before the exchanger, the main line, the circuits) of one group. What the user chose wins."""
+def _roller(medl: list[_Sys], sentral: bool = False) -> tuple[_Sys | None, _Sys | None, list[_Sys]]:
+    """(the side before the exchanger, the main line, the circuits) of one group. What the user chose wins. sentral: the main
+    line is in a central beside them, so none of these has to be it."""
     medl = [x for x in medl if x.v.get("rolle") != "skjult"]
 
     def valgt(r: str) -> _Sys | None:
@@ -251,7 +257,7 @@ def _roller(medl: list[_Sys]) -> tuple[_Sys | None, _Sys | None, list[_Sys]]:
                 - 0.01 * int(re.sub(r"\D", "", x.nr) or 0) / 1000)
     kandidater = [x for x in rest if (x.har("JP") and x.nr.endswith("0")) or "hovedstokk" in x.tekst or x.har("RP")]
     if not kandidater and not valgt("hoved"):
-        kandidater = [x for x in rest if x.nr.endswith("0") and not x.rom] or [x for x in rest if x.har("JP") and len(rest) > 1 and x is rest[0]]
+        kandidater = [x for x in rest if x.nr.endswith("0") and not x.rom] or [x for x in rest if not sentral and x.har("JP") and len(rest) > 1 and x is rest[0] and not _er_en_kurs(x)]
     hoved = valgt("hoved") or (max(kandidater, key=hoved_poeng) if kandidater else None)
     kurser = [x for x in medl if x is not hoved and x is not primar and (x.v.get("rolle") in ("kurs", "bereder") or x.er_kurs(hoved))]
     return primar, hoved, _sorter(kurser)
@@ -303,18 +309,22 @@ def plan(spec: dict, an: dict) -> list[dict]:
     grupper: dict[str, dict[str, list[_Sys]]] = {}
     samlet = valg.get("energi", "spredt") == "samlet"
     smaa: dict[str, list[_Sys]] = {"350": [], "310": []}          # what is no central of its own, for the one picture that has everything
+    import nabu_samlesys
     for s in an["systemer"]:
-        if samlet and s["system"] == "350":
+        typ_ = s["system"]
+        if samlet and typ_ == "350":
             x = next(q for q in alle_sys(spec, an) if q.s is s)
-            if x.base and x.er_kurs(None):
+            if x.base and nabu_samlesys.er_samlet(x):
+                typ_ = "370"                    # process cooling with a machine and circuits of its own is a cooling central like any other
+            elif x.base and x.er_kurs(None):
                 smaa["350"].append(x)
-        if s["system"] not in TYPER:
+        if typ_ not in TYPER:
             continue
         x = next(q for q in alle_sys(spec, an) if q.s is s)
         if not x.base or x.base.count("/") < 3:
             continue
         typmappe = x.base.rsplit("/", 1)[0]
-        grupper.setdefault(typmappe.rsplit("/", 1)[0], {}).setdefault(s["system"], []).append(x)
+        grupper.setdefault(typmappe.rsplit("/", 1)[0], {}).setdefault(typ_, []).append(x)
     deler: list[dict] = []
     for enhet_mappe, typer in sorted(grupper.items()):
         for typ in TYPER:
@@ -322,17 +332,16 @@ def plan(spec: dict, an: dict) -> list[dict]:
             if not medl or not nk.modul_fil(f"{nk.TC2}/view/templates/{MAL[typ]}"):
                 continue
             # a central kept in one system is a page of its own, taken apart by its descriptions
-            import nabu_samlesys
             for x in [x for x in medl if nabu_samlesys.er_samlet(x)]:
                 q = nabu_samlesys.del_opp(x, valg.get("sys") or {})
                 if not (q["kurser"] or q["kilder"] or q["skjulte"]):
                     continue
                 medl = [y for y in medl if y is not x]
                 deler.append({"i_gruppa": [x], "primar_mer": [], "enhet_mappe": enhet_mappe, "typ": typ, "typmappe": x.base, "primar": None, "hoved": q["hoved"], "kurser": q["kurser"],
-                              "alle": [x], "pref": x.nr, "kilder": q["kilder"], "tank": q["tank"], "samlesys": x, "skjulte": q["skjulte"]})
+                              "alle": [x], "pref": x.nr, "kilder": q["kilder"], "tank": q["tank"], "samlesys": x, "skjulte": q["skjulte"], "fra_gata": q["fra_gata"]})
             if not medl:
                 continue
-            primar, hoved, kurser = _roller(medl)
+            primar, hoved, kurser = _roller(medl, len(medl) < len(typer[typ]))
             if typ != "320":
                 primar = None                   # only heating has a side before an exchanger
                 if hoved is None and typ == "310":
@@ -716,7 +725,83 @@ def _fjern_symboler(elementer: list[ET.Element], koder: set[str]) -> list[ET.Ele
             if el.tag == "Picture" and b and id(el) not in bort and "arrow" not in el.get("image", "") \
                     and omr[0] - 15 <= _midt(b)[0] <= omr[2] + 15 and omr[1] - 15 <= _midt(b)[1] <= omr[3] + 15:
                 bort.add(id(el))
-    return [el for el in elementer if id(el) not in bort]
+    return _lukk_hull([el for el in elementer if id(el) not in bort], [el for el in elementer if id(el) in bort])
+
+
+def _lukk_hull(igjen: list[ET.Element], borte: list[ET.Element]) -> list[ET.Element]:
+    """Where a tank on the line was taken out, the line goes on. With one of two tanks left, it goes out of the top of that one."""
+    hull = [q for e in borte if (e.tag == "Line" or "tank/" in e.get("image", "")) and (q := _boks(e))]
+    ror: dict[tuple[str, float], list[tuple[float, float]]] = {}
+    for e in igjen:
+        if e.tag == "Line" and (q := _boks(e)) and q[3] - q[1] < 0.5:
+            ror.setdefault((e.get("stroke", ""), q[1]), []).append((q[0], q[2]))
+    for (farge, y), l in ror.items():
+        l.sort()
+        for (_, a), (c, _) in zip(l, l[1:]):
+            if not 1 < c - a <= 200 or not any(h[0] < c and h[2] > a and h[1] <= y + 1 and h[3] >= y - 1 for h in hull):
+                continue
+            tank = next((q for e in igjen if "tank/" in e.get("image", "") and (q := _boks(e)) and q[0] < c and q[2] > a - 5 and q[1] < y < q[3]), None)
+            if tank and _midt(tank)[0] <= a + 5:
+                m = _midt(tank)[0]
+                igjen = igjen + [_linje(m, tank[1] + 20, tank[2] + 15, tank[1] + 20, farge), _linje(tank[2] + 15, tank[1] + 20, tank[2] + 15, y, farge), _linje(tank[2] + 15, y, c, y, farge)]
+            else:
+                igjen = igjen + [_linje(a, y, c, y, farge)]
+    return igjen
+
+
+def strom(el: list[ET.Element], modul: str, mot: list[tuple[float, float]] = (), avstand: float = 70.0) -> list[ET.Element]:
+    """Which way it flows along the main lines: a small arrow on both pipes where they lie bare, and not closer than the
+    eye needs. A main line is a supply with its return right under it. mot: (x, y) where what stands to the left is given heat
+    and gives none. The exchangers come last: they are white boxes, and the pipes go in behind them."""
+    ut: list[ET.Element] = []
+
+    def pil(x, y, navn):
+        return ET.Element("Picture", {"layout": f"{x:.1f},{y:.1f},20.0,20.0", "image": f"module://{modul}/symbols/arrow/{navn}.svg", "scale": "fitRatio"})
+    boks = [(e, q) for e in el if e.tag not in ("WebWidget", "Rect") and e.get("stroke") != "silver" and (q := _boks(e))]
+    ror: dict[str, dict[float, list]] = {}
+    for e, q in boks:
+        if e.tag == "Line" and q[3] - q[1] < 0.5 and q[2] - q[0] > 1:
+            ror.setdefault(e.get("stroke", ""), {}).setdefault(round(q[1], 1), []).append((q[0], q[2]))
+
+    def hele(l):
+        """Pieces that go on into each other, as one."""
+        ut_: list[list[float]] = []
+        for a, c in sorted(l):
+            if ut_ and a <= ut_[-1][1] + 1:
+                ut_[-1][1] = max(ut_[-1][1], c)
+            else:
+                ut_.append([a, c])
+        return ut_
+    for tur, ret, f in ((*_farger("320"), "red"), (*_farger("370"), "blue")):
+        for ys, l in ror.get(tur, {}).items():
+            yr = round(ys + avstand, 1)
+            for x1, x2 in [(max(a, c), min(b_, d)) for a, b_ in hele(l) for c, d in hele(ror.get(ret, {}).get(yr, []))]:
+                if x2 - x1 < 120:
+                    continue
+                tatt = sorted((max(x1, a - 14), min(x2, c + 14)) for e, (a, b_, c, d) in boks if a - 14 < x2 and c + 14 > x1 and any(b_ < q + 11 and d > q - 11 for q in (ys, yr)) and not (e.tag == "Line" and d - b_ < 0.5))
+                har = [(q[0] + q[2]) / 2 for e, q in boks if "arrow/small_" in e.get("image", "") and q[1] < ys < q[3]]       # where a line goes on into the next frame it has its arrow already
+                fri, x = [], x1 + 14
+                for a, c in [*tatt, (x2 - 14, x2)]:
+                    if a - x >= 24:
+                        fri.append((x, a))
+                    x = max(x, c)
+                for a, c in fri:
+                    m_ = (a + c) / 2
+                    if c - a < 40 or any(abs(m_ - h) < 280 for h in har):
+                        continue
+                    har.append(m_)
+                    bak = any(m_ < x_ and abs(y_ - ys) < 1 for x_, y_ in mot)
+                    ut += [pil(m_ - 10, ys - 10, f"small_{f}_{'left' if bak else 'right'}"), pil(m_ - 10, yr - 10, f"small_{f}_{'right' if bak else 'left'}")]
+    return [e for e in el if "heat/exchanger" not in e.get("image", "")] + [e for e in el if "heat/exchanger" in e.get("image", "")] + ut
+
+
+def _tanknavn(elementer: list[ET.Element]) -> list[ET.Element]:
+    """The names of the tanks under them: the pipes go across where the template has the names."""
+    tanker = [q for e in elementer if "tank/horizontal_outlets" in e.get("image", "") and (q := _boks(e))]
+    for e in elementer:
+        if e.tag == "Label" and re.fullmatch(r"NW\d{3}", e.get("text", "")) and (q := _boks(e)) and (t := next((t for t in tanker if _over(q, t)), None)):
+            e.set("layout", f"{t[0] - 5:.1f},{t[3]:.1f},{t[2] - t[0] + 10:.1f},20.0")
+    return elementer
 
 
 # --------------------------------------------------------------------------- one part (one kind on one controller)
@@ -802,6 +887,8 @@ def _hoveddel(m: _Mal, b: _Binder, d: dict, koder: set[str]) -> tuple[list[ET.El
     for e, _ in [x for x in inc if "duo" in x[0].get("ord", "")]:
         bx = _boks(e)
         ut = [q for q in ut if q is e or "/pump/" not in q.get("ord", "") or (qb := _boks(q)) is None or qb[2] <= bx[0] or qb[0] >= bx[2] or qb[3] <= bx[1] or qb[1] >= bx[3]]
+    if d["typ"] == "310" and hoved and hoved.plant:
+        ut = _etter_mening(ut, inc, hoved, b, m)
     bort = _velg_blant(inc, hoved)
     ut = _fjern_symboler([e for e in ut if id(e) not in bort], koder)
     if not primar and not inn:
@@ -831,6 +918,32 @@ def _hoveddel(m: _Mal, b: _Binder, d: dict, koder: set[str]) -> tuple[list[ET.El
     for retn, y in (("right", m.ytur), ("left", m.yret)):
         ut.append(ET.Element("Picture", {"layout": f"25.0,{y - 10:.1f},20.0,20.0", "image": pil.format(retn), "scale": "fitRatio"}))
     return ut, skyv
+
+
+def _etter_mening(ut: list[ET.Element], inc: list, x: _Sys, b: _Binder, m: _Mal) -> list[ET.Element]:
+    """The sensors and pumps of the tap water by what they are said to measure: the hot water on the hot line, the
+    circulation on the return, the cold on the intake. The template's numbers seldom are the plant's."""
+    kode = lambda o: _UTSTYR.match(nm._dec(o.rsplit("/", 1)[-1])) if o else None
+    egne = [(c, o) for pre in ("JP", "RT") for c, o in x._av(pre) if not c.startswith("RT9")]
+    if not egne:
+        return ut
+    bort = {id(e) for e, o in inc if (q := kode(o)) and q.group(1).upper() in ("JP", "RT") and "inc_vegg" not in e.get("ord", "")}
+    inc[:] = [z for z in inc if id(z[0]) not in bort]
+    ut = [e for e in ut if id(e) not in bort]
+    y_inn = max((q[1] for e in ut if e.tag == "Line" and (q := _boks(e)) and q[3] - q[1] < 0.5), default=530.0)
+    plass = {("JP", "vv"): [("pump/inc_H_O.px", 260, 100, 60, 80)], ("JP", "vvc"): [("pump/inc_V_N.px", 260, 210, 60, 80)], ("JP", "kv"): [],
+             ("RT", "vv"): [("sensor/inc_O.px", q, 70, 60, 90) for q in (720, 380, 800, 180, 880)], ("RT", "vvc"): [("sensor/inc_N.px", q, 230, 60, 90) for q in (380, 180, 460)],
+             ("RT", "kv"): [("sensor/inc_O.px", q, y_inn - 90, 60, 90) for q in (530, 430, 210)]}
+    for c, o in egne:
+        t = " ".join(v for p, v in x.beskr.items() if p == o or p.startswith((o + "/", o + "_"))).lower()
+        hva = "kv" if re.search(r"kaldt|\bkv\b|inntak|nettvann", t) else "vvc" if re.search(r"\bvvc|sirkulasjon(?!s?pumpe)|\bretur", t) or _UTSTYR.match(c).group(2)[0] == "5" else "vv"
+        ledig = plass[c[:2].upper(), hva]
+        if not ledig:
+            continue
+        e = _del(*ledig.pop(0), x, o, b, m)
+        ut.append(e)
+        inc.append((e, o))
+    return ut
 
 
 def _rom_boks(k: _Sys, b: _Binder, m: _Mal, x0: float, valg: dict) -> tuple[list[ET.Element], bool]:
@@ -881,7 +994,9 @@ def _sno_felt(k: _Sys, b: _Binder, m: _Mal, x0: float) -> list[ET.Element]:
     """A circuit that keeps the ground free of snow ends in the ground: the module's own part, with the ground sensor, the
     surface, the snow and the moisture in it where the plant has them."""
     egne = {o: t for o, t in k.beskr.items() if k.base and o.startswith(k.base + "/")}
-    if not k.plant or k.v.get("boks") is False or not (_SNO.search(k.navn or "") or any(_SNO.search(t) for t in egne.values())):
+    # one of several circuits in a system answers for its own parts, not for what its neighbours say
+    sine = [t for o, t in egne.items() if "#" not in k.s["id"] or any(o == q or o.startswith((q + "/", q + "_")) for q in k.komp.values())]
+    if not k.plant or k.v.get("boks") is False or not (_SNO.search(k.navn or "") or any(_SNO.search(t) for t in sine)):
         return []
     r: dict[str, str] = {}
     for o, t in egne.items():
@@ -912,6 +1027,7 @@ def _sno_felt(k: _Sys, b: _Binder, m: _Mal, x0: float) -> list[ET.Element]:
 def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list[ET.Element]:
     """One circuit: the template's column with this circuit's parts in the places the plants use."""
     tur, retur = _farger(typ)
+    egen_navn = "#" in str(k.s.get("id") or "") and bool(re.search(r"[a-zæøå]{3}", k.navn or ""))
     lv = k.har("LV") and any(m.kol_med_lv(i) for i in range(len(m.kol)))
     i = next((i for i in range(len(m.kol)) if m.kol_med_lv(i) == lv), 0)
     dx = x0 - m.kol[i][0]
@@ -919,8 +1035,10 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
     rom, i_rom = _rom_boks(k, b, m, x0, valg)
     ende = 90.0
     if not i_rom and typ == "320" and (sno := _sno_felt(k, b, m, x0)):
-        rom, i_rom, ende = sno, True, 155.0
+        rom, i_rom, ende = sno, True, 140.0
     xt, xr = x0 + 100, x0 + 170                          # the supply riser and the return riser
+    if ende == 140.0:                                    # in on one side of the ground and out on the other
+        ut += [_linje(xt, ende, x0 + 113, ende, tur), _linje(x0 + 157, ende, xr, ende, retur)]
     jp, sb = k.rolle("JP401"), k.rolle("SB401")
     sbk = _UTSTYR.match(nm._dec(sb.rsplit("/", 1)[-1])).group(2) if sb else ""
     paa_retur = {"3": False, "2": True}.get(str(k.v.get("ventil") or ""), sbk[:1] == "5")
@@ -941,8 +1059,11 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
         if not _bind_widget(e, b, k):
             continue
         if e.tag == "Label" and _KOL.match(t):
-            e.set("text", k.nr)
+            # several circuits under one number: the number is the name of the frame, and each circuit goes by its own
+            e.set("text", k.navn if egen_navn else k.nr)
         elif e.tag == "Label" and t == "Kursnavn":
+            if egen_navn:
+                continue
             e.set("text", k.navn)
         elif e.tag == "Label" and re.fullmatch(r"LV\d{3}", t):
             lvk = k.rolle("LV401")
@@ -958,6 +1079,10 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
         o = k.rolle(kode)
         if o and b.ord(o) not in brukt:
             ut.append(_del(fil, x, ys, 90, 60, k, o, b, m))
+    # the energy meter across the two pipes, between the sensors and the pump
+    if k.plant and not i_rom and hasattr(k, "_av") and (oe := k._av("OE")):
+        import nabu_samlesys
+        ut += nabu_samlesys.maaler(k, oe[0][1], b, "energimaler_v", xt - 90, 175)
     # the pump on the supply; its texts on the free side when a three-way valve stands to the left of it
     if jp:
         b.funnet.add(jp)
@@ -1027,8 +1152,10 @@ def _bereder(m: _Mal, b: _Binder, k: _Sys, x0: float, koder: set[str]) -> tuple[
         ut.append(_del("valve/inc_2_V_H.px", xr - 20, 370, 90, 60, k, sb, b, m))
     # the tank's own sensors: the outlet, then the tank
     fri = [(c, o) for c, o in k._av("RT") if _UTSTYR.match(c).group(2)[0] not in "459"]
-    for (c, o), (fil, x, y, w, h) in zip(fri, (("sensor/inc_O.px", 410, 120, 60, 90), ("sensor/inc_free_H.px", 220, 60, 90, 60))):
-        ut.append(_del(fil, x0 + x, y, w, h, k, o, b, m))
+    tank = min((q for e in ut if "tank/" in e.get("image", "") and (q := _boks(e))), default=None)
+    for (c, o), (fil, x, y, w, h) in zip(fri, (("sensor/inc_O.px", x0 + 410, 120, 60, 90), ("sensor/inc_V.px", tank[0] - 88, tank[1] + 5, 90, 60) if tank else ("sensor/inc_free_H.px", x0 + 220, 60, 90, 60))):
+        ut.append(_del(fil, x, y, w, h, k, o, b, m))
+    _tanknavn(ut)
     return ut, max(_boks(e)[2] for e in ut) - x0
 
 
@@ -1043,6 +1170,12 @@ def _samlesys_del(m: _Mal, b: _Binder, d: dict, valg: dict, tittel: str) -> dict
         b.funnet.add(b.ute)
         ut.append(ET.Element("PxInclude", {"layout": "0.0,0.0,100.0,60.0", "ord": f"module://{m.modul}/px/beckhoff/TC2/include/sensor/inc_vegg_H.px", "variables": f"slotPath=s:{nm._esc_var(b.ord(b.ute))}|slotPathSp=s:"}))
     kilde, x, bunn = ny.kildedel(d, b, m.ytur, m.yret, (tur, ret))
+    gate = bool(d.get("fra_gata") and not d["kilder"] and re.search(r"fjernvarme|n[æa]rvarme", d["samlesys"].tekst))
+    if gate:
+        g, x = ny.gatedel(d, b, m.ytur, m.yret)
+        for e in g:
+            _flytt(e, 20)
+        kilde, x = kilde + g, x + 20
     ledd, x = ny.hoveddel(d, b, m.ytur, m.yret, x)
     kol: list[ET.Element] = []
     x0 = x + 10
@@ -1054,7 +1187,7 @@ def _samlesys_del(m: _Mal, b: _Binder, d: dict, valg: dict, tittel: str) -> dict
         x0 += m.kolb
     slutt = x0 - 60 if d["kurser"] else x + 40
     start = d.get("start", 90.0) if d["kilder"] else 40.0
-    if not d["kilder"]:                              # what heats it is not here: the pipes come from somewhere, and say so
+    if not d["kilder"] and not gate:                 # what heats it is not here: the pipes come from somewhere, and say so
         for y_, pil in ((m.ytur, "right"), (m.yret, "left")):
             ut.append(ET.Element("Picture", {"layout": f"20.0,{y_ - 10:.1f},20.0,20.0", "image": f"module://{m.modul}/symbols/arrow/simple_{pil}_black.svg", "scale": "fitRatio"}))
     linjer = [_linje(start, m.ytur, slutt, m.ytur, tur), _linje(start + (50 if d["kilder"] else 0), m.yret, slutt, m.yret, ret), _linje(slutt, m.ytur, slutt, m.yret, f"linearGradient( angle(90.0) stop(0.0% {tur}) stop(100.0% {ret}) )")]
@@ -1098,6 +1231,13 @@ def _tappevann(ut: list[ET.Element], tekst: str) -> list[ET.Element]:
 
 
 def _bygg_del(d: dict, b: _Binder, valg: dict | None = None) -> dict | None:
+    p = _en_del(d, b, valg)
+    if p:
+        p["elementer"] = strom(_tanknavn(p["elementer"]), p["mal"].modul)
+    return p
+
+
+def _en_del(d: dict, b: _Binder, valg: dict | None = None) -> dict | None:
     xml = nk.modul_fil(f"{nk.TC2}/view/templates/{MAL[d['typ']]}")
     if not xml:
         return None
@@ -1350,7 +1490,9 @@ def _side(sd: dict, deler: list[dict], b: _Binder, spec: dict, ferdig: tuple | N
     if sd.get("tittel"):
         tit.set("text", sd["tittel"])
     elif sd["samlet"]:
-        typer = "/".join(sorted({dl["typ"] for dl in deler} | {n["typ"] for n in sd.get("noder") or ()}))
+        # by the numbers people know them under: process cooling drawn as a cooling central is still 350
+        nr_ = lambda nr, typ: nr[:3] if re.match(r"3\d\d\.", nr or "") else typ
+        typer = "/".join(sorted({nr_(q.nr if (q := (dl.get("deler") or dl).get("samlesys")) else "", dl["typ"]) for dl in deler} | {nr_(n["nr"], n["typ"]) for n in sd.get("noder") or ()}))
         tit.set("text", f"{typer} - Energisentral{pref}")
     else:
         nrs = {x.nr for x in deler[0]["deler"]["alle"]}

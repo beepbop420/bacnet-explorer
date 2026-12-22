@@ -27,6 +27,7 @@ function nkRader() {
   ut.push({id: 'stasjon', tittel: T('Stasjonen', 'The station'), tekst: T('Nettverket og mappene filene skal passe inn i.', 'The network and folders the files must fit into.'),
     status: `${v.nettverk || 'BacnetNetwork'}${v.samlemappe ? ' / ' + v.samlemappe : ''}`, inn: nkStasjonHtml});
   ut.push({id: 'mer', tittel: T('Flere innstillinger', 'More settings'), tekst: T('Slotnavn, logger, alarmer og hva som kan skrives.', 'Slot names, histories, alarms and what can be written.'), status: T('Standard', 'Standard'), inn: () => '<div class="nabo-bog-valg" id="bogValg"></div>'});
+  ut.push({id: 'kode', tittel: T('Koden', 'The code'), tekst: T('Bytt til en egen på denne maskinen. Den gamle slutter å virke her.', 'Change to one of its own on this machine. The old one stops working here.'), status: BOG.egenKode ? T('Egen kode', 'Its own code') : T('Koden den kom med', 'The code it came with'), inn: laasByttHtml});
   return ut;
 }
 function nkSpmHtml() {
@@ -140,6 +141,7 @@ function nkKobl(el) {
   el.addEventListener('click', (e) => {
     const k = e.target.closest('button'); if (!k) return;
     if (k.dataset.nkgaa) { bogGaaTil(k.dataset.nkgaa); return; }
+    if (k.dataset.laasbytt !== undefined) { laasBytt(k.closest('.nk-inn')); return; }
     if (k.classList.contains('nk-hode')) { nkAapne(k.closest('.nk-rad').dataset.nk); return; }
     if (k.dataset.svar !== undefined) { k.parentNode.querySelectorAll('button').forEach(x => { x.setAttribute('aria-pressed', String(x === k)); x.classList.remove('forslag'); }); nnSvar(k.dataset.sp, k.dataset.svar); return; }
     if (k.dataset.nkenergi) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett('energi', k.dataset.nkenergi); bogForhand(naboResultatVist(), true); return; }

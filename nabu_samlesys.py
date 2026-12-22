@@ -28,6 +28,8 @@ import nabu_regler as nr
 _KILDEKODE = re.compile(r"^(IK|IE|IP|IB|IG|IO|EK|VP|KM|LB)\d+")
 _KILDEORD = re.compile(r"\b(ik\d{2,3}|ie\d{2,3}|ip\d{2,3}|vp\s?\d|el\.?\s?kjele?|gasskjele?|oljekjele?|varmepumpe \d|t[øo]rrkj[øo]ler)", re.I)
 _HOVED = re.compile(r"hovedkurs|hovedvarmekurs|hovedkj[øo]lekurs|hovedstokk|fordelingsstokk|hovedpumpe|felles|main", re.I)
+_KJEL = ((r"el\.?\s?kjel", "Elkjel"), (r"oljekjel", "Oljekjel"), (r"gasskjel", "Gasskjel"), (r"biokjel|flisfyr|pellets", "Biokjel"))
+_PRIMAR = re.compile(r"prim[æa]r|fjernvarme|n[æa]rvarme|f[øo]r (hoved)?veksler", re.I)
 _TANK = re.compile(r"akku|akkumul|buffertank|\bnt\d{3}|lagertank", re.I)
 _STOY = re.compile(r"\b(sirk\.?\s?pumpe|sirkulasjonspumpe|pumpe|kurs|driftsignal|alarmsignal|feilsignal|sd-vender|temperatur(f[øo]ler)?|p[åa]drag|posisjon|reg\.?\s?ventil|tur|retur|sekund[æa]rside|prim[æa]rside|varm side|kald side|"
                    r"status|settpunkt|start|stopp|rt\d+|jp\d+|sb\d+|vp|temp|trykk|for|p[åa]|av|\d)\b\.?", re.I)
@@ -43,13 +45,26 @@ def _ord(t: str) -> set[str]:
     return {w for w in re.findall(r"[a-zæøå]{4,}", _STOY.sub(" ", t.lower()))}
 
 
+def _samme(a: str, b: str) -> bool:
+    """Two pumps for the same thing: pump 1 and 2 of the main circuit are, those for radiators east and radiators south are not."""
+    def rest(t):
+        t = re.sub(r"pumpe\s?\d\b|\bjp_?\d+\w?\b", "pumpe", t.lower())
+        return set(re.findall(r"[a-zæøå]+|\d+", re.sub(r"\b(sirk\w*|sirkulasjonspumpe|pumpe|kurs|\w*signal|sd-vender|for|p[åa]|av)\b\.?", " ", t)))
+    ra, rb = rest(a), rest(b)
+    return bool(_ord(a)) and ra == rb
+
+
 def er_samlet(x) -> bool:
     """Several circuit pumps and no system number of their own to tell them apart."""
     if not x.plant or not x.komp:
         return False
     jp = [c for c in x.komp if re.match(r"JP\d", c)]
     kilder = [c for c in x.komp if re.fullmatch(_KILDEKODE.pattern, c)]
-    return len(jp) >= 3 or (len(jp) >= 1 and len(kilder) >= 1) or len(kilder) >= 2
+    if len(jp) >= 3 or (len(jp) >= 1 and len(kilder) >= 1) or len(kilder) >= 2:
+        return True
+    # the valve of the exchanger from the street and the pump of a circuit, all in one number
+    T = {c: _grunn(x, o) for c, o in x.komp.items() if c.startswith(("JP", "SB"))}
+    return any(c.startswith("SB") and _PRIMAR.search(t) for c, t in T.items()) and any(c.startswith("SB") and not _PRIMAR.search(t) for c, t in T.items()) and any(c.startswith("JP") and not _PRIMAR.search(t) for c, t in T.items())
 
 
 def _pseudo(x, navn: str, deler: dict[str, str]):
@@ -79,13 +94,17 @@ def del_opp(x, valg_sys: dict | None = None) -> dict:
     for c in sorted(c for c in fri if re.fullmatch(_KILDEKODE.pattern[:-1] if _KILDEKODE.pattern.endswith("$") else _KILDEKODE.pattern, c)):
         r = nr.kjenn(c, T[c].lower())
         slag = "elkjel" if c.startswith(("IE", "EK", "IP", "IB", "IG", "IO")) else "torrkjoler" if c.startswith("LB") or (r and r.id == "torrkjoler") else "kompressor"
-        navn = {"IE": "Elkjel", "EK": "Elkjel", "IP": "Gasskjel", "IG": "Gasskjel", "IO": "Oljekjel", "IB": "Biokjel", "LB": "Tørrkjøler"}.get(c[:2]) or ("Kjølemaskin" if r and r.id == "kjolemaskin" else "Varmepumpe")
-        kilder.append({"kode": c, "o": fri.pop(c), "slag": slag, "navn": navn, "pumpe": None, "foler": None, "ret": None})
+        # what the points call it goes before what the letters usually mean
+        sagt = next((n for m_, n in _KJEL if slag == "elkjel" and re.search(m_, T[c], re.I)), None)
+        navn = sagt or {"IE": "Elkjel", "EK": "Elkjel", "IP": "Gasskjel", "IG": "Gasskjel", "IO": "Oljekjel", "IB": "Biokjel", "LB": "Tørrkjøler"}.get(c[:2]) or ("Kjølemaskin" if r and r.id == "kjolemaskin" else "Varmepumpe")
+        kilder.append({"kode": c, "o": fri.pop(c), "slag": slag, "navn": navn, "pumpe": None, "foler": None, "ret": None, "ventil": None})
     for q in kilder:
         nor = re.sub(r"\D", "", q["kode"])
-        merke = re.compile(rf"\b{q['kode']}\b" + (rf"|\bvp\s?{int(nor)}\b|varmepumpe {int(nor)}\b" if q["slag"] == "kompressor" else r"|el\.?\s?kjel" if q["navn"] == "Elkjel" else r"|gasskjel" if q["navn"] == "Gasskjel" else r"|t[øo]rrkj[øo]ler"), re.I)
+        ordet = {"Elkjel": r"el\.?\s?kjel", "Gasskjel": r"gasskjel", "Oljekjel": r"oljekjel", "Biokjel": r"biokjel|flisfyr|pellets", "Tørrkjøler": r"t[øo]rrkj[øo]ler"}.get(q["navn"])
+        merke = re.compile(rf"\b{q['kode']}\b" + (rf"|\bvp\s?{int(nor)}\b|varmepumpe {int(nor)}\b" if q["slag"] == "kompressor" else rf"|{ordet}" if ordet else ""), re.I)
         for c in sorted(fri):
-            if not merke.search(T[c]):
+            # a sensor is where its own words say, not where the setpoints under it are used
+            if not merke.search((x.beskr.get(fri[c]) if c.startswith("RT") else "") or T[c]):
                 continue
             if c.startswith("JP") and not q["pumpe"]:
                 q["pumpe"] = fri.pop(c)
@@ -93,6 +112,10 @@ def del_opp(x, valg_sys: dict | None = None) -> dict:
                 q["ret"] = fri.pop(c)
             elif c.startswith("RT") and not q["foler"] and x.beskr.get(fri[c]) is not None:
                 q["foler"] = fri.pop(c)
+        # of two valves the one with the number of the pump is the one on the pipe
+        sb = sorted((c for c in fri if c.startswith("SB") and q["slag"] in ("elkjel", "torrkjoler") and merke.search(T[c]) and not _PRIMAR.search(T[c])), key=lambda c: (not q["pumpe"] or q["pumpe"].rsplit("/", 1)[-1][-2:] != c[-2:], c))
+        if sb:
+            q["ventil"] = fri.pop(sb[0])
     tank = {"foler": [], "tur": None, "ret": None}
     for c in sorted(fri):
         if c.startswith("RT") and _TANK.search(x.beskr.get(fri[c], "")):
@@ -105,6 +128,11 @@ def del_opp(x, valg_sys: dict | None = None) -> dict:
     if not (tank["foler"] or tank["tur"]):
         tank = None
     hoved: dict[str, str] = {}
+    # what is said to be after the tank stands after the tank
+    for c in sorted(fri):
+        if c.startswith("RT") and re.search(r"etter akk|etter tank|ut av tank", x.beskr.get(fri[c], ""), re.I):
+            hoved["RT402"] = fri.pop(c)
+            break
     hp = [c for c in sorted(fri) if c.startswith("JP") and _HOVED.search(T[c])]
     if hp:
         hoved["JP401"] = fri.pop(hp[0])
@@ -116,8 +144,8 @@ def del_opp(x, valg_sys: dict | None = None) -> dict:
             k = "RT501" if re.search(r"\bretur", t, re.I) else "RT401"
             if k not in hoved:
                 hoved[k] = fri.pop(c)
-        elif c.startswith("RP") and "RP401" not in hoved and not re.search(r"elkjel|gass", t, re.I):
-            hoved["RP401"] = fri.pop(c)
+        elif c.startswith("RP") and (k := "RP501" if c.startswith("RP5") else "RP401") not in hoved and not re.search(r"elkjel|gass", t, re.I):
+            hoved[k] = fri.pop(c)
         elif c.startswith("SB") and _HOVED.search(T[c]) and "SB501" not in hoved:
             hoved["SB501"] = fri.pop(c)
     kurser = []
@@ -135,33 +163,108 @@ def del_opp(x, valg_sys: dict | None = None) -> dict:
         o = fri.pop(c)
         t = T[c]
         ord_ = _ord(t)
-        tvil = par[c] if par.get(c) in fri else next((d for d in sorted(fri) if d.startswith("JP") and _ord(T[d]) == ord_ and ord_), None)
+        tvil = par[c] if par.get(c) in fri else next((d for d in sorted(fri) if d.startswith("JP") and _ord(T[d]) == ord_ and _samme(t, T[d])), None)
         deler = {"JP401": o}
         if tvil:
             deler["JP402"] = fri.pop(tvil)
-        nor = re.sub(r"\D", "", c)[-1:]
+        siffer = re.sub(r"\D", "", c)
+        kand: dict[str, list[tuple[float, str]]] = {}
         for d in sorted(fri):
-            if d.startswith(("RT9", "RP", "RF")):
+            k = "RT" if d.startswith("RT") and not d.startswith("RT9") else "SB501" if d.startswith("SB") else "OE501" if d.startswith("OE") else None
+            if not k:
                 continue
             td = x.beskr.get(fri[d]) or T[d]
-            felles = ord_ & _ord(td) or {w.lower() for w in re.findall(r"\bIK\d{2,3}\b", t)} & {w.lower() for w in re.findall(r"\bIK\d{2,3}\b", td)}
-            likt = re.sub(r"\D", "", d)[-1:] == nor and len(re.sub(r"\D", "", d)) == len(re.sub(r"\D", "", c)) and not _ord(td)
-            if not (felles or likt):
-                continue
-            k = ("RT501" if re.search(r"\bretur", td, re.I) else "RT401") if d.startswith("RT") else "SB501" if d.startswith("SB") else None
-            if k and k not in deler:
-                deler[k] = fri.pop(d)
-        kurser.append(_pseudo(x, _navn(t) or re.sub(r"(?<=\d)_(?=\w*\d)", "/", c), deler))
+            od, sd = _ord(td), re.sub(r"\D", "", d)
+            felles = ord_ & od or {w.lower() for w in re.findall(r"\bIK\d{2,3}\b", t)} & {w.lower() for w in re.findall(r"\bIK\d{2,3}\b", td)}
+            likt = sd[-1:] == siffer[-1:] and len(sd) == len(siffer)
+            if felles or (likt and not od):
+                # the one with the most words in common is the one, and the number settles it between equals
+                k = ("RT501" if re.search(r"\bretur", td, re.I) else "RT401") if k == "RT" else k
+                kand.setdefault(k, []).append((-len(felles) / max(1, len(ord_ | od)) - 0.3 * (sd[1:] == siffer[1:]), d))
+        for k, l in kand.items():
+            deler[k] = fri.pop(min(l)[1])
+        kurser.append(_pseudo(x, _navn(t) or _felles_navn(x, o) or re.sub(r"(?<=\d)_(?=\w*\d)", "/", c), deler))
+    # what stands before the exchanger, on the pipes from the street
+    primar: dict[str, str] = {}
+    for c in sorted(fri):
+        if (m := re.match(r"(RT|SB|OE)(\d)", c)) and _PRIMAR.search(x.beskr.get(fri[c]) or T[c]) and (k := f"{m[1]}501" if m[1] != "RT" else f"RT{m[2]}01") not in primar:
+            primar[k] = fri.pop(c)
+    # with several exchangers, the sensor that goes with the valve is the one that names the same exchanger
+    if (lv := re.search(r"\bLV\d{3}\b", T.get(next((c for c, o in x.komp.items() if o == primar.get("SB501")), ""), ""))):
+        for n, w in (("4", r"\btur"), ("5", r"\bretur")):
+            c = next((c for c in sorted(x.komp) if c.startswith("RT") and (c in fri or x.komp[c] == primar.get(f"RT{n}01")) and lv[0] in T[c] and re.search(w, T[c], re.I)), None)
+            if primar.get(f"RT{n}01") and (not c or x.komp[c] != primar[f"RT{n}01"]):
+                g = primar.pop(f"RT{n}01")
+                fri[next(k for k, o in x.komp.items() if o == g)] = g
+            if c and c in fri:
+                primar[f"RT{n}01"] = fri.pop(c)
+    kurser += _uten_pumpe(x, fri, T)
     # a valve with a curve and no pump of its own serves the circuit that lacks one
     for c in sorted(c for c in fri if c.startswith("SB")):
         k = next((k for k in kurser if "SB501" not in k.komp), None)
         if k and len([q for q in kurser if "SB501" not in q.komp]) == 1 or (k and re.search(r"gulv", k.navn, re.I)):
             k.komp["SB501"] = fri.pop(c)
+    for c in sorted(fri):
+        if re.fullmatch(r"RT[45]01", c) and c not in hoved and not re.search(r"kurs\b|batteri|radiator|gulv|\bute|\brom\b|kjel", x.beskr.get(fri[c]) or T[c], re.I):       # the first supply and return, that no circuit has asked for
+            hoved[c] = fri.pop(c)
+        elif c.startswith("RD") and _HOVED.search(x.beskr.get(fri[c]) or T[c]) and "RD401" not in hoved:
+            hoved["RD401"] = fri.pop(c)
+    # the meter of the whole: said to be the main one, or numbered first and said to be nothing in particular
+    if not primar.get("OE501"):
+        oe = [c for c in sorted(fri) if c.startswith("OE")]
+        c = next((c for c in oe if _HOVED.search(T[c])), None) or next((c for c in oe if re.fullmatch(r"OE[045]01", c) and not re.search(r"\w+kurs\b|kjel|varmepumpe|br[øo]nn", T[c], re.I)), None)
+        if c:
+            hoved["OE501"] = fri.pop(c)
     h = _pseudo(x, "Hovedkurs", hoved)
     skjulte = [k for k in kurser if k.v.get("rolle") == "skjult"]
     kurser = [k for k in kurser if k not in skjulte]
     kurser.sort(key=lambda k: k.v["rekke"] if isinstance(k.v.get("rekke"), (int, float)) else 500)
-    return {"hoved": h, "kurser": kurser, "kilder": kilder, "tank": tank, "rest": fri, "skjulte": skjulte}
+    return {"hoved": h, "kurser": kurser, "kilder": kilder, "tank": tank, "rest": fri, "skjulte": skjulte, "fra_gata": primar}
+
+
+_FYLL = re.compile(r"^(sirk\w*\.?|pumpe\w*\.?|\w*pumpe|temp\w*\.?|tur|retur|f[øo]ler|reg\w*\.?|ventil(en|er|p[åa]drag|posisjon)?|p[åa]drag|posisjon|kalkulert|settpunkt|for|til|p[åa]|av|\d|[A-ZÆØÅ]{2}_?\d+\w?|[-–|:,.]+)$", re.I)
+
+
+def _felles_navn(x, *deler: str) -> str:
+    """Radiatorkurs nord, from what «Sirkp. radiatorkurs nord - Start» and «Sirkp. radiatorkurs nord - Feil» have in common."""
+    l = [re.findall(r"[\wæøåÆØÅ./-]*\w\.?", t) for o in deler for p, t in x.beskr.items() if p == o or p.startswith((o + "/", o + "_")) if t]
+    if len(l) < 2:
+        return ""
+    best: list[str] = []
+    kort = min(l, key=len)
+    for i in range(len(kort)):
+        for j in range(len(kort), i + len(best), -1):
+            bit = [w.lower() for w in kort[i:j]]
+            if all(any([w.lower() for w in q[a:a + len(bit)]] == bit for a in range(len(q) - len(bit) + 1)) for q in l):
+                best = kort[i:j]
+                break
+    while best and _FYLL.match(best[0]):
+        best = best[1:]
+    while best and _FYLL.match(best[-1]) and not (best[-1].isdigit() and len(best) > 1 and re.fullmatch(r"plan|etg\w*\.?|bygg|fl[øo]y|sone|del|hus|blokk|kurs|\w*kurs", best[-2], re.I)):
+        best = best[:-1]
+    n = " ".join(best).strip(" -.,")
+    if n.lower() == "kurs":
+        return "Varmekurs" if x.nr.startswith("32") else "Kjølekurs"
+    return n[:1].upper() + n[1:] if len(n) > 3 and re.search(r"[a-zæøå]{4}", n, re.I) and not _HOVED.search(n) else ""
+
+
+def _uten_pumpe(x, fri: dict[str, str], T: dict[str, str]) -> list:
+    """The circuits that have sensors and a valve and no pump: the parts with the same number and the same words."""
+    ut, grupper = [], {}
+    for c in sorted(fri):
+        if m := re.match(r"(RT|SB)([45])(\d+)$", c):
+            grupper.setdefault(m[3], []).append(c)
+    for nr_, l in grupper.items():
+        deler: dict[str, str] = {}
+        for c in l:
+            deler.setdefault("SB501" if c.startswith("SB") else "RT501" if c.startswith("RT5") else "RT401", c)
+        ordene = [_ord(x.beskr.get(fri[c]) or T[c]) for c in deler.values()]
+        if len(deler) < 2 or not set.intersection(*ordene):
+            continue
+        navn = _felles_navn(x, *(fri[c] for c in deler.values()))
+        if navn and re.search(r"kurs|varme|kj[øo]l|ventilasjon|radiator|batteri|aerotemper|fancoil|sn[øo]smelt", navn, re.I):
+            ut.append(_pseudo(x, navn, {k: fri.pop(c) for k, c in deler.items()}))
+    return ut
 
 
 def _navn(t: str) -> str:
@@ -183,6 +286,11 @@ def _navn(t: str) -> str:
 KOL = 150.0
 
 
+def bredde(q: dict) -> float:
+    """How much room one source takes along the line: more where something hangs on its return."""
+    return KOL + (80 if q["ret"] or q.get("ventil") else 0)
+
+
 def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> tuple[list[ET.Element], float, float]:
     """(elements, how far right they reach, how far down) for the sources and the tank, from x = 40."""
     x_ = d["hoved"]
@@ -196,6 +304,9 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
         b.funnet.add(o)
         e = ET.Element("PxInclude", {"layout": f"{x:.1f},{y:.1f},{w:.1f},{h:.1f}"})
         ut.append(nabu_inc.sett(e, fil, x_.plant, o, b.ord, nk.modulnavn(), x_.beskr))
+
+    def pil(x, y, retn):
+        return ET.Element("Picture", {"layout": f"{x - 10:.1f},{y - 10:.1f},20.0,20.0", "image": f"module://{nk.modulnavn()}/symbols/arrow/small_{'red' if d['typ'] == '320' else 'blue'}_{retn}.svg", "scale": "fitRatio"})
     x, bunn = 70.0, yret + 250
     if d["kilder"] and d["kilder"][0]["foler"]:
         x += 20                                                       # room for the name of the first sensor
@@ -204,6 +315,7 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
     ynavn = yret + (306 if any(q["slag"] not in ("kompressor", "torrkjoler") for q in d["kilder"]) else 294 if any(q["slag"] == "torrkjoler" for q in d["kilder"]) else 274)
     for q in d["kilder"]:
         xt, xr = x + 20, x + 70                                       # supply up on the left, return down on the right
+        dumper = q["slag"] == "torrkjoler" and d["typ"] == "320"      # a cooler on a heating line is given what is left over: down on the left
         if q["slag"] == "elkjel":                                      # the boiler is narrower than the space between the pipes: they turn into it
             for x1, x2, f in ((xt, x + 28, tur), (xr, x + 62, ret)):
                 linje(x1, yret + 197, x2, yret + 197, f)
@@ -234,24 +346,31 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
                 ut[-1].set("ord", "file:^@MAPPE@/Include/boiler.px")
             ut.append(_tekst(x - 25, ynavn, 140, q["navn"]))
         if q["pumpe"]:
-            inc("pump/inc_O_V.px", xt - 70, yret + 95, 90, 60, q["pumpe"])
+            inc("pump/inc_N_V.px" if dumper else "pump/inc_O_V.px", xt - 70, yret + 95, 90, 60, q["pumpe"])
+        else:
+            ut.append(pil(xt, yret + 125, "down" if dumper else "up"))
         if q["foler"]:
             inc("sensor/inc_V.px", xt - 90, yret + 30, 90, 60, q["foler"])
         if q["ret"]:
             inc("sensor/inc_H.px", xr, yret + 30, 90, 60, q["ret"])
-        x += KOL + (80 if q["ret"] else 0)
+        if q.get("ventil"):
+            inc("valve/inc_2_V_H.px", xr - 25, yret + 95, 90, 60, q["ventil"])
+        else:
+            ut.append(pil(xr, yret + 125, "up" if dumper else "down"))
+        x += bredde(q)
         bunn = max(bunn, ynavn + 26)
     # the tank stands across both lines, its sensors beside it from the top down
     if d.get("tank"):
         t = d["tank"]
-        ut.append(ET.Element("Picture", {"layout": f"{x + 20:.1f},{ytur - 40:.1f},80.0,{yret - ytur + 80:.1f}", "image": f"module://{nk.modulnavn()}/symbols/tank/horizontal_rounded.svg", "scale": "fit"}))
-        ut.append(_tekst(x + 5, ytur - 62, 110, next((m.group(0) for p in t["foler"] if (m := re.search(r"\bNT\d{3}", x_.beskr.get(p, "")))), "Akk.tank"), True))
-        # the names stand between the pipes and outside them, never on them
+        # the sensors touch the tank and keep off the two pipes. More than four of them, and the tank grows down for the rest
         n = len(t["foler"])
-        midt = [14 + 32 * i / max(1, n - 3) for i in range(n - 2)] if n > 3 else [28][: max(0, n - 2)]
-        hoyder = ([-46] + midt + [yret - ytur + 14] if n > 1 else [28]) if n <= 6 else [-46 + i * (yret - ytur + 60) / (n - 1) for i in range(n)]
+        mer = max(0, n - 4) * 34.0
+        ut.append(ET.Element("Picture", {"layout": f"{x + 20:.1f},{ytur - 40:.1f},80.0,{yret - ytur + 80 + mer:.1f}", "image": f"module://{nk.modulnavn()}/symbols/tank/horizontal_rounded.svg", "scale": "fit"}))
+        ut.append(_tekst(x + 5, ytur - 62, 110, next((m.group(0) for p in t["foler"] if (m := re.search(r"\bNT\d{3}", x_.beskr.get(p, "")))), "Akk.tank"), True))
+        hoyder = {0: [], 1: [35], 2: [20, 50], 3: [-24, 35, 94]}.get(n) or [-24, 20, 50, *(94 + 34 * i for i in range(n - 3))]
         for y_, o in zip(hoyder, reversed(t["foler"])):
-            inc("sensor/inc_free_H.px", x + 105, ytur + y_ - 24, 100, 60, o)
+            inc("sensor/inc_H.px", x + 98, ytur + y_ - 30, 90, 60, o)
+        bunn = max(bunn, yret + 60 + mer)
         if t["tur"]:
             inc("sensor/inc_O.px", x - 45, ytur - 90, 60, 90, t["tur"])
         if t["ret"]:
@@ -264,6 +383,41 @@ def _tekst(x: float, y: float, w: float, t: str, fet: bool = False) -> ET.Elemen
     return ET.Element("BoundLabel", {"layout": f"{x:.1f},{y:.1f},{w:.1f},20.0", "text": t, "font": ("bold " if fet else "") + "12.0pt Tahoma", "foreground": "#404040"})
 
 
+def maaler(x, o: str, b, slag: str, px: float, py: float) -> list[ET.Element]:
+    """An energy meter across the two pipes, with what it measures."""
+    r = nr.roller_mer(x.plant, o, x.beskr)
+    if not r or not nk.modul_fil("px/" + nr.SLAG[slag].px):
+        return []
+    b.funnet.update([o, *r.values()])
+    return nr.lag_del(slag, nm._dec(o.rsplit("/", 1)[-1]), px, py, r, o, b.ord)
+
+
+def gatedel(d: dict, b, ytur: float, yret: float) -> tuple[list[ET.Element], float]:
+    """What comes in from the street, from x = 0: the arrows, the sensors, the meter and the valve in the return, and the
+    exchanger. (elements, how wide)"""
+    gata, x_, modul = d.get("fra_gata") or {}, d["hoved"], nk.modulnavn()
+    ut = [ET.Element("Picture", {"layout": f"0.0,{y - 10:.1f},20.0,20.0", "image": f"module://{modul}/symbols/arrow/simple_{r}_black.svg", "scale": "fitRatio"}) for r, y in (("right", ytur), ("left", yret))]
+
+    def inc(fil, x, y, o):
+        b.funnet.add(o)
+        ut.append(nabu_inc.sett(ET.Element("PxInclude", {"layout": f"{x:.1f},{y:.1f},60.0,90.0"}), fil, x_.plant, o, b.ord, modul, x_.beskr))
+    x = 25.0
+    if gata.get("RT401"):
+        inc("sensor/inc_O.px", x, ytur - 90, gata["RT401"])
+    if gata.get("RT501"):
+        inc("sensor/inc_N.px", x, yret, gata["RT501"])
+    x += 55 if gata.get("RT401") or gata.get("RT501") else 0
+    if gata.get("OE501") and (el := maaler(x_, gata["OE501"], b, "energimaler_r", x, ytur - 50)):
+        ut += el
+        x += 130
+    if gata.get("SB501"):
+        inc("valve/inc_2_H_N.px", x + 5, yret - 20, gata["SB501"])
+        x += 60
+    x += 20
+    ut += [ET.Element("Picture", {"layout": f"{x:.1f},{ytur - 20:.1f},60.0,{yret - ytur + 40:.1f}", "image": f"module://{modul}/symbols/heat/exchanger_horizontal.svg", "scale": "fitRatio"}), _tekst(x - 40, ytur - 44, 140, "Fjernvarme")]
+    return ut, x + 60
+
+
 def hoveddel(d: dict, b, ytur: float, yret: float, x: float) -> tuple[list[ET.Element], float]:
     """The main line after the sources: its sensors, pressure and pump, where the plants have them."""
     h, ut = d["hoved"], []
@@ -272,12 +426,17 @@ def hoveddel(d: dict, b, ytur: float, yret: float, x: float) -> tuple[list[ET.El
         b.funnet.add(o)
         e = ET.Element("PxInclude", {"layout": f"{xx:.1f},{y:.1f},{w:.1f},{hh:.1f}"})
         ut.append(nabu_inc.sett(e, fil, h.plant, o, b.ord, nk.modulnavn(), h.beskr))
+    if h.komp.get("RT402"):
+        inc("sensor/inc_O.px", x + 10, ytur - 90, 60, 90, h.komp["RT402"])
+        x += 60 if h.komp.get("RT401") or h.komp.get("RP401") else 0
     if h.komp.get("RT401"):
         inc("sensor/inc_O.px", x + 10, ytur - 90, 60, 90, h.komp["RT401"])
     if h.komp.get("RT501"):
         inc("sensor/inc_N.px", x + 10, yret, 60, 90, h.komp["RT501"])
     if h.komp.get("RP401"):
         inc("sensor/inc_O.px", x + 65, ytur - 90, 60, 90, h.komp["RP401"])
+    if h.komp.get("RP501"):                                           # the expansion side is the return, before the pump
+        inc("sensor/inc_N.px", x + 65, yret, 60, 90, h.komp["RP501"])
     jp = [h.komp[k] for k in ("JP401", "JP402") if h.komp.get(k)]
     if len(jp) == 2:
         ut.append(ET.Element("Rect", {"stroke": "orangeRed" if d["typ"] == "320" else "dodgerBlue", "pen": "3.0", "geom": f"{x + 145:.1f},{ytur - 40:.1f},70.0,40.0"}))
@@ -288,4 +447,11 @@ def hoveddel(d: dict, b, ytur: float, yret: float, x: float) -> tuple[list[ET.El
         inc("pump/inc_H_O.px", x + 130, ytur - 60, 60, 80, jp[0])
     if h.komp.get("SB501"):
         inc("valve/inc_2_H_N.px", x + 130, yret - 20, 60, 90, h.komp["SB501"])
+    eier, oe = (h, h.komp["OE501"]) if h.komp.get("OE501") else d.get("_oe") or (None, None)
+    if oe and (el := maaler(eier, oe, b, "energimaler_r", x + 190, ytur - 50)):          # in the return, after the last circuit has come back
+        ut += el
+        x += 140
+    if h.komp.get("RD401"):                                           # across the two pipes, after the pump
+        inc("sensor/inc_delta_H_H.px", x + 195, ytur, 90, 70, h.komp["RD401"])
+        x += 90
     return ut, x + 200

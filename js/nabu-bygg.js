@@ -183,6 +183,11 @@ function byModus(paa) {
 /* ------------------------------------------------------------ taking hold of things */
 function byKoble(b) {
   const tavle = b.querySelector('.nb-tavle'), si = b.querySelector('.nb-si');
+  for (const n of ['dragover', 'dragleave', 'drop']) b.addEventListener(n, (e) => {                  // the drawing can be let go anywhere on the board
+    if (![...(e.dataTransfer ? e.dataTransfer.types : [])].includes('Files')) return;
+    e.preventDefault(); b.classList.toggle('rt-over', n === 'dragover');
+    if (n === 'drop') { const f = [...e.dataTransfer.files]; if (BY.valgt) byVelg(BY.valgt); rtLes(f); }
+  });
   b.addEventListener('click', (e) => {
     const k = e.target.closest('button'); if (!k) return;
     if (k.dataset.nykurs) { const n = byNode(k.dataset.nykurs); byNy('kurs', n.id, byNesteNr(n.kurser.filter(c => /^\d{3}\.\d+$/.test(c.nr)).map(c => c.nr).sort().pop() || n.nr), n.typ === '310' ? '320' : n.typ); return; }
@@ -313,8 +318,8 @@ function byPanel() {
   if (BY.fokus && eg) { BY.fokus = false; setTimeout(() => { const i = NN.el.querySelector('.nn-insp [data-egenfelt="navn"]'); if (i) i.focus(); }, 0); }
   if (eg && (!k || eg.slag === 'kurs')) return `<div class="nn-hode"><small>${T('Skrevet inn av deg', 'Written in by you')}</small><b>${esc(eg.nr || T('Ny kurs', 'New circuit'))}</b></div>${byEgenFelter(eg)}
     <section class="nn-knapper"><button type="button" data-egenslett="${esc(eg.id)}">${T('Slett', 'Delete')}</button><button type="button" data-byferdig="1">${T('Ferdig', 'Done')}</button></section>`;
-  if (!k) return `<div class="nn-hode"><small>${T('Bygg opp', 'Build')}</small><b>${T('Energisentral', 'Energy centre')}</b></div>
-    <section class="nb-hjelp">${[[T('Langs linja', 'Along the line'), T('Dra et kort til siden for å bytte rekkefølge. Det som står etter et system med egen pumpe eller veksler, henger på det.', 'Drag a card sideways to change the order. What stands after a system with its own pump or exchanger hangs on it.')],
+  if (!k) return `<div class="nn-hode"><small>${T('Bygg opp', 'Build')}</small><b>${T('Energisentral', 'Energy centre')}</b></div>${rtHtml()}
+    <section class="nb-hjelp"${RT.svar ? ' hidden' : ''}>${[[T('Langs linja', 'Along the line'), T('Dra et kort til siden for å bytte rekkefølge. Det som står etter et system med egen pumpe eller veksler, henger på det.', 'Drag a card sideways to change the order. What stands after a system with its own pump or exchanger hangs on it.')],
       [T('Oppå et kort', 'On a card'), T('Slipp et kort på et annet, så får det sin egen gren derfra.', 'Drop a card on another, and it gets a branch of its own from there.')],
       [T('Brikkene', 'The pieces'), T('Kursene i kortet. Dra dem i rekkefølge, eller over til et annet system.', 'The circuits in the card. Drag them in order, or to another system.')],
       [T('Pluss', 'Plus'), T('Kurser og systemer uten signaler skriver du inn selv, med nummer, navn og det de skal tegnes med.', 'Circuits and systems without signals are written in by you, with a number, a name and what they are drawn with.')],
@@ -332,6 +337,7 @@ function byPanel() {
     <section class="nn-knapper">${eg ? `<button type="button" data-egenslett="${esc(k.id)}">${T('Slett', 'Delete')}</button>` : `<button type="button" data-byut="${esc(k.id)}">${T('Ta ut av bildet', 'Leave out of the page')}</button>`}<button type="button" data-byferdig="1">${T('Ferdig', 'Done')}</button></section>`;
 }
 function byPanelKlikk(k) {
+  if (rtKlikk(k)) return true;
   if (k.dataset.byfelt) { const v = k.dataset.v; bySett(BY.valgt, {[k.dataset.byfelt]: v === 'true' ? true : v === 'false' ? false : v}); byLagre(); return true; }
   if (k.dataset.byut) { const id = k.dataset.byut; BY.valgt = ''; bySett(id, {skjult: true}); byLagre(); return true; }
   if (k.dataset.byferdig) { byVelg(BY.valgt); return true; }
@@ -340,6 +346,7 @@ function byPanelKlikk(k) {
   return false;
 }
 function byPanelEndre(t) {
+  if (rtEndre(t)) return true;
   if (t.dataset.egen) {
     const e = byEgen(t.dataset.egen); if (!e) return true;
     const d = Object.assign({}, e.deler), k = t.dataset.egendel || t.dataset.egentagg;
