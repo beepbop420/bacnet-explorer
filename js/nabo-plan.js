@@ -173,6 +173,13 @@ function planTegn(helt) {
   return PLAN.rot;
 }
 
+function planBilder(filer) {
+  const l = planTilFil(); PLAN.vist = planMerke();
+  for (const p of l) { const t = /^data:image\/(\w+)/.exec(p.bilde), n = `Planbilder/${p.navn.replace(/[^\wæøåÆØÅ-]/g, '_')}.${{jpeg: 'jpg', svg: 'svg'}[t && t[1]] || (t && t[1]) || 'png'}`; filer[n] = p.bilde; filer['maal:' + n] = [p.w, p.h]; }
+}
+/* What the pages were last made from: a plan that was moved or added since is a reason to make them again. */
+const planMerke = () => JSON.stringify(PLAN.planer.map(p => [p.id, p.plan, p.mark.filter(m => m.plassert).map(m => [m.rom, m.x, m.y])]));
+const planEndret = () => (PLAN.vist || '[]') !== planMerke();
 function planKlikk(e) {
   const f = e.target.closest('[data-planfane]');
   if (f) { PLAN.aktiv = +f.dataset.planfane; planTegn(true); return; }
@@ -227,7 +234,10 @@ function planTast(e) {
 }
 
 /* What goes to the file maker: only the plans that have something placed. */
-function planTilFil() {
-  return PLAN.planer.map(p => ({plan: p.plan, navn: p.navn, w: p.w, h: p.h, bilde: p.bilde,
+function planTilFil(lett) {
+  const brukt = {};                                        // two buildings with a first floor: Plan_1 and Plan_1_2
+  const navn = (p) => { brukt[p.navn] = (brukt[p.navn] || 0) + 1; return brukt[p.navn] > 1 ? `${p.navn}_${brukt[p.navn]}` : p.navn; };
+  // For the preview the picture stays here: only its kind goes along, and the page gets the picture back from planBilder.
+  return PLAN.planer.map(p => ({plan: p.plan, navn: navn(p), w: p.w, h: p.h, bilde: lett ? p.bilde.slice(0, p.bilde.indexOf(',') + 1) + 'AAAA' : p.bilde,
     markorer: p.mark.filter(m => m.plassert).map(m => ({rom: m.rom, x: m.x, y: m.y}))})).filter(p => p.markorer.length);
 }

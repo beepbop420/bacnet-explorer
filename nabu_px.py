@@ -6,6 +6,7 @@ preview in the page: what you look at is what is written.
 """
 from __future__ import annotations
 
+import functools
 import re
 import unicodedata
 from pathlib import Path
@@ -53,6 +54,9 @@ def tolk_tag(tag: str) -> dict:
     deler = [d for d in re.split(r"[._]", str(tag)) if d != ""]
     ut = {"system": "", "nr": "", "ledd": [], "komp": "", "slot": "", "type": "", "tall": "", "pre": ""}
     i = next((k for k, d in enumerate(deler) if re.fullmatch(r"\d{3}", d)), None)
+    v = next((k for k, d in enumerate(deler[:-2]) if re.fullmatch(r"[A-Z]3[1-7]\d", d) and re.fullmatch(r"\d{3}", deler[k + 1])), None)
+    if v is not None and (i is None or i == v + 1):
+        deler[v], i = deler[v][1:], v              # V320_001: the system with a letter in front, one folder in the station
     if i is None:
         ut["slot"] = deler[-1] if deler else ""
         if len(deler) > 1:
@@ -61,7 +65,7 @@ def tolk_tag(tag: str) -> dict:
         ut["system"] = deler[i]
         ut["pre"] = ".".join(deler[:i])     # a building or block letter in front, kept as it is: not every plant has one
         rest = deler[i + 1:]
-        if rest and re.fullmatch(r"\d{2,4}", rest[0]):
+        if rest and re.fullmatch(r"\d{2,4}|\dXX", rest[0]):             # 563.1XX: the rooms of the first floor in one
             ut["nr"] = rest[0]; rest = rest[1:]
         if len(rest) >= 2:
             ut["komp"] = rest[-2]; ut["ledd"] = rest[:-2]; ut["slot"] = rest[-1]
@@ -71,9 +75,63 @@ def tolk_tag(tag: str) -> dict:
     return ut
 
 
+_NR_KOMP = re.compile(r"(\d{2,5})_([A-ZÆØÅ]{2}\d{2,3}\w*)")
+
+
+@functools.lru_cache(maxsize=65536)
+def _tokens_t(t: str) -> tuple[str, ...]:
+    d = [re.sub(r"\s+", "_", x.strip()) for x in (t.split(".") if "." in t else t.split("_")) if x.strip()]
+    if "." in t and len(d) > 2 and "_" in d[1] + d[2]:           # 360.003_SK403.VOL: the number and the component got the wrong mark between them
+        ut: list[str] = []
+        for i, x in enumerate(d):
+            m = _NR_KOMP.fullmatch(x) if i < 3 and i < len(d) - 1 else None
+            ut += list(m.groups()) if m else [x]
+        d = ut
+    return tuple(d)
+
+
 def _tokens(tag: str) -> list[str]:
-    t = str(tag).strip()
-    return [re.sub(r"\s+", "_", x.strip()) for x in (t.split(".") if "." in t else t.split("_")) if x.strip()]
+    return list(_tokens_t(str(tag).strip()))
+
+
+def _anleggsprefiks(spec: dict) -> str:
+    """The location the plant writes in front (+[21]AB) when it is a location code and stands on some of the tags: the
+    controllers that leave it out get it too, so one building is one folder. Plain letters (A, CDE) are a block, and a
+    block is only known where it is written."""
+    fast = (spec.get("valg") or {}).get("prefiks")
+    if isinstance(fast, str) and fast != "auto":
+        return fast.strip().strip(".")
+    fra: dict[str, int] = {}
+    alle = 0
+    for e in spec.get("enheter", []):
+        for f in e.get("rader", []):
+            d = _tokens(f[3] if len(f) > 3 else "")
+            if d and _hode_lengde(d):
+                alle += 1
+                p = _prefiks_av(d)
+                if p and re.search(r"[+\[]", p):
+                    fra[p] = fra.get(p, 0) + 1
+    if not fra or sum(fra.values()) < max(20, 0.05 * alle):
+        return ""
+    return max(fra, key=lambda p: (("[" in p), fra[p]))
+
+
+def _vaner(spec: dict) -> dict:
+    """How this plant writes its tags, where the plants differ: whether a sensor is a folder (RT402.PV) or a name (RT402)."""
+    mappe = navn = 0
+    rom: set[str] = set()
+    for e in spec.get("enheter", []):
+        for f in e.get("rader", []):
+            t = str(f[3] if len(f) > 3 else "")
+            m = re.search(r"\d{3}[._]\d{2,4}[._](?:Diverse[._])?(?:RT|RP|RY|RH|RF|QT|QD|QP|RD)\d+\s*(?:[._](\w+))?$", t)
+            if ".Rom." in t and (g := re.search(r"\b56[34]\.(\w+)\.Rom\.", t)):
+                rom.add(g.group(1))
+            if m:
+                if m.group(1) in ("PV", "MV"):
+                    mappe += 1
+                elif not m.group(1):
+                    navn += 1
+    return {"foler_mappe": mappe > navn, "rom_mappe": len(rom) >= 10}
 
 
 def _hode_lengde(d: list[str]) -> int:
@@ -81,14 +139,14 @@ def _hode_lengde(d: list[str]) -> int:
     i = 0
     q = next((k for k, x in enumerate(d[:3]) if re.fullmatch(r"\d{3}", x)), None)
     if q is not None and q > 0 and q < len(d) - 1 and all(not re.fullmatch(r"\d{2,4}", x) for x in d[:q]):
-        i = q                                   # whatever stands before the system is the building: TB, +[14]TB, CDE
+        i = q                                   # whatever stands before the system is the building: AB, +[21]AB, CDE
     while i < len(d) - 1 and i < 2 and re.fullmatch(r"[A-Za-z]{1,4}", d[i]) and d[i].upper() != "SYSTEM":
         i += 1
     j = i
     if j < len(d) and d[j].upper() == "SYSTEM":
         return j + 1
     n = 0
-    while j < len(d) and n < 2 and re.fullmatch(r"\d{2,5}", d[j]):
+    while j < len(d) and n < 2 and re.fullmatch(r"\d{2,5}|\dXX", d[j]):
         j += 1
         n += 1
     return j if j > i else 0
@@ -100,8 +158,8 @@ def _rom_deler(x: str) -> list[str]:
     m = re.fullmatch(r"([A-Za-z]\d+)[/_]([A-Za-z]?)(\d+)", x)
     if m and (not m.group(2) or m.group(2).upper() == m.group(1)[0].upper()):
         return [f"{m.group(1)}/{m.group(3)}"]
-    m = re.fullmatch(r"([A-Za-z]{2,}\d+)[/](\d+)", x)
-    if m:
+    m = re.fullmatch(r"([A-Za-z]{2,}\d+)[/](\d+|[A-Za-z]{2,}\d+)", x)
+    if m and not re.fullmatch(r"(RT|GT|RP)\d+/[A-Z]{2}\d+", x):        # RT403/GT1 is one sensor with two names
         return [f"{m.group(1)}_{m.group(2)}"]
     return [x]
 
@@ -111,9 +169,9 @@ def _prefiks_av(d: list[str]) -> str:
     return ".".join(d[:k])
 
 
-def _prefiks_regler(tagger: list) -> tuple[str, dict]:
+def _prefiks_regler(tagger: list, anlegg: str = "") -> tuple[str, dict]:
     """The building letters of a device: (the one the loose tags get, a map to the spelling each variant is written as).
-    +_14_TB, +[14]TB and TB are one building. A tag with no letters gets them only when a good share of the tags have them."""
+    +_21_AB, +[21]AB and AB are one building. A tag with no letters gets them only when a good share of the tags have them."""
     fra: dict[str, int] = {}
     uten = 0
     for t in tagger:
@@ -125,6 +183,8 @@ def _prefiks_regler(tagger: list) -> tuple[str, dict]:
             fra[p] = fra.get(p, 0) + 1
         else:
             uten += 1
+    if anlegg:
+        fra[anlegg] = fra.get(anlegg, 0) + uten + 1
     if not fra:
         return "", {}
     nok = lambda x: re.sub(r"[\W_]", "", x).upper()
@@ -134,16 +194,20 @@ def _prefiks_regler(tagger: list) -> tuple[str, dict]:
         lengst = max(gruppe, key=lambda q: (len(nok(q)), fra[q]))
         kanon[p] = max((q for q in gruppe if nok(q) == nok(lengst)), key=lambda q: fra[q])
     topp = max(fra, key=fra.get)
+    if anlegg:
+        return anlegg, {p: anlegg if nok(k) == nok(anlegg) or not re.search(r"[+\[]", k) and nok(anlegg).endswith(nok(k)) else k for p, k in kanon.items()}
     felles = kanon[topp] if sum(fra.values()) >= 0.4 * (sum(fra.values()) + uten) else ""
     return felles, kanon
 
 
 def _med_prefiks(d: list[str], felles: str, kanon: dict) -> str:
     p = _prefiks_av(d)
-    rest = d[len(_tokens(p)) if p else 0:] if p else d
+    if not p and not re.fullmatch(r"\d{2,5}", d[0]) and "SYSTEM" in [x.upper() for x in d[1:3]]:          # A.SYSTEM.OU001: the letters stand there already
+        return ".".join([kanon.get(".".join(d[:i]), ".".join(d[:i])) if (i := [x.upper() for x in d].index("SYSTEM")) else ""] + d[i:])
+    rest = d[p.count(".") + 1:] if p else d          # +_21_AB is one part, however many marks it has in it
     if p:
         p = kanon.get(p, p)
-    elif felles and d[0].upper() != "SYSTEM":      # the plant-wide SYSTEM signals carry no building
+    elif felles and (d[0].upper() != "SYSTEM" or re.search(r"[+\[]", felles)):      # a block letter is not put on the plant-wide SYSTEM signals
         p = felles
     return ".".join(([p] if p else []) + rest)
 
@@ -176,6 +240,9 @@ def stasjon_deler(tag: str, sb_for=None, rom_for=None) -> tuple[list[str], str]:
         k += 1
     if k < len(rest) - 1 and re.fullmatch(r"[A-Za-z]{2,}\d+", rest[0]) and re.fullmatch(r"\d{2,3}", rest[k]):
         mapper = [f"{rest[0]}_{rest[k]}"]                              # SK402.502: the pair of VAV boxes is one folder
+        k += 1
+    elif k < len(rest) - 1 and (a_ := re.fullmatch(r"(J[PV])\d+", rest[0])) and re.fullmatch(a_.group(1) + r"\d+", rest[k]):
+        mapper = [f"{rest[0]}_{rest[k]}"]                              # JP501.JP502: twin pumps
         k += 1
     while k < len(rest) - 1 and re.fullmatch(r"\d+", rest[k]):
         mapper.append(rest[k])
@@ -234,9 +301,12 @@ def analyser(spec: dict) -> dict:
         rader = e.get("rader", [])
         enheter.append({"navn": navn, "instans": e.get("instans"), "punkter": len(rader)})
         alle: dict[tuple, set] = {}
-        for f in rader:
-            r = nb._rad(f)
-            t = tolk_tag(r["sti"])
+        lest = [(r, tolk_tag(r["sti"])) for r in map(nb._rad, rader)]       # each tag read once
+        siste: dict[tuple, set] = {}
+        for r, t in lest:
+            siste.setdefault((t["komp"], t["nr"], t["system"]), set()).add(r["sti"].split(".")[-1].upper() if "." in r["sti"] else re.split(r"[._]", r["sti"])[-1].upper())
+        for r, t in lest:
+            t = dict(t)
             art = _art(r["type"])
             nokkel = f"{navn}|{r['sti']}"
             slot0 = t["slot"]
@@ -260,9 +330,7 @@ def analyser(spec: dict) -> dict:
                     forslag.append({"key": nokkel, "komp": t["komp"], "fra": slot0, "til": ny, "grunn": s[1]})
             kk = (navn, t["system"], t["nr"], tuple(t["ledd"]), t["komp"])
             if kk not in alle:
-                alle[kk] = {nb._rad(g)["sti"].split(".")[-1].upper() if "." in nb._rad(g)["sti"] else re.split(r"[._]", nb._rad(g)["sti"])[-1].upper()
-                            for g in rader if tolk_tag(nb._rad(g)["sti"])["komp"] == t["komp"] and tolk_tag(nb._rad(g)["sti"])["nr"] == t["nr"]
-                            and tolk_tag(nb._rad(g)["sti"])["system"] == t["system"]}
+                alle[kk] = set(siste.get((t["komp"], t["nr"], t["system"]), ()))
             brukt = alle[kk]
             if ny != slot0 and not valg:
                 kand, n = ny, 0
@@ -290,6 +358,7 @@ def analyser(spec: dict) -> dict:
                                             "punkter": []})
             ko["punkter"].append({"key": nokkel, "orig": slot0, "slot": ny, "navn": r["navn"] or r["sti"], "beskr": r["beskr"],
                                   "art": art, "type": r["type"], "pre": t["pre"], "rolle": rolle or ny, "enhet": navn, "sti": r["sti"], "alarm": bool(r["klasse"]),
+                                  "tekst": r["tilst"], "obj": f"{r['type']}:{r['inst']}",
                                   "trend": bool(r["trend"])})
     for sy in systemer.values():
         sy["enheter"] = sorted(sy["enheter"])
@@ -548,57 +617,23 @@ def _varme_bilde(spec: dict, s: dict) -> bool:
     return s["system"] in ("320", "330", "310") and bool(inn.get("varme", True)) and (len(s["komp"]) >= 3 or bool(s["kurser"]))
 
 
-def _samlet(spec: dict, s: dict) -> bool:
-    """Heating, cooling and tap water on one main picture, the Energisentral, instead of a page each."""
-    return _varme_bilde(spec, s) and bool(s["kurser"]) and (spec.get("valg") or {}).get("energi", "spredt") == "samlet"
-
-
-ENERGI_SIDE = "320/Energisentral.px"
-
-
 def _lager_side(spec: dict, s: dict) -> bool:
     """Whether a system gets a picture of its own. A heating system of one or two components is not worth a page."""
     inn = (spec.get("valg") or {}).get("bilder") or {}
-    if s["system"] == "-":
+    if s["system"] == "-" or s["id"] in (spec.get("_sentral_sys") or {}):
         return False
     if s["system"] == "360":
         return bool(inn.get("ventilasjon", True))
     if s["system"] in ("320", "330", "310"):
-        return _varme_bilde(spec, s) and not _samlet(spec, s)
+        return _varme_bilde(spec, s)
     return bool(inn.get("annet", False))
 
 
 def _side_for(spec: dict, s: dict) -> str | None:
-    """The page that shows the system: its own, or the Energisentral."""
+    """The page that shows the system: its own, or the central picture it is a part of."""
     if _lager_side(spec, s):
         return _sidenavn(s)
-    return ENERGI_SIDE if _samlet(spec, s) else None
-
-
-def _flytt(f: dict, dy: float) -> dict:
-    g = dict(f)
-    for k in ("y", "y1", "y2"):
-        if k in g:
-            g[k] = g[k] + dy
-    if "pts" in g:
-        g["pts"] = [(a, b + dy) for a, b in g["pts"]]
-    return g
-
-
-def side_energisentral(spec: dict, an: dict, systemer: list[dict]) -> Tegning:
-    """Every heating, cooling and tap water system under one another on one picture, each with its title."""
-    deler = [(s_, side_varme(spec, an, s_)) for s_ in systemer]
-    w = max([d.w for _, d in deler] + [1600])
-    t = Tegning(w, 140 + sum(d.h + 70 for _, d in deler), "Energisentral")
-    t.tekst(30, 20, w - 400, 50, "Energisentral", 28, fet=True)
-    t.tekst(w - 330, 30, 300, 24, "Hjemside", 12, c="dodgerBlue", hal="right", lenke=_lenke(spec, "Hjemside.px"))
-    y = 100.0
-    for s_, d in deler:
-        t.linje(30, y, w - 30, y, "#d0d0d0", 2)
-        t.tekst(30, y + 8, w - 400, 36, f"{s_['id']}  {s_['navn']}", 20, fet=True)
-        t.f.extend(_flytt(f, y + 30) for f in d.f[1:] if not (f["t"] == "txt" and f["tekst"] == "Hjemside"))
-        y += d.h + 70
-    return t
+    return (spec.get("_sentral_sys") or {}).get(s["id"])
 
 
 GEN_MAPPE = "Custom/Generert"   # what NABU drew to fill the gaps; yours go next to it in Custom
@@ -1077,7 +1112,7 @@ def _tekn_rad_variabler(r: dict) -> str:
     return "|".join(deler)
 
 
-def side_teknisk_hosp(spec: dict, an: dict) -> Tegning | None:
+def side_teknisk_samlet(spec: dict, an: dict) -> Tegning | None:
     """TekniskeSignaler.px as the user's own page is built: one section per system, every row an include of
     tekniskSignalRad.px that picks its name and its value box from the point. The two templates are the user's own,
     kept next to the program (nabu_maler); without them this returns None and the plain table is used."""
@@ -1151,7 +1186,21 @@ def _rom_system(s: dict) -> bool:
 
 
 def _rom_id(an: dict) -> set:
-    return {s["id"] for s in an["systemer"] if _rom_system(s)}
+    if "_rom_id" in an:
+        return an["_rom_id"]
+    ut = {s["id"] for s in an["systemer"] if _rom_system(s)}
+    # where the numbers under 563 are rooms, a number with nothing but a damper is a room as well
+    antall: dict[str, int] = {}
+    for s in an["systemer"]:
+        if s["id"] in ut:
+            antall[s["system"]] = antall.get(s["system"], 0) + 1
+    for s in an["systemer"]:
+        if s["nr"] and s["id"] not in ut and antall.get(s["system"], 0) >= 5:
+            navn = [_siste(p) for k in s["komp"].values() for p in k["punkter"]]
+            if navn and all(re.fullmatch(r"S[KQ][45]\d*_\w+", n) or n in _ROM_KJENT for n in navn):
+                ut.add(s["id"])
+    an["_rom_id"] = ut
+    return ut
 
 
 def _rom_rader(spec: dict, an: dict) -> list[dict]:
@@ -1321,28 +1370,53 @@ def side_planbilde(spec: dict, an: dict, pl: dict, nr: int) -> Tegning | None:
     return t
 
 
+def med_endringer(spec: dict, bilder: dict) -> dict[str, tuple[str, list[str], int]]:
+    """{file: (px, keys, changes that took)}: every page with what the user moved, wrote and took away on it."""
+    import nabu_rediger
+    alle = (spec.get("valg") or {}).get("endringer") or {}
+    return {n: nabu_rediger.bruk(getattr(t, "xml", None) or tegning_til_px(t), alle.get(n) or []) for n, t in bilder.items()}
+
+
 def bygg_bilder(spec: dict, an: dict | None = None) -> dict:
     """{filnavn: Tegning} for what the user asked for."""
     valg = spec.get("valg") or {}
     inn = valg.get("bilder") or {}
     an = an or analyser(spec)
     ut: dict[str, Tegning] = {}
-    if inn.get("hjem", True):
-        ut["Hjemside.px"] = side_hjem(spec, an)
-    if inn.get("topologi", False):
-        ut["Topologi.px"] = side_topologi(spec, an)
-    samlet_ = [s for s in an["systemer"] if _samlet(spec, s) and s["kurser"]]
-    if samlet_:
-        ut[ENERGI_SIDE] = side_energisentral(spec, an, samlet_)
     import nabu_modul
+    steder = {q for e in spec.get("enheter", []) for r_ in e.get("rader", []) if (q := _prefiks_av(_tokens(r_[3] if len(r_) > 3 else ""))) and re.search(r"[+\[]", q)}
+    nabu_modul.STED.set(next(iter(steder)) if len({re.sub(r"[\W_]", "", q).upper() for q in steder}) == 1 else "")
+    # which systems share a central picture is settled first: the home page links to it
+    import nabu_sentral
+    nabu_sentral.plan(spec, an)
+    spec["_sentral_sys"] = an.get("_sentral_sys") or {}
+    import nabu_hjem
+    if inn.get("hjem", True):
+        ut["Hjemside.px"] = None                       # first in the list, made last: it links to the others
+    if inn.get("topologi", True):
+        ut["Topologi.px"] = nabu_hjem.topologi(spec, an) or side_topologi(spec, an)
+    ut.update(nabu_sentral.bygg(spec, an))
+    import nabu_modul
+    import nabu_tabell
     for s in an["systemer"]:
         if not _lager_side(spec, s):
             continue
         t_ = None
-        if valg.get("maler", True) and s["system"] in nabu_modul.MODUL_MALER:
+        if s["system"] == "360":
+            import nabu_luft
+            t_ = nabu_luft.side(spec, an, s)
+            if t_ is None and nabu_luft.bare_soner(spec, an, s):
+                continue                       # dampers and rooms of a unit another controller runs: they are in the lists
+        if t_ is not None:
+            pass
+        elif valg.get("maler", True) and s["system"] in nabu_modul.MODUL_MALER:
             # a page from the module or the library, fitted to this system, when one fits well
             t_ = nabu_modul.beste(spec, an, s)
         if t_ is not None:
+            pass
+        elif s["system"] != "360" and nabu_tabell.bare_maalere(spec, an, s):
+            continue
+        elif s["system"] != "360" and (t_ := nabu_tabell.systemtabell(spec, an, s)) is not None:
             pass
         elif s["system"] in ("320", "330", "310") and s["kurser"]:
             t_ = side_varme(spec, an, s)
@@ -1354,31 +1428,74 @@ def bygg_bilder(spec: dict, an: dict | None = None) -> dict:
         t_.base = nabu_modul.system_base(spec, s)
         t_.sys_id = s["id"]
         ut[_sidenavn(s)] = t_
+    # a system counted into a central picture that has nothing the picture draws (a dry cooler alone): its signals as a table
+    vist_: set[str] = set()
+    for t_ in ut.values():
+        if getattr(t_, "xml", None) and getattr(t_, "base", None):
+            vist_ |= nabu_hjem._mapper_vist(t_.xml, t_.base) | {t_.base}
+    for s in an["systemer"]:
+        if s["id"] in spec["_sentral_sys"] and s["system"][:1] == "3" and sum(len(k["punkter"]) for k in s["komp"].values()) >= 4:
+            b_ = nabu_modul.system_base(spec, s)
+            if b_ and b_ not in vist_ and not nabu_tabell.bare_maalere(spec, an, s) and not any(r_.mappe.startswith(b_ + "/") for r_ in nabu_tabell.rom(spec, an)):
+                t_ = nabu_tabell.systemtabell(spec, an, s)
+                if t_ is not None:
+                    t_.base, t_.sys_id = b_, s["id"]
+                    n_ = _sidenavn(s)
+                    ut[n_ if n_ not in ut else n_[:-3] + "_signaler.px"] = t_
+    if inn.get("maalere", True):
+        e_ = nabu_tabell.energimaalere(spec, an)
+        if e_ is not None:
+            ut["Energimaalere.px"] = e_
     if inn.get("rom", True):
-        r_ = side_romliste(spec, an)
+        r_ = nabu_tabell.romliste(spec, an) or side_romliste(spec, an)
         if r_ is not None:
             ut[f"{ROM_MAPPE}/Romoversikt.px"] = r_
     if inn.get("spjeld", True):
-        sp_ = side_spjeldliste(spec, an)
+        sp_ = nabu_tabell.spjeldliste(spec, an) or side_spjeldliste(spec, an)
         if sp_ is not None:
-            ut["Spjeldliste.px"] = sp_
+            ut[f"{nabu_tabell.SPJELD}/Spjeldoversikt.px"] = sp_
     for i_, pl_ in enumerate(valg.get("planer") or [], 1):
-        pt = side_planbilde(spec, an, pl_, i_)
+        pt = nabu_tabell.planbilde(spec, an, pl_, i_) or side_planbilde(spec, an, pl_, i_)
         if pt is not None:
             ut[f"{PLAN_MAPPE}/{re.sub(r'[^\w\-]', '_', str(pl_.get('navn') or f'Plan_{i_}')) or f'Plan_{i_}'}.px"] = pt
-    if inn.get("custom", True):
+    if inn.get("custom", False):
         for n_, (tittel_, rader_) in _gap_sider(spec, an).items():
             ut[n_] = side_gap(spec, tittel_, rader_, "Hjemside.px")
-    an["_brukt"] = _brukt_i({n: t for n, t in ut.items() if re.match(r"\d{3}/", n) or n == ENERGI_SIDE})
+    _tilpass_sider(spec, an, {n: t for n, t in ut.items() if t is not None})
+    an["_brukt"] = _brukt_i({n: t for n, t in ut.items() if t is not None and re.match(r"\d{3}/", n)})
     if inn.get("teknisk", False):
-        samlet = side_teknisk_hosp(spec, an)
+        samlet = nabu_tabell.tekniske(spec, an, {n: t for n, t in ut.items() if re.match(r"\d{3}/", n)}) or side_teknisk_samlet(spec, an)
         if samlet is not None:
             ut[f"{TEKN_MAPPE}/TekniskeSignaler.px"] = samlet
         else:
             for s in an["systemer"]:
                 if s["system"] != "-" and (s["system"] in ("360", "320", "330", "310") or inn.get("annet")):
                     ut[_teknisk_navn(s)] = side_teknisk(spec, an, s)
+    if "Hjemside.px" in ut:
+        ut["Hjemside.px"] = nabu_hjem.side(spec, an, ut) if nabu_kilder_har() else side_hjem(spec, an)
+    nabu_hjem.delte(spec, an, {n: t for n, t in ut.items() if t is not None})
+    nabu_hjem.lenker(spec, ut)
     return ut
+
+
+def nabu_kilder_har() -> bool:
+    import nabu_kilder
+    return nabu_kilder.har_modul()
+
+
+def _tilpass_sider(spec: dict, an: dict, ut: dict) -> None:
+    """Includes that ask for names the component does not have are swapped for copies that ask for the right ones."""
+    import nabu_modul
+    import nabu_tilpass
+    bib = an["_bibliotek"] = nabu_tilpass.Bibliotek(_mappe_for(spec))
+    kjente = nabu_modul.kjente_stier(spec, an)
+    for t in ut.values():
+        if getattr(t, "xml", None) and (getattr(t, "base", None) or getattr(t, "absolutt", False)):
+            foer = set(bib.filer)
+            t.xml = nabu_tilpass.rydd(nabu_tilpass.side(t.xml, getattr(t, "base", None) or "", kjente, bib), getattr(t, "base", None) or "", kjente)
+            brukt = {f for f in bib.filer if f.rsplit("/", 1)[-1] in t.xml}
+            if brukt | (set(bib.filer) - foer):
+                t.ekstra = dict(getattr(t, "ekstra", None) or {}) | {f: bib.filer[f] for f in brukt}
 
 
 def rader_med_slotnavn(spec: dict, an: dict | None = None) -> list[dict]:
@@ -1416,6 +1533,12 @@ def _oppsett(an: dict) -> str:
 
 
 def anbefaling(an: dict, spec: dict) -> dict:
+    import nabu_tabell
+    rom_ = nabu_tabell.rom(spec, an)
+    return _anbefaling(an, spec, rom_, nabu_tabell)
+
+
+def _anbefaling(an: dict, spec: dict, rom_: list, nabu_tabell) -> dict:
     """What the plant looks like, and the choices that fit it. The page starts from this, so most of it is already answered."""
     sys_ = [s for s in an["systemer"] if s["system"] != "-"]
     def navn(sn):
@@ -1429,7 +1552,10 @@ def anbefaling(an: dict, spec: dict) -> dict:
     kurser = sum(len(s["kurser"]) for s in sys_)
     alarm = sum(1 for s in an["systemer"] for k in s["komp"].values() for p in k["punkter"] if p["alarm"])
     trend = sum(1 for s in an["systemer"] for k in s["komp"].values() for p in k["punkter"] if p["trend"])
+    pre = _anleggsprefiks(dict(spec, valg={}))
+    uten = sum(1 for e in spec.get("enheter", []) for f in e.get("rader", []) if (d := _tokens(f[3] if len(f) > 3 else "")) and _hode_lengde(d) and not _prefiks_av(d)) if pre else 0
     return {
+        "prefiks": pre, "prefiksUten": uten,
         "vent": navn(("360",)), "varme": navn(("320",)), "kjol": navn(("330",)), "tappevann": navn(("310",)),
         "annet": [s["id"] for s in sys_ if s["system"] not in ("360", "320", "330", "310")],
         "kurser": kurser, "enheter": len(an["enheter"]),
@@ -1439,9 +1565,10 @@ def anbefaling(an: dict, spec: dict) -> dict:
         "beckhoff": any(re.match(r"^[A-Za-z]{1,4}[._]\d{3}[._]", str(f[3] if len(f) > 3 else "")) for e in spec.get("enheter", []) for f in e.get("rader", [])[:400]),
         "forslag": len(an["forslag"]),
         "oppsett": _oppsett(an),
-        "energi": "samlet" if 1 <= sum(1 for s in sys_ if s["system"] in ("320", "330", "310") and s["kurser"]) <= 6 else "spredt",   # beyond six it is a very long page
-        "rom": len(_rom_rader(spec, an)), "spjeld": len(_spjeld(an)),
-        "romliste": [{"nr": r["nr"], "plan": r["plan"]} for r in _rom_rader(spec, an)],
+        # one page for all of it while it can be taken in: past eight main lines each gets its own
+        "energi": "samlet" if len({(s["system"], int(s["nr"]) // 10 if s["nr"].isdigit() and int(s["nr"]) >= 10 else -int(s["nr"] or 0) if s["nr"].isdigit() else s["nr"]) for s in sys_ if s["system"] in ("320", "330", "370", "310")}) <= 8 and any(len({s["system"] for s in sys_ if s["system"] in ("320", "330", "370", "310") and s["enheter"] and s["enheter"][0] == e["navn"]}) > 1 for e in an["enheter"]) else "spredt",
+        "rom": len(rom_), "spjeld": len({s["id"] + k["navn"] for s in an["systemer"] for k in s["komp"].values() if _pre(k) in ("SK", "SQ")}) or sum(1 for r in rom_ if r.har(*(n for n in nabu_tabell._SIGN if n[0] == "S" and n[1] in "QK"))),
+        "romliste": [{"nr": r.kode, "plan": r.plan} for r in rom_],
     }
 
 
@@ -1475,19 +1602,81 @@ def kilde_tekst(t) -> str:
     return "Ditt bilde " + "/".join(k.replace("\\", "/").split("/")[-4:])
 
 
+_SIST: dict = {}      # the last plant that was read, so one page can be made again without reading it all
+
+
+def en_side(side: str, endringer: list) -> dict | None:
+    """One page of the last plant with these changes on it: {px, nokler, endret}."""
+    import nabu_rediger
+    t = (_SIST.get("tegninger") or {}).get(side)
+    if t is None:
+        return None
+    px, nokler, n = nabu_rediger.bruk(getattr(t, "xml", None) or tegning_til_px(t), endringer or [])
+    return {"px": px, "nokler": nokler, "endret": n}
+
+
+def _med_anbefalt(spec: dict) -> dict:
+    """What the user has not chosen follows what the plant looks like, from the first drawing on."""
+    v = spec.get("valg") or {}
+    if v.get("oppsettValgt") and v.get("energiValgt"):
+        return spec
+    an = analyser(spec)
+    a = anbefaling(an, spec)
+    ny = dict(v)
+    if not v.get("oppsettValgt"):
+        ny["oppsett"] = a["oppsett"]
+    if not v.get("energiValgt"):
+        ny["energi"] = a["energi"]
+    return dict(spec, valg=ny) if ny != v else spec
+
+
 def forhand(spec: dict) -> dict:
     spec, fasit = _med_fasit(spec)
+    spec = _med_anbefalt(spec)
     an = analyser(spec)
     spec2 = rader_ferdig(spec, an)
-    rapport = nb.forhandsvis(spec2)
     an2 = analyser(dict(spec2, valg=dict(spec2.get("valg") or {}, slotNavn="original")))
-    import nabu_vis
-    bilder = {n: dict(_scene(t), svg=nabu_vis.px_til_svg(getattr(t, "xml", None) or tegning_til_px(t), getattr(t, "ekstra", None))["svg"],
-                      kilde=kilde_tekst(t), mangler=len(getattr(t, "mangler", []) or []))
-              for n, t in bygg_bilder(spec2, an2).items()}
+    import nabu_hjem
+    import nabu_modul
+    import nabu_niagara
+    import nabu_sporsmal
+    tegninger = bygg_bilder(spec2, an2)
+    _SIST.clear()
+    _SIST.update(spec=spec2, an=an2, tegninger=tegninger)
+    ferdige = med_endringer(spec2, tegninger)
+    bilder = {n: {"w": t.w, "h": t.h, "navn": t.navn, "px": ferdige[n][0], "nokler": ferdige[n][1], "endret": ferdige[n][2],
+                  "base": getattr(t, "base", None) or "", "sted": nabu_hjem._bygg_av(t.base) if getattr(t, "base", None) else "", "styring": getattr(t, "styring", None),
+                  "kilde": kilde_tekst(t), "mangler": list(getattr(t, "mangler", []) or [])[:40]}
+              for n, t in tegninger.items()}
+    # the same number on several controllers, and nothing in the tags to tell them apart: the panel does
+    like: dict[tuple, list] = {}
+    for n, b_ in bilder.items():
+        if b_["base"] and re.match(r"\d{3}/\d{3}", n):
+            like.setdefault((re.match(r"\d{3}/(\d{3}(?:_\d+)?)", n).group(1), b_["sted"]), []).append(b_)
+    for l_ in like.values():
+        if len(l_) > 1:
+            for b_ in l_:
+                dev_ = nabu_modul._dec(b_["base"].split("/points/")[0].rsplit("/", 1)[-1])
+                b_["sted"] = " ".join(x for x in (b_["sted"], nabu_hjem._tavle(dev_) or dev_.replace("_", " ")) if x)
+            if len({b_["sted"] for b_ in l_}) < len(l_):                  # one panel with two controllers: the name of the controller then
+                for b_ in l_:
+                    b_["sted"] = nabu_modul._dec(b_["base"].split("/points/")[0].rsplit("/", 1)[-1]).replace("_", " ")
+    mappe_ = _mappe_for(spec)
+    sv = nabu_hjem.systemvisninger(tegninger, mappe_)
+    import nabu_regler
+    import nabu_tabell
+    bib = an2.get("_bibliotek")
+    if bib and ((spec.get("valg") or {}).get("bilder") or {}).get("rom", True):
+        sv.update({"slot:" + o: f for o, f in nabu_tabell.romvisninger(spec2, an2, bib).items()})
+    steder = nabu_hjem.stedslotter(spec2, an2, tegninger)
+    rapport = nb.forhandsvis(dict(spec2, valg=dict(spec2.get("valg") or {}, systemVisninger=sv, _bibliotek=bib)))
+    visninger = {k[5:] if k.startswith("slot:") else k: v for k, v in (rapport.pop("visninger", None) or {}).items()}
+    filer = {k: v for t in tegninger.values() for k, v in (getattr(t, "ekstra", None) or {}).items() if isinstance(v, str)} | (bib.filer if bib else {})
     sl = [{k: v for k, v in s.items() if k != "komp"} | {"komp": [{"navn": k["navn"], "type": k["type"], "n": len(k["punkter"])} for k in s["komp"].values()]} for s in an["systemer"]]
     return {"rapport": rapport, "systemer": sl, "enheter": an["enheter"], "forslag": an["forslag"],
-            "anbefalt": anbefaling(an, spec), "bilder": bilder, "mappe": _mappe_for(spec), "fasit": fasit}
+            "anbefalt": anbefaling(an, spec), "bilder": bilder, "filer": filer, "plante": dict(nabu_niagara.plante(spec2, an2), visninger=visninger, steder={o: q for o, x in steder.items() if (q := {k: t for k, t in x.items() if t})}),
+            "varianter": {"grupper": nabu_niagara.varianter()}, "palett": nabu_regler.palett(), "symboler": nabu_niagara.symbolbibliotek(), "sporsmal": nabu_sporsmal.finn(spec2, an2, tegninger),
+            "mappe": _mappe_for(spec), "fasit": fasit}
 
 
 def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict, bilder: dict) -> list[dict]:
@@ -1511,7 +1700,8 @@ def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict,
         add("maa", "Like navn ble nummerert", f"{n} punkter fikk samme sti og er nummerert med _2, _3. Bildene bindes til nummerert navn, så sjekk at riktig punkt er koblet. Eksempel: {eks}",
             "Equal names were numbered", f"{n} points got the same path and are numbered _2, _3. The pictures bind to the numbered name, so check that the right point is linked. Example: {eks}")
     if rapport.get("alarmklasser"):
-        liste = ", ".join(f"{n} ({c})" for n, c in rapport["alarmklasser"].items())
+        import nabu_modul
+        liste = ", ".join(f"{nabu_modul._dec(n)} ({c})" for n, c in rapport["alarmklasser"].items())
         add("maa", "Alarmklassene må finnes i stasjonen", liste, "The alarm classes must exist in the station", liste)
     if v.get("visninger", True):
         add("info", "Bildene ligger som visninger i bogen", "Hvert system får sitt bilde som Systembilde på systemmappa, og komponentene (pumpe, vifte, ventil, veksler, batteri, spjeld, målere) får modulens Komponentbilde etter navn og beskrivelse. Punktene får Punktbilde, Alarm, Trend og Innstillinger. Bildene leser signalene med relative stier, så mappene må ligge slik bogen har dem.",
@@ -1545,8 +1735,8 @@ def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict,
             "Slot names follow the module", f"{n} slots got the module's names. They are listed under Suggestions, and the pictures use them.")
     ukjent = [p for s_ in an["systemer"] if s_["system"] == "-" for k in s_["komp"].values() for p in k["punkter"]]
     if ukjent:
-        add("bor", "Tagger uten system", f"{len(ukjent)} punkter har tagger NABU ikke leste som system.nummer.komponent. De ligger samlet i Custom/Generert/Annet.px.",
-            "Tags without a system", f"{len(ukjent)} points have tags NABU did not read as system.number.component. They are gathered in Custom/Generert/Annet.px.")
+        add("bor", "Tagger uten system", f"{len(ukjent)} punkter har tagger NABU ikke leste som system.nummer.komponent. De er med i bog-fila, og står under Tekniske signaler.",
+            "Tags without a system", f"{len(ukjent)} points have tags NABU did not read as system.number.component. They are in the bog file, and under Technical signals.")
     gap = _gap_sider(spec, an) if (v.get("bilder") or {}).get("custom", True) else {}
     if gap:
         n_ = sum(len(r_) for _, r_ in gap.values())
@@ -1561,8 +1751,8 @@ def sjekkliste(spec: dict, an: dict, rapport: dict, kontroll: list, fasit: dict,
             "Plan pictures", f"{n} plan pictures. The markers are suggested, so check that each sits on the right room. The image files are in images/Bygg in the zip and must be copied along with the px folder.")
     if rapport.get("utenTekst"):
         n = rapport["utenTekst"]
-        add("bor", "Punkter uten tekst", f"{n} punkter mangler beskrivelse eller tilstandstekst.",
-            "Points without text", f"{n} points have no description or state text.")
+        add("bor", "Punkter uten tekst", f"{n} punkter har ingen tilstandstekst i enheten. De får Av/På, Normal/Alarm eller Av/Manuell/Auto etter hva de er.",
+            "Points without text", f"{n} points have no state text in the device. They get Av/På, Normal/Alarm or Av/Manuell/Auto by what they are.")
     if rapport.get("lange"):
         n = rapport["lange"]
         add("bor", "Lange navn", f"{n} navn er lengre enn Niagara liker.", "Long names", f"{n} names are longer than Niagara likes.")
@@ -1591,10 +1781,9 @@ def nav_fil(spec: dict, mappe: str, bilder: dict) -> str:
     ut = ['<?xml version="1.0" encoding="UTF-8" standalone="no"?><nav version="1.0">',
           f'<node icon="module://icons/x16/home.png" name="Hjem" ord={q(hjem)}>']
     for n, navn, ikon in (("Topologi.px", "Topologi", "module://icons/x16/tree.png"),
-                          (ENERGI_SIDE, "Energisentral", "module://icons/x16/folder.png"),
                           (f"{TEKN_MAPPE}/TekniskeSignaler.px", "Tekniske signaler", "module://icons/x16/list.png"),
                           (f"{ROM_MAPPE}/Romoversikt.px", "Romoversikt", "module://icons/x16/list.png"),
-                          ("Spjeldliste.px", "Spjeldliste", "module://icons/x16/list.png")):
+                          ("Spjeldliste/Spjeldoversikt.px", "Spjeldliste", "module://icons/x16/list.png")):
         if n in bilder:
             ut.append(f'<node icon="{ikon}" name={q(navn)} ord={q(f"file:^{mappe}/{n}")}/>')
     sett = set()
@@ -1611,30 +1800,93 @@ def nav_fil(spec: dict, mappe: str, bilder: dict) -> str:
 
 def lag(spec: dict) -> dict:
     spec, fasit = _med_fasit(spec)
+    spec = _med_anbefalt(spec)
     an = analyser(spec)
     spec2 = rader_ferdig(spec, an)
     an2 = analyser(dict(spec2, valg=dict(spec2.get("valg") or {}, slotNavn="original")))
     bilder = bygg_bilder(spec2, an2)
     # every system page is the Systembilde of its system folder, the way the plants are set up
     mappe = _mappe_for(spec)
-    sv = {"slot:" + t.base: f"file:^{mappe}/{n}" for n, t in bilder.items() if getattr(t, "base", None)}
-    spec3 = dict(spec2, valg=dict(spec2.get("valg") or {}, systemVisninger=sv))
+    import nabu_hjem
+    sv = nabu_hjem.systemvisninger(bilder, mappe)
+    bib = an2.get("_bibliotek")
+    import nabu_tabell
+    if bib and ((spec.get("valg") or {}).get("bilder") or {}).get("rom", True):
+        sv.update({"slot:" + o: f for o, f in nabu_tabell.romvisninger(spec2, an2, bib).items()})
+    spec3 = dict(spec2, valg=dict(spec2.get("valg") or {}, systemVisninger=sv, _bibliotek=bib, _stedslotter=nabu_hjem.stedslotter(spec2, an2, bilder)))
     data, rapport = nb.bygg_bog(spec3) if (spec.get("valg") or {}).get("lagBog", True) else (b"", {})
     px, filer = {}, {}
     px[f"{CUSTOM_MAPPE}/LESMEG.txt"] = ("Her legger du egne PX-er.\r\n\r\nCustom/Generert er tegnet av NABU av punktene ingen andre bilder viser (systemer uten bilde, signaler uten komponent). "
                                          "Ta en kopi opp i Custom og tilpass den, for Generert byttes ut ved hver kjøring. NABU skriver aldri andre steder i Custom. "
                                          "Resten av mappa (systembilder, Tekniske_Signaler, Romliste, Planbilder og Include) kan byttes ut med en ny kjøring. Slett den gamle mappa i stasjonen før du limer inn en ny, men ta vare på Custom først.\r\n\r\n"
                                          "Include = byggeklosser andre bilder henter inn (PxInclude). Alt ellers er bilder du åpner (views).\r\n")
+    ferdige = med_endringer(spec2, bilder)
+    bare = (spec.get("valg") or {}).get("bare") or {}
+    if bare.get("sider"):
+        return _lag_bare(spec, spec3, an2, bilder, ferdige, bare, mappe)
     for n, t in bilder.items():
-        px[n] = getattr(t, "xml", None) or tegning_til_px(t)
+        px[n] = ferdige[n][0]
         px.update(getattr(t, "ekstra", {}))
         filer.update(getattr(t, "filer", {}))
+    if bib:
+        px.update(bib.filer)
+    px.update(nabu_tabell.vedlegg())
     px["auto_gen.nav"] = nav_fil(spec, mappe, bilder)
     rapport = dict(rapport or {}, fasit=fasit)
     kontroll = nb.valider(data) if data else []
     sjekk = sjekkliste(spec2, an2, rapport, kontroll, fasit, bilder)
     px[f"{CUSTOM_MAPPE}/Rapport.txt"] = rapport_tekst(spec.get("anlegg") or "", int(rapport.get("punkter") or 0), sjekk)
     return {"bog": data, "rapport": rapport, "px": px, "filer": filer, "kontroll": kontroll, "mappe": _mappe_for(spec), "sjekk": sjekk}
+
+
+def _lag_bare(spec: dict, spec3: dict, an: dict, bilder: dict, ferdige: dict, bare: dict, mappe: str) -> dict:
+    """Only the pages asked for, with the files they need, and when wanted a bog with only the points they show.
+    For the plant that is there already and lacks one page."""
+    import posixpath
+    import nabu_modul
+    sider = [n for n in bare["sider"] if n in bilder]
+    px: dict = {}
+    filer: dict = {}
+    brukt: set[str] = set()
+    for n in sider:
+        t = bilder[n]
+        px[n] = ferdige[n][0]
+        for k, x in (getattr(t, "ekstra", None) or {}).items():
+            px[k] = x
+        filer.update(getattr(t, "filer", None) or {})
+        base = getattr(t, "base", None) or ""
+        for o in re.findall(r'ord="(?:station:\|)?slot:([^"|]*)', px[n]) + [nabu_modul._dec(re.sub(r"^station\$3a\$7c", "", v))[5:] for v in re.findall(r"=s:((?:station\$3a\$7c)?slot\$3a[^|\"]*)", px[n])]:
+            o = re.sub(r"/set$|\|.*$", "", o)
+            if o and o != "NA":
+                brukt.add(posixpath.normpath(o if o.startswith("/") else base + "/" + o))
+    data, rapport = b"", {"punkter": 0, "enheter": [], "logger": 0, "alarmer": 0, "skrivbare": 0, "dobbelObjekt": [], "navnekonflikt": [], "hoppetAlarm": 0, "ukjenteEnheter": {}, "utenTekst": 0, "lange": 0, "feil": [], "alarmklasser": {}}
+    if bare.get("bog", True):
+        kjent = nabu_modul.kjente_stier(spec3, an)
+        # a component's include reads what is under it; a whole system or a controller is not a component
+        komp = {o for o in brukt if o in kjent and o.count("/") > 5}
+        enheter = []
+        for e in spec3.get("enheter", []):
+            navn = (e.get("navn") or "Enhet").strip() or "Enhet"
+            rader = []
+            for f in e.get("rader", []):
+                o = _ord(spec3, navn, str(f[3]), re.split(r"[._]", str(f[3]))[-1])[5:]
+                if o in brukt or o.rsplit("/", 1)[0] in komp and not re.fullmatch(r"(\$3\d{2,3}|[A-Z]{1,3}|Diverse)", o.rsplit("/", 2)[-2]):
+                    rader.append(f)
+            if rader:
+                enheter.append(dict(e, rader=rader))
+        if enheter:
+            sv = {k: v for k, v in (spec3["valg"].get("systemVisninger") or {}).items() if any(v.endswith("/" + n) for n in sider)}
+            data, rapport = nb.bygg_bog(dict(spec3, enheter=enheter, valg=dict(spec3["valg"], systemVisninger=sv)))
+            bib = an.get("_bibliotek")
+            if bib:                                       # the views the bog set are asked for by the folders in it
+                import io
+                import zipfile
+                x = zipfile.ZipFile(io.BytesIO(data)).read("file.xml").decode("utf-8")
+                px.update({k: v for k, v in bib.filer.items() if f"/{k}\"" in x})
+    kontroll = nb.valider(data) if data else []
+    sjekk = [{"niva": "info", "tittel": "Bare det du ba om", "tekst": f"{', '.join(n.rsplit('/', 1)[-1] for n in sider)} med filene bildet bruker" + (f" og {rapport['punkter']} punkter." if data else ". Punktene må finnes i stasjonen fra før, på de samme stiene."),
+              "tittelEn": "Only what you asked for", "tekstEn": f"{', '.join(n.rsplit('/', 1)[-1] for n in sider)} with the files the page uses" + (f" and {rapport['punkter']} points." if data else ". The points must be in the station already, on the same paths.")}]
+    return {"bog": data, "rapport": rapport, "px": px, "filer": filer, "kontroll": kontroll, "mappe": mappe, "sjekk": sjekk}
 
 
 # --------------------------------------------------------------------------- the standard Beckhoff profile
@@ -1658,6 +1910,7 @@ def standardiser(spec: dict, an: dict) -> list[dict]:
             tellere[(s["system"], s["nr"], tuple(k["ledd"]), k["navn"])] = len(k["punkter"])
     rom_id = _rom_id(an)
     stasjon = std and v.get("oppsett", "modul") == "stasjon"
+    lokasjon, vaner = (_anleggsprefiks(spec), _vaner(spec)) if stasjon else ("", {})
     sider: dict[str, dict] = {}
     for s in an["systemer"]:
         for k in s["komp"].values():
@@ -1670,10 +1923,11 @@ def standardiser(spec: dict, an: dict) -> list[dict]:
         rader = []
         sb_hode: dict[tuple, str] = {}
         rom_nr: dict[str, set] = {}
+        setning_brukt: set[str] = set()
         system_er = lambda h: bool(h) and h[-1].upper() == "SYSTEM"
         felles, kanon = "", {}
         if stasjon:
-            felles, kanon = _prefiks_regler([f[3] for f in e.get("rader", []) if len(f) > 3])
+            felles, kanon = _prefiks_regler([f[3] for f in e.get("rader", []) if len(f) > 3], lokasjon)
             for f in e.get("rader", []):
                 d = _tokens(f[3] if len(f) > 3 else "")
                 j = _hode_lengde(d)
@@ -1687,6 +1941,10 @@ def standardiser(spec: dict, an: dict) -> list[dict]:
             info = sider.get(f"{navn}|{f[3]}")
             if stasjon:
                 tag_ = str(f[3]).strip()
+                if " " in tag_ and (hel := _setning(tag_)) and hel not in setning_brukt:
+                    setning_brukt.add(hel)
+                    f[10] = f[10] or tag_.rsplit(".", 1)[-1]          # the sentence is the description
+                    tag_ = hel
                 d_ = _tokens(tag_)
                 tag_ = _med_prefiks(d_, felles, kanon) if d_ and _hode_lengde(d_) else tag_
                 mapper, slot_ = stasjon_deler(tag_, lambda h: sb_hode.get(tuple(h[-2:])), lambda h: len(h) >= 2 and len(rom_nr.get(h[-2], ())) >= 5 and sum(rom_nr[h[-2]].values()) >= 5 * len(rom_nr[h[-2]]))
@@ -1727,8 +1985,142 @@ def standardiser(spec: dict, an: dict) -> list[dict]:
                     if not f[8]:
                         f[8] = "1" if re.search(r"celsius|kelvin|degc|°", (f[7] or "").lower()) else ("0" if "percent" in (f[7] or "").lower() else f[8])
             rader.append(f)
+        if stasjon and v.get("harmoni", True):
+            _engelsk(rader)
+            for a_, b_ in harmoniser(rader, vaner):
+                spec.setdefault("_harmoni", []).append((navn, a_, b_))
         ut.append(dict(e, rader=rader))
     return ut
+
+
+_TIL_DIVERSE = re.compile(r"^(RT|RP|RY|RH|RF|QT|QD|QP|KA|SK)\d+$")
+_VENTIL = {"AM": "SB_Auto", "KMD": "SB_Auto", "AO": "SB_AO", "AU": "SB_AU", "MAN": "SB_Manuell", "MANUELL": "SB_Manuell", "BO": "SB_BO"}
+_DUO = {"S": "Start", "D": "Drift", "A": "Feil"}
+
+
+# what the controllers call the signals of a room -> what the module's room pages read
+_ROM_NAVN = {"RT": "RT601_PV", "Temperatur": "RT601_PV", "SpTemp": "RT601_SPV_Komf", "SpNatt": "RT601_SPV_Oko", "AktSp": "SPK", "CO2": "RY601_PV", "Co2": "RY601_PV",
+             "SP_CO2": "RY601_SP", "RY_SP": "RY601_SP", "Varm": "SB601_C", "Varme": "SB601_C", "VarmeAm": "SB601_KMD", "VarmeMan": "SB601_MAN",
+             "Kjol": "LC601_C", "Kjole": "LC601_C", "KjolAm": "LC601_KMD", "KjoleAm": "LC601_KMD", "KjolMan": "LC601_MAN", "KjoleMan": "LC601_MAN"}
+# a name written as a sentence (RT401 Temperatur tur varmebatteri): the slot by what the words say
+_SETNING = (("SP", r"settpunkt|\bsp\b|setpoint"), ("OpTime", r"driftstid|timeteller"), ("Auto", r"auto\w*av|vender|\bauto\b"), ("A", r"feil|alarm|utl[øo]st|filtervakt|viftevakt|frostvakt"),
+            ("C", r"p[åa]drag|utgang|hastighet|turtall"), ("S", r"\bstart\b"), ("D", r"\bdrift\b"), ("PV", r"temperatur|fuktighet|trykk|luftmengde|\bco2\b"))
+
+
+# a ventilation controller that names its signals in English and in one word (SplyFanVarPos): the component by how the word starts
+_ENGELSK = (("JV400", r"(Sply|Supply|Su)Fan|SuCmp"), ("JV500", r"(Exh|Extr?|Ret|Return)Fan"), ("VB", r"(Heating|Htg)(?!Off)"), ("KB", r"(Extra)?(Clg|Cooling)"), ("LX001", r"H(eat)?[Rr]ec|Erc"),
+            ("Diverse", r"(Return|Supply|Exh|Extract|Out|Oa|Room)(Air)?(Tmp|Temp|Flow|Prs|Hum)|Damper|Filter|TmpSpvEcSpv"))
+
+
+def _engelsk(rader: list) -> None:
+    """360.001.SplyFanVarPos and its likes, sorted into the folders the plants give them. Only for a unit where the names are many."""
+    gr: dict[str, list] = {}
+    for f in rader:
+        m = re.fullmatch(r"(.*\b360\.\d{2,3})\.(?:Diverse\.)?([A-Z][a-z]\w*)", str(f[3]))
+        if m:
+            gr.setdefault(m.group(1), []).append((f, m.group(2)))
+    for fore, l in gr.items():
+        if sum(bool(re.match(r"(Sply|Supply|Exh|Heating|Htg|Return)[A-Z]", n)) for _, n in l) < 6:
+            continue
+        for f, n in l:
+            f[3] = f"{fore}.{next((k for k, r in _ENGELSK if re.match(r, n)), 'System')}.{n}"
+
+
+def _setning(sti: str) -> str | None:
+    """MSTP1.360101.JP401 Drift pumpe varmebatteri -> MSTP1.360.101.JP401.D. None when the tag is not of that kind."""
+    m = re.fullmatch(r"(.*?)\.?([1-9]\d{2})[._]?(\d{2,3})\.([A-ZÆØÅ]{2}\d{3})(?:/([A-ZÆØÅ]{2}\d{3}))?\s+(\D.*)", sti.strip())
+    if not m:
+        return None
+    fore, a, b, k1, k2, tekst = m.groups()
+    s = next((x for x, r in _SETNING if re.search(r, tekst, re.I)), None)
+    return ".".join(x for x in (fore, a, b, f"{k1}_{k2}" if k2 else k1, s or re.sub(r"\W+", "_", tekst).strip("_")) if x)
+
+
+def harmoniser(rader: list, vaner: dict | None = None) -> list[tuple[str, str]]:
+    """Slot names the module's pictures can read, where the controller has its own: the same few changes the plants make
+    by hand after an import. Works on one device's rows (paths with dots) and returns what was changed.
+
+    A valve's AM, MAN and AO become SB_Auto, SB_Manuell and SB_AO, twin pumps get StartA and StartB, a sensor or damper with one signal stands in Diverse, a room sensor goes to
+    the room its description names, a room's heating output takes the number of its valve."""
+    stier = {str(f[3]) for f in rader}
+    under: dict[str, dict[str, list]] = {}
+    for f in rader:
+        m, _, s = str(f[3]).rpartition(".")
+        under.setdefault(m, {})[s] = f
+    endret: list[tuple[str, str]] = []
+
+    def til(f: list, ny: str) -> None:
+        if ny != f[3] and ny not in stier:
+            endret.append((f[3], ny))
+            stier.discard(f[3])
+            stier.add(ny)
+            f[3] = ny
+    rom = {m.rsplit(".", 1)[-1]: m for m in under if re.search(r"\.Rom\.[A-ZÆØÅ]?\d{3}\w?$", m)}
+    for m, p in under.items():
+        ledd = m.split(".")
+        komp = ledd[-1]
+        for s, f in p.items():                                           # a curve is read as SP_Y1, and the summed alarms of a ready-made controller as AlmA and AlmBC
+            if g := re.fullmatch(r"(\w+_SP)_Kurve([XY]\d)", s):
+                til(f, f"{m}.{g.group(1)}_{g.group(2)}")
+            elif s in ("AlmCl0", "AlmCl1", "AlmCl2"):
+                til(f, f"{m}.{ {'AlmCl0': 'AlmSum', 'AlmCl1': 'AlmA', 'AlmCl2': 'AlmBC'}[s]}")
+        if len(p) > 2 and komp in ("Diverse", "") or re.fullmatch(r"56[34]", komp):
+            for s, f in p.items():                                       # avEnergyHeat01: a heat meter on the bus, its values under one name
+                g = re.fullmatch(r"(?:av|ai|ni|nv)?_?(DTemp|Energy|Error|Flow|FTemp|Power|RTemp|Volume)_?(?:Heat|Cool)(\d{1,2})", s, re.I)
+                if g:
+                    til(f, ".".join((ledd if komp == "Diverse" else ledd + ["Diverse"]) + [f"OE5{int(g.group(2)):02d}", {"dtemp": "DT", "energy": "kWh", "error": "Err", "flow": "m3h", "ftemp": "RT4", "power": "kW", "rtemp": "RT5", "volume": "Volume"}[g.group(1).lower()]]))
+        if len(p) > 3 and re.fullmatch(r"[A-ZÆØÅa-zæøå]{5,}", komp) and (g := re.match(r"(Ø?[OØ]ST|VEST|NORD|S[OØ]R|[NSØV])_", next(iter(p)), re.I)) and all(s.startswith(g.group(0)) for s in p):
+            for s, f in p.items():                                       # RADKURS.OST.Utekomp.X1: one side only, and the curve page reads Utekomp_X1
+                til(f, f"{m}.{s[len(g.group(0)):]}")
+        elif re.fullmatch(r"SB\d+", komp):
+            for s, f in p.items():
+                if s.upper() in _VENTIL and _VENTIL[s.upper()] not in p:
+                    til(f, f"{m}.{_VENTIL[s.upper()]}")
+        elif re.fullmatch(r"JP\d+[/_]JP\d+", komp):
+            for s, f in p.items():
+                g = re.fullmatch(r"([SDA])([12])", s)
+                if g:
+                    til(f, f"{m}.{_DUO[g.group(1)]}{'AB'[int(g.group(2)) - 1]}")
+                elif s == "KMD" and "Auto" not in p:
+                    til(f, f"{m}.Auto")
+        elif len(p) == 1 and re.fullmatch(r"[A-Z]{2}\d+/[A-Z]{2}\d+", komp) and next(iter(p)) in ("PV", "MV", "A"):
+            til(next(iter(p.values())), f"{m}.{komp.split('/')[0]}")          # RT403/GT1 shows itself as RT403
+        elif len(p) == 1 and not (vaner or {}).get("foler_mappe") and _TIL_DIVERSE.match(komp) and next(iter(p)) in ("A", "MV", "PV", "DO", "DI", "AI", "Feil") and re.fullmatch(r"\d{2,3}", ledd[-2] if len(ledd) > 1 else ""):
+            if not any(q.startswith(m + ".") for q in under):
+                til(next(iter(p.values())), ".".join(ledd[:-1] + ["Diverse", komp]))
+        elif len(ledd) > 3 and ledd[-2] == "Rom" and re.fullmatch(r"56[34]", ledd[-4]) and re.fullmatch(r"[A-ZÆØÅ]{2,5}\d*", komp):
+            if komp[:2] == "SB" and any(re.search(r"kj[øo]lep[åa]drag", str(f[10] or ""), re.I) for f in p.values()):
+                komp = "KJOLE"
+            for s, f in p.items():                                       # the names the module's room pages read: RT601_PV, SPK, SB601_C, LC601_C
+                til(f, ".".join(ledd[:-1] + [s if (komp, s) in (("RT601", "SPK"), ("RT601", "KMD")) or komp[:2] == "OU" else f"{ {'VARME': 'SB601', 'KJOLE': 'LC601', 'SPV': 'RT601_SPV', 'SPC': 'RT601_SPC'}.get(komp, komp)}_{s}"]))
+        elif komp == "Rom" and len(ledd) > 2 and re.fullmatch(r"56[34]", ledd[-3]) or len(ledd) > 2 and re.fullmatch(r"56[34]", ledd[-3]) and "RT" in p and str(p["RT"][10] or "").startswith("RT601"):
+            for s, f in p.items():
+                if s == "PV" and re.search(r"temperatur", str(f[10] or ""), re.I):
+                    til(f, f"{m}.RT601_PV")
+                elif s in _ROM_NAVN and (s in ("Temperatur", "SpTemp", "SpNatt", "AktSp") or "RT_SP" not in p):
+                    til(f, f"{m}.{_ROM_NAVN[s]}")
+        elif (vaner or {}).get("rom_mappe") and len(ledd) > 2 and re.fullmatch(r"56[34]", ledd[-3]) and re.fullmatch(r"\d{3,5}\w?", ledd[-2]) and re.fullmatch(r"R[TYHB]\d+|SPV|SPC", komp):
+            for s, f in p.items():                                       # the other rooms have a Rom folder: this one gets it too
+                til(f, ".".join(ledd[:-1] + ["Rom", f"{'RT601_' if komp[:2] == 'SP' else ''}{komp}_{s}"]))
+        elif komp.lower() == "temp":
+            for s, f in p.items():
+                g = re.fullmatch(r"sv_(RT\d+)", s)
+                if g:
+                    til(f, ".".join(ledd[:-1] + ["Diverse", g.group(1)]))
+        elif komp == "Diverse":
+            for s, f in p.items():
+                g = re.search(r"\brom\s+([A-ZÆØÅ]?\d{3}\w?)\b", str(f[10] or ""), re.I)
+                if g and re.fullmatch(r"R[TYHB]\d+", s) and g.group(1).upper() in rom and rom[g.group(1).upper()].split(".Rom.")[0] == ".".join(ledd[:-1]):
+                    til(f, f"{rom[g.group(1).upper()]}.{s}")
+        elif re.fullmatch(r"[A-ZÆØÅ]\d{3}\w?(/\d+)?|\d{2,3}\w*", komp):
+            sb = sorted({x.split("_")[0] for x in p if re.match(r"SB\d+_", x)})
+            if "C" in p and len(sb) == 1:
+                til(p["C"], f"{m}.{sb[0]}_C")
+            for s, f in p.items():
+                g = re.fullmatch(r"(S[KQ][45])0?1_(\w+)", s)             # the first damper of a room: SK4_FLOW, as the lists read it
+                if g:
+                    til(f, f"{m}.{g.group(1)}_{g.group(2)}")
+    return endret
 
 
 def rader_ferdig(spec: dict, an: dict) -> dict:

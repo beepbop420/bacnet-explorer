@@ -3370,17 +3370,62 @@ def kjor_tester():
           _t.get("funnet") == 3 and "RT999" not in _x and "slot$3aDiverse$2fRT41" in _x and "slot$3aJV41" in _x
           and 'ord="slot:SYSTEM/yAktMod"' in _x and ("SYSTEM/Borte" not in _x or 'visible="false"' in _x)
           and 'text="360.001 | Ventilasjonsaggregat"' in _x, _x[-700:])
-    import nabu_vis as _nv
-    _side = ('<px version="1.0"><content><GridPane columnCount="1"><PxInclude ord="file:^px/Bygg/X/Hjem/rad.px" variables="slotPath=s:station$3a$7cslot$3a$2fD$2f$3360$2f$3001"/></GridPane>'
-             '<CanvasPane viewSize="200,60"><Picture layout="0,0,10,10" image="module://m/a.svg"><ValueBinding ord="slot:x"><IStatusToSimple name="image"><Image name="ok" value="null"/></IStatusToSimple></ValueBinding></Picture>'
-             '<Label layout="0,20,100,20" visible="false" text="SKJULT"/></CanvasPane></content></px>')
-    _rad = ('<px version="1.0"><content><CanvasPane viewSize="300,22"><BoundLabel layout="0,0,100,20"><BoundLabelBinding ord="$(slotPath)">'
-            '<ObjectToString name="text" format="%parent.displayName%.%displayName%"/></BoundLabelBinding></BoundLabel></CanvasPane></content></px>')
-    _svg = _nv.px_til_svg(_side, {"Hjem/rad.px": _rad})["svg"]
-    sjekk("nabu: forhåndsvisningen tegner sidens egne includes og navn, og skjuler det Niagara skjuler",
-          ">360.001</text>" in _svg and "SKJULT" not in _svg and "<use" not in _svg, _svg[:400])
+    # the rule book, the names in the picture, the lists: what does not need the module on the machine
+    import nabu_regler as _nr
+    _k = lambda k_, t_="": (_nr.kjenn(k_, t_) or _nr.regel("frekvens")).id
+    sjekk("nabu: regelboka kjenner utstyret på ordene først og koden etterpå",
+          [_k("RT501", "Bakketemperatur snøsmelt"), _k("DI8001", "Overtidsur Forlenget drift"), _k("RY401", "Røykføler tilluft"), _k("RY601", "Luftkvalitet CO2"), _k("IE001"), _k("FO41", "Kalkulert gjenvinningsgrad varmegjenvinner"),
+           _k("RT05", "Romtemperatur"), _k("JP401", "Sirkulasjonspumpe"), _k("LB001", "Pådrag tørrkjøler"), _k("OE001", "Energimåler MWh"), _k("RN001", "Lekkasje teknisk rom")]
+          == ["bakkefoler", "overtid", "roykdetektor", "co2", "elkjel", "gjenvinner", "romfoler", "pumpe", "torrkjoler", "energimaler", "lekkasje"], "")
+    import nabu_tilpass as _nt
+    sjekk("nabu: et bilde som spør om et navn komponenten ikke har, får det som betyr det samme",
+          [_nt.finn("SB_AU", {"SB_AO", "SB_Auto"}, "SB"), _nt.finn("Feil", {"JP_Feil", "SB_AU"}, "JP"), _nt.finn("FrostFare", {"Frostfare"}), _nt.finn("TurTemp", {"RT4", "RT5"}), _nt.finn("Feil", {"JP_Feil"}, "SB"), _nt.finn("SpHoy", {"SP1", "SP2"})]
+          == ["SB_AO", "JP_Feil", "Frostfare", "RT4", None, "SP2"], "")
+    _hr = [[""] * 34 for _ in range(6)]
+    for _r, (_s, _d) in zip(_hr, (("320.012.SB501.AM", ""), ("320.012.SB501.MAN", ""), ("320.010.JP41/JP42.S2", ""), ("360.001.RY40.A", "Røykføler"), ("563.101.SK401_POS", ""), ("360.001.A139.C", "Varmepådrag"))):
+        _r[3], _r[10] = _s, _d
+    _nx.harmoniser(_hr)
+    sjekk("nabu: slotnavn rettes slik modulens bilder leser dem", [_r[3] for _r in _hr] == ["320.012.SB501.SB_Auto", "320.012.SB501.SB_Manuell", "320.010.JP41/JP42.StartB", "360.001.Diverse.RY40", "563.101.SK4_POS", "360.001.A139.C"], str([_r[3] for _r in _hr]))
+    # one plant writes its location in three ways, and leaves it out on some controllers: it is still one folder
+    _rad = lambda s_, d_="", t_="3": ["N", "Bygg", "OU1", s_, t_, "1", "", "", "", "", d_] + [""] * 23
+    _sp = {"enheter": [{"navn": "OU1", "rader": [_rad("+_21_AB.320.001.JP401.C", t_="0") for _ in range(12)] + [_rad("+[21]AB.320.001.JP401.S") for _ in range(12)]},
+                       {"navn": "OU2", "rader": [_rad("360.003_SK403.VOL", t_="0"), _rad("360.003.SYSTEM.KMD.HB"), _rad("563.10110.Rom.RT601.PV", "Romtemperatur", "0"), _rad("563.10110.Rom.VARME.C", t_="0"), _rad("563.10110.Rom.RT601.SPK", t_="0")]}],
+           "anlegg": "Bygg", "valg": {"oppsett": "stasjon", "standard": True}}
+    _st = [[r_[3] for r_ in e_["rader"]] for e_ in _nx.standardiser(_sp, _nx.analyser(_sp))]
+    sjekk("nabu: stedskoden blir én mappe, også der den er skrevet annerledes eller mangler", {x_ for x_ in _st[0]} == {"+[21]AB.320.001.JP401.C", "+[21]AB.320.001.JP401.S"} and _st[1][0] == "+[21]AB.360.003.SK403.VOL" and _st[1][1].startswith("+[21]AB.360.003.SYSTEM."), str(_st[1]))
+    sjekk("nabu: et rom får navnene modulens rombilder leser", _st[1][2:] == ["+[21]AB.563.10110.Rom.RT601_PV", "+[21]AB.563.10110.Rom.SB601_C", "+[21]AB.563.10110.Rom.SPK"], str(_st[1][2:]))
+    _sp["valg"]["prefiks"] = ""
+    sjekk("nabu: stedskoden settes ikke på når brukeren sier nei", _nx.standardiser(_sp, _nx.analyser(_sp))[1]["rader"][0][3] == "360.003.SK403.VOL", "")
+    sjekk("nabu: et navn skrevet som en setning blir komponent og signal", [_nx._setning(x_) for x_ in ("BUS1.360101.JP401 Drift pumpe varmebatteri", "360.101.RT401 Temperatur tilluft", "360.101.JP401.Drift")] == ["BUS1.360.101.JP401.D", "360.101.RT401.PV", None], str(_nx._setning("BUS1.360101.JP401 Drift pumpe varmebatteri")))
+    sjekk("nabu: et punkt uten tilstandstekst får den anleggene bruker", [_nb.vanlig_tekst(*x_) for x_ in (("Boolean", "JP_Feil", "Sirkulasjonspumpe pumpefeil", False), ("Boolean", "S", "Start gjenvinner", False), ("Boolean", "QT", "Frostvakt", True), ("Enum", "AM", "auto-/manuell vender", False), ("Enum", "X", "", False))]
+          == [[(0, "Normal"), (1, "Feil")], [(0, "Av"), (1, "På")], [(0, "Normal"), (1, "Alarm")], [(1, "Av"), (2, "Manuell"), (3, "Auto")], []], "")
+    _b0, _kj = "/Drivers/Net/OU1/points/$3360/$3001", set()
+    for _o in ("JV40/C", "SYSTEM/Vender", "IK001_S"):
+        _p = _b0 + "/" + _o
+        while _p.count("/") > 3 and _p not in _kj:
+            _kj.add(_p); _p = _p.rsplit("/", 1)[0]
+    _ry = _nt.rydd('<px version="1.0"><content><CanvasPane><BoundLabel layout="0,0,1,1"><BoundLabelBinding ord="slot:JV40/C"/></BoundLabel><BoundLabel layout="1,0,1,1"><BoundLabelBinding ord="slot:SYSTEM/Borte"/></BoundLabel>'
+                   '<ImageButton><ActionBinding ord="slot:SYSTEM/Vender/Set"/></ImageButton><Label text="a"><PopupBinding ord="slot:device"/></Label><PxInclude variables="slotPathA=s:slot$3aJV40$2fFeil|slotPathPopup=s:slot$3aIK001"/></CanvasPane></content></px>', _b0, _kj)
+    sjekk("nabu: et bilde spør aldri etter noe som ikke finnes", "Borte" not in _ry and "JV40/C" in _ry and "Vender/set" in _ry and "slotPathA=s:slot$3aNA" in _ry and "slotPathPopup=s:slot$3aIK001_S" in _ry and 'ord="slot:../../.."' in _ry, _ry[-600:])
+    import nabu_hjem as _nh
+    _vm = _nh._via_mor('<a ord="slot:JP401"/><b ord="slot:../$3031/RT401"/><c variables="p=s:slot$3aRT401$2fPV|q=s:slot$3aNA"/><d ord="slot:"/>', "$3030")
+    sjekk("nabu: et bilde for flere kurser leser likt fra hver av mappene", _vm == '<a ord="slot:../$3030/JP401"/><b ord="slot:../$3031/RT401"/><c variables="p=s:slot$3a$2e$2e$2f$243030$2fRT401$2fPV|q=s:slot$3aNA"/><d ord="slot:../$3030"/>', _vm)
+    _dl = _nh._mapper_vist('<c variables="p=s:slot$3a$2e$2e$2f$243030$2fRT401$2fPV"/>', "/Drivers/Net/OU1/points/$3320/$3031")
+    sjekk("nabu: bildet vet hvilke mapper det viser", "/Drivers/Net/OU1/points/$3320/$3030" in _dl, str(_dl))
+    import nabu_tabell as _nl
+    sjekk("nabu: romsignaler havner i riktig kolonne", [_nl._rolle(*x_) for x_ in (("RT04_PV", "Romtemperatur", "num"), ("RT04_SPK", "Arbeidende settpunkt", "num"), ("RT04_SP", "Settpunkt dag", "num"), ("SB12_AO", "Varmepådrag", "num"), ("RY06_PV", "Luftkvalitet", "num"), ("SQ401_POS", "", "num"), ("KMD", "Vender", "enum"))]
+          == ["RT", "RT_WSP", "RT_SP", "SB_Gn", "RY", "SQ4_POS", None], "")
+    _tt = _nx.tolk_tag("V320_001.IK001_Al")
+    sjekk("nabu: V320_001 er system 320.001 i én mappe", (_tt["system"], _tt["nr"], _tt["komp"], _tt["slot"]) == ("320", "001", "IK001", "Al"), str(_tt))
+    import nabu_samlesys as _ns
+    sjekk("nabu: kursen heter det beskrivelsen sier", [_ns._navn("Alarmsignal pumpe gulvvarme sekundær"), _ns._navn("Driftsignal pumpe ventilasjon")] == ["Gulvvarme sekundær", "Ventilasjonskurs"], str(_ns._navn("Driftsignal pumpe ventilasjon")))
+    import nabu_rediger as _ne
+    _px = '<?xml version="1.0"?><px version="1.0"><content><CanvasPane viewSize="800,600"><Label layout="10,10,60,20" text="JP401"/></CanvasPane></content></px>'
+    _nk0 = next(k_ for k_ in _ne.bruk(_px, [])[1] if "JP401" in k_)
+    _e1 = _ne.bruk(_px, [{"k": _nk0, "a": {"layout": "50.0,60.0,60.0,20.0", "onclick": "alert(1)"}}])
+    sjekk("nabu: det som flyttes i bildet, flyttes i fila, og bare kjente felt slipper inn", 'layout="50.0,60.0,60.0,20.0"' in _e1[0] and "onclick" not in _e1[0] and _e1[2] == 1, _e1[0][-300:])
     _kilde = "".join((Path(__file__).parent / f).read_text(encoding="utf-8").lower() for f in
-                     ("nabo_bog.py", "nabu_px.py", "nabu_std.py", "nabu_mal.py", "nabu_vis.py", "nabu_kilder.py", "nabu_modul.py", "js/nabo-bog.js")
+                     ["nabo_bog.py", "js/nabo-bog.js", "js/nabo-flate.js", *(p.name for p in Path(__file__).parent.glob("nabu_*.py")), *("js/" + p.name for p in (Path(__file__).parent / "js").glob("nabu-*.js"))]
                      if (Path(__file__).parent / f).is_file())
     # The names themselves are not written here either, only a hash of each: every run of letters is tried from
     # every position at the lengths the names have.

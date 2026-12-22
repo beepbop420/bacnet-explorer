@@ -325,7 +325,7 @@
     const wrap = document.getElementById('pointsWrap');
     if (!wrap || S.activeDev || !S.devices.length || document.hidden) return;
     const rot = wrap.querySelector('.tom-hjem');
-    if (!rot) { if (wrap.querySelector('.tom-midt')) renderPoints(); return; }
+    if (!rot) { if (wrap.querySelector('.empty')) renderPoints(); return; }          // the page as it was loaded has the plain line
     if (HJ.rediger) return;
     // What the numbers were, so that those that moved can roll.
     const for_ = new Map();

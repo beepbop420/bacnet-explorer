@@ -2240,6 +2240,7 @@ function klokkeTekst(sek, deviceTime) {
    keeps being thrown away. */
 const FASE_TEKST = {
   'objektliste': 'Leser objektliste fra',
+  'stopper': 'Avslutter skannet før',
   'punkter': 'Leser verdier fra',
   'beskrivelser': 'Leser beskrivelser fra',
   'tilstandstekster': 'Leser tilstandstekster fra',
@@ -2329,7 +2330,7 @@ function loadingView(ip, done, total, phase, counts, identity) {
   if (w.textContent !== hva) w.textContent = hva;
 
   const meta = total ? `${done} av ${total} objekter · ${Math.round(pct)}%`
-                     : 'venter på svar fra enheten…';
+                     : phase === 'stopper' ? 'noen sekunder, så leses den' : 'venter på svar fra enheten…';
   const m = $('lbMeta');
   if (m.textContent !== meta) m.textContent = meta;
 
@@ -2460,6 +2461,9 @@ async function selectDevice(ip, opts = {}) {
   // Clicking a device says the scan has served its purpose.
   if (S.scanJob) {
     status('Stopper skannet…');
+    // The click is answered at once: which device it was, and what it is waiting for.
+    renderDevices(); renderCtx();
+    loadingView(ip, 0, 0, 'stopper', null, null);
     await cancelScan();
     // Cancelling the job does not recall probes already in flight; they hold
     // the socket until their own timeouts expire. Give them a moment to
@@ -2489,11 +2493,9 @@ async function selectDevice(ip, opts = {}) {
     // Svarer enheten innen et øyeblikk, kommer det aldri noen lastevisning å se på.
     if (!fantes && performance.now() - venteFra < 650) return;
     loadingView(ip, done, total, phase, counts, identity);
-    // The cancel button only needs wiring the once the box is built.
-    if (!fantes) {
-      const cb = $('cancelLoad');
-      if (cb) cb.onclick = cancelJob;
-    }
+    // The cancel button only needs wiring once, whoever built the box.
+    const cb = $('cancelLoad');
+    if (cb && !cb.onclick) cb.onclick = cancelJob;
   };
   showLoading(0, 0);
   status('Laster punkter…');
@@ -4156,14 +4158,18 @@ function nabeSnakk(tekst) {
     b.className = 'nabe-boble';
     b.setAttribute('role', 'status');
     b.setAttribute('aria-live', 'polite');
-    b.innerHTML = '<span class="nb-tekst"></span>';
+    b.innerHTML = '<span class="nb-hode" aria-hidden="true"></span><span class="nb-tekst"></span>';
     b.onclick = () => nabeTie();
     document.body.appendChild(b);
   }
   clearInterval(nabeSnakk.skriv);
   clearTimeout(nabeSnakk.ferdig);
-  // Beside the name, in the empty top bar, so it never covers the scan box.
-  const navn = document.getElementById('naboHus') || m.closest('.brand') || m;
+  // After the last of the three names, in the empty top bar: it covers neither the scan box nor
+  // a name someone is about to press. His own head stands in it, since NABU is the one beside it.
+  const synlig = (id) => { const e = document.getElementById(id); return e && e.offsetParent ? e : null; };
+  const navn = synlig('bogHus') || synlig('naboHus') || m.closest('.brand') || m;
+  const hode = m.cloneNode(true); hode.removeAttribute('id'); hode.classList.remove('snakker');
+  b.querySelector('.nb-hode').replaceChildren(hode);
   const r = navn.getBoundingClientRect();
   const venstre = Math.round(r.right + 14);
   b.style.left = venstre + 'px';
@@ -10160,6 +10166,8 @@ const ORDBOK = {
   'Leser verdier fra': 'Reading values from',
   'Leser beskrivelser fra': 'Reading descriptions from',
   'Leser objektliste fra': 'Reading the object list from',
+  'Avslutter skannet før': 'Ending the scan before reading',
+  'noen sekunder, så leses den': 'a few seconds, then it is read',
   'Leser tilstandstekster fra': 'Reading state texts from',
   'Leser av/på-tekster fra': 'Reading on/off texts from',
   'Leser ukeprogram fra': 'Reading the schedule from',
@@ -10824,7 +10832,7 @@ const HOPP_OVER = /^(SCRIPT|STYLE|CODE|SVG|PATH)$/;
    own empty state, and both of those are the tool talking. */
 const DATA_SONE = 'tbody, .nabe-boble, .startskjerm, #alarmSect, .ruter-info, .dev-name, .dev-ip, .dev-note, '
   + '.watch-name, .watch-ip, .insp-title, .insp-sub, .insp-val, .data-verdier, .cmp-navn, .cmp-v, .omr-forslag, #naboOverlay, .skann-ny, .fo-post.egen, '
-  + '.bog-lerret, .bog-sider, .bog-rapport-kropp';
+  + '.nx-side, .nn-sti code, .nn-hode code, .nn-kursnr, .nn-ark-liste, .bog-rapport-kropp';
 
 function iDataSone(n) {
   const el = n.nodeType === 1 ? n : n.parentElement;

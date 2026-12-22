@@ -1,0 +1,177 @@
+/* NABU, the first step: what the pictures need before they are good, on one page and in the order it matters. Each row
+   says in words where it stands, and opens in place. What NABU has worked out for itself is only shown, what it is unsure
+   of is asked, and what nobody has to touch waits at the bottom. */
+'use strict';
+
+const NK = {aapen: null};
+const nkTelt = (n, en, fl) => `${n} ${n === 1 ? en : fl}`;
+const nkUbesvart = () => ((BOG.svar && BOG.svar.sporsmal) || []).filter(q => !(BOG.valg.svar || {})[q.id]);
+
+/* ------------------------------------------------------------ the rows */
+function nkRader() {
+  const d = BOG.svar, v = BOG.valg, a = d && d.anbefalt, ut = [];
+  const dev = S.devices || [], ulest = dev.filter(x => !(S.cache[x.address] || []).length).length, ant = bogAntallRader();
+  ut.push({id: 'punkter', tittel: T('Punktene', 'The points'), tekst: T('Det bildene og bog-fila lages av.', 'What the pages and the bog file are made from.'),
+    status: ulest ? T(`${ulest} enheter ikke lest`, `${ulest} devices not read`) : T(`${ant} lest`, `${ant} read`), ma: !!ulest, inn: () => `<div class="bog-kilde-vrap">${bogKildeHtml()}</div>`});
+  const spm = nkUbesvart(), alle = (d && d.sporsmal) || [];
+  if (alle.length) ut.push({id: 'spm', tittel: T('NABU lurer på', 'NABU wonders'), tekst: spm.length ? T('Det navnene i anlegget ikke sier. Forslaget er markert.', 'What the names in the plant do not say. The suggestion is marked.') : T('Du kan ombestemme deg her.', 'You can change your mind here.'),
+    status: spm.length ? nkTelt(spm.length, T('spørsmål', 'question'), T('spørsmål', 'questions')) : T('Besvart', 'Answered'), ma: spm.length > 0, inn: nkSpmHtml});
+  const navnlos = !(v.bygg || BOG.anleggVist);
+  ut.push({id: 'bygget', tittel: T('Bygget', 'The building'), tekst: navnlos ? T('Navnet brukes i stiene til bildene, i alarmklassene og øverst på hjemsiden.', 'The name is used in the paths of the pages, the alarm classes and at the top of the home page.') : T('Bildet, navnet og adressen øverst på hjemsiden.', 'The picture, name and address at the top of the home page.'),
+    status: navnlos ? T('Mangler navn', 'Needs a name') : v.byggbilde ? T('Bilde lagt inn', 'Picture added') : T('Uten bilde', 'No picture'), ma: navnlos, inn: nkByggHtml});
+  ut.push({id: 'innhold', tittel: T('Dette lages', 'What is made'), tekst: T('Slå av det du ikke trenger.', 'Turn off what you do not need.'), status: nkInnholdTekst(a), inn: () => nkInnholdHtml(BOG.svar && BOG.svar.anbefalt)});
+  if (a && a.rom) ut.push({id: 'plan', tittel: T('Planbilder', 'Floor plans'), tekst: T('Legg inn plantegningene og dra rommene på plass.', 'Add the floor plans and drag the rooms into place.'),
+    status: typeof PLAN !== 'undefined' && PLAN.planer.length ? nkTelt(PLAN.planer.length, T('plan', 'plan'), T('planer', 'plans')) : T('Valgfritt', 'Optional'), gaa: 'plan'});
+  ut.push({id: 'stasjon', tittel: T('Stasjonen', 'The station'), tekst: T('Nettverket og mappene filene skal passe inn i.', 'The network and folders the files must fit into.'),
+    status: `${v.nettverk || 'BacnetNetwork'}${v.samlemappe ? ' / ' + v.samlemappe : ''}`, inn: nkStasjonHtml});
+  ut.push({id: 'mer', tittel: T('Flere innstillinger', 'More settings'), tekst: T('Slotnavn, logger, alarmer og hva som kan skrives.', 'Slot names, histories, alarms and what can be written.'), status: T('Standard', 'Standard'), inn: () => '<div class="nabo-bog-valg" id="bogValg"></div>'});
+  return ut;
+}
+function nkSpmHtml() {
+  const l = (BOG.svar && BOG.svar.sporsmal) || [], sv = BOG.valg.svar || {};
+  return `<div class="nk-spm">${l.map(q => `<fieldset><legend>${esc(T(q.tekst, q.tekstEn || q.tekst))}</legend>${q.hjelp ? `<p>${esc(T(q.hjelp, q.hjelpEn || q.hjelp))}</p>` : ''}
+    <div class="nk-svar">${q.valg.map(v => { const paa = (sv[q.id] || '') === (v.v || '-'); return `<button type="button" data-sp="${esc(q.id)}" data-svar="${esc(v.v)}" aria-pressed="${paa}"${!sv[q.id] && v.v === q.forslag ? ' class="forslag"' : ''}>${esc(T(v.t, v.en || v.t))}</button>`; }).join('')}</div></fieldset>`).join('')}</div>`;
+}
+function nkByggHtml() {
+  const v = BOG.valg;
+  return `<div class="nk-bygg"><label class="nk-bilde${v.byggbilde ? ' har' : ''}" tabindex="0">${v.byggbilde ? `<img src="${v.byggbilde}" alt="${T('Bilde av bygget', 'Picture of the building')}">` : `<span><b>${T('Dra inn et bilde av bygget', 'Drop a picture of the building')}</b><small>${T('eller klikk for å velge', 'or click to choose')}</small></span>`}
+      <input type="file" accept="image/png,image/jpeg,image/webp" hidden data-nkbilde="1"></label>
+    <div class="nk-felt"><label><span>${T('Navn', 'Name')}</span><input class="field" data-nkbog="bygg" value="${esc(v.bygg || '')}" placeholder="${esc(BOG.anleggVist || '')}" spellcheck="false"></label>
+      <label><span>${T('Adresse', 'Address')}</span><input class="field" data-nkbog="adresse" value="${esc(v.adresse || '')}" placeholder="${T('Gateveien 1, 0001 Byen', '1 Street, Town')}" spellcheck="false"></label>
+      ${v.byggbilde ? `<button type="button" class="btn" data-nkbildebort="1">${T('Fjern bildet', 'Remove the picture')}</button>` : ''}</div></div>`;
+}
+const nkTing = (a) => {
+  const b = BOG.valg.bilder;
+  return [['lagBog', T('Bog-fil', 'Bog file'), T('punktene i stasjonen', 'the points in the station'), BOG.valg.lagBog], ['bilder.hjem', T('Hjemside', 'Home page'), T('bygget og alle systemene', 'the building and all systems'), b.hjem],
+    a && a.vent.length && ['bilder.ventilasjon', T('Ventilasjon', 'Ventilation'), nkTelt(a.vent.length, T('aggregat', 'unit'), T('aggregater', 'units')), b.ventilasjon],
+    a && (a.varme.length || a.kjol.length || a.tappevann.length) && ['bilder.varme', T('Varme og kjøling', 'Heating and cooling'), nkTelt(a.varme.length + a.kjol.length + a.tappevann.length, T('system', 'system'), T('systemer', 'systems')), b.varme],
+    a && a.rom && ['bilder.rom', T('Romtabell', 'Room table'), nkTelt(a.rom, T('rom', 'room'), T('rom', 'rooms')), b.rom], a && a.spjeld && ['bilder.spjeld', T('Spjeldliste', 'Damper list'), nkTelt(a.spjeld, T('spjeld', 'damper'), T('spjeld', 'dampers')), b.spjeld],
+    ['bilder.teknisk', T('Tekniske signaler', 'Technical signals'), T('det ingen bilder viser', 'what no page shows'), b.teknisk], ['bilder.topologi', T('Topologi', 'Topology'), nkTelt(a ? a.enheter : 0, T('enhet', 'device'), T('enheter', 'devices')), b.topologi]].filter(Boolean);
+};
+const nkInnholdTekst = (a) => { const l = nkTing(a), n = l.filter(x => x[3]).length; return n === l.length ? T('Alt', 'Everything') : T(`${n} av ${l.length}`, `${n} of ${l.length}`); };
+function nkInnholdHtml(a) {
+  const v = BOG.valg;
+  return `<div class="nk-ting">${nkTing(a).map(([k, t, u, paa]) => `<label><input type="checkbox" class="bog-bryter" data-nkbog="${k}"${paa ? ' checked' : ''}><span><b>${t}</b><small>${u}</small></span></label>`).join('')}</div>
+    ${a && a.varme.length ? `<div class="nk-valgrad"><span>${T('Varme, kjøling og tappevann', 'Heating, cooling and tap water')}</span><div class="nk-svar">
+      <button type="button" data-nkenergi="spredt" aria-pressed="${v.energi !== 'samlet'}">${T('Ett bilde hver', 'A page each')}</button><button type="button" data-nkenergi="samlet" aria-pressed="${v.energi === 'samlet'}">${T('Én energisentral', 'One energy centre')}</button></div></div>` : ''}`;
+}
+function nkStasjonHtml() {
+  const v = BOG.valg, f = BOG.fasit, a = BOG.svar && BOG.svar.anbefalt;
+  const valg = (k, tekst, svar) => `<div class="nk-valgrad"><span>${tekst}</span><div class="nk-svar">${svar.map(([id, t]) => `<button type="button" data-nkvalg="${k}" data-verdi="${id}" aria-pressed="${(v[k] ?? svar[0][0]) === id}">${t}</button>`).join('')}</div></div>`;
+  return `<div class="nk-felt nk-felt2"><label><span>${T('Nettverk', 'Network')}</span><input class="field" data-nkbog="nettverk" value="${esc(v.nettverk || '')}" spellcheck="false"></label>
+    <label><span>${T('Mappe rundt enhetene', 'Folder around the devices')}</span><input class="field" data-nkbog="samlemappe" value="${esc(v.samlemappe || '')}" placeholder="${T('ingen', 'none')}" spellcheck="false"></label></div>
+    ${a && a.prefiks && a.prefiksUten ? valg('prefiks', T(`${a.prefiksUten} tagger mangler stedskoden ${esc(a.prefiks)} foran.`, `${a.prefiksUten} tags lack the location ${esc(a.prefiks)} in front.`), [['auto', T('Sett den på', 'Add it')], ['', T('La dem stå', 'Leave them')]]) : ''}
+    ${valg('punktvisninger', T('Bilder på hvert punkt: alarm og trend der punktet har det, eller alle fire på alle.', 'Pages on each point: alarm and trend where the point has them, or all four on every point.'), [['behov', T('Etter behov', 'Where needed')], ['alle', T('Alle fire', 'All four')]])}
+    <div class="nk-valgrad"><span>${f ? fasitTekst() : T('Finnes anlegget i en stasjon fra før? Med en .bog derfra legges alt nøyaktig der stasjonen har det.', 'Is the plant in a station already? With a .bog from it everything goes exactly where the station has it.')}</span>
+      ${f ? `<button class="btn" type="button" data-bogfasittom="1">${T('Fjern', 'Remove')}</button>` : `<label class="btn">${T('Velg .bog', 'Choose .bog')}<input type="file" accept=".bog" hidden data-bogfasit="1"></label>`}</div>`;
+}
+
+/* ------------------------------------------------------------ drawing it */
+function nkTegn() {
+  const el = document.querySelector('#bogInn .bog-flate-klar'); if (!el) return;
+  const fokus = document.activeElement;
+  if (fokus && el.contains(fokus) && fokus.tagName === 'INPUT' && fokus.type === 'text') { nkStatus(el); return; }      // never redraw under a hand that types
+  const d = BOG.svar, a = d && d.anbefalt, rader = nkRader(), ma = rader.filter(r => r.ma);
+  if (NK.aapen === null && d) NK.aapen = ma.length ? ma[0].id : '';
+  const deler = a ? [a.vent.length && nkTelt(a.vent.length, T('ventilasjonsaggregat', 'ventilation unit'), T('ventilasjonsaggregater', 'ventilation units')), a.varme.length && nkTelt(a.varme.length, T('varmesystem', 'heating system'), T('varmesystemer', 'heating systems')),
+    a.kjol.length && nkTelt(a.kjol.length, T('kjølesystem', 'cooling system'), T('kjølesystemer', 'cooling systems')), a.rom && nkTelt(a.rom, T('rom', 'room'), T('rom', 'rooms'))].filter(Boolean) : [];
+  const html = `<div class="nk"><header class="nk-topp"><h1>${esc(BOG.valg.bygg || BOG.anleggVist || T('Anlegget', 'The plant'))}</h1>
+      <p>${d ? esc(deler.length > 1 ? deler.slice(0, -1).join(', ') + T(' og ', ' and ') + deler[deler.length - 1] : deler[0] || '') : T('Leser anlegget og legger opp bildene…', 'Reading the plant and laying out the pages…')}</p></header>
+    <div class="nk-rader">${rader.map(r => `<section class="nk-rad${NK.aapen === r.id && r.inn ? ' oppe' : ''}${r.ma ? ' ma' : ''}" data-nk="${r.id}"><button type="button" class="nk-hode" ${r.gaa ? `data-nkgaa="${r.gaa}"` : `aria-expanded="${NK.aapen === r.id}"`}>
+      <span><b>${r.tittel}</b><small>${r.tekst}</small></span><em>${esc(r.status)}</em><i aria-hidden="true"></i></button>
+      ${r.inn ? `<div class="nk-inn"><div>${NK.aapen === r.id ? r.inn() : ''}</div></div>` : ''}</section>`).join('')}</div>
+    <footer class="nk-fot"><p>${!d ? '' : ma.length ? T('Bildene er laget med forslagene. Svar på det som mangler, så blir de riktige.', 'The pages are made with the suggestions. Answer what is missing, and they come out right.') : T('Alt er på plass.', 'Everything is in place.')}</p>
+      <button type="button" class="btn primary" data-nkgaa="bilder"${d ? '' : ' disabled'}>${T('Se bildene', 'See the pages')}</button></footer></div>`;
+  settRolig(el, html);
+  if (NK.aapen === 'mer' && $('bogValg')) { bogKoblSkjema($('bogValg')); bogTegnValg(); }
+}
+function nkStatus(el) {
+  for (const r of nkRader()) { const s = el.querySelector(`[data-nk="${r.id}"] > .nk-hode em`); if (s && s.textContent !== r.status) s.textContent = r.status; }
+}
+function nkAapne(id) {
+  const el = document.querySelector('#bogInn .bog-flate-klar'); if (!el) return;
+  const forr = NK.aapen; NK.aapen = NK.aapen === id ? '' : id;
+  const r = nkRader().find(x => x.id === NK.aapen), ny = el.querySelector(`[data-nk="${id}"]`), gml = forr && forr !== id && el.querySelector(`[data-nk="${forr}"]`);
+  if (NK.aapen && r && ny) {
+    ny.querySelector('.nk-inn > div').innerHTML = r.inn();
+    if (id === 'mer') { bogKoblSkjema($('bogValg')); bogTegnValg(); }
+    void ny.offsetHeight; ny.classList.add('oppe');
+  } else if (ny) ny.classList.remove('oppe');
+  if (gml) {
+    gml.classList.remove('oppe'); gml.querySelector('.nk-hode').setAttribute('aria-expanded', 'false');
+    setTimeout(() => { if (!gml.classList.contains('oppe')) gml.querySelector('.nk-inn > div').innerHTML = ''; }, bevegelseAv() ? 0 : 320);
+  }
+  if (ny) ny.querySelector('.nk-hode').setAttribute('aria-expanded', String(!!NK.aapen));
+}
+function bogGaaTil(fane) {
+  if (BOG.fane === fane) return;
+  if (BOG.fane === 'plan' && typeof planEndret === 'function' && planEndret()) bogForhand(naboResultatVist(), true);
+  BOG.fane = fane; bogTegnHoyre();
+  const fl = document.querySelector('#bogInn .bog-flate.vis');
+  if (fl && !bevegelseAv()) fl.animate([{opacity: 0, transform: 'translateY(10px)'}, {opacity: 1, transform: 'none'}], {duration: 260, easing: 'cubic-bezier(.2,.7,.2,1)'});
+}
+
+/* The picture of the building, no larger than the page shows it, so it can be kept with the other choices. */
+async function nkBilde(fil) {
+  if (!fil || !/^image\//.test(fil.type)) { toast(T('Velg et bilde (PNG eller JPG).', 'Choose a picture (PNG or JPG).'), true); return; }
+  try {
+    const b = await createImageBitmap(fil), s = Math.min(1, 1060 / b.width, 600 / b.height), c = document.createElement('canvas');
+    c.width = Math.round(b.width * s); c.height = Math.round(b.height * s); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height);
+    BOG.valg.byggbilde = c.toDataURL('image/jpeg', .86); BOG.valg.byggmaal = [c.width, c.height];
+    bogLagreValg(); nkTegn(); bogForhand(naboResultatVist(), true);
+  } catch { toast(T('Fikk ikke lest bildet.', 'Could not read the picture.'), true); }
+}
+function nkKobl(el) {
+  el.addEventListener('click', (e) => {
+    const k = e.target.closest('button'); if (!k) return;
+    if (k.dataset.nkgaa) { bogGaaTil(k.dataset.nkgaa); return; }
+    if (k.classList.contains('nk-hode')) { nkAapne(k.closest('.nk-rad').dataset.nk); return; }
+    if (k.dataset.svar !== undefined) { k.parentNode.querySelectorAll('button').forEach(x => { x.setAttribute('aria-pressed', String(x === k)); x.classList.remove('forslag'); }); nnSvar(k.dataset.sp, k.dataset.svar); return; }
+    if (k.dataset.nkenergi) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett('energi', k.dataset.nkenergi); bogForhand(naboResultatVist(), true); return; }
+    if (k.dataset.nkvalg) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett(k.dataset.nkvalg, k.dataset.verdi); bogForhand(naboResultatVist(), true); return; }
+    if (k.dataset.nkbildebort) { delete BOG.valg.byggbilde; delete BOG.valg.byggmaal; bogLagreValg(); nkTegn(); bogForhand(naboResultatVist(), true); }
+  });
+  el.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.nkbilde) { nkBilde(t.files[0]); t.value = ''; return; }
+    if (t.dataset.nkbog && t.type === 'checkbox') { bogSett(t.dataset.nkbog, t.checked); bogForhand(naboResultatVist(), true); nkStatus(el); }
+  });
+  el.addEventListener('input', (e) => {
+    const t = e.target; if (!t.dataset.nkbog || t.type === 'checkbox') return;
+    bogSett(t.dataset.nkbog, t.value); bogForhand(naboResultatVist());
+    if (t.dataset.nkbog === 'bygg') el.querySelector('.nk-topp h1').textContent = t.value || BOG.anleggVist || '';
+  });
+  for (const n of ['dragover', 'dragleave', 'drop']) el.addEventListener(n, (e) => {
+    const m = e.target.closest?.('.nk-bilde'); if (!m) return;
+    e.preventDefault(); m.classList.toggle('over', n === 'dragover');
+    if (n === 'drop') nkBilde(e.dataTransfer.files[0]);
+  });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('nk-bilde')) e.target.querySelector('input').click(); });
+}
+
+/* ------------------------------------------------------------ making all of it, or one page */
+function bogLagMeny() {
+  const gml = document.querySelector('.bog-lagmeny'); if (gml) { gml.remove(); return; }
+  const side = BOG.fane === 'bilder' && typeof NN !== 'undefined' && NN.side && BOG.svar && BOG.svar.bilder[NN.side] ? NN.side : '';
+  const n = side ? nnSideNavn(side) : null, m = document.createElement('div');
+  m.className = 'bog-lagmeny'; m.setAttribute('role', 'menu');
+  const rad = (k, t, u) => `<button type="button" role="menuitem" data-lag="${k}"><b>${t}</b><small>${u}</small></button>`;
+  m.innerHTML = rad('alt', T('Alt', 'Everything'), T('bog-fila og alle bildene', 'the bog file and all pages'))
+    + (side ? rad('side', T(`Bare «${esc(n[0])}»`, `Only “${esc(n[0])}”`), T('bildet, filene det bruker og punktene det viser', 'the page, the files it uses and the points it shows'))
+      + rad('sidepx', T(`Bare «${esc(n[0])}», uten punkter`, `Only “${esc(n[0])}”, no points`), T('når punktene er i stasjonen fra før', 'when the points are in the station already')) : '')
+    + rad('bilder', T('Bare bildene', 'Only the pages'), T('ingen bog-fil', 'no bog file')) + rad('bog', T('Bare bog-fila', 'Only the bog file'), T('ingen bilder', 'no pages'));
+  $('naboBogLag').parentNode.appendChild(m);
+  const bort = (e) => { if (!m.contains(e.target) && !e.target.closest?.('#bogLagMer')) { m.remove(); document.removeEventListener('pointerdown', bort, true); } };
+  document.addEventListener('pointerdown', bort, true);
+  m.addEventListener('keydown', (e) => {
+    const l = [...m.children], i = l.indexOf(document.activeElement);
+    if (e.key === 'Escape') { m.remove(); $('bogLagMer')?.focus(); e.stopPropagation(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); l[(i + 1) % l.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); l[(i + l.length - 1) % l.length].focus(); }
+  });
+  m.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-lag]'); if (!k) return; m.remove();
+    bogLag({side: {bare: {sider: [side], bog: true}}, sidepx: {bare: {sider: [side], bog: false}}, bilder: {lagBog: false}, bog: {bareBog: true}}[k.dataset.lag] || {});
+  });
+  m.querySelector('button').focus();
+}

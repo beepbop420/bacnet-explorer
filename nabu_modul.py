@@ -15,6 +15,7 @@ The candidate that finds the most of this plant, and misses the least, is the pa
 """
 from __future__ import annotations
 
+import contextvars
 import functools
 import hashlib
 import os
@@ -28,7 +29,7 @@ import nabu_kilder as nk
 MODUL_MALER = {
     "360": ["ventilation/rotary.px", "ventilation/cross.px", "ventilation/glycol.px", "view_system_360.px", "view_system_360_cross.px"],
     "320": ["view_system_320.px", "thermal/heat_central.px"],
-    "370": ["view_system_320.px"],
+    "370": ["thermal/cool_central.px"],
     "330": ["thermal/cool_central.px"],
     "310": ["thermal/sanitary_central.px"],
 }
@@ -38,6 +39,21 @@ _WIDGET = {"Label", "BoundLabel", "ImageButton", "Picture", "ToggleButton", "But
            "Polygon", "Path", "Line", "ActionButton", "TextField", "Spinner", "Slider"}
 
 
+def nb_slot(s: str) -> str:
+    import nabo_bog
+    return nabo_bog.slot(s)
+
+
+# the location code all of the plant shares, while its pages are made: it says nothing about which system is which
+STED: contextvars.ContextVar[str] = contextvars.ContextVar("sted", default="")
+
+
+def sted_tekst(ledd: list[str]) -> str:
+    """What stands before the system number, as words: A, CDE, 21 AB. Nothing when the whole plant is that one place."""
+    t = re.sub(r"[+\[\]_]+", " ", " ".join(ledd)).strip()
+    return "" if t and re.sub(r"\W", "", t).upper() == re.sub(r"[\W_]", "", STED.get()).upper() else t
+
+
 def _dec(s: str) -> str:
     return re.sub(r"\$([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), s)
 
@@ -45,6 +61,11 @@ def _dec(s: str) -> str:
 def _esc_var(s: str) -> str:
     """A value inside a PxInclude variables list: the characters Niagara escapes there."""
     return "".join(f"${ord(c):02x}" if c in ":|/$.=; " or ord(c) > 126 else c for c in s)
+
+
+def _dec_var(s: str) -> str:
+    """The other way: what a value in a variables list says once, still with the slot name's own escapes in it."""
+    return re.sub(r"\$([0-9a-f]{2})", lambda m: chr(int(m.group(1), 16)), s)
 
 
 def systype(navn: str, xml: str) -> str | None:
@@ -310,6 +331,7 @@ def tilpass(mal: dict, plant: _Plant, nr: str, mappe: str) -> dict | None:
             p.remove(el)
     for w in skjul - fjern:
         w.attrib["visible"] = "false"
+    _tett_hull(rot)
     # non-ASCII as character references, the way Workbench writes them
     ut = re.sub(r"^<\?xml[^>]*\?>\s*", "", ET.tostring(rot, encoding="us-ascii").decode("ascii"))
     m = re.search(r'text="(3[1-7]0\.\d{2,3}) ?\|', ut)
@@ -326,6 +348,40 @@ def _poeng(r: dict, plant: _Plant) -> float:
     return r["funnet"] - 0.7 * len(r["mangler"]) + 4.0 * r["dekket"] / max(1, len(plant.koder))
 
 
+def _tett_hull(rot: ET.Element) -> None:
+    """A tank or a heater the plant does not have leaves the pipe it stood in cut in two: the pipe is joined again. A gap
+    where something still stands, or a narrow one where another pipe crosses, is left as it was drawn."""
+    for c in rot.iter("CanvasPane"):
+        try:
+            if float((c.get("viewSize") or "0,0").split(",")[0]) < 900:
+                continue
+        except ValueError:
+            continue
+        linjer, bokser = [], []
+        for e in c:
+            if e.tag == "Line" and e.get("geom"):
+                p = [tuple(float(v) for v in q.split(",")) for q in e.get("geom").split()]
+                linjer.append((e, p))
+                xs, ys = [q[0] for q in p], [q[1] for q in p]
+                bokser.append((min(xs), min(ys), max(xs), max(ys)))
+            elif e.get("layout") and (e.tag in ("Picture", "PxInclude") or e.get("image")):
+                try:
+                    x, y, w, h = (float(v) for v in e.get("layout").split(",")[:4])
+                except ValueError:
+                    continue
+                bokser.append((x, y, x + w, y + h))
+        vann = [(e, min(p[0][0], p[1][0]), max(p[0][0], p[1][0]), p[0][1]) for e, p in linjer if len(p) == 2 and abs(p[0][1] - p[1][1]) < 1 and abs(p[0][0] - p[1][0]) > 60]
+        for e, _, slutt, y in vann:
+            for e2, start, _, y2 in vann:
+                if e2 is e or abs(y - y2) > 1 or e.get("stroke") != e2.get("stroke") or not 25 < start - slutt < 160:
+                    continue
+                if any(a < start - 2 and b > slutt + 2 and t < y + 25 and u > y - 25 for a, t, b, u in bokser):
+                    continue
+                ny = ET.Element("Line", {k: v for k, v in e.attrib.items() if k in ("stroke", "pen")} | {"geom": f"{slutt:.1f},{y:.1f} {start:.1f},{y:.1f}"})
+                c.insert(list(c).index(e), ny)
+                break
+
+
 def system_base(spec: dict, s: dict) -> str | None:
     """The station folder of a system: the folder pair named after it (…/$3320/$3012), else the folder its
     components share."""
@@ -338,21 +394,31 @@ def system_base(spec: dict, s: dict) -> str | None:
         for k in s["komp"].values():
             for p in k["punkter"]:
                 d = nx._ord(spec, p["enhet"], p["sti"], p["slot"])[5:].split("/")
+                en = next((i for i, x in enumerate(d[:-1]) if re.fullmatch(rf"[A-Z]{re.escape(nr.replace('.', '_'))}", x)), None)
+                if en is not None:                      # V320_001: one folder for the system and its number
+                    return "/".join(d[:en + 1])
                 for i in range(len(d) - 2):
                     if d[i] == a and d[i + 1] == b:
                         return "/".join(d[:i + 2])
+
     m = nabu_mal.system_mappe(spec, s)
     return m[5:] if m and m.startswith("slot:") else m
 
 
-def plant_for(spec: dict, an: dict, s: dict) -> _Plant | None:
+def kjente_stier(spec: dict, an: dict) -> set[str]:
+    """Every folder and point of the plant by station path."""
     import nabu_mal
+    if "_kjent" not in an:
+        an["_kjent"] = {k[5:] if k.startswith("slot:") else k for k in nabu_mal.kjente(spec, an)}
+    return an["_kjent"]
+
+
+def plant_for(spec: dict, an: dict, s: dict) -> _Plant | None:
     import nabu_px as nx
     base = system_base(spec, s)
     if not base:
         return None
-    if "_kjent" not in an:
-        an["_kjent"] = {k[5:] if k.startswith("slot:") else k for k in nabu_mal.kjente(spec, an)}
+    kjente_stier(spec, an)
     p0 = next((p for k in s["komp"].values() for p in k["punkter"]), None)
     enhet = nx._enhet_ord(spec, p0["enhet"]) if p0 else ""
     return _Plant(base, an["_kjent"], enhet[5:] if enhet.startswith("slot:") else enhet)

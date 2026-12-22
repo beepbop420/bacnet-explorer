@@ -1,0 +1,308 @@
+"""NABU: when a picture asks for a name the component does not have.
+
+The module's includes and component views read their signals by name under a folder: $(slotPath)/SB_AU, slot:JP_Feil. A
+controller that calls the same thing AO or Alarm leaves the picture empty, and no include family covers every spelling.
+So each picture that is put on a component is compared with the points the component has. What it asks for and does not
+find is looked up by what it means: an output, a start, a fault, a mode, for the pump, the valve or the fan. When there
+is such a point under another name, a copy of the picture that asks for that name goes along in the package, in Include
+for what sits in other pages and in Komponentbilder for what opens on a component, and is used in its place. One copy
+serves every component with the same names. A picture that fits is left alone, so the plant uses the module wherever it
+can.
+"""
+from __future__ import annotations
+
+import functools
+import posixpath
+import re
+import xml.etree.ElementTree as ET
+
+import nabu_kilder as nk
+import nabu_modul as nm
+
+INC, KOMP = "Include", "Komponentbilder"
+_ROLLE = {
+    "UT": r"AU|AO|C|Aur|P[aå]a?drag|Gn|Out|Utg",
+    "MODUS": r"Auto|AM|KMD|HOA|Vender|Modus|Sw",
+    "MAN": r"Manuell|MAN|Man|ManVerdi",
+    "START": r"DO|Start|S|BO|Cmd|Kommando|St",
+    "DRIFT": r"Drift|D|Run|DI|Status|InD",
+    "FEIL": r"Feil|A|Al|Alarm|AL|Fault|Err|Trip",
+}
+_ROLLE = {k: re.compile(f"(?:{v})", re.I if k in ("UT", "MAN") else 0) for k, v in _ROLLE.items()}
+_ELLERS = {"DRIFT": ("START",), "START": ("DRIFT",)}                 # a pump with one signal shows it for both
+_LIKE = (
+    ("SpAkt", "SPK", "SP_Akt", "Sp_Akt", "SpK", "AktSp"), ("SpHoy", "SP2", "SP_Hoy", "SP"), ("SpLav", "SP1", "SP_Lav"),
+    ("Energy", "kWh", "KWhTot", "Energi", "Energy_kWh", "MV1", "MWh"), ("KWhTot", "kWh", "Energy", "Energi"), ("Power", "kW", "Effekt", "SumWatt"), ("SumWatt", "kW", "Power", "Effekt"),
+    ("Volum", "Volume", "m3", "Vol"), ("Flow", "m3h", "M3H", "FLOW", "Mengde"), ("TurTemp", "RT4", "RT401", "Tur", "FTemp"), ("ReturTemp", "RT5", "RT501", "Retur", "RTemp"),
+    ("DiffTemp", "DT", "dT", "Diff"), ("M3H", "FLOW", "Flow", "MV_FLOW", "m3h"), ("POS", "Pos", "PV_POS", "MV_POS"), ("Virkningsgrad", "KV"), ("Virkningsgrad_Alarm", "KV_AL", "KV_Feil", "KV_A"),
+    ("Frost", "FF", "Frost_Feil", "FrostVakt", "QT_A"), ("QT_DI", "QT", "QT_A", "Frost_Feil", "FrostEkst_Feil"), ("RP", "MV", "PV"), ("FiltAl", "A", "Feil", "Alarm"),
+    ("Utekomp_rAkt", "SPK", "SP_Akt", "Utekomp_SPK"), ("Utekomp_Offsett", "Utekomp_Offset", "Utekomp_OffSett"), ("Err", "Feil", "A", "Alarm", "KomErr", "COM"),
+)
+_PRE = r"(SB|JP|JV|LX|LR|LV|LK|QT|XS|SM)"
+
+
+@functools.lru_cache(maxsize=512)
+def behov(sti: str) -> tuple[tuple[str, str], ...]:
+    """What a module picture reads: ((variable or "" for the page's own folder, slot path under it), ...)."""
+    return behov_xml(nk.modul_fil(sti) or "")
+
+
+@functools.lru_cache(maxsize=512)
+def behov_xml(x: str) -> tuple[tuple[str, str], ...]:
+    ut = {(v, s) for v, s in re.findall(r'\$\((\w+)\)/([\w$/]+?)(?=[|"<]|/set)', x)}
+    ut |= {("", re.sub(r"/set$", "", s)) for s in re.findall(r'ord="slot:([\w$][\w$/]*?)(?:\|[^"]*)?"', x)}
+    ut |= {("", nm._dec(s)) for s in re.findall(r"=s:slot\$3a([\w$]+)", x) if s != "NA"}
+    return tuple(sorted(ut))
+
+
+def _del(navn: str) -> tuple[str, str | None]:
+    """(the part it belongs to, what it is) of a slot name: SB_AU is (SB, UT), Drift is ("", DRIFT)."""
+    m = re.match(_PRE + r"_(.+)$", navn)
+    pre, rest = (m.group(1), m.group(2)) if m else ("", navn)
+    for r, mm in _ROLLE.items():
+        if mm.fullmatch(rest):
+            return pre, r
+    return pre, None
+
+
+def finn(navn: str, har: set[str] | dict, hint: str = "") -> str | None:
+    """The component's own name for what a picture calls `navn`, or None when it has no such thing.
+    `hint` is the part in question (JP for $(slotJP4)), else the letters of the folder."""
+    if navn in har:
+        return navn
+    lav = {h.lower(): h for h in har}
+    if navn.lower() in lav:
+        return lav[navn.lower()]
+    for g in _LIKE:
+        if navn == g[0]:
+            for a in g[1:]:
+                if a in har:
+                    return a
+    pre, rolle = _del(navn)
+    if rolle is None:
+        return None
+    vil = pre or hint
+    kand = {h: _del(h) for h in har}
+    for r in (rolle, *_ELLERS.get(rolle, ())):
+        for h, (p, q) in sorted(kand.items()):
+            if q == r and p and p == vil:
+                return h
+        # a name with no part of its own belongs to the folder it is in, not to a pump that sits beside the valve
+        if not pre or pre == hint:
+            for h, (p, q) in sorted(kand.items()):
+                if q == r and not p:
+                    return h
+    return None
+
+
+class Bibliotek:
+    """The adapted copies of one package: {file inside the plant's folder: xml}, one per picture and set of names."""
+
+    def __init__(self, mappe: str):
+        self.mappe, self.filer, self._sett = mappe, {}, {}
+
+    def fil(self, sti: str, bytt: dict[tuple[str, str], str], slags: str) -> str:
+        """The ord of a copy of module picture `sti` where the names in `bytt` are exchanged."""
+        nok = (sti, tuple(sorted(bytt.items())))
+        if nok in self._sett:
+            return self._sett[nok]
+        x = nk.modul_fil(sti) or ""
+        for (var, fra), til in sorted(bytt.items(), key=lambda i: -len(i[0][1])):
+            if var:
+                x = re.sub(rf"(\$\({var}\)/){re.escape(fra)}(?=[|\"<]|/set)", lambda m: m.group(1) + til, x)
+            else:
+                x = re.sub(rf'(ord="slot:){re.escape(fra)}(?=[|"]|/set)', lambda m: m.group(1) + til, x)
+                x = re.sub(rf"(=s:slot\$3a){re.escape(nm._esc_var(fra))}(?=[|\"])", lambda m: m.group(1) + nm._esc_var(til), x)
+        navn = sti.rsplit("/", 1)[-1][:-3]
+        n = 1 + sum(1 for f in self.filer if re.match(rf"{slags}/{re.escape(navn)}(_\d+)?\.px$", f))
+        f = f"{slags}/{navn}{'' if n == 1 else f'_{n}'}.px"
+        ord_mod = "module://" + nk.modulnavn() + "/" + sti
+        les = ", ".join(f"{b} for {a}" for (_, a), b in sorted(bytt.items()))
+        x = re.sub(r"(<px\b)", lambda m: f"<!-- NABU: kopi av {ord_mod}. Leser {les}, for det er det punktene heter her. -->\n" + m.group(1), x, count=1)
+        self.filer[f] = x
+        self._sett[nok] = f"file:^{self.mappe}/{f}"
+        return self._sett[nok]
+
+
+    def egen(self, navn: str, x: str, bytt: dict[str, str], mappe: str) -> str:
+        """As fil, for a picture of the user's own (its text x): names under the page's folder exchanged."""
+        nok = (navn, tuple(sorted(bytt.items())))
+        if nok not in self._sett:
+            for fra, til in sorted(bytt.items(), key=lambda i: -len(i[0])):
+                x = re.sub(rf'(ord="slot:){re.escape(fra)}(?=[|"]|/set)', lambda m: m.group(1) + "\x00" + til, x)
+            x = x.replace("\x00", "")
+            n = 1 + sum(1 for f in self.filer if f.startswith(f"{mappe}/{navn}"))
+            f = f"{mappe}/{navn}{'' if n == 1 else f'_{n}'}.px"
+            self.filer[f] = x
+            self._sett[nok] = f"file:^{self.mappe}/{f}"
+        return self._sett[nok]
+
+
+def _bytter(sti: str, mappe_for, har_i) -> dict[tuple[str, str], str]:
+    """{(variable, name asked for): the name that is there} for one picture; mappe_for(variable) -> (folder, hint)."""
+    ut = {}
+    spurt: dict[str, set[str]] = {}
+    for var, slot in behov(sti):
+        spurt.setdefault(var, set()).add(slot)
+    for var, slot in behov(sti):
+        m = mappe_for(var)
+        if not m:
+            continue
+        mappe, hint = m
+        har = har_i(mappe)
+        if not har or slot in har:
+            continue
+        ny = finn(nm._dec(slot), har, hint)
+        if ny and ny != slot and ny not in spurt[var]:       # AO or SB_AO: the picture asks for both and shows the one there is
+            ut[(var, slot)] = ny
+    return ut
+
+
+_INC = re.compile(r'<PxInclude\b[^>]*?>')
+
+
+def side(xml: str, base: str, kjente: set[str], bib: Bibliotek) -> str:
+    """A page with every include that asks for missing names pointed at a copy that asks for the right ones."""
+    @functools.lru_cache(maxsize=None)
+    def har_i(mappe: str) -> frozenset:
+        n = len(mappe) + 1
+        return frozenset(o[n:] for o in _under(mappe))
+
+    barn: dict[str, list[str]] = {}
+    for o in kjente:
+        barn.setdefault(o.rsplit("/", 1)[0], []).append(o)
+
+    def _under(mappe: str) -> list[str]:
+        ut, ko = [], [mappe]
+        while ko:
+            for b in barn.get(ko.pop(), ()):
+                ut.append(b)
+                ko.append(b)
+        return ut
+
+    def bytt(m: re.Match) -> str:
+        t = m.group(0)
+        o = re.search(r'\bord="(?:local:\|)?module://\w+/(px/[^"]+\.px)"', t)
+        v = re.search(r'\bvariables="([^"]*)"', t)
+        if not o or not v:
+            return t
+        vars_ = {}
+        for d in v.group(1).split("|"):
+            k, _, s = d.partition("=")
+            p = nm._dec(s[2:]) if s.startswith("s:") else ""
+            p = re.sub(r"\|view:.*$", "", p.replace("station:|", ""))
+            if p.startswith("slot:") and p != "slot:NA":
+                p = p[5:]
+                vars_[k] = posixpath.normpath(p if p.startswith("/") else base + "/" + p)
+
+        def mappe_for(var: str):
+            f = vars_.get(var)
+            if not f or f not in kjente:
+                return None
+            h = re.search(r"(SB|JP|JV|LX)\d*$", var) or re.match(r"(SB|JP|JV|LX|LR|LV)", nm._dec(f.rsplit("/", 1)[-1]))
+            return f, h.group(1) if h else ""
+        b = _bytter(o.group(1), mappe_for, har_i)
+        if not b:
+            return t
+        ny = bib.fil(o.group(1), b, INC)
+        return re.sub(r'\bord="[^"]*"', lambda _: f'ord="{ny}"', t, count=1)
+    return _INC.sub(bytt, xml)
+
+
+_FAST = ("text", "image")                                              # what a widget shows on its own, without a binding
+
+
+def _uten_signal(m: re.Match) -> str:
+    """A fan with no start, no running signal and no output: the include draws nothing then, so its symbol stands under it
+    as it is, and the name and the alarm still come from the include."""
+    t = m.group(0)
+    o = re.search(r'\bord="(module://\w+)/(px/freeTag/include/fan/\w+\.px)"', t)
+    if not o or any(f"slotPath{n}=s:slot$3aNA" not in t for n in "SDC"):
+        return t
+    x = nk.modul_fil(o.group(2)) or ""
+    p = next((p for p in re.findall(r"<Picture\b[^>]*>", x) if "/symbols/fan/" in p), None)
+    lay, plass = re.search(r'layout="([^"]*)"', p) if p else None, re.search(r'\blayout="([^"]*)"', t)
+    if not lay or not plass:
+        return t
+    (a, b, w, h), (X, Y) = (float(v) for v in lay.group(1).split(",")), [float(v) for v in plass.group(1).split(",")[:2]]
+    bilde = re.search(r"/symbols/fan/\w+\.svg", p).group(0)
+    return f'<Picture layout="{X + a:.1f},{Y + b:.1f},{w:.1f},{h:.1f}" image="{o.group(1)}{bilde}" scale="fitRatio"/>{t}'
+
+
+def rydd(xml: str, base: str, kjente: set[str]) -> str:
+    """The last look at a page: nothing on it may ask for a point that is not there.
+
+    A binding to a missing point goes, and the widget goes with it when that was all it had to show. An include keeps its
+    place and gets slot:NA for what is missing, which is how the module says that a part is not there. `slot:device` is the
+    controller, which has no such name from a point folder, so it is written as the way up to it. The action is /set."""
+    def abs_(o: str) -> str | None:
+        """The path when it is one this can judge: a point of the plant. None for all else."""
+        o = re.sub(r"\|.*$", "", o.replace("station:|", ""), flags=re.S)
+        if not o.startswith("slot:") or o in ("slot:", "slot:NA") or "$(" in o:
+            return None
+        o = o[5:]
+        if not o.startswith("/") and not base:
+            return None
+        p = posixpath.normpath(o if o.startswith("/") else base + "/" + o)
+        return p if "/points/" in p and not p.endswith("/NA") else None
+
+    if base and 'ord="slot:device"' in xml and "/points/" in base:
+        xml = xml.replace('ord="slot:device"', f'ord="slot:{"/".join([".."] * (base.split("/points/", 1)[1].count("/") + 2))}"')
+    xml = re.sub(r'(\bord="[^"]*)/Set"', r'\1/set"', xml)
+    # what the module's templates say to whoever draws by hand
+    xml = re.sub(r'\s*<(?:Bound)?Label\b[^>]*text="[^"]*Delete this[^>]*/>', "", xml)
+    xml = _INC.sub(_uten_signal, xml)
+
+    def dod(o: str) -> bool:
+        p = abs_(re.sub(r"/set$", "", o))
+        return p is not None and p not in kjente and not eget(p)
+
+    def eget(p: str) -> bool:                                              # what every point has under it is the point's own
+        mor, _, navn = p.rpartition("/")
+        return mor in kjente and re.fullmatch(r"out|status|enabled|facets|fallback|in\d+|proxyExt|Alarm|Logg|description", navn) is not None
+
+    ords = {o for o in re.findall(r'<\w*Binding\b[^>]*?\bord="([^"]*)"', xml) if dod(o)}
+
+    def var(m: re.Match) -> str:
+        o = "slot:" + nm._dec_var(m.group(3))
+        p = abs_(o)
+        if p is None or p in kjente or eget(p):
+            return m.group(0)
+        naer = min((q for q in kjente if q.startswith(p + "_") and "/" not in q[len(p):]), default=None) if m.group(1) == "slotPathPopup" else None
+        if naer:                                                          # IK001 is IK001_S and IK001_A side by side: open the first of them
+            return f"{m.group(1)}=s:{nm._esc_var('station:|slot:' + naer) if m.group(2) else nm._esc_var('slot:' + posixpath.relpath(naer, base))}"
+        return f"{m.group(1)}=s:slot$3aNA"
+    xml = re.sub(r'(\w+)=s:(station\$3a\$7c)?slot\$3a([^|"]+)', var, xml)
+    if not ords:
+        return xml
+    try:
+        rot = ET.fromstring(xml.encode("utf-8"))
+    except ET.ParseError:
+        return xml
+
+    def gaa(e: ET.Element) -> None:
+        for c in list(e):
+            b = [x for x in c if x.tag.endswith("Binding")]
+            dode = [x for x in b if x.get("ord") in ords]
+            for x in dode:
+                c.remove(x)
+            if dode and len(dode) == len(b) and not any(c.get(k) for k in _FAST):
+                e.remove(c)
+                continue
+            if dode and any(x.tag in ("ActionBinding", "ValueBinding", "BoundLabelBinding") for x in dode) and all(x.tag in ("ToolTipBinding", "PopupBinding") for x in b if x not in dode) and c.tag == "ImageButton":
+                e.remove(c)                                                # a button that does nothing
+                continue
+            gaa(c)
+    gaa(rot)
+    ut = re.sub(r"^<\?xml[^>]*\?>\s*", "", ET.tostring(rot, encoding="us-ascii").decode("ascii"))
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Niagara Presentation XML -->\n' + ut
+
+
+def visning(fil: str, mappenavn: str, har: set[str], bib: Bibliotek) -> str:
+    """The view of a component folder: the module's own when it finds its names there, else a copy that does."""
+    if not fil.startswith("module://"):
+        return fil
+    sti = fil.split("/", 3)[-1]
+    h = re.match(r"(SB|JP|JV|LX|LR|LV)", mappenavn)
+    b = _bytter(sti, lambda var: ("", h.group(1) if h else "") if not var else None, lambda _: har)
+    return bib.fil(sti, b, KOMP) if b else fil

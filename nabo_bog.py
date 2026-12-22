@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import io
+import functools
 import json
 import os
 import re
@@ -149,6 +150,7 @@ def les_profil() -> dict:
 
 
 # --------------------------------------------------------------- escaping ---
+@functools.lru_cache(maxsize=65536)
 def slot(n: str) -> str:
     """A name as Niagara writes it as a slot: anything but letters, digits and _ becomes $xx, and a digit first is escaped too."""
     ut = []
@@ -266,6 +268,22 @@ def _tilstander(s: str) -> list[tuple[int, str]]:
     return ut
 
 
+def vanlig_tekst(art: str, navn: str, beskr: str, alarm: bool) -> list[tuple[int, str]]:
+    """The state texts a point gets when the device has none: what the plants write, by what the point is."""
+    t, n = (beskr or "").lower(), (navn or "").lower()
+    if art == "Boolean":
+        if re.search(r"feil\b", t) or re.search(r"feil$", n):
+            return [(0, "Normal"), (1, "Feil")]
+        if alarm or re.search(r"alarm|utl[øo]st|frostfare|frostvakt|lekkasje|avvik", t):
+            return [(0, "Normal"), (1, "Alarm")]
+        if re.search(r"endebryter|\b[åa]pen\b|\b[åa]pent\b", t):
+            return [(0, "Stengt"), (1, "Åpen")]
+        return [(0, "Av"), (1, "På")]
+    if art == "Enum" and (re.search(r"vender|auto\W+manuell|manuell\W+auto", t) or re.search(r"(^|_)(am|auto|hoa)$", n)):
+        return [(1, "Av"), (2, "Manuell"), (3, "Auto")]
+    return []
+
+
 def _ms(trend: str, standard: int) -> int:
     m = re.search(r"(\d+):(\d+):(\d+)", trend or "")
     if not m: return standard
@@ -277,6 +295,7 @@ VALG_STANDARD = {
     "nettverk": "BacnetNetwork",      # name of the network in the station (for history sources)
     "samlemappe": "",                 # optional folder around the devices
     "struktur": "ledd",               # ledd | enkel | flat
+    "punktvisninger": "behov",        # behov | alle   (alarm and trend views where there is an alarm and a log, or on every point)
     "skrivbare": "alle",              # alle | utganger | ingen   (what becomes Writable)
     "logg": "trend",                  # trend | alle | ingen
     "loggIntervall": 300,             # seconds, when the row has none
@@ -296,11 +315,32 @@ VALG_STANDARD = {
 }
 
 
+_SDKODE = re.compile(r"^\s*SD\d[A-Z0-9]\s+")
+_UTSTYRSORD = re.compile(r"^(Frekvensomf(?:ormer|\.)?|Ventilmotor|Spjeldmotor|Motorventil|Temperaturføler|Trykkgiver)\s+(?=[A-ZÆØÅ][^-]{2,40} - )")
+
+
+def vis_tekst(beskr: str) -> str:
+    """The description as the pictures should show it (nmDescription): without the alarm code the controller puts in
+    front (SD2T), and without the kind of motor when the text goes on to say what it drives."""
+    t = _SDKODE.sub("", str(beskr or "")).replace("\t", " ").strip()
+    t = _UTSTYRSORD.sub("", t)
+    return (t[:1].upper() + t[1:]) if t else str(beskr or "")
+
+
+class Stedslotter(dict):
+    """{station path: {slot name: text}}: Betjener on a system or a room, Plassering and Tavle on a controller. The pages
+    show them with %Betjener%, and a page that asks for a slot that is not there shows an error in the station."""
+
+
 def _valg(v: dict | None) -> dict:
     ut = dict(VALG_STANDARD)
     for k, x in (v or {}).items():
         if k in ut and x is not None:
             ut[k] = x
+    bib = (v or {}).get("_bibliotek")
+    ut["_bibliotek"] = bib if hasattr(bib, "filer") else None       # set by nabu_px, never by what came over the wire
+    sl = (v or {}).get("_stedslotter")
+    ut["_stedslotter"] = sl if isinstance(sl, Stedslotter) else {}
     return ut
 
 
@@ -341,7 +381,7 @@ def modul_vis_fil(fil: str) -> str | None:
 
 def _pxview(navn: str, fil: str):
     v = N(navn, "b:PxView")
-    v.add(N("media", "b:TypeSpec", "hx:HxPxMedia"), N("pxFile", "b:Ord", fil if fil.startswith(("module:", "file:")) else f"{_modul_vis()}/{fil}"))
+    v.add(N("media", "b:TypeSpec", "hx:HxPxMedia"), N("pxFile", "b:Ord", _vis_ord(fil)))
     return v
 
 
@@ -385,25 +425,58 @@ def komponent_visninger(navn: str, beskr: str, i_360: bool) -> list[tuple[str, s
     return []
 
 
-def _legg_visninger(mappe: dict, sti: str, beskr: dict, systemer: dict) -> None:
+def _vis_ord(fil: str) -> str:
+    return fil if fil.startswith(("module:", "file:")) else f"{_modul_vis()}/{fil}"
+
+
+def _navn_under(node, foran: str = "") -> set[str]:
+    """The slot names under a folder of the bog, with the folders between."""
+    ut: set[str] = set()
+    for b in node.barn:
+        t = b.t or ""
+        if re.search(r"(Point|Writable|Folder)$", t) and b.n:
+            ut.add(foran + b.n)
+            if t.endswith("Folder"):
+                ut |= _navn_under(b, foran + b.n + "/")
+    return ut
+
+
+def _legg_visninger(mappe: dict, sti: str, beskr: dict, systemer: dict, bib=None) -> dict[str, list[tuple[str, str]]]:
     """Component and system pictures on the folders. A system gets the page NABU drew for it (systemer: station path of
-    the folder -> file ord); a component gets the module's view, which reads its signals by relative path."""
+    the folder -> file ord); a component gets the module's view, which reads its signals by relative path.
+    Returns what was set: {station path: [(view, file)]}."""
     import re as _re
+    ut: dict[str, list[tuple[str, str]]] = {}
     for nk, node in mappe.items():
-        if len(nk) < 2:
+        if not nk:
             continue
         o = "slot:/Drivers/" + sti + "/" + "/".join(slot(x) for x in nk)
-        if o in systemer:
+        if o in systemer:                                  # V320_001 is a system in one folder, right under points
             node.add(_pxview("Systembilde", systemer[o]))
+            ut[o] = [("Systembilde", systemer[o])]
+            continue
+        if len(nk) < 2:
+            continue
+        if len(nk) >= 3 and nk[-1] == "Rom" and _re.fullmatch(r"56[34]", nk[-3]):              # the module's own room pages
+            for vn, fil in (("Komponentbilde", "overview"), ("KomponentbildeTrendTemp", "trend_Temp"), ("KomponentbildeTrendCO2", "trend_CO2"), ("KomponentbildeSpjeld", "spjeld")):
+                fil = modul_vis_fil(f"system/knxio/view_room_{fil}.px")
+                if fil:
+                    node.add(_pxview(vn, fil))
+                    ut.setdefault(o, []).append((vn, _vis_ord(fil)))
             continue
         for i in range(len(nk) - 1):
-            if _re.fullmatch(r"\d{3}", nk[i]) and _re.fullmatch(r"\d{2,3}", nk[i + 1]):
+            if _re.fullmatch(r"\d{3}", nk[i]) and _re.fullmatch(r"\d{2,3}|Diverse", nk[i + 1]):
                 if i + 2 == len(nk) - 1 or (i + 3 == len(nk) - 1 and nk[i + 2] == "Diverse"):
                     for vn, fil in komponent_visninger(nk[-1], beskr.get(nk, ""), nk[i] == "360"):
                         fil = modul_vis_fil(fil)
+                        if fil and bib is not None:
+                            import nabu_tilpass
+                            fil = nabu_tilpass.visning(_vis_ord(fil), nk[-1], _navn_under(node), bib)
                         if fil:
                             node.add(_pxview(vn, fil))
+                            ut.setdefault(o, []).append((vn, _vis_ord(fil)))
                 break
+    return ut
 
 
 def bygg_bog(spec: dict) -> tuple[bytes, dict]:
@@ -537,12 +610,13 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                 en = next((t for i, t in tilst if i == 1), "")
                 if not (nul or en):
                     rapport["utenTekst"] += 1
+                    (_, nul), (_, en) = vanlig_tekst(art, punkt, r["beskr"], bool(r["klasse"]))
                 fac = f"trueText=s:{fts(en or 'true')}|falseText=s:{fts(nul or 'false')}"
                 vfac = fac
             else:
                 if not tilst:
                     rapport["utenTekst"] += 1
-                    tilst = [(1, "Verdi 1"), (2, "Verdi 2")]
+                    tilst = vanlig_tekst(art, punkt, r["beskr"], bool(r["klasse"])) or [(1, "Verdi 1"), (2, "Verdi 2")]
                 fac = "range=E:{" + ",".join(f"{fts(t)}={i}" for i, t in tilst) + "}"
                 vfac = fac
             pt.add(N("facets", "b:Facets", fac))
@@ -559,9 +633,12 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
             if nokkel:
                 mappe_beskr[nokkel] = (mappe_beskr.get(nokkel, "") + " " + beskr.lower())[:2000]
             pt.add(N("description", "b:String" if prof.get("beskrivelseTyped", True) else None, beskr))
-            for ex in prof.get("ekstra", []):
+            ekstra_ = list(prof.get("ekstra", []))
+            if v["visninger"] and "nmDescription" not in ekstra_:
+                ekstra_.append("nmDescription")                  # the list pages and popups show this one
+            for ex in ekstra_:
                 if ex == "nmDescription":
-                    pt.add(N("nmDescription", "b:String", beskr))
+                    pt.add(N("nmDescription", "b:String", vis_tekst(beskr)))
                 elif ex == "btgPath":
                     pt.add(N("btgPath", "b:String", r["sti"], f="r"))
             # history
@@ -620,9 +697,10 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                 grunn = f"{_modul_vis()}/point/{'digital' if digital else 'analog'}"
                 har_alarm = any(b_.n == "Alarm" for b_ in pt.barn)
                 pt.add(_pxview("Punktbilde", f"{grunn}.px"))
-                if har_alarm:
+                alle4 = v.get("punktvisninger") == "alle"
+                if har_alarm or alle4:
                     pt.add(_pxview("PunktbildeAlarm", f"{grunn}Alarm.px"))
-                if logg:
+                if logg or alle4:
                     pt.add(_pxview("PunktbildeTrendTabell", f"{grunn}TrendTable.px"))
                 pt.add(_pxview("PunktbildeSettings", f"{grunn}Settings.px"))
             forelder.add(pt)
@@ -630,8 +708,14 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
             rapport["punkter"] += 1
             if len(rapport["forhandsvisning"]) < 14:
                 rapport["forhandsvisning"].append("/".join(mapper + [punkt]) if mapper else punkt)
+        rot_ = "slot:/Drivers/" + slotsti
+        for nk_, node_ in [*mappe.items(), (None, dev)]:
+            o_ = rot_.rsplit("/points", 1)[0] if nk_ is None else rot_ + "".join("/" + slot(x) for x in nk_)
+            for n_, t_ in (v["_stedslotter"].get(o_[5:]) or {}).items():
+                if not any(b_.n == n_ for b_ in node_.barn):
+                    node_.add(N(n_, "b:String", trygg_tekst(t_)))
         if v["visninger"]:
-            _legg_visninger(mappe, slotsti, mappe_beskr, v.get("systemVisninger") or {})
+            rapport.setdefault("visninger", {}).update(_legg_visninger(mappe, slotsti, mappe_beskr, v.get("systemVisninger") or {}, v.get("_bibliotek")))
         # displayNames, as one NameMap in each folder that has children whose slot name differs
         for nk, mp in navnmap.items():
             mappe_n = mappe.get(nk)

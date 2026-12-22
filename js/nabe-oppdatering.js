@@ -110,27 +110,12 @@
       <div class="op-knapper"><button type="button" class="btn primary" data-oppd="start">${mine ? T('Oppdater likevel', 'Update anyway') : T(`Oppdater til ${esc(d.ny)}`, `Update to ${esc(d.ny)}`)}</button></div>`;
   }
 
-  /* The job runs in four steps. Each has a few lines to read while it goes; they change slowly, one at a time. */
+  /* The job runs in four steps. Each has its own lines to read while it goes (nabe-oppdlinjer.js); they change slowly, one at a time. */
   const STEG = [
-    ['laster', T('Laster ned', 'Downloading'), [
-      T('Henter pakken. Den er tyngre enn den ser ut', 'Fetching the package. It is heavier than it looks'),
-      T('Teller bytes, en etter en', 'Counting bytes, one at a time'),
-      T('Venter på at GitHub finner den frem', 'Waiting for GitHub to find it'),
-      T('Dette er den delen der man får seg en kaffe', 'This is the part where you get a coffee')]],
-    ['sjekker', T('Sjekker signaturen', 'Checking the signature'), [
-      T('Holder signaturen opp mot lyset', 'Holding the signature up to the light'),
-      T('Vi stoler ikke på hvem som helst', 'We do not trust just anyone'),
-      T('Sammenligner med nøkkelen i NABE', 'Comparing with the key inside NABE')]],
-    ['pakker ut', T('Pakker ut', 'Unpacking'), [
-      T('Skrur sammen de nye delene', 'Screwing the new parts together'),
-      T('Legger filene på plass, pent og ryddig', 'Putting the files in place, neat and tidy'),
-      T('Sjekker at ingenting havner utenfor mappa', 'Making sure nothing lands outside the folder')]],
-    ['starter', T('Starter på nytt', 'Restarting'), [
-      T('Slår av lyset og slår det på igjen', 'Turning the light off and on again'),
-      T('NABO holder deg i hånden til vi er tilbake', 'NABO holds your hand until we are back'),
-      T('Anlegg og innstillinger er i trygg avstand', 'Sites and settings are at a safe distance')]],
+    ['laster', T('Laster ned', 'Downloading')], ['sjekker', T('Sjekker signaturen', 'Checking the signature')],
+    ['pakker ut', T('Pakker ut', 'Unpacking')], ['starter', T('Starter på nytt', 'Restarting')],
   ];
-  let linjeTimer = 0, linjeNr = 0, linjeSteg = '';
+  let linjeTimer = 0, linjeSteg = '';
 
   function gaarSkall() {
     return `<ol class="oppd-steg">${STEG.map(([id, navn]) => `<li data-s="${id}"><i></i><span>${esc(navn)}</span></li>`).join('')}</ol>
@@ -156,7 +141,7 @@
     const stolpe = lag.querySelector('.oppd-stolpe');
     if (stolpe) { stolpe.firstElementChild.style.width = pst.toFixed(1) + '%'; stolpe.setAttribute('aria-valuenow', Math.round(pst)); }
     const t = lag.querySelector('.oppd-tall'); if (t) t.textContent = tall;
-    if (linjeSteg !== j.status) { linjeSteg = j.status; linjeNr = 0; visLinje(); }
+    if (linjeSteg !== j.status) { linjeSteg = j.status; visLinje(); }
   }
   function visLinje() {
     clearInterval(linjeTimer);
@@ -165,10 +150,10 @@
     if (!el || !steg) return;
     const sett = () => {
       el.classList.add('bort');
-      setTimeout(() => { el.textContent = steg[2][linjeNr++ % steg[2].length]; el.classList.remove('bort'); }, 260);
+      setTimeout(() => { el.textContent = oppdLinje(steg[0]); el.classList.remove('bort'); }, 260);
     };
-    el.textContent = steg[2][linjeNr++ % steg[2].length];
-    linjeTimer = setInterval(sett, 3600);
+    el.textContent = oppdLinje(steg[0]);
+    linjeTimer = setInterval(sett, 4200);
   }
 
   function tegn() {

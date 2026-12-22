@@ -1,0 +1,803 @@
+"""NABU: the ventilation pictures, drawn from what the unit has and what the user says it has.
+
+The plants' own pages of an air handling unit are all the same drawing: extract air on a yellow duct at the top, fresh
+air on a blue one below that turns red after the heat recovery, 20 px wide and 250 px apart, and the parts along them
+in the order the air meets them. What differs is the recovery (a wheel, a cross flow exchanger, two coils with glycol
+between, none at all), the coils (water with a two or three way valve, electric, none; cooling the same or DX) and
+where the fan stands. Those are the choices. Everything else follows from the components:
+
+* the sensors go where their descriptions say: intake, after the recovery, supply, extract, exhaust, coil return;
+* the active setpoint of a sensor or a fan pressure stands under it, as on the plants' pages;
+* dampers at the intake and exhaust sit on the ducts, a pair for one zone (the after school club) gets its own branch;
+* each part takes the include family that reads the names it has (see nabu_inc);
+* what the rule book knows but the drawing has no place for gets a row of its own below the ducts.
+
+The rest of the page, its title, cards, schedules and logs, comes from the best fitting page of the library or the
+module, or from the unit's own setpoints when no page fits.
+"""
+from __future__ import annotations
+
+import re
+import xml.etree.ElementTree as ET
+
+import nabu_inc
+import nabu_kilder as nk
+import nabu_modul as nm
+import nabu_regler as nr
+import nabu_sentral as ns
+
+YAV, YTIL, HOYDE, BREDDE = 200.0, 450.0, 650.0, 1300.0        # extract duct, supply duct, canvas
+GUL, BLA, ROD = "#cea537", "#378bce", "#ce4e37"
+_ROMMAPPE = re.compile(r"^(Rom|[A-ZÆØÅ]\d{3})")
+_IKKE_UTSTYR = re.compile(r"^(IV\d|SYSTEM|SP$|Diverse$|temp$|schedules?|ur\d|OS\d|DI8|XO\d)", re.I)
+
+GJENVINNERE = ("rotary", "cross", "glycol", "ingen")
+VARME = ("3v", "2v", "el", "ingen")
+KJOL = ("3v", "2v", "dx", "ingen")
+
+
+class _Del:
+    """One component of the unit: its code, folder or point, the words about it and what the rule book calls it."""
+
+    def __init__(self, kode: str, o: str, x: ns._Sys):
+        self.kode, self.o = kode, o
+        pkt = [p for p in x.beskr if p == o or p.startswith(o + "/") or p.startswith(o + "_")]
+        self.pkt = pkt
+        self.enkel = o in x.beskr                               # it is a point itself, whatever stands beside it
+        self.tekst = (x.beskr[o] if self.enkel and kode[:1] == "R" else " ".join(x.beskr[p] for p in pkt)).lower()
+        self.regel = nr.kjenn(kode, self.tekst)
+        m = re.match(r"^([A-Za-zÆØÅ]+)(\d*)", kode)
+        self.pre, self.nr = (m.group(1).upper(), m.group(2)) if m else (kode.upper(), "")
+        self.brukt = False
+
+    def er(self, *id_: str) -> bool:
+        return bool(self.regel) and self.regel.id in id_
+
+
+class Aggregat:
+    """The unit read once: which parts it has and where they belong."""
+
+    def __init__(self, spec: dict, an: dict, s: dict):
+        self.spec, self.an, self.s = spec, an, s
+        self.x = ns._Sys(spec, an, s)
+        self.nr, self.id, self.enhetnavn = self.x.nr, s["id"], (s["enheter"] or [""])[0]
+        import nabu_px as nx
+        self.mappe = nx._mappe_for(spec)
+        self.deler: list[_Del] = []
+        if not self.x.plant:
+            return
+        b, sett = self.x.base, set()
+        for o in self.x.beskr:
+            if not o.startswith(b + "/"):
+                continue
+            d = o[len(b) + 1:].split("/")
+            if d[0] == "Diverse" and len(d) > 1:
+                d = d[1:]
+                rot = f"{b}/Diverse/{d[0]}"
+            else:
+                rot = f"{b}/{d[0]}"
+            kode = nm._dec(d[0])
+            if kode == "temp" and len(d) > 1:                   # sensors kept in a folder of their own
+                rot, kode = "/".join(o.split("/")[:len(rot.split("/")) + 1]), nm._dec(o.split("/")[len(rot.split("/"))])
+                kode = kode.split("_")[-1]
+            flat = re.match(r"^([A-Za-z]{2,4}\d{2,4})_[A-Za-z]", d[0]) if len(d) == 1 else None
+            if flat:                                            # RT401 and RT401_SP are one sensor and its setpoint
+                kode = nm._dec(flat.group(1))
+                rot = f"{rot.rsplit('/', 1)[0]}/{flat.group(1)}"
+            if rot in sett or _ROMMAPPE.match(kode) or _IKKE_UTSTYR.match(kode) or not (re.search(r"\d", kode) or re.fullmatch(r"VB|KB|VGV|LX|LV|LK|LR|VV|TV|AV|GV", kode.split("/")[0])):
+                continue
+            sett.add(rot)
+            self.deler.append(_Del(kode, rot, self.x))
+        self._les()
+
+    # ---- reading
+    def _finn(self, f) -> _Del | None:
+        d = next((d for d in self.deler if not d.brukt and f(d)), None)
+        if d:
+            d.brukt = True
+        return d
+
+    def _les(self) -> None:
+        D = self.deler
+        D.sort(key=lambda d: bool(re.fullmatch(r"JV\d+[_/]JV\d+", d.kode)))          # the fan itself before what it shares with its twin
+        self.gjenvinner = self._finn(lambda d: any(re.search(r"virkningsgrad|gjenvinn", nm._dec(p).lower()[len(self.x.base):]) for p in d.pkt) and not d.enkel) \
+            or self._finn(lambda d: d.er("gjenvinner") and not d.enkel) or self._finn(lambda d: d.er("gjenvinner") and d.pre in ("LX", "LR", "VGV", "VX"))
+        self.vifte_til = self._finn(lambda d: self._vifte(d) and (("tilluft" in d.tekst and "avtrekk" not in d.tekst) or d.nr[:1] == "4" or d.pre == "TV"))
+        self.vifte_av = self._finn(lambda d: self._vifte(d) and ("avtrekk" in d.tekst or d.nr[:1] == "5" or d.pre == "AV")) or (None if self.vifte_til and self.vifte_til.nr[:1] == "4" and all(d.nr[:1] == "4" for d in D if self._vifte(d)) else self._finn(lambda d: self._vifte(d)))
+        self.vifte_til = self.vifte_til or self._finn(lambda d: self._vifte(d))
+        # two fans side by side in one section: JV401 and JV402
+        for d in D:                                        # JV401_JV402 beside JV401 and JV402 is what the two share
+            m = re.fullmatch(r"(JV\d+)[_/](JV\d+)", d.kode)
+            if m and any(q.kode == m.group(1) for q in D) and not d.brukt:
+                d.brukt = True
+        make = lambda v: self._finn(lambda d: self._vifte(d) and d.pre == v.pre and len(d.nr) == len(v.nr) and d.nr[:1] == v.nr[:1] and not d.enkel and not v.enkel) if v is not None and v.nr and not self.x.tvilling(v.o) else None
+        self.vifte_til2, self.vifte_av2 = make(self.vifte_til), make(self.vifte_av)
+        kj = lambda d: d.pre in ("LK", "KB") or bool(re.search(r"kj[øo]le?-?\s?(batteri|ventil|p[åa]drag|sekvens)|\bdx\b|kj[øo]ling", d.tekst)) and not re.search(r"natt-?kj|gjenvinn|kj[øo]legjen", d.tekst)
+        self.kjol = self._finn(lambda d: kj(d) and d.pre in ("LK", "KB", "SB", "LV", "SV", "IK", "JK", "VB", "DX") and (not d.enkel or self._paadrag(d)))
+        el = lambda d: d.er("elbatteri") or bool(re.search(r"el[_ .-]?batteri|el-?vb|el-?varmeb", d.tekst))
+        self.el = self._finn(lambda d: el(d) and self._paadrag(d)) or self._finn(lambda d: el(d) and not d.enkel) or self._finn(el)
+        for d in D:
+            if el(d):
+                d.brukt = True
+        ekstra = lambda d: bool(re.search(r"extra|ekstra|reserve|spare", d.tekst))
+        self.varme = self._finn(lambda d: d.pre in ("LV", "VB") and not d.enkel and not ekstra(d)) or self._finn(lambda d: d.pre in ("SB", "LV", "SV", "VB") and not ekstra(d) and (not d.enkel or self._paadrag(d)) and d.nr[:1] in ("4", "5", "0", "", "1"))
+        self.frost = self._finn(lambda d: d.er("frostvakt") and d.enkel or d.pre == "QT")
+        self.jp = [d for d in D if not d.brukt and d.pre == "JP"]
+        for d in self.jp:
+            d.brukt = True
+        # ---- sensors by where they are in the air
+        self.til: list[_Del] = []
+        self.av: list[_Del] = []
+        self.inntak = self.etter = self.avkast = self.retur = self.tur = self.retur_kjol = self.tur_kjol = None
+        self.filter_til, self.filter_av, self.dp_til, self.dp_av = None, None, None, None
+        self.spjeld_inn, self.spjeld_ut = None, None
+        foler = [d for d in D if not d.brukt and d.pre in ("RT", "GT", "TE", "TT") and not d.er("romfoler", "utefoler", "co2")]
+        for d in foler:
+            t = d.tekst
+            if re.search(r"\bretur|returtemp", t) and not re.search(r"avtrekk|fraluft", t):
+                k = "retur_kjol" if re.search(r"kj[øo]l", t) else "retur"
+            elif re.search(r"\btur(temp)?\b", t) and "luft" not in t:
+                k = "tur_kjol" if re.search(r"kj[øo]l", t) else "tur"
+            elif re.search(r"inntak|uteluft|friskluft|intake|fresh air|outdoor air", t):
+                k = "inntak"
+            elif re.search(r"etter.{0,8}(varme)?(gjenv|vgv|veksler)|gjenvunnet|after (heat )?(recovery|exchanger)|efficiency sensor", t):
+                k = "etter"
+            elif re.search(r"avkast|exhaust", t):
+                k = "avkast"
+            else:
+                continue
+            if getattr(self, k) is None:
+                setattr(self, k, d)
+                d.brukt = True
+        rest = [d for d in foler if not d.brukt]
+        uten = [d for d in rest if not re.search(r"tilluft|innbl|avtrekk|fraluft|supply|extract", d.tekst)]
+        for d in sorted(uten, key=lambda d: d.nr):             # nothing said in words: the module's own numbering
+            if re.match(r"[45]1\d", d.nr):
+                k = "tur" if d.nr[0] == "4" else "retur"
+            elif d.nr in ("401", "40") and self.inntak is None:
+                k = "inntak"
+            elif d.nr in ("402",) and self.etter is None and self.gjenvinner:
+                k = "etter"
+            elif d.nr == "502" and self.avkast is None:
+                k = "avkast"
+            else:
+                continue
+            if getattr(self, k) is None:
+                setattr(self, k, d)
+                d.brukt = True
+        for d in [d for d in D if not d.brukt and d.er("filter")]:
+            k = "filter_av" if re.search(r"avtrekk|fraluft|avkast|extract|exhaust|\beaf\b", d.tekst) or (d.nr[:1] == "5" and not re.search(r"tilluft|inntak", d.tekst)) else "filter_til"
+            if getattr(self, k) is None:
+                setattr(self, k, d)
+                d.brukt = True
+        for d in [d for d in D if not d.brukt and d.er("luftmengde", "viftevakt", "dp") and d.pre in ("RF", "RD", "QF", "QP", "QD", "RP")]:
+            if not re.search(r"vifte|luftmengde|m3|fan flow|air ?flow", d.tekst):
+                continue
+            k = "dp_av" if re.search(r"avtrekk|fraluft|extract|exhaust", d.tekst) or d.nr[:1] == "5" else "dp_til"
+            if getattr(self, k) is None:
+                setattr(self, k, d)
+                d.brukt = True
+        spj = [d for d in D if not d.brukt and (d.er("spjeld") or d.pre in ("SK", "KA", "ST", "SM"))]
+        for d in spj:
+            k = "spjeld_ut" if "avkast" in d.tekst else "spjeld_inn" if re.search(r"inntak|uteluft", d.tekst) else None
+            if k and getattr(self, k) is None:
+                setattr(self, k, d)
+                d.brukt = True
+        spj = [d for d in spj if not d.brukt and not re.search(r"\bvav\b|\bcav\b", d.tekst)]
+        if not self.spjeld_inn and not self.spjeld_ut:
+            for d in spj:
+                if d.pre in ("KA", "ST", "SM") or re.search(r"kanal|hoved", d.tekst):
+                    k = "spjeld_ut" if d.nr[:1] == "5" or d.nr == "2" else "spjeld_inn"
+                    if getattr(self, k) is None:
+                        setattr(self, k, d)
+                        d.brukt = True
+        gren_t = next((d for d in spj if not d.brukt and (("tilluft" in d.tekst) or d.nr[:1] == "4")), None)
+        gren_a = next((d for d in spj if not d.brukt and d is not gren_t and (("avtrekk" in d.tekst) or d.nr[:1] == "5")), None)
+        self.gren = (gren_t, gren_a) if gren_t and gren_a else None
+        if self.gren:
+            gren_t.brukt = gren_a.brukt = True
+        # ---- the rest of what is in the ducts, from the room inwards
+        for d in D:
+            if d.brukt or not d.regel or d.regel.id not in ("trykk", "temperatur", "roykdetektor", "fukt", "co2", "luftmengde", "fukter", "dp", "bevegelse") or d.pre in ("SK", "SB", "XS"):
+                continue
+            if re.search(r"extra ?sensor|extra unit|ekstra (f[øo]ler|sensor|inngang)|reserve|spare|outdoor|\brom\b|room", d.tekst):
+                continue
+            if d.er("co2", "bevegelse") and not re.search(r"avtrekk|fraluft|kanal|tilluft", d.tekst):
+                continue
+            (self.av if re.search(r"avtrekk|fraluft|extract|\beaf\b", d.tekst) or (d.nr[:1] == "5" and not re.search(r"tilluft|innbl|supply|\bsaf\b", d.tekst)) else self.til).append(d)
+            d.brukt = True
+        rang = {"temperatur": 0, "trykk": 1, "dp": 1, "luftmengde": 2, "roykdetektor": 3}
+        self.til.sort(key=lambda d: (rang.get(d.regel.id, 4), d.kode))
+        self.av.sort(key=lambda d: (rang.get(d.regel.id, 4), d.kode))
+
+    @staticmethod
+    def _vifte(d: _Del) -> bool:
+        return d.pre in ("JV", "LF", "TV", "AV", "AF", "FF") and (not d.enkel or d.er("vifte")) or (d.er("vifte") and not d.enkel and d.pre not in ("FO", "XS", "QP"))
+
+    def _paadrag(self, d: _Del) -> bool:
+        return bool(re.search(r"p[åa]drag|ventil|styresignal", d.tekst))
+
+    def er_aggregat(self) -> bool:
+        """A picture of ducts needs something that moves the air. A controller with dampers and rooms only has none."""
+        return bool(self.vifte_til or self.vifte_av)
+
+    # ---- the choices, and what the words say when nobody has chosen
+    def styring(self) -> dict:
+        v = self.x.v
+        t = (self.gjenvinner.tekst if self.gjenvinner else "") + " " + self.x.tekst
+        usikker_g = usikker_v = False
+        if not self.gjenvinner:
+            gj = "ingen"
+        elif re.search(r"kryss|plateveksler|motstr[øo]m", t):
+            gj = "cross"
+        elif re.search(r"glykol|v[æa]skekob|batterigjenvinn|run.?around", t) or (self.gjenvinner.pre in ("VV", "GV")):
+            gj = "glycol"
+        elif re.search(r"roter|rotor", t):
+            gj = "rotary"
+        else:
+            # the letters say something: a damper (SK) bypasses an exchanger, a drive (FO) or a start signal turns a wheel
+            gj = "cross" if self.gjenvinner.pre in ("SK", "KA", "SM") else "rotary"
+            usikker_g = not (self.gjenvinner.pre in ("LR", "FO", "SK") or any(re.search(r"DO$|/S$|Start$", p) for p in self.gjenvinner.pkt))
+        if self.el and not self.varme:
+            va = "el"
+        elif self.varme:
+            va = "2v" if re.search(r"2-?\s?veis|toveis", self.varme.tekst) or (self.varme.nr[:1] == "5") else "3v"
+            usikker_v = False
+        elif self.el:
+            va = "el"
+        else:
+            va = "ingen"
+        if self.kjol:
+            kj = "dx" if re.search(r"\bdx\b|kompressor|direkte", self.kjol.tekst) or self.kjol.pre in ("JK", "IK") else "2v" if re.search(r"2-?\s?veis|toveis", self.kjol.tekst) else "3v"
+        else:
+            kj = "ingen"
+        return {"type": "luft", "id": self.id, "enhet": self.enhetnavn, "nr": self.nr, "gjenvinner": v.get("gjenvinner") or gj, "varme": v.get("varme") or va, "kjol": v.get("kjol") or kj,
+                "vifte": v.get("vifte") or "etter", "auto": {"gjenvinner": gj, "varme": va, "kjol": kj, "vifte": "etter"},
+                "usikker_gjenvinner": usikker_g and not v.get("gjenvinner"), "usikker_varme": usikker_v and not v.get("varme")}
+
+    # ---- setpoints
+    def _sp(self, navn: str, tekst: str, under: str | None = None) -> str:
+        for o in self.x.beskr:
+            if (under is None or o.startswith(under + "/")) and re.fullmatch(navn, nm._dec(o.rsplit("/", 1)[-1]), re.I):
+                return o
+        for o, t in self.x.beskr.items():
+            if tekst and (under is None or o.startswith(under + "/")) and re.search(tekst, t, re.I) and not re.search(r"minimum|maks|maximum", t, re.I):
+                return o
+        return ""
+
+    def settpunkt(self, d: _Del) -> str:
+        """The setpoint that belongs under a sensor in the duct."""
+        if d in self.til:
+            egen = self._sp(re.escape(d.kode) + r"_(SPK|SP_Akt|SpAkt|SP)", "")
+            if egen:
+                return egen
+            if d.er("temperatur"):
+                return self._sp(r"AktSpTill?|SpAktTill?|TilluftSPK|SPK_?Tilluft", r"(aktuelt|arbeidende|kalkulert|utregnet).{0,12}(settp|sp).{0,14}tilluft")
+            if d.er("trykk") and self.vifte_til:
+                return self._sp(r"SpAkt|SPK|SP", "", self.vifte_til.o)
+        elif d in self.av:
+            egen = self._sp(re.escape(d.kode) + r"_(SPK|SP_Akt|SpAkt|SP)", "")
+            if egen:
+                return egen
+            if d.er("temperatur"):
+                return self._sp(r"SpAvtrekk", r"([øo]nsket|settp|sp).{0,12}avtrekkstemp")
+            if d.er("trykk") and self.vifte_av:
+                return self._sp(r"SpAkt|SPK|SP", "", self.vifte_av.o)
+        return ""
+
+
+# --------------------------------------------------------------------------- the canvas
+def _el(tag: str, layout: str = "", barn: list | None = None, **a) -> ET.Element:
+    e = ET.Element(tag, ({"layout": layout} if layout else {}) | a)
+    for b in barn or []:
+        e.append(b)
+    return e
+
+
+def _lag(e: ET.Element) -> ET.Element:
+    ET.SubElement(e, "LayerTag", {"name": "LayerTag", "layerName": "ventLines"})
+    return e
+
+
+def _kanal(x1: float, y1: float, x2: float, y2: float, farge: str) -> ET.Element:
+    return _lag(ET.Element("Line", {"stroke": farge, "pen": "20.0 joinRound", "geom": f"{x1:.1f},{y1:.1f} {x2:.1f},{y2:.1f}"}))
+
+
+def _bilde(x: float, y: float, w: float, h: float, svg: str) -> ET.Element:
+    return ET.Element("Picture", {"layout": f"{x:.1f},{y:.1f},{w:.1f},{h:.1f}", "image": f"module://{nk.modulnavn()}/symbols/{svg}", "scale": "fitRatio"})
+
+
+class _Tegner:
+    def __init__(self, a: Aggregat, b: ns._Binder):
+        self.a, self.b, self.ut = a, b, []
+        self.modul = nk.modulnavn()
+        self.ekstra: dict[str, str] = {}
+
+    def inc(self, fil: str, x: float, y: float, w: float, h: float, d: _Del, sp: str = "") -> None:
+        e = ET.Element("PxInclude", {"layout": f"{x:.1f},{y:.1f},{w:.1f},{h:.1f}"})
+        self.b.funnet.update(d.pkt or [d.o])
+        nabu_inc.sett(e, fil, self.a.x.plant, d.o, self.b.ord, self.modul, self.a.x.beskr)
+        if sp and "slotPathSp=s:" in e.get("variables", ""):
+            self.b.funnet.add(sp)
+            e.set("variables", re.sub(r"slotPathSp=s:[^|]*", lambda _: "slotPathSp=s:" + nm._esc_var(self.b.ord(sp)), e.get("variables")))
+        elif sp and "slotPathSPK=s:slot$3aNA" in e.get("variables", "") and "slotPathSP=s:slot$3aNA" in e.get("variables", ""):
+            self.b.funnet.add(sp)
+            e.set("variables", e.get("variables").replace("slotPathSPK=s:slot$3aNA", "slotPathSPK=s:" + nm._esc_var(self.b.ord(sp))))
+        self.ut.append(e)
+
+    def fil(self, sti: str, x: float, y: float, w: float, h: float, vars_: dict[str, str], tekst: dict[str, str] | None = None) -> None:
+        e = ET.Element("PxInclude", {"layout": f"{x:.1f},{y:.1f},{w:.1f},{h:.1f}", "ord": f"module://{self.modul}/px/{sti}",
+                                     "variables": "|".join(f"{k}=s:{nm._esc_var(v) if v else ''}" for k, v in vars_.items())})
+        for k, v in (tekst or {}).items():
+            ET.SubElement(e, "String", {"name": k, "value": v})
+        self.ut.append(e)
+
+    def o(self, p: str | None) -> str:
+        if not p:
+            return "slot:NA"
+        self.b.funnet.add(p)
+        return self.b.ord(p)
+
+    def foler(self, d: _Del, x: float, y: float) -> None:
+        """A sensor or a guard standing on a duct, with its setpoint under the value."""
+        if d.er("roykdetektor", "filter", "frostvakt", "viftevakt", "bevegelse") and not d.er("filter"):
+            under = {nm._dec(p.rsplit("/", 1)[-1]) for p in d.pkt} if not d.enkel else set()
+            if d.enkel:
+                self.b.funnet.add(d.o)
+                self.fil("beckhoff/TC2/include/digital/inc_O.px", x, y, 60, 90, {"slotPath": self.b.ord(d.o)})
+            elif {"Alarm", "Service"} & under:
+                self.b.funnet.update(d.pkt)
+                self.fil("beckhoff/TC2/include/digital/inc_smoke_O.px", x, y, 60, 90, {"slotPath": self.b.ord(d.o)})
+            else:
+                r = nabu_inc.roller(self.a.x.plant, d.o, self.a.x.beskr)
+                p = r.get("A") or r.get("S") or r.get("D") or d.pkt[0]
+                self.fil("freeTag/include/sensor/up_digital.px", x, y + 40, 60, 50, {"slotPathA": self.o(p), "slotPathService": self.o(next((q for q in d.pkt if re.search(r"service", q, re.I)), None))}, {"Tag": d.kode})
+            return
+        kort = re.split(r"[/+ ]", d.kode)[0]
+        if d.enkel and nm._dec(d.o.rsplit("/", 1)[-1]) != kort:
+            sp = self.a.settpunkt(d)
+            self.b.funnet.update(d.pkt)
+            self.fil("freeTag/include/sensor/up.px", x, y, 60, 90, {"slotPathPV": self.o(d.o), "slotPathSPK": self.o(sp), "slotPathSP": "slot:NA", "slotPathA": "slot:NA", "slotPathUteKomp": "slot:NA"}, {"Tag": kort})
+            return
+        self.inc("sensor/inc_O.px", x, y, 60, 90, d, self.a.settpunkt(d))
+        e = self.ut[-1]
+        st = e.find("String[@name='Tag']")
+        if st is not None and len(st.get("value")) > 7:
+            st.set("value", kort)
+
+    def filter(self, d: _Del | None, x: float, y: float) -> None:
+        """The filter symbol in the duct, and its guard above."""
+        self.ut.append(ET.Element("Label", {"layout": f"{x:.1f},{y - 40:.1f},50.0,80.0", "image": f"module://{self.modul}/symbols/filter/air_horizontal.svg"}))
+        if d is None:
+            return
+        if d.enkel:
+            self.b.funnet.add(d.o)
+            self.fil("beckhoff/TC2/include/sensor/inc_delta_hori_airfilter_up.px", x - 20, y - 100, 90, 90, {"slotPath": self.b.ord(d.o)})
+        else:
+            r = nabu_inc.roller(self.a.x.plant, d.o, self.a.x.beskr)
+            self.fil("freeTag/include/sensor/delta/hori_filter_up.px", x - 25, y - 110, 100, 120, {"slotPathMV": self.o(r.get("PV") or r.get("A") or d.pkt[0]), "slotPathKV": "slot:NA",
+                                                                                                  "slotPathSP": self.o(r.get("SP")), "slotPathSPK": self.o(r.get("SPK")), "slotPathPopup": self.o(d.o)}, {"Tag": d.kode})
+
+    def vifte(self, d: _Del | None, dp: _Del | None, x: float, y: float, hoyre: bool, d2: _Del | None = None) -> None:
+        if d is None:
+            return
+        if d2 is not None:
+            v = {}
+            for i, q in ((1, d), (2, d2)):
+                r = nabu_inc.roller(self.a.x.plant, q.o, self.a.x.beskr)
+                v |= {f"slotPath{i}{k}": self.o(r.get(k)) for k in ("S", "D", "A", "C", "XS", "KMD")} | {f"slotPath{i}Popup": self.o(q.o)}
+                self.b.funnet.update(q.pkt)
+            self.fil(f"freeTag/include/fan/duo/{'right' if hoyre else 'left'}.px", x + 5, y - 100, 80, 200, v, {"Tag1": d.kode, "Tag2": d2.kode})
+        elif self.a.x.tvilling(d.o):
+            self._vifte_duo(d, x, y, hoyre)
+        else:
+            self.inc("fan/inc_H.px" if hoyre else "fan/inc_V.px", x, y - 70, 90, 100, d)
+        if dp is not None:
+            if dp.enkel:
+                self.b.funnet.add(dp.o)
+                self.fil("beckhoff/TC2/include/sensor/inc_delta_hori_fan_up.px", x - 10, y - 130, 110, 120, {"slotPath": self.b.ord(dp.o)})
+            else:
+                r = nr.roller_mer(self.a.x.plant, dp.o, self.a.x.beskr)
+                self.fil("freeTag/include/sensor/delta/hori_fan_up.px", x - 15, y - 140, 120, 130, {"slotPathMV": self.o(r.get("PV") or r.get("FLOW")), "slotPathKV": "slot:NA", "slotPathSP": self.o(r.get("SP")),
+                                                                                                  "slotPathSPK": self.o(r.get("SPK")), "slotPathPopup": self.o(dp.o)}, {"Tag": dp.kode})
+
+    def _vifte_duo(self, d: _Del, x: float, y: float, hoyre: bool) -> None:
+        """Two fans in one section, one above the other on the duct."""
+        _, v, navn, _ = nabu_inc._duo("pump/inc_H_duo", "", self.a.x.plant, d.o, self.o, self.a.x.beskr)
+        if not any(k.startswith("slotPath1") for k in v):
+            v = {f"slotPath{i}{r}": "slot:NA" for i in (1, 2) for r in ("S", "D", "A", "C", "XS", "KMD")} | {f"slotPath{i}Popup": self.o(d.o) for i in (1, 2)}
+            r = nabu_inc.roller(self.a.x.plant, d.o, self.a.x.beskr)
+            v |= {f"slotPath1{k}": self.o(r.get(k)) for k in ("S", "D", "A", "C", "KMD")}
+        v.setdefault("slotPath2KMD", "slot:NA")
+        v.pop("slotPathXSA", None), v.pop("slotPathXSB", None)
+        self.b.funnet.update(d.pkt)
+        self.fil(f"freeTag/include/fan/duo/{'right' if hoyre else 'left'}.px", x + 5, y - 100, 80, 200, v, {"Tag1": navn.get("Tag1") or navn.get("nameJpA") or d.kode + "A", "Tag2": navn.get("Tag2") or navn.get("nameJpB") or d.kode + "B"})
+
+    def spjeld(self, d: _Del | None, x: float, y: float) -> None:
+        if d is not None:
+            self.inc("damper/duct/inc_hori_O.px", x, y - 90, 60, 130, d)
+
+    # ---- the recovery: x is its left side, the ducts are YAV and YTIL
+    def gjenvinner(self, d: _Del | None, slag: str, x: float) -> float:
+        """Draws it and returns how far right it reaches."""
+        if slag == "ingen":
+            return x - 20
+        r = nabu_inc.roller(self.a.x.plant, d.o, self.a.x.beskr) if d and not d.enkel else {"C": d.o} if d else {}
+        if d:
+            c = next((p for p in d.pkt if re.fullmatch(r"(LX_|LR_|LV_|SM_)?(AO|C|AU|Aur)", nm._dec(p.rsplit("/", 1)[-1]))), None) or r.get("C")
+            kv = next((p for p in d.pkt if re.fullmatch(r"Virkningsgrad|KV", nm._dec(p.rsplit("/", 1)[-1]))), None) or \
+                next((p for p in d.pkt if re.search(r"virkningsgrad|gjenvinningsgrad", self.a.x.beskr.get(p, ""), re.I) and not re.search(r"lav|grense|minimum|alarm", self.a.x.beskr.get(p, ""), re.I)), None)
+            self.b.funnet.update(d.pkt)
+        else:
+            c = kv = None
+        if slag == "rotary":
+            if d and c and kv:
+                self.fil("beckhoff/TC2/include/coil/inc_vgv_rot.px", x, YAV - 40, 120, 330, {"slotPath": self.o(d.o), "slotPathC": self.o(c), "slotPathKV": self.o(kv)})
+            elif d:
+                self.fil("freeTag/include/coil/vgv_rot.px", x + 50, YAV - 40, 80, 420, {"slotPathA": self.o(r.get("A")), "slotPathC": self.o(c), "slotPathKV": self.o(kv), "slotPathPopup": self.o(d.o)}, {"kompNavn": d.kode})
+            else:
+                self.ut.append(_bilde(x + 65, YAV - 40, 50, 330, "heat_recovery/rotary.svg"))
+            return x + 120
+        if slag == "cross":
+            if d and c and kv:
+                self.fil("beckhoff/TC2/include/coil/inc_vgv_cross.px", x, YAV - 40, 150, 330, {"slotPath": self.o(d.o), "slotPathC": self.o(c), "slotPathKV": self.o(kv)})
+            else:
+                self.ut.append(_bilde(x + 60, YAV - 40, 90, 330, "heat_recovery/cross.svg"))
+                if d:
+                    self.ut += self._navn_verdi(d.kode, x - 5, YAV + 60, c or kv, d.o)
+            return x + 150
+        # two coils with a pumped loop between them
+        deler = {k: None for k in ("4JP", "4QT", "4RT1", "4RT2", "4SB", "5RT1", "5RT2", "5SB")}
+        v = {f"slotPath{k}": "slot:NA" for k in ("4JP", "4QT", "4RPb", "4RPbMV", "4RPbMV1", "4RPbSP", "4RPbSPK", "4RPbUteKomp", "4RT1", "4RT2", "4SB", "4XS", "5JpAlarm", "5JpStart", "5JpView", "5QT", "5RT1", "5RT2",
+                                                "5SB", "5XS", "A", "AL", "AL1", "AL2", "CalculatedRecoveredEnergy", "CalculatedRecoveredPower", "CalculatedRecoveryEfficiency", "CalculatedRecoveryEfficiencyAlarm",
+                                                "ControlOutput", "RunSignal", "Switch")}
+        if d:
+            v |= {"slotPathA": self.o(r.get("A")), "slotPathControlOutput": self.o(c), "slotPathRunSignal": self.o(r.get("S") or r.get("D")), "slotPathSwitch": self.o(r.get("KMD")), "slotPathCalculatedRecoveryEfficiency": self.o(kv)}
+        jp = next((j for j in self.a.jp if j.nr.endswith("2") or re.search(r"gjenvinn|glykol", j.tekst)), None)
+        if jp:
+            jr = nabu_inc.roller(self.a.x.plant, jp.o, self.a.x.beskr)
+            v |= {"slotPath5JpAlarm": self.o(jr.get("A")), "slotPath5JpStart": self.o(jr.get("S") or jr.get("D")), "slotPath5JpView": self.o(jp.o)}
+        del deler
+        self.fil("freeTag/include/coil/vgv_water_combi.px", x + 90 - 109.5, YAV - 70, 360, 360, v, {"CompName": d.kode if d else ""})
+        return x + 180
+
+    def _navn_verdi(self, navn: str, x: float, y: float, p: str | None, popup: str) -> list[ET.Element]:
+        n = nr._navn(x, y, 60, navn)
+        ET.SubElement(n, "PopupBinding", {"ord": self.b.ord(popup)})
+        ut = [n]
+        if p:
+            v = ET.Element("BoundLabel", {"layout": f"{x:.1f},{y + 20:.1f},60.0,20.0", "font": "12.0pt Tahoma", "foreground": "#404040", "mouseOver": "highlight"})
+            bl = ET.SubElement(v, "BoundLabelBinding", {"ord": self.o(p), "degradeBehavior": "hide", "popupEnabled": "false", "statusEffect": "none"})
+            ET.SubElement(bl, "ObjectToString", {"name": "text", "format": "%out.value%"})
+            ET.SubElement(v, "PopupBinding", {"ord": self.b.ord(popup)})
+            ut.append(v)
+        return ut
+
+    # ---- the coils: x is the left side of a 160 px column, the coil's middle is x + 80
+    def batteri(self, kjol: bool, slag: str, x: float) -> None:
+        a, d = self.a, (self.a.kjol if kjol else self.a.varme)
+        if slag == "el" or slag == "dx":
+            d = a.el or d if not kjol else d
+            r = nabu_inc.roller(a.x.plant, d.o, a.x.beskr) if d and not d.enkel else {"C": d.o} if d else {}
+            if d:
+                self.b.funnet.update(d.pkt)
+            if d and slag == "el":
+                self.fil("freeTag/include/coil/el_boiler.px", x + 45, YTIL - 60, 70, 150, {"slotPathC": self.o(r.get("C")), "slotPathS": self.o(r.get("S")), "slotPathA": self.o(r.get("A")), "slotPathKMD": self.o(r.get("KMD"))},
+                         {"KompNavn": self._kode(d)})
+            else:
+                self.ut.append(_bilde(x + 55, YTIL - 40, 50, 80, "coil/cool.svg" if kjol else "coil/heat_electric.svg"))
+                self.ut += self._navn_verdi(self._kode(d) if d else ("DX" if kjol else "LE401"), x + 50, YTIL - 62, None, d.o if d else self.b.base)
+                if d and r.get("C"):
+                    self.ut += self._navn_verdi("", x + 50, YTIL + 22, r["C"], d.o)[1:]
+            return
+        # water: the include that shows the valve, the pump, the return sensor and the frost guard together
+        rt5, rt4 = (a.retur_kjol, a.tur_kjol) if kjol else (a.retur, a.tur)
+        qt = None if kjol else (next((p for p in (d.pkt if d else []) if re.fullmatch(r"QT_DI|QT|Frost_?Feil", nm._dec(p.rsplit("/", 1)[-1]))), None) or (a.frost.o if a.frost else None))
+        jp = next((j for j in a.jp if bool(re.search(r"kj[øo]l", j.tekst)) == kjol and not re.search(r"gjenvinn|glykol", j.tekst)), None)
+        under = {nm._dec(p.rsplit("/", 1)[-1]): p for p in d.pkt} if d else {}
+        punkt = lambda q: "" if q is None else self.o(q.o if q.enkel else nabu_inc.roller(a.x.plant, q.o, a.x.beskr).get("PV") or q.pkt[0])
+        kode = d.kode if d else ("SB402" if kjol else "SB401")
+        tall = re.sub(r"\D", "", kode) or "401"
+        n5 = "5" + tall[1:]
+        if d:
+            self.b.funnet.update(d.pkt)
+        har_std = "SB_AU" in under and not (kjol and slag == "3v")
+        if har_std:
+            sti = "beckhoff/TC2/include/coil/" + ("inc_kb_2v.px" if kjol else f"inc_vb_{slag}.px")
+            v = {"slotJP4": self.o(jp.o) if jp and {"Drift", "Feil"} & {nm._dec(p.rsplit("/", 1)[-1]) for p in jp.pkt} else self.o(d.o), "slotJP5": "slot:NA"}
+            if not kjol:
+                v["slotQT"] = self.o(qt)
+            v |= {"slotRT4": punkt(rt4) or "slot:NA", "slotRT5": punkt(rt5) or "slot:NA", "slotSB4": self.o(d.o), "slotSB5": "slot:NA"}
+        else:
+            sti = f"freeTag/include/coil/water_{'cool' if kjol else 'heat'}_{slag}.px"
+            r = nabu_inc.roller(a.x.plant, d.o, a.x.beskr) if d and not d.enkel else {"C": d.o} if d else {}
+            jr = nabu_inc.roller(a.x.plant, jp.o, a.x.beskr) if jp else {k[3:]: under[q] for k, q in (("JP_S", "JP_DO"), ("JP_A", "JP_Feil"), ("JP_S", "JP_S"), ("JP_A", "JP_A")) if q in under}
+            NA = "slot:NA"
+            v = {"JP4slotPathS": self.o(jr.get("S") or jr.get("D")), "JP4slotPathA": self.o(jr.get("A")), "JP5slotPathS": NA, "JP5slotPathA": NA, "RT4slotPathPV": punkt(rt4) or NA, "RT5slotPathPV": punkt(rt5) or NA,
+                 "SB4slotPathC": self.o(r.get("C")), "SB5slotPathC": NA}
+            if not (kjol and slag == "2v"):
+                v["QTslotPathA"] = self.o(qt)
+            if slag == "3v":
+                v["slotPathPopup"] = self.o(d.o) if d else NA
+        t = {"RT4": rt4.kode if rt4 else "RT4" + tall[1:], "RT5": rt5.kode if rt5 else "RT" + n5, "SB4": kode if kode.startswith("SB") else "SB" + tall, "SB5": "SB" + n5,
+             "JP4": jp.kode if jp else "JP" + tall, "JP5": "JP" + n5}
+        if sti.endswith(("inc_kb_2v.px", "cool_2v.px")):
+            t["LK"] = "LK" + tall
+        else:
+            t |= {"QT": a.frost.kode if a.frost else "QT" + tall, "LV": ("LK" if kjol else "LV") + tall}
+        self.fil(sti, x, YTIL - 60, 160, 250, v, t)
+        if kjol and slag == "3v":
+            # the module's three way cooling coil is drawn with the heating symbol: a copy with the right one goes along
+            xml = nk.modul_fil("px/" + sti) or ""
+            if "coil/heat.svg" in xml:
+                self.ekstra["Include/water_cool_3v.px"] = xml.replace("coil/heat.svg", "coil/cool.svg")
+                self.ut[-1].set("ord", f"file:^{self.a.mappe}/Include/water_cool_3v.px")
+
+    @staticmethod
+    def _kode(d: _Del) -> str:
+        return d.kode if re.search(r"\d", d.kode) else d.kode + "/" + nm._dec(d.pkt[0][len(d.o) + 1:].split("/")[0]).split("_")[0] if d.pkt and len(d.pkt[0]) > len(d.o) else d.kode
+
+
+def lerret(a: Aggregat, b: ns._Binder, s: dict) -> tuple[list[ET.Element], float, float, dict[str, str]]:
+    """The ducts and everything on them: (elements, width, height, the px files they need)."""
+    t = _Tegner(a, b)
+    # ---- how far right things reach decides the width
+    foran = 570.0 if s["gjenvinner"] != "glycol" else 640.0
+    if s["gjenvinner"] == "ingen":
+        foran = 380.0
+    pos = foran
+    koler = [("varme", s["varme"]), ("kjol", s["kjol"])]
+    plass: list[tuple[str, str, float]] = []
+    if s["vifte"] == "foer" and a.vifte_til:
+        plass.append(("vifte", "", pos + 10))
+        pos += 120
+    for k, v in koler:
+        if v != "ingen":
+            plass.append((k, v, pos))
+            pos += 160
+    if s["vifte"] != "foer" and a.vifte_til:
+        plass.append(("vifte", "", max(pos + 20, foran + 180 if s["varme"] != "ingen" or s["kjol"] != "ingen" else pos + 20)))
+        pos = plass[-1][2] + 100
+    til, av = list(a.til), list(a.av)
+    gren = 140.0 if a.gren else 0.0
+    w = max(BREDDE, pos + 10 + 60 * max(0, len(til) - 1) + 60 + gren + 120, 700 + 60 * len(av) + 120 + gren)
+    slutt = w - 120.0
+    # a unit that only takes air out, or only brings it in, has the one duct
+    bare_av = not a.vifte_til and bool(a.vifte_av) and not (til or a.inntak or a.etter or a.spjeld_inn or a.filter_til or a.gren) and s["gjenvinner"] == s["varme"] == s["kjol"] == "ingen"
+    bare_til = not a.vifte_av and bool(a.vifte_til) and not (av or a.avkast or a.spjeld_ut or a.filter_av or a.gren) and s["gjenvinner"] == "ingen"
+    a.kun = "av" if bare_av else "til" if bare_til else ""
+    # ---- the ducts first, so everything stands on top of them
+    skille = 350.0 + (120 if s["gjenvinner"] == "rotary" else 105 if s["gjenvinner"] == "cross" else 122) - 32 if s["gjenvinner"] != "ingen" else next((x for k, _, x in plass if k == "varme"), foran) + 80
+    kryss = s["gjenvinner"] == "cross"
+    yinn, yut = (YAV, YTIL) if kryss else (YTIL, YAV)
+    if kryss:
+        # the two streams change place in the exchanger: fresh air in at the top left, exhaust out at the bottom left,
+        # the ducts in the colours the symbol has where they meet it
+        t.ut += [_kanal(slutt, YAV, 480, YAV, GUL), _kanal(430, YAV, 70, YAV, BLA), _kanal(slutt, YTIL, 480, YTIL, ROD), _kanal(430, YTIL, 70, YTIL, GUL)]
+    else:
+        t.ut += [_kanal(70, YAV, slutt, YAV, GUL), _kanal(skille, YTIL, 70, YTIL, BLA), _kanal(skille, YTIL, slutt, YTIL, ROD)]
+        if s["gjenvinner"] == "ingen" and s["varme"] == "ingen":
+            t.ut[-1].set("stroke", BLA)
+        if bare_av:
+            del t.ut[1:]
+        elif bare_til:
+            del t.ut[0]
+    if bare_av or bare_til:
+        t.ut += [_lag(_bilde(40, yut - 9.5, 20, 20, "arrow/filled_left_yellow.svg")), _lag(_bilde(slutt + 10, YAV - 9.5, 20, 20, "arrow/filled_left_yellow.svg"))] if bare_av else \
+            [_lag(_bilde(40, yinn - 9.5, 20, 20, "arrow/filled_right_blue.svg")), _lag(_bilde(slutt + 10, YTIL - 9.5, 20, 20, "arrow/filled_right_red.svg"))]
+    else:
+        t.ut += [_lag(_bilde(40, yut - 9.5, 20, 20, "arrow/filled_left_yellow.svg")), _lag(_bilde(40, yinn - 9.5, 20, 20, "arrow/filled_right_blue.svg")),
+             _lag(_bilde(slutt + 10, YAV - 9.5, 20, 20, "arrow/filled_left_yellow.svg")), _lag(_bilde(slutt + 10, YTIL - 9.5, 20, 20, "arrow/filled_right_red.svg"))]
+    if a.gren:
+        gx = slutt - 110
+        t.ut += [_kanal(slutt, YTIL + 110, gx - 10, YTIL + 110, ROD), _kanal(gx, YTIL + 120, gx, YTIL, ROD), _kanal(gx, YAV - 90, gx, YAV + 10, GUL), _kanal(gx - 10, YAV - 90, slutt, YAV - 90, GUL),
+                 _lag(_bilde(slutt + 10, YTIL + 100.5, 20, 20, "arrow/filled_right_red.svg")), _lag(_bilde(slutt + 10, YAV - 99.5, 20, 20, "arrow/filled_left_yellow.svg"))]
+        t.spjeld(a.gren[0], gx + 30, YTIL + 110)
+        t.spjeld(a.gren[1], gx + 30, YAV - 90)
+    # ---- outside
+    if b.ute:
+        t.b.funnet.add(b.ute)
+        t.fil("beckhoff/TC2/include/sensor/inc_vegg_H.px", 0, 0, 100, 60, {"slotPath": b.ord(b.ute), "slotPathSp": ""})
+    if a.inntak:
+        t.foler(a.inntak, 70, yinn - 100)
+    if a.avkast:
+        t.foler(a.avkast, 70, yut - 100)
+    t.spjeld(a.spjeld_inn, 130, yinn)
+    t.spjeld(a.spjeld_ut, 130, yut)
+    if not bare_av and (a.filter_til or not bare_til):
+        t.filter(a.filter_til, 245, yinn)
+    t.vifte(a.vifte_av, a.dp_av, 225, yut, False, a.vifte_av2)
+    # ---- the recovery and what comes after it
+    ende = t.gjenvinner(a.gjenvinner, s["gjenvinner"], 350)
+    if a.etter:
+        t.foler(a.etter, max(490.0, ende + 5), YTIL - 100)
+    if not bare_til and (a.filter_av or not bare_av):
+        t.filter(a.filter_av, 595 if s["gjenvinner"] != "glycol" else 680, YAV)
+    for k, v, x in plass:
+        if k == "vifte":
+            t.vifte(a.vifte_til, a.dp_til, x, YTIL, True, a.vifte_til2)
+        else:
+            t.batteri(k == "kjol", v, x)
+    # ---- the sensors towards the building, from the end inwards
+    kant = slutt - 60 - gren
+    for i, d in enumerate(til):
+        t.foler(d, kant - 60 * i, YTIL - 100)
+    for i, d in enumerate(av):
+        t.foler(d, kant - 60 * i, YAV - 100)
+    # ---- the rest of what the rule book knows: a row under the ducts
+    h = HOYDE
+    rest = [d for d in a.deler if not d.brukt and d.regel and d.regel.sted in ("kanal", "eget", "hoved", "topp", "batteri") and d.regel.slag in nr.SLAG
+            and not re.search(r"\bvav\b|\bcav\b|extra ?sensor|extra (unit|sequence)|reserve|room|\brom\b|manual", d.tekst) and d.pre not in ("XO",)]
+    if rest:
+        x, y = 40.0, HOYDE + 10
+        t.ut.append(ET.Element("Label", {"layout": f"20.0,{y:.1f},300.0,20.0", "text": "Annet på aggregatet", "font": "bold 12.0pt Tahoma", "foreground": "silver", "halign": "left"}))
+        for d in rest[:14]:
+            sl = nr.SLAG[d.regel.slag]
+            r = nr.roller_mer(a.x.plant, d.o, a.x.beskr) if not d.enkel else {"PV": d.o, "C": d.o, "S": d.o, "A": d.o}
+            t.b.funnet.update(d.pkt)
+            t.ut += nr.lag_del(d.regel.slag, d.kode, x, y + 30, r, d.o, b.ord)
+            d.brukt = True
+            x += max(110.0, sl.w + 30)
+        h += 40 + max(nr.SLAG[d.regel.slag].h for d in rest[:14])
+    return t.ut, w, h, t.ekstra
+
+
+# --------------------------------------------------------------------------- the page
+def _hovedlerret(rot: ET.Element) -> ET.Element | None:
+    for c in rot.iter("CanvasPane"):
+        try:
+            w, h = (float(v) for v in (c.get("viewSize") or "0,0").split(",")[:2])
+        except ValueError:
+            continue
+        if h >= 500 and w >= 900:
+            return c
+    return None
+
+
+def _lagdef(rot: ET.Element) -> None:
+    """The duct layer the lines are tagged with has to be declared in the page."""
+    if any(l.get("name") == "ventLines" for l in rot.iter("layer")):
+        return
+    l = rot.find("layers")
+    if l is None:
+        l = ET.Element("layers")
+        i = next((i for i, e in enumerate(rot) if e.tag == "content"), len(rot))
+        rot.insert(i, l)
+    ET.SubElement(l, "layer", {"name": "ventLines", "status": "normal"})
+
+
+def _har_kort(rot: ET.Element) -> int:
+    return sum(1 for c in rot.iter("CanvasPane") if (c.get("viewSize") or "").startswith("350") and c.find("PxInclude") is not None)
+
+
+def _egne_kort(spec: dict, a: Aggregat, b: ns._Binder) -> list[ET.Element]:
+    """Cards from the unit's own points, for a unit whose names no page knows: one for the unit, one per part."""
+    x = nk.modul_fil(f"px/{nk.px_prefiks()}/view/templates/view_system_320.px") or nk.modul_fil("px/beckhoff/TC2/view/templates/view_system_320.px")
+    if not x:
+        return []
+    mal = ns._Mal(x)
+    ut = []
+    grupper: list[tuple[str, list[str]]] = []
+    dekket: set[str] = set()
+    for navn, d in (("Tilluftsvifte", a.vifte_til), ("Avtrekksvifte", a.vifte_av), ("Varmegjenvinner", a.gjenvinner), ("Varmebatteri", a.varme or a.el), ("Kjølebatteri", a.kjol)):
+        if d and not d.enkel:
+            grupper.append((f"{navn} {d.kode}", d.pkt))
+            dekket |= set(d.pkt)
+    system = [p for p in a.x.beskr if p not in dekket and not _ROMMAPPE.match(nm._dec(p[len(a.x.base) + 1:].split("/")[0] if p.startswith(a.x.base + "/") else ""))]
+    grupper.insert(0, ("Drift og temperatur", system))
+    for tittel, pkt in grupper:
+        rader = []
+        for p in pkt:
+            n = nm._dec(p.rsplit("/", 1)[-1])
+            t = a.x.beskr.get(p, "").split(" - ")[-1].strip() or n
+            if a.x.art.get(p) == "bool":
+                continue
+            if re.search(r"^sp(?!enn)|_sp$|settp|^SP\d?$", n, re.I) and not re.search(r"spk|akt", n, re.I):
+                rader.append(("sp", t[:1].upper() + t[1:], p, ""))
+            elif re.search(r"spk$|sp_?akt|akt_?sp", n, re.I):
+                rader.append(("spk", t[:1].upper() + t[1:], p, p.rsplit("/", 1)[0]))
+            elif re.fullmatch(r"kmd|auto|am|modus|vender|sysvender\w*", n, re.I):
+                rader.append(("sp", t[:1].upper() + t[1:], p, ""))
+        if not rader:
+            continue
+        rader = rader[:8]
+        for r in rader:
+            b.funnet.add(r[2])
+        k = ns._kort(mal, a.x, rader, b)
+        if k is not None:
+            tt = next((e for e in k.iter("BoundLabel") if "bold 14" in e.get("font", "")), None)
+            if tt is not None:
+                tt.set("text", tittel)
+            ut.append(k)
+    return ut
+
+
+def side(spec: dict, an: dict, s: dict):
+    """The finished page of one unit, or None when there is no module to draw from or no unit to draw."""
+    import nabu_px as nx
+    if not nk.har_modul():
+        return None
+    a = Aggregat(spec, an, s)
+    if not a.x.plant or not a.er_aggregat():
+        return None
+    st = a.styring()
+    t = nm.beste(spec, an, s) if (spec.get("valg") or {}).get("maler", True) else None
+    kilde = getattr(t, "kilde", None)
+    if t is None:
+        mal = next((k for k in nm.kandidater("360") if k["navn"].startswith("modul:") and {"cross": "cross", "glycol": "glycol"}.get(st["gjenvinner"], "rotary") in k["navn"]), None)
+        r = nm.tilpass(mal, a.x.plant, a.nr, nx._mappe_for(spec)) if mal else None
+        if not r:
+            return None
+        t = nx.Tegning(1300, 650, a.nr)
+        t.xml, t.mangler, t.ekstra, kilde = r["xml"], [], r["ekstra"], mal["navn"]
+    p0 = next((p for k in s["komp"].values() for p in k["punkter"]), None)
+    b = ns._Binder(a.x.base, ns._utefoler(spec, an, p0["enhet"] if p0 else None))
+    rot = ET.fromstring(t.xml.encode("utf-8"))
+    c = _hovedlerret(rot)
+    if c is None:
+        return None
+    el, w, h, ekstra = lerret(a, b, st)
+    skygge = [e for e in c if e.tag == "WebWidget"]
+    for e in list(c):
+        c.remove(e)
+    for e in el + skygge:
+        c.append(e)
+    c.set("viewSize", f"{w:.1f},{h:.1f}")
+    _lagdef(rot)
+    _tittel(rot, a, an)
+    if _har_kort(rot) < 2:
+        _bytt_kort(rot, _egne_kort(spec, a, b))
+    ny = nx.Tegning(int(w), int(h), a.nr)
+    ET.indent(rot, space="  ")
+    ny.xml = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Niagara Presentation XML -->\n' + ET.tostring(rot, encoding="unicode")
+    ny.mangler = sorted(b.mangler)
+    ny.ekstra = {k: v for k, v in (getattr(t, "ekstra", None) or {}).items() if "/" + k in ny.xml} | ekstra
+    ny.kilde = kilde
+    ny.relativ = ny.base = a.x.base
+    ny.styring = dict(st, kapasitet="%Kapasitet%" in ny.xml)
+    funnet = set(b.funnet)
+    for o in re.findall(r"=s:slot\$3a([^|\"]+)", ny.xml) + re.findall(r'ord="slot:([^"/|][^"|]*)', ny.xml):
+        funnet.add(ns.posixpath.normpath(a.x.base + "/" + nm._dec(o)) if "$" in o else ns.posixpath.normpath(a.x.base + "/" + o))
+    ny.f = [{"t": "inc", "fil": "mal", "x": 0, "y": 0, "w": 0, "h": 0, "navn": a.nr, "vars": {str(i): "slot:" + o for i, o in enumerate(sorted(funnet)) if not o.endswith("/NA")}}]
+    return ny
+
+
+def bare_soner(spec: dict, an: dict, s: dict) -> bool:
+    """A controller that only has the dampers and rooms of a unit: no fan, no coil, no recovery."""
+    if not nk.har_modul():
+        return False
+    a = Aggregat(spec, an, s)
+    return bool(a.x.plant) and not a.er_aggregat() and not a.gjenvinner and not a.varme
+
+
+def _tittel(rot: ET.Element, a: Aggregat, an: dict) -> None:
+    """360.001 | Ventilasjonsaggregat Bygg A, or the name the user gave it."""
+    e = next((e for e in rot.iter("BoundLabel") if re.match(r"^\s*3\d0[.\d]*\s*[|\-]", e.get("text", ""))), None)
+    if e is None:
+        return
+    navn = a.x.v.get("navn")
+    if not navn:
+        ledd = [nm._dec(d) for d in a.x.base.split("/points/", 1)[-1].split("/")]
+        i = next((i for i, d in enumerate(ledd) if re.fullmatch(r"3\d0", d)), 0)
+        pre = nm.sted_tekst(ledd[:i])
+        bygg = (f" Bygg {pre}" if re.fullmatch(r"[A-ZÆØÅ/]{1,4}", pre) else f" {pre}") if pre else ""
+        kompakt = {"av": "Avtrekksvifte", "til": "Tilluftsvifte"}[a.kun] if getattr(a, "kun", "") else "Kompakt-ventilasjonsaggregat" if re.search(r"kompakt", e.get("text", ""), re.I) else "Ventilasjonsaggregat"
+        navn = kompakt + bygg
+    e.set("text", f"{a.nr} | {navn}")
+
+
+def _bytt_kort(rot: ET.Element, kort: list[ET.Element]) -> None:
+    """The unit's own cards where the template's stood, after the bar that says Betjening."""
+    flyt = rot.find(".//FlowPane")
+    if flyt is None or not kort:
+        return
+    barn = list(flyt)
+    i = next((i for i, rp in enumerate(barn) if any(e.get("text") == "Betjening" for e in rp.iter("BoundLabel"))), None)
+    if i is None:
+        return
+    j = i + 1
+    while j < len(barn) and (cv := barn[j].find(".//CanvasPane")) is not None and (cv.get("viewSize") or "").startswith("350"):
+        flyt.remove(barn[j])
+        j += 1
+    for n, k in enumerate(kort):
+        flyt.insert(i + 1 + n, k)

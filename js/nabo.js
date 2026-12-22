@@ -624,6 +624,7 @@ function naboAnleggKilder() {
   for (const d of S.devices) {
     const pts = S.cache[d.address];
     if (!pts || !pts.length) continue;
+    if (d.protocol === 'modbus' || d.protocol === 'knx') continue;          // the files are for BACnet: a register or a group address has no object in them
     ut.push({id: 'a:' + d.address + ':' + d.device_instance, type: 'anlegg',
              auto: String(d.object_name || d.device_instance), fil: d.address,
              instans: d.device_instance, punkter: pts});
@@ -1447,7 +1448,10 @@ function tegnNabo(helt) {
       ${k.type === 'ede' ? `<button class="nabo-k-fjern" title="${T('Fjern', 'Remove')}">✕</button>` : ''}
     </div>`;
   }).join('') : `<div class="nabo-tom">${T('Ingen enheter ennå.', 'No devices yet.')}</div>`;
-  if (!$('naboKliste').contains(document.activeElement)) settRolig($('naboKliste'), klisteHtml);
+  // Modbus and KNX have no place in these files: said once, so nobody looks for them
+  const ute = (S.devices || []).filter(d => (d.protocol === 'modbus' || d.protocol === 'knx') && (S.cache[d.address] || []).length).length;
+  const uteHtml = ute ? `<p class="nabo-k-ute">${T(`${ute} ${ute === 1 ? 'enhet' : 'enheter'} på Modbus eller KNX er ikke med. Filene gjelder BACnet.`, `${ute} ${ute === 1 ? 'device' : 'devices'} on Modbus or KNX left out. The files are for BACnet.`)}</p>` : '';
+  if (!$('naboKliste').contains(document.activeElement)) settRolig($('naboKliste'), klisteHtml + uteHtml);
 
   // Rows
   const q = NABO.sok.trim().toLowerCase().split(/\s+/).filter(Boolean);

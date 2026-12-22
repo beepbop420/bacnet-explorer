@@ -1382,6 +1382,52 @@ def bog_forhand(body: BogBody):
         return {"status": "error", "error": f"{type(e).__name__}: {e} ({sist.filename.split(chr(92))[-1]}:{sist.lineno})"}
 
 
+class RessursBody(BaseModel):
+    token: str = ""
+    ords: List[str] = []
+
+
+@app.post("/api/nabo/bog/ressurs")
+def bog_ressurs(body: RessursBody):
+    """The module's includes and pictures a page asks for, read from the Niagara installation on this PC."""
+    if not nabo_bog.token_ok(body.token):
+        return {"status": "error", "error": "laast"}
+    import nabu_niagara
+    return {"status": "done", "filer": nabu_niagara.ressurser(body.ords)}
+
+
+class BogSideBody(BaseModel):
+    token: str = ""
+    side: str = ""
+    endringer: List[Dict[str, Any]] = []
+    sti: str = ""
+    slag: str = ""
+    x: float = 0.0
+    y: float = 0.0
+
+
+@app.post("/api/nabo/bog/side")
+def bog_side(body: BogSideBody):
+    """One page made again with the user's changes, out of the plant that was read last."""
+    if not nabo_bog.token_ok(body.token):
+        return {"status": "error", "error": "laast"}
+    r = nabu_px.en_side(body.side, body.endringer)
+    return dict(r, status="done") if r else {"status": "error", "error": "borte"}
+
+
+@app.post("/api/nabo/bog/del")
+def bog_del(body: BogSideBody):
+    """The element for one component of the plant, to be put on a page."""
+    if not nabo_bog.token_ok(body.token):
+        return {"status": "error", "error": "laast"}
+    import nabu_niagara
+    if body.slag:
+        l = nabu_niagara.nytt_symbol(nabu_px._SIST, body.side, body.slag, body.sti, body.x, body.y)
+        return {"status": "done", "deler": l} if l else {"status": "error", "error": "borte"}
+    x = nabu_niagara.ny_del(nabu_px._SIST, body.side, body.sti, body.x, body.y) if nabu_px._SIST else None
+    return {"status": "done", "xml": x} if x else {"status": "error", "error": "borte"}
+
+
 @app.post("/api/nabo/bog/lag")
 def bog_lag(body: BogBody):
     """Builds the files and hands them back. Nothing is written here and nothing goes to a plant."""
