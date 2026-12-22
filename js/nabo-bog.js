@@ -19,6 +19,44 @@ if ((BOG.valg.utgave || 0) < 3) { Object.assign(BOG.valg.bilder, {custom: false,
 try { BOG.token = sessionStorage.getItem('nabo_bog_token') || ''; } catch { /* private window */ }
 
 const bogLagreValg = () => { try { localStorage.setItem('nabe_nabu_valg', JSON.stringify(BOG.valg)); } catch { /* full */ } };
+/* What was chosen for one plant stays with that plant: the picture of the building, the names, the answers, what was moved on
+   a page. A plant is known by its controllers. Coming to another one, the last one's choices are put away, and are
+   there again when it is read the next time. How files are written (alarms, histories, names) is the same for all. */
+const BOG_ANLEGG = ['bygg', 'adresse', 'byggbilde', 'byggmaal', 'sys', 'svar', 'endringer', 'forsyning', 'slotOverstyr', 'enhet', 'romnavn', 'henger', 'linje', 'egne', 'energiForm', 'romsystem', 'prefiks', 'samlemappe',
+  'oppsett', 'oppsettValgt', 'energi', 'energiValgt', 'stokker', 'kursNavn', 'kursStokk', 'kursAvstand', 'romBoks', 'bare', 'bilder', 'fasit'];
+const bogLager = (n) => { try { const x = JSON.parse(localStorage.getItem(n) || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
+const ANL = {aktiv: bogLager('nabe_nabu_enheter'), lager: bogLager('nabe_nabu_anlegg'), planer: new Map()};
+function bogLagreAnlegg() {
+  try { localStorage.setItem('nabe_nabu_enheter', JSON.stringify(ANL.aktiv)); } catch { /* full */ }
+  while (true) {                                   // the pictures of buildings are big: the oldest plant goes first when the browser is full
+    try { localStorage.setItem('nabe_nabu_anlegg', JSON.stringify(ANL.lager)); return; } catch { if (!ANL.lager.length) return; ANL.lager.pop(); }
+  }
+}
+function bogSkiftAnlegg(navn) {
+  const ny = [...new Set(navn.filter(Boolean))], felles = (l) => l.some(n => ny.includes(n));
+  if (!ny.length) return false;
+  if (!ANL.aktiv.length || felles(ANL.aktiv)) {
+    const alle = [...new Set([...ANL.aktiv, ...ny])];
+    if (alle.length !== ANL.aktiv.length) { ANL.aktiv = alle; bogLagreAnlegg(); }
+    return false;
+  }
+  const gammel = {enheter: ANL.aktiv, valg: {}};
+  for (const k of BOG_ANLEGG) { if (k in BOG.valg) gammel.valg[k] = BOG.valg[k]; delete BOG.valg[k]; if (k in BOG_STD) BOG.valg[k] = structuredClone(BOG_STD[k]); }
+  if (typeof PLAN !== 'undefined') { ANL.planer.set(ANL.aktiv.join('|'), PLAN.planer); PLAN.planer = []; PLAN.aktiv = 0; }
+  const i = ANL.lager.findIndex(x => Array.isArray(x.enheter) && felles(x.enheter)), funnet = i < 0 ? null : ANL.lager.splice(i, 1)[0];
+  if (funnet) {
+    Object.assign(BOG.valg, funnet.valg); BOG.valg.bilder = Object.assign({}, BOG_STD.bilder, BOG.valg.bilder);
+    if (typeof PLAN !== 'undefined') PLAN.planer = ANL.planer.get(funnet.enheter.join('|')) || [];
+  }
+  if (BOG.fasit) { BOG.fasit = null; api('/api/nabo/bog/fasit', {token: BOG.token, data: ''}).catch(() => {}); }
+  BOG.valg.fasit = false;
+  ANL.lager = [gammel, ...ANL.lager].slice(0, 12);
+  ANL.aktiv = [...new Set([...(funnet ? funnet.enheter : []), ...ny])];
+  BOG.svar = null; if (typeof NN !== 'undefined') Object.assign(NN, {side: '', base: '', hist: [], fram: [], valgt: [], angre: [], gjenta: [], popup: [], spm: 0});
+  bogLagreValg(); bogLagreAnlegg();
+  toast(funnet ? T('Valgene du gjorde for dette anlegget er hentet fram igjen.', 'The choices you made for this plant are back.') : T('Nytt anlegg. Valgene for det forrige er tatt vare på.', 'A new plant. The choices for the last one are kept.'));
+  return true;
+}
 const bogGlem = () => { BOG.token = ''; BOG.svar = null; try { sessionStorage.removeItem('nabo_bog_token'); } catch { /* */ } };
 
 /* ------------------------------------------------------------ the page and its tab */
@@ -102,7 +140,7 @@ function tegnBogSide() {
       <header class="bog-topp">
         <div class="bog-merke"><span id="bogHusStor" title="NABU, Not Another Bog Utility">${NABU_SVG}</span></div>
         <nav class="bog-faner" id="bogFaner" role="tablist"></nav>
-        <div class="bog-kilde" id="bogKilde"></div>
+        <span class="bog-arbeid" id="bogArbeid" role="status" hidden></span><div class="bog-kilde" id="bogKilde"></div>
         <div class="bog-topp-knapper"><button class="bog-laas" id="bogLaasIgjen" type="button" hidden title="${T('Lås NABU', 'Lock NABU')}" aria-label="${T('Lås NABU', 'Lock NABU')}"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7.500" width="9" height="6" rx="1.2"/><path d="M5.500 7.500V5.500a2.500 2.500 0 0 1 5 0v2"/></svg></button>
           <span class="bog-lag"><button class="btn primary" id="naboBogLag" type="button" hidden></button><button class="btn primary" id="bogLagMer" type="button" hidden aria-haspopup="menu" aria-label="${T('Velg hva som skal lages', 'Choose what to make')}"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.500 4.500 6 8l3.500-3.500"/></svg></button></span></div>
       </header>
@@ -201,9 +239,10 @@ document.addEventListener('click', (e) => { if (e.target.closest?.('[data-bog-ig
 function bogForhand(r, rask) {
   clearTimeout(BOG.tid);
   const kjor = async () => {
-    const mitt = ++BOG.neste;
+    const mitt = ++BOG.neste, vent = setTimeout(() => { if (mitt === BOG.neste) bogArbeider(true); }, 450);         // a large plant takes some seconds: say so
     try {
-      const sp = bogSpec(r); if (typeof planTilFil === 'function' && PLAN.planer.length) sp.valg.planer = planTilFil(true);
+      let sp = bogSpec(r); if (bogSkiftAnlegg(sp.enheter.map(e => e.navn))) sp = bogSpec(r);
+      if (typeof planTilFil === 'function' && PLAN.planer.length) sp.valg.planer = planTilFil(true);
       const d = await api('/api/nabo/bog/forhand', sp);
       if (mitt !== BOG.neste) return;
       BOG.feil = d.status === 'done' || d.error === 'laast' ? '' : String(d.error || 'ukjent feil');
@@ -211,8 +250,15 @@ function bogForhand(r, rask) {
       if (d.status === 'done') { const foerste = !BOG.svar; BOG.svar = d; if (BOG.valg.byggbilde) { d.filer['Hjem/Bygg.jpg'] = BOG.valg.byggbilde; d.filer['maal:Hjem/Bygg.jpg'] = BOG.valg.byggmaal; } if (typeof planBilder === 'function') planBilder(d.filer); if (foerste) bogForstegang(d); bogTegnHoyre(); bogTegnValg(); if (BOG.fasit) tegnBogKilde(); }
       else if (d.error === 'laast') { bogGlem(); tegnBogSide(); }
     } catch (e) { BOG.feil = String((e && e.message) || e || 'ingen svar'); bogTegnHoyre(); bogTegnValg(); }
+    finally { clearTimeout(vent); if (mitt === BOG.neste) bogArbeider(false); }
   };
   if (rask) kjor(); else BOG.tid = setTimeout(kjor, 280);
+}
+
+function bogArbeider(paa) {
+  const s = $('bogArbeid'); if (!s) return;
+  s.hidden = !paa; s.textContent = paa ? T('Tegner bildene på nytt', 'Drawing the pages again') : '';
+  $('bogKilde').hidden = paa;
 }
 
 /* The first time the plant is read, what it is decides the pictures: no heating, no heating picture. */
@@ -273,6 +319,9 @@ async function bogLesFil(filer) {
       per.get(navn).push((k.concat(Array(34).fill('')).slice(0, 34)));
     }
     if (!per.size) { toast(T(`${f.name}: fant ingen Variabel-rader`, `${f.name}: no Variabel rows found`), true); continue; }
+    // a file from another plant takes the place of the one before it: two plants in one bog is never what was meant
+    const eier = (l) => l.length ? String(l[0].rader[0]?.[1] || '').trim() : '', denne = eier([{rader: [...per.values()][0]}]), forrige = eier(BOG.reserve);
+    if (forrige && denne && forrige !== denne && !BOG.reserve.some(e => per.has(e.navn))) BOG.reserve = [];
     for (const [navn, rader] of per) {
       BOG.reserve = BOG.reserve.filter(e => e.navn !== navn);
       BOG.reserve.push({navn, rader, fil: f.name});
@@ -383,8 +432,8 @@ function bogTegnValg() {
       ${a && a.rom ? bogRad('rom', T('Romliste', 'Room list'), T(`${a.rom} rom, én rad per rom, delt etter plan.`, `${a.rom} rooms, one row per room, split by floor.`), bogBryter('bilder.rom', b.rom)) : ''}
       ${bogRad('custom', T('Egne bilder for det som mangler', 'Pictures of your own for what is missing'), T('NABU tegner en tabell i Custom/Generert for punktene ingen andre bilder viser: systemer uten bilde og signaler uten komponent. Ta en kopi opp i Custom og tilpass.', 'NABU draws a table in Custom/Generert for the points no other picture shows: systems with no picture and signals with no component. Copy it up into Custom and adjust it.'), bogBryter('bilder.custom', b.custom !== false))}
       <label><span>${T('Varme, kjøling og tappevann', 'Heating, cooling and tap water')}</span>
-        <select class="field" data-bog="energi"><option value="spredt">${T('Hver for seg: 320, 370 og 310', 'Each by itself: 320, 370 and 310')}</option><option value="samlet">${T('Samlet: én energisentral', 'Together: one energy centre')}</option></select></label>
-      <small>${T('Energisentralen har alt unntatt ventilasjon på ett stort lerret, grenet ut fra der varmen kommer inn.', 'The energy centre has everything but ventilation on one large canvas, branching out from where the heat comes in.')}</small>
+        <select class="field" data-bog="energi"><option value="spredt">${T('Hver for seg: 320, 370 og 310', 'Each by itself: 320, 370 and 310')}</option><option value="samlet">${T('Samlet: 350, 370, 320 og 310 i ett bilde', 'Together: 350, 370, 320 and 310 on one page')}</option></select></label>
+      <small>${T('Energisentralen har alt unntatt ventilasjon på ett stort lerret, der linja går gjennom det som henger sammen. Hva som henger på hva, kan endres ved siden av bildet.', 'The energy centre has everything but ventilation on one large canvas, with the line running through what hangs together. What hangs on what can be changed beside the page.')}</small>
       ${a && a.spjeld ? bogRad('spjeld', T('Spjeldliste', 'Damper list'), T(`${a.spjeld} spjeld med luftmengde, posisjon og settpunkt.`, `${a.spjeld} dampers with flow, position and setpoint.`), bogBryter('bilder.spjeld', b.spjeld)) : ''}
       ${bogRad('topo', T('Topologi', 'Topology'), T('Enhetene på nettverket, med status.', 'The devices on the network, with status.'), bogBryter('bilder.topologi', b.topologi))}
       ${bogRad('modul', T('Bruk modulen der den passer', 'Use the module where it fits'), T('Modulens includes for batteri, filter, røykvakt, veksler og settpunkt. Av gir egne tegninger overalt.', 'The module\'s includes for coil, filter, smoke detector, heat exchanger and setpoint. Off draws everything here.'), bogBryter('modul', v.modul))}
@@ -544,7 +593,7 @@ function bogKilde(sc) {
   const k = sc.kilde.startsWith('Modulens mal for ') ? T(sc.kilde, 'The module\'s template for ' + sc.kilde.slice(17))
     : sc.kilde.startsWith('Din mal for ') ? T(sc.kilde, 'Your template for ' + (en[sc.kilde.slice(12)] || sc.kilde.slice(12)))
     : T(sc.kilde, 'Your page ' + sc.kilde.replace(/^Ditt bilde /, ''));
-  const m = sc.mangler ? T(` ${sc.mangler} deler anlegget ikke har er tatt bort.`, ` ${sc.mangler} parts the plant does not have are taken out.`) : '';
+  const m = sc.mangler ? T(` ${sc.mangler} ${sc.mangler === 1 ? 'del' : 'deler'} anlegget ikke har, er tatt bort.`, ` ${sc.mangler} ${sc.mangler === 1 ? 'part the plant does not have is' : 'parts the plant does not have are'} taken out.`) : '';
   return `<b>${esc(k)}.</b>${esc(m)} `;
 }
 

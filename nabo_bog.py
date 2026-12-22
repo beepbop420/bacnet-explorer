@@ -152,15 +152,18 @@ def les_profil() -> dict:
 # --------------------------------------------------------------- escaping ---
 @functools.lru_cache(maxsize=65536)
 def slot(n: str) -> str:
-    """A name as Niagara writes it as a slot: anything but letters, digits and _ becomes $xx, and a digit first is escaped too."""
+    """A name as Niagara writes it as a slot: anything but letters, digits and _ becomes $xx, and the first must be a letter:
+    a digit or a _ there is escaped too. Niagara refuses the whole file for one name that breaks this."""
     ut = []
     for i, ch in enumerate(n):
-        if ch.isascii() and (ch.isalpha() or ch == "_" or (ch.isdigit() and i > 0)):
+        if ch.isascii() and (ch.isalpha() or i > 0 and (ch == "_" or ch.isdigit())):
             ut.append(ch)
-        else:
-            o = ord(ch)
-            ut.append("$%02x" % o if o < 256 else "$u%04x" % o)
-    return "".join(ut) or "_"
+        elif ord(ch) < 256:
+            ut.append("$%02x" % ord(ch))
+        else:                                                 # as Java counts them: a sign past FFFF is two
+            b = ch.encode("utf-16-be", "replace")
+            ut += ["$u%02x%02x" % (b[k], b[k + 1]) for k in range(0, len(b), 2)]
+    return "".join(ut) or "$5f"
 
 
 def fts(s: str) -> str:
@@ -169,7 +172,8 @@ def fts(s: str) -> str:
 
 
 def namemap_v(s: str) -> str:
-    return re.sub(r"[;={}$]", lambda m: "$%02x" % ord(m.group()), s)
+    """A shown name inside a NameMap: the five signs the map is written with take a backslash, and % starts a lookup unless it is doubled."""
+    return re.sub(r"[\\{}=;]", lambda m: "\\" + m.group(), str(s).replace("%", "%%"))
 
 
 def xml(s: str) -> str:
@@ -180,6 +184,7 @@ def xml(s: str) -> str:
         elif c == "<": ut.append("&lt;")
         elif c == ">": ut.append("&gt;")
         elif c == '"': ut.append("&quot;")
+        elif o < 32 and c not in "\t\n\r" or 0xD800 <= o <= 0xDFFF or o >= 0xFFFE: continue          # not allowed in XML, or more than Niagara's own reader takes
         elif o > 126 or o < 32: ut.append("&#x%x;" % o)
         else: ut.append(c)
     return "".join(ut)
@@ -254,7 +259,7 @@ def _prefikser(rot: N, hon_modul: str | None) -> None:
 def _rad(f: list[str]) -> dict:
     f = list(f) + [""] * (34 - len(f))
     try: typ = int(f[4])
-    except ValueError: typ = -1
+    except (TypeError, ValueError): typ = -1
     return {"anlegg": f[1], "enhet": f[2], "sti": f[3], "type": typ, "inst": f[5], "verdi": f[6],
             "enh": f[7], "des": f[8], "tilst": f[9], "beskr": f[10], "trend": f[11],
             "klasse": f[12], "alarmTekst": f[13], "alarmKilde": f[14], "navn": f[30]}
@@ -335,7 +340,12 @@ class Stedslotter(dict):
 def _valg(v: dict | None) -> dict:
     ut = dict(VALG_STANDARD)
     for k, x in (v or {}).items():
-        if k in ut and x is not None:
+        if k in ut and x is not None and (ut[k] is None or isinstance(x, bool) == isinstance(ut[k], bool)):
+            if isinstance(ut[k], (int, float)) and not isinstance(ut[k], bool):
+                try: x = type(ut[k])(float(x))
+                except (TypeError, ValueError): continue
+            elif isinstance(ut[k], str):
+                x = _celle(x)
             ut[k] = x
     bib = (v or {}).get("_bibliotek")
     ut["_bibliotek"] = bib if hasattr(bib, "filer") else None       # set by nabu_px, never by what came over the wire
@@ -479,6 +489,79 @@ def _legg_visninger(mappe: dict, sti: str, beskr: dict, systemer: dict, bib=None
     return ut
 
 
+_STYR = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff\ufffe\uffff\ud800-\udfff\U00010000-\U0010ffff]")
+# nothing one can see, and half of it no file may hold. The last are the signs past FFFF, emoji most of them: Niagara reads
+# them as something else in a bog and cannot open a page that has one
+_VALGTYPE = {"bilder": dict, "sys": dict, "planer": list, "bare": dict, "slotOverstyr": dict, "forsyning": dict, "enhet": dict, "svar": dict, "endringer": dict,
+             "systemVisninger": dict, "romnavn": dict, "henger": dict, "linje": dict, "egne": list, "energiForm": str, "byggbilde": str, "adresse": str, "prefiks": str, "romsystem": str, "fasit": bool}
+
+
+def _celle(x) -> str:
+    if x is None or isinstance(x, (dict, list, tuple)):
+        return ""
+    if isinstance(x, float) and x.is_integer():
+        x = int(x)
+    x = str(x)
+    return re.sub(r"[\t\r\n]+", " ", _STYR.sub("", x)) if not x.isascii() or not x.isprintable() else x
+
+
+def rene_tekster(x):
+    """Every text inside a set of choices, as _celle has it. A picture (data:) is left as it is."""
+    if isinstance(x, str):
+        return x if x.startswith("data:") or x.isascii() and x.isprintable() else _STYR.sub("", x)
+    if isinstance(x, dict):
+        return {k: rene_tekster(q) for k, q in x.items()}
+    if isinstance(x, list):
+        return [rene_tekster(q) for q in x]
+    return x
+
+
+def vask(spec: dict) -> dict:
+    """The list as it may come from a hand-made file, made into what the rest can count on: text in every cell, a name, a
+    number that can be a BACnet object. What cannot be a point is left out, and said (rapport feil)."""
+    if spec.get("_vasket") is not None:
+        return spec
+    ut, feil = [], []
+    for e in spec.get("enheter") or []:
+        if not isinstance(e, dict):
+            continue
+        navn = _celle(e.get("navn")).strip() or "Enhet"
+        try:
+            inst = int(str(e.get("instans")).strip())
+        except ValueError:
+            inst = None
+        rader = []
+        for i, f in enumerate(e.get("rader") or [], 1):
+            f = [_celle(x) for x in f] if isinstance(f, (list, tuple)) else []
+            f += [""] * (34 - len(f))
+            sti, typ, nr = f[3].strip(), f[4].strip(), f[5].strip()
+            if not sti and not typ and not nr:
+                continue                                       # an empty line
+            if not re.search(r"\w", sti):
+                feil.append(f"{navn}: rad {i} har ikke noe navn")
+                continue
+            if not nr.isdigit() or int(nr) > 4194302:
+                feil.append(f"{navn}: {sti} har ikke et gyldig objektnummer ({nr or 'tomt'})")
+                continue
+            f[3], f[4], f[5] = sti, typ, str(int(nr))
+            rader.append(f)
+        ut.append(dict(e, navn=navn, instans=inst if inst is not None and 0 <= inst <= 4194302 else None, rader=rader))
+    v = spec.get("valg")
+    v = {k: rene_tekster(x) for k, x in v.items() if x is None or k not in _VALGTYPE or isinstance(x, _VALGTYPE[k])} if isinstance(v, dict) else {}
+    if "sys" in v:
+        v["sys"] = {k: x for k, x in (v["sys"] or {}).items() if isinstance(x, dict)}
+    if "egne" in v:
+        v["egne"] = [e for e in v["egne"] or [] if isinstance(e, dict)][:200]
+    if "planer" in v:
+        v["planer"] = [p for p in v["planer"] or [] if isinstance(p, dict)]
+    if v.get("romsystem") and not re.fullmatch(r"56\d", v["romsystem"]):
+        v.pop("romsystem")
+    for k in ("bilder", "bare", "slotOverstyr", "forsyning", "enhet", "svar", "endringer", "romnavn", "henger", "linje"):
+        if k in v and v[k] is None:
+            v.pop(k)
+    return dict(spec, enheter=ut, valg=v, anlegg=_celle(spec.get("anlegg")).strip(), _vasket=feil)
+
+
 def bygg_bog(spec: dict) -> tuple[bytes, dict]:
     """spec = {"enheter": [{"navn", "instans", "rader": [[34 fields]...]}], "valg": {...}}"""
     return _bygg(spec, lag_fil=True)
@@ -489,6 +572,7 @@ def forhandsvis(spec: dict) -> dict:
 
 
 def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
+    spec = vask(spec)
     v = _valg(spec.get("valg"))
     prof = les_profil() if v["profil"] else dict(STANDARD)
     hon = prof.get("punkttype") == "hon"
@@ -499,7 +583,7 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
     bygg = (v["bygg"] or "").strip()
     rapport: dict = {"enheter": [], "punkter": 0, "logger": 0, "alarmer": 0, "skrivbare": 0, "ukjenteEnheter": {},
                      "alarmklasser": {}, "navnekonflikt": [], "hoppetAlarm": 0, "utenTekst": 0, "lange": 0,
-                     "dobbelObjekt": [], "mapper": 0, "forhandsvisning": [], "feil": []}
+                     "dobbelObjekt": [], "mapper": 0, "forhandsvisning": [], "feil": list(spec["_vasket"])}
     ytre = rot
     if (v["samlemappe"] or "").strip():
         ytre = tre.h(N(slot(v["samlemappe"].strip()), "bac:BacnetDeviceFolder"))
@@ -596,6 +680,8 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                 try: des = int(float(r["des"] or 0))
                 except ValueError: des = 0
                 enh = (r["enh"] or "").strip().lower()
+                if re.search(r"\btt\.mm\b", str(r["beskr"] or ""), re.I):                 # a time of day written as a number: 9.37 is 09:37, so both digits, and no unit
+                    des, enh = max(des, 2), ""
                 if v["enheter"] == "ingen" or not enh:
                     u = _ENHET["null"]
                 elif enh in _ENHET:
@@ -751,6 +837,9 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
 
 
 # ------------------------------------------------------------- validation ---
+_SLOTNAVN = re.compile(r"(?:[A-Za-z]|\$[0-9a-fA-F]{2}|\$u[0-9a-fA-F]{4})(?:[A-Za-z0-9_]|\$[0-9a-fA-F]{2}|\$u[0-9a-fA-F]{4})*")
+
+
 def valider(bog: bytes) -> list[str]:
     """What the sheet of checks in the delivery notes asks for: loads, unique handles, prefixes declared first, no fallback."""
     import xml.etree.ElementTree as ET
@@ -771,6 +860,11 @@ def valider(bog: bytes) -> list[str]:
             if h in alle_h:
                 feil.append(f"Handle brukt to ganger: {h}")
             alle_h.add(h)
+    # and one with a name it cannot have: a letter first, then letters, digits, _ and what is written as $xx
+    for el in rot.iter("p"):
+        n_ = el.get("n")
+        if n_ is not None and not _SLOTNAVN.fullmatch(n_):
+            feil.append(f"Ugyldig navn: {n_ or '(tomt)'}")
     # Niagara refuses a file with two slots of the same name under one parent ("Duplicate slot")
     for el in rot.iter("p"):
         navn: dict[str, int] = {}

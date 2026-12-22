@@ -159,7 +159,7 @@ REGLER: tuple[Regel, ...] = (
     Regel("trykk", "Trykkføler", "Pressure sensor", r"RP|GP|PT", r"trykk(giver|f[øo]ler|transm)?|pressure", "foler", "hoved"),
     Regel("temperatur", "Temperaturføler", "Temperature sensor", r"RT|GT|TT|TE|BT", r"temperatur|\btemp\b", "foler", "kurs"),
     Regel("pumpe", "Pumpe", "Pump", r"JP|P|CP|PU", r"pumpe|\bpump\b", "pumpe", "kurs"),
-    Regel("vifte", "Vifte", "Fan", r"JV|LF|FF|TF|AF|VI", r"vifte|\bfan\b", "vifte", "kanal"),
+    Regel("vifte", "Vifte", "Fan", r"JV|JW|LF|FF|TF|AF|VI", r"vifte|\bfan\b", "vifte", "kanal"),
     Regel("magnetventil", "Magnetventil", "Solenoid valve", r"SE|MV|SM", r"magnetventil|stengeventil|avstengning|solenoid|on.?off.?ventil", "ventil_dig", "kurs"),
     Regel("ventil", "Reguleringsventil", "Control valve", r"SB|SV|SA|RV|VB", r"ventil|valve|shunt", "ventil3", "kurs", r"ventilasjon|ventilat"),
     Regel("spjeld", "Spjeld", "Damper", r"SK|KA|SQ|ST|SP|SM", r"spjeld|damper|\bvav\b|\bcav\b", "spjeld", "kanal"),
@@ -196,6 +196,7 @@ _MER = {
     "ENERGI": r"energi|energy|mwh|kwh|kj[øo]rt energi", "EFFEKT": r"effekt|power|\bkw\b", "VOLUM": r"volum|volume|\bm3\b|m³|mengde akk",
     "FLOW": r"flow|gjennomstr|mengde|m3/h|l/h", "TUR": r"\btur|supply|fram|forward", "RETUR": r"retur|return",
     "FUKT": r"fukt|moist|\brh\b", "SNO": r"sn[øo]|snow|nedb[øo]r|\bis\b", "BAKKE": r"bakke|mark|grunn|ground", "FLATE": r"overflate|surface",
+    "DP": r"^dp\b|differansetrykk", "KV": r"^kv\b",
     "XS": r"sikkerhetsbryter|servicebryter|\bxs\b", "SERVICE": r"service",
 }
 

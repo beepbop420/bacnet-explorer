@@ -216,17 +216,35 @@ def _uten_signal(m: re.Match) -> str:
     """A fan with no start, no running signal and no output: the include draws nothing then, so its symbol stands under it
     as it is, and the name and the alarm still come from the include."""
     t = m.group(0)
-    o = re.search(r'\bord="(module://\w+)/(px/freeTag/include/fan/\w+\.px)"', t)
-    if not o or any(f"slotPath{n}=s:slot$3aNA" not in t for n in "SDC"):
+    o = re.search(r'\bord="(module://\w+)/(px/freeTag/include/(?:fan|compressor)/\w+\.px)"', t)
+    if not o or any(f"slotPath{n}=s:slot$3aNA" not in t for n in "SDC" if f"slotPath{n}=" in t):
         return t
     x = nk.modul_fil(o.group(2)) or ""
-    p = next((p for p in re.findall(r"<Picture\b[^>]*>", x) if "/symbols/fan/" in p), None)
+    p = next((p for p in re.findall(r"<Picture\b[^>]*>", x) if re.search("/symbols/(fan|compressor)/", p)), None)
     lay, plass = re.search(r'layout="([^"]*)"', p) if p else None, re.search(r'\blayout="([^"]*)"', t)
     if not lay or not plass:
         return t
     (a, b, w, h), (X, Y) = (float(v) for v in lay.group(1).split(",")), [float(v) for v in plass.group(1).split(",")[:2]]
-    bilde = re.search(r"/symbols/fan/\w+\.svg", p).group(0)
+    bilde = re.search(r"/symbols/(?:fan|compressor)/\w+\.svg", p).group(0)
     return f'<Picture layout="{X + a:.1f},{Y + b:.1f},{w:.1f},{h:.1f}" image="{o.group(1)}{bilde}" scale="fitRatio"/>{t}'
+
+
+_HEL_INC = re.compile(r"<PxInclude\b[^>]*?(?:/>|>.*?</PxInclude>)", re.S)
+
+
+def _bilde_i_modulen(m: re.Match) -> str:
+    """A card or a symbol that lay among the pictures of another plant: the module has its own of the same name."""
+    navn = m.group(1).rsplit("/", 1)[-1]
+    for q in (f"symbols/background/{navn}", f"symbols/background/card_{navn}"):
+        if nk.modul_bytes(q):
+            return f'image="module://{nk.modulnavn()}/{q}"'
+    return 'image="null"'
+
+
+def _uten_alt(m: re.Match) -> str:
+    """A file from the plant a page was made for is not in this package: what asks for it goes."""
+    t = m.group(0)
+    return "" if re.search(r'\bord="file:\^(?!px/Bygg/)', t) else t
 
 
 def rydd(xml: str, base: str, kjente: set[str]) -> str:
@@ -251,6 +269,8 @@ def rydd(xml: str, base: str, kjente: set[str]) -> str:
     xml = re.sub(r'(\bord="[^"]*)/Set"', r'\1/set"', xml)
     # what the module's templates say to whoever draws by hand
     xml = re.sub(r'\s*<(?:Bound)?Label\b[^>]*text="[^"]*Delete this[^>]*/>', "", xml)
+    xml = _HEL_INC.sub(_uten_alt, xml)
+    xml = re.sub(r'\bimage="file:\^(?!px/Bygg/|images/)([^"]*)"', _bilde_i_modulen, xml)
     xml = _INC.sub(_uten_signal, xml)
 
     def dod(o: str) -> bool:
@@ -306,3 +326,117 @@ def visning(fil: str, mappenavn: str, har: set[str], bib: Bibliotek) -> str:
     h = re.match(r"(SB|JP|JV|LX|LR|LV)", mappenavn)
     b = _bytter(sti, lambda var: ("", h.group(1) if h else "") if not var else None, lambda _: har)
     return bib.fil(sti, b, KOMP) if b else fil
+
+
+# --------------------------------------------------------------------------- the cards under a picture
+_PYNT = {"WebWidget", "Picture", "Line", "Rect"}
+
+
+def _tall4(e: ET.Element) -> list[float] | None:
+    try:
+        v = [float(x) for x in (e.get("layout") or "").split(",")]
+    except ValueError:
+        return None
+    return v if len(v) == 4 else None
+
+
+def rene_kort(xml: str, base: str, kjente: set[str]) -> str:
+    """The cards of a page with only what this plant has: a line that says SD-vender with nothing after it goes, so does a
+    small heading with no lines left under it, a card with nothing but words, and Betjening over no cards at all. The lines
+    that are left move together."""
+    if not base:
+        return xml
+    try:
+        rot = ET.fromstring(xml.encode("utf-8"))
+    except ET.ParseError:
+        return xml
+    finnes = set(kjente)
+    for p in kjente:
+        while p and (p := p.rpartition("/")[0]) not in finnes:
+            finnes.add(p)
+
+    def lever(o: str) -> bool:
+        """Whether there is something at this path. What cannot be judged from here is taken to be there."""
+        o = re.sub(r"\|(?!slot:).*$", "", (o or "").replace("station:|", ""), flags=re.S)
+        if o in ("", "slot:NA"):
+            return False
+        if not o.startswith("slot:") or "$(" in o:
+            return True
+        o = re.sub(r"/set$", "", o[5:])
+        p = posixpath.normpath(o if o.startswith("/") else base + "/" + o)
+        return "/points/" not in p or p in finnes or p.rpartition("/")[0] in kjente
+
+    def art(e: ET.Element) -> str:
+        """lever, dod, tekst or pynt."""
+        if e.tag == "PxInclude":
+            v = re.findall(r"=s:([^|]*)", e.get("variables") or "")
+            return "lever" if not v or any(lever("slot:" + nm._dec_var(x)[5:] if nm._dec_var(x).startswith("slot:") else nm._dec_var(x)) for x in v) else "dod"
+        if e.tag in ("CurrentDaySummary", "Bargraph") or (e.tag == "WebWidget" and "Chart" in (e.get("js") or "")):
+            return "lever"
+        if e.tag == "WebWidget":
+            return "pynt"
+        b = [x for x in e.iter() if x.tag.endswith("Binding")]
+        if e.get("visible") == "false" and not any(x.get("name") == "visible" for x in e.iter()):
+            return "dod"                                                  # drawn, and turned off for good
+        if any(x.get("ord") and lever(x.get("ord")) for x in b if x.tag not in ("ToolTipBinding", "PopupBinding")) or (e.tag == "ImageButton" and any(lever(x.get("ord")) for x in b)):
+            return "lever"
+        if b and not (e.get("text") or "").strip():
+            return "dod"
+        return "tekst" if (e.get("text") or "").strip() else "dod" if e.tag in ("Label", "BoundLabel", "ImageButton") and not e.get("image") else "pynt"
+    endret = False
+    for flyt in rot.iter("FlowPane"):
+        for rp in list(flyt):
+            c = next(iter(rp.iter("CanvasPane")), None) if rp.tag == "ResponsivePane" else None
+            try:
+                w = float((c.get("viewSize") or "0,0").split(",")[0]) if c is not None else 0
+            except ValueError:
+                w = 0
+            if not 280 <= w <= 520 or len(list(rp.iter("CanvasPane"))) > 1:
+                continue
+            ting = [(e, l, art(e)) for e in c if (l := _tall4(e))]
+            midt = lambda l: l[1] + l[3] / 2
+            liv = [l for _, l, a in ting if a == "lever"]
+            tekster = [(e, l) for e, l, a in ting if a == "tekst" and "14.0pt" not in (e.get("font") or "") and "bold" not in (e.get("font") or "")]
+            if not tekster:
+                continue
+            if not liv:
+                flyt.remove(rp)
+                endret = True
+                continue
+            har = lambda l: any(abs(midt(q) - midt(l)) < 11 for q in liv)
+            rad = lambda e, l: (e.get("text") or "").lstrip()[:1] in "\u25cb\u25ef" or any(a == "dod" and abs(midt(q) - midt(l)) < 11 for _, q, a in ting)
+            borte = [(e, l) for e, l in tekster if rad(e, l) and not har(l)]
+            if not borte:
+                continue
+            vekk = {id(e) for e, _ in borte}
+            # a small heading: words alone on a line, with lines under it that stand further in
+            hoder = sorted(((e, l) for e, l in tekster if id(e) not in vekk and not har(l) and not rad(e, l)), key=lambda q: q[1][1])
+            for i, (e, l) in enumerate(hoder):
+                slutt = hoder[i + 1][1][1] if i + 1 < len(hoder) else 1e9
+                under = [(q, m) for q, m in tekster if l[1] < m[1] < slutt and q is not e]
+                if under and all(id(q) in vekk for q, _ in under) and not any(l[1] < midt(m) < slutt for m in liv):
+                    vekk.add(id(e))
+                    borte.append((e, l))
+            rader: list[float] = []
+            for _, l in borte:
+                if not any(abs(midt(l) - r) < 11 for r in rader):
+                    rader.append(midt(l))
+            for e, l, a in ting:
+                if id(e) in vekk or (a == "dod" and any(abs(midt(l) - r) < 11 for r in rader)):
+                    c.remove(e)
+                elif a != "pynt" or midt(l) > 50:
+                    opp = 20.0 * sum(1 for r in rader if r < midt(l) - 5)
+                    if opp and midt(l) > 45:
+                        e.set("layout", f"{l[0]:.1f},{l[1] - opp:.1f},{l[2]:.1f},{l[3]:.1f}")
+            endret = True
+        # a section heading with nothing under it
+        l = list(flyt)
+        stor = lambda x: any("20.0pt" in (e.get("font") or "") and (e.get("text") or "") for e in x.iter("BoundLabel")) and sum(1 for _ in x.iter("BoundLabel")) == 1
+        for i, x in enumerate(l):
+            if x.tag == "ResponsivePane" and stor(x) and (i + 1 == len(l) or stor(l[i + 1])) and any((e.get("text") or "") == "Betjening" for e in x.iter("BoundLabel")):
+                flyt.remove(x)
+                endret = True
+    if not endret:
+        return xml
+    ut = re.sub(r"^<\?xml[^>]*\?>\s*", "", ET.tostring(rot, encoding="us-ascii").decode("ascii"))
+    return '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Niagara Presentation XML -->\n' + ut

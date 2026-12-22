@@ -16,6 +16,7 @@ The candidate that finds the most of this plant, and misses the least, is the pa
 from __future__ import annotations
 
 import contextvars
+import bisect
 import functools
 import hashlib
 import os
@@ -58,9 +59,36 @@ def _dec(s: str) -> str:
     return re.sub(r"\$([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), s)
 
 
+# how wide the letters of the pages are, in hundredths of the size (regular, bold)
+_BREDDER = ({23: "il", 28: "j", 30: ",.'", 31: " ", 32: "f", 33: "!t", 35: ":;", 36: "-r", 37: "I", 38: "()/[]|", 42: "J", 44: "z", 45: "s", 46: "c", 47: "?", 50: "Lkvxy", 52: "Fa", 53: "eå",
+             56: "ESZhnu", 58: "TXY", 59: "BK", 60: "ACVÅ", 62: "R", 66: "U", 67: "&GN", 68: "DH", 71: "OQØ", 73: "+<=>", 74: "w", 77: "M", 84: "mæ", 90: "WÆ", 98: "%"},
+            {29: " ", 30: "il", 31: ",.'", 36: ":;j", 38: "f", 42: "t", 43: "-r", 45: "()[]", 48: "I", 50: "J", 51: "s", 53: "cz", 57: "?L", 58: "/Fvy", 59: "e", 60: "akxå", 61: "T", 67: "CVY", 68: "AXÅ",
+             69: "B", 70: "K", 73: "R", 74: "U", 75: "G", 76: "DH", 77: "NOQØ", 82: "+<=>", 89: "Mw", 95: "mæ", 100: "WÆ", 120: "%"})
+_BRED = tuple({c: w for w, s in t.items() for c in s} for t in _BREDDER)
+
+
+def tekst_px(t: str, px: float = 12.0, fet: bool = False) -> float:
+    """How many pixels a line takes, so a text gets the room it needs."""
+    b = _BRED[1 if fet else 0]
+    return sum(b.get(c, 64 if fet else 55) for c in t) * px / 100
+
+
+def kort_tekst(t: str, plass: float, px: float = 12.0) -> str:
+    """The same words in less room: the usual short forms first, then cut at a word."""
+    for a, k in ((r"\btemperatur(en)?\b", "temp."), (r"temperatur", "temp."), (r"\bsettpunkt\b", "SP"), (r"\bmaksimum\b", "Maks."), (r"\bminimum\b", "Min."), (r"\bhastighet\b", "hast."), (r"\bfrekvensomformer\b", "Frekvensomf."), (r"\bvarmegjenvinner\b", "gjenvinner")):
+        if tekst_px(t, px) <= plass:
+            return t
+        t = re.sub(a, k, t, flags=re.I)
+    if tekst_px(t, px) <= plass:
+        return t[:1].upper() + t[1:]
+    while t and tekst_px(t + "…", px) > plass:
+        t = t.rsplit(" ", 1)[0] if " " in t[8:] else t[:-1]
+    return t[:1].upper() + t[1:].rstrip(" ,.-+") + "…"
+
+
 def _esc_var(s: str) -> str:
     """A value inside a PxInclude variables list: the characters Niagara escapes there."""
-    return "".join(f"${ord(c):02x}" if c in ":|/$.=; " or ord(c) > 126 else c for c in s)
+    return "".join(f"${ord(c):02x}" if c in ":|/$.=;? " or ord(c) > 126 else c for c in s)
 
 
 def _dec_var(s: str) -> str:
@@ -122,16 +150,30 @@ def _alias(kode: str) -> list[str]:
     return []
 
 
+_REGISTER: list[tuple[set, int, list[str], dict[str, list[str]]]] = []
+
+
+def _register(kjent: set[str]) -> tuple[list[str], dict[str, list[str]]]:
+    """Every path in order, and by its last name. The same set of paths is asked about for every system of a plant."""
+    for k, n, l, d in _REGISTER:
+        if k is kjent and n == len(kjent):
+            return l, d
+    alle, etter = sorted(kjent), {}
+    for o in alle:
+        etter.setdefault(o.rsplit("/", 1)[1], []).append(o)
+    _REGISTER.insert(0, (kjent, len(kjent), alle, etter))
+    del _REGISTER[2:]
+    return alle, etter
+
+
 class _Plant:
     """What exists under one system folder, and how to find a component by its code."""
 
     def __init__(self, base: str, kjent: set[str], enhet: str):
         self.base, self.kjent, self.enhet = base, kjent, enhet
-        self.under = sorted(o for o in kjent if o.startswith(base + "/"))
+        alle, self.etter_navn = _register(kjent)
+        self.under = alle[bisect.bisect_left(alle, base + "/"):bisect.bisect_left(alle, base + "0")]       # 0 comes right after the slash
         self.koder = {d for o in self.under for d in o[len(base) + 1:].split("/") if _KODE.match(_dec(d))}
-        self.etter_navn: dict[str, list[str]] = {}
-        for o in kjent:
-            self.etter_navn.setdefault(o.rsplit("/", 1)[1], []).append(o)
 
     def _hale(self, hale: str, scope: str | None = None) -> str | None:
         scope = scope or self.base
@@ -388,21 +430,47 @@ def system_base(spec: dict, s: dict) -> str | None:
     import nabo_bog as nb
     import nabu_mal
     import nabu_px as nx
+    husk = s.setdefault("_mappe", {})                    # asked for many times over, and the answer is the same for one list of points
+    if (n_ := id(spec.get("enheter"))) in husk:
+        return husk[n_]
     nr = s["id"].split(" ")[0]
+    antall: dict[str, int] = {}
+    if "." in nr:
+        a, b = (nb.slot(x) for x in nr.split(".", 1))
+        en_mappe = re.compile(rf"[A-Z]{re.escape(nr.replace('.', '_'))}")
+        for k in s["komp"].values():
+            for p in k["punkter"]:
+                d = nx._ord(spec, p["enhet"], p["sti"], p["slot"])[5:].split("/")
+                en = next((i for i, x in enumerate(d[:-1]) if en_mappe.fullmatch(x)), None)
+                if en is not None:                      # V320_001: one folder for the system and its number
+                    antall["/".join(d[:en + 1])] = antall.get("/".join(d[:en + 1]), 0) + 1
+                    continue
+                for i in range(len(d) - 2):
+                    if d[i] in (a, "s" + nr.split(".")[0]) and d[i + 1] == b:             # s335/001 is how some controllers must spell a name that starts with a digit
+                        antall["/".join(d[:i + 2])] = antall.get("/".join(d[:i + 2]), 0) + 1
+                        break
+    if antall:                                           # the number stands in several places: the one with most of its signals is the system
+        husk[n_] = max(antall, key=antall.get)
+        return husk[n_]
+    m = nabu_mal.system_mappe(spec, s)
+    husk[n_] = m[5:] if m and m.startswith("slot:") else m
+    return husk[n_]
+
+
+def system_mapper(spec: dict, s: dict) -> set[str]:
+    """Every folder that is this system: b11/320/001 and bDMPARK/320/001 have the same number and signals on one page."""
+    import nabo_bog as nb
+    import nabu_px as nx
+    nr = s["id"].split(" ")[0]
+    ut = {system_base(spec, s)} - {None}
     if "." in nr:
         a, b = (nb.slot(x) for x in nr.split(".", 1))
         for k in s["komp"].values():
             for p in k["punkter"]:
                 d = nx._ord(spec, p["enhet"], p["sti"], p["slot"])[5:].split("/")
-                en = next((i for i, x in enumerate(d[:-1]) if re.fullmatch(rf"[A-Z]{re.escape(nr.replace('.', '_'))}", x)), None)
-                if en is not None:                      # V320_001: one folder for the system and its number
-                    return "/".join(d[:en + 1])
-                for i in range(len(d) - 2):
-                    if d[i] == a and d[i + 1] == b:
-                        return "/".join(d[:i + 2])
-
-    m = nabu_mal.system_mappe(spec, s)
-    return m[5:] if m and m.startswith("slot:") else m
+                if (i := next((i for i in range(len(d) - 2) if d[i] in (a, "s" + nr.split(".")[0]) and d[i + 1] == b), None)) is not None:
+                    ut.add("/".join(d[: i + 2]))
+    return ut
 
 
 def kjente_stier(spec: dict, an: dict) -> set[str]:

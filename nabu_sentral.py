@@ -32,8 +32,9 @@ import nabu_inc
 import nabu_kilder as nk
 import nabu_modul as nm
 
-TYPER = ("320", "370", "330", "310")          # all but ventilation, in the order of the Energisentral
-MAL = {"320": "view_system_320.px", "370": "thermal/cool_central.px", "330": "thermal/cool_central.px",
+TYPER = ("320", "370", "330", "310")          # all but ventilation
+KJOLIG = ("370", "330", "350")                 # drawn in the colours of cooling
+MAL = {"320": "view_system_320.px", "370": "thermal/cool_central.px", "330": "thermal/cool_central.px", "350": "thermal/cool_central.px",
        "310": "thermal/sanitary_central.px"}
 ENERGI = "320/Energisentral.px"
 _KOL = re.compile(r"^3[1-7]0\.\d{3}$")
@@ -104,9 +105,17 @@ class _Sys:
         self.plant = nm.plant_for(spec, an, s)
         self.base = self.plant.base if self.plant else None
         self.komp: dict[str, str] = {}                    # code as written (RT41, JP41/JP42) -> station path
-        if self.plant:
-            b = self.base
-            for o in self.plant.under:
+        steder = [(self.base, self.plant.under)] if self.plant else []
+        if self.plant and len(s["enheter"]) > 1:
+            # the meter on one controller and the sensors on another: one system, with a folder on each
+            for e in s["enheter"]:
+                del_ = {"id": s["id"], "komp": {n: dict(k, punkter=q) for n, k in s["komp"].items() if (q := [p for p in k["punkter"] if p["enhet"] == e])}}
+                p2 = nm.plant_for(spec, an, del_) if del_["komp"] else None
+                if p2 and p2.base not in [b for b, _ in steder]:
+                    steder.append((p2.base, p2.under))
+            self.plant.under = sorted({o for _, u in steder for o in u})
+        for b, under in steder:
+            for o in under:
                 d = o[len(b) + 1:].split("/")
                 over = b
                 if d[0] == "Diverse" and len(d) > 1:
@@ -292,7 +301,13 @@ def plan(spec: dict, an: dict) -> list[dict]:
     if an.get("_sentral_n") == nokkel:
         return an["_sentral"]
     grupper: dict[str, dict[str, list[_Sys]]] = {}
+    samlet = valg.get("energi", "spredt") == "samlet"
+    smaa: dict[str, list[_Sys]] = {"350": [], "310": []}          # what is no central of its own, for the one picture that has everything
     for s in an["systemer"]:
+        if samlet and s["system"] == "350":
+            x = next(q for q in alle_sys(spec, an) if q.s is s)
+            if x.base and x.er_kurs(None):
+                smaa["350"].append(x)
         if s["system"] not in TYPER:
             continue
         x = next(q for q in alle_sys(spec, an) if q.s is s)
@@ -310,11 +325,11 @@ def plan(spec: dict, an: dict) -> list[dict]:
             import nabu_samlesys
             for x in [x for x in medl if nabu_samlesys.er_samlet(x)]:
                 q = nabu_samlesys.del_opp(x, valg.get("sys") or {})
-                if not (q["kurser"] or q["kilder"]):
+                if not (q["kurser"] or q["kilder"] or q["skjulte"]):
                     continue
                 medl = [y for y in medl if y is not x]
                 deler.append({"i_gruppa": [x], "primar_mer": [], "enhet_mappe": enhet_mappe, "typ": typ, "typmappe": x.base, "primar": None, "hoved": q["hoved"], "kurser": q["kurser"],
-                              "alle": [x], "pref": x.nr, "kilder": q["kilder"], "tank": q["tank"], "samlesys": x})
+                              "alle": [x], "pref": x.nr, "kilder": q["kilder"], "tank": q["tank"], "samlesys": x, "skjulte": q["skjulte"]})
             if not medl:
                 continue
             primar, hoved, kurser = _roller(medl)
@@ -325,6 +340,10 @@ def plan(spec: dict, an: dict) -> list[dict]:
                     kurser = [x for x in kurser if x is not hoved]
             if not (hoved or kurser or primar) and not any(x.rom for x in medl):
                 continue
+            if typ == "310" and hoved and sum((hoved.har("JP", "4") or hoved.har("JP", "5"), hoved.har("RT", "4"), hoved.har("RT", "5"), hoved.har("SB"))) + bool(kurser) < 2:
+                if samlet:
+                    smaa["310"] += [x for x in medl if x.er_kurs(None)]
+                continue                        # one pump is not a tap water system to draw: its signals stand in a table
             mer = [x for x in kurser if primar and _dekade(x.nr) == _dekade(primar.nr) and not x.v.get("rolle")
                    and not (x.har("JP") or x.har("SB"))] if hoved and primar and _dekade(hoved.nr) != _dekade(primar.nr) else []
             kurser = [x for x in kurser if x not in mer]
@@ -334,7 +353,7 @@ def plan(spec: dict, an: dict) -> list[dict]:
     # a circuit on another controller than its main line stands on the main line's page: 320.041 to 320.040
     for d in [d for d in deler if not d.get("samlesys") and (d["hoved"] is None or _bare_ute(d["hoved"]))]:
         for maal in deler:
-            if maal is d or maal.get("samlesys") or maal["typ"] != d["typ"] or not maal["hoved"] or _bare_ute(maal["hoved"]):
+            if maal is d or maal.get("samlesys") or maal["typ"] != d["typ"] or not maal["hoved"] or _bare_ute(maal["hoved"]) or not maal["hoved"].nr.endswith("0"):
                 continue
             har = {x.nr for x in [maal["primar"], maal["hoved"], *maal["kurser"]] if x}
             flytt = [x for x in d["alle"] if _dekade(x.nr) == _dekade(maal["hoved"].nr) and x.nr not in har and x.er_kurs(maal["hoved"])
@@ -346,7 +365,12 @@ def plan(spec: dict, an: dict) -> list[dict]:
             maal["ekstra_pref"] = maal.get("ekstra_pref", []) + [d["pref"]]
             d["kurser"] = [x for x in d["kurser"] if x not in flytt]
     deler = [d for d in deler if d.get("samlesys") or d["kurser"] or d["primar"] or (d["hoved"] and not _bare_ute(d["hoved"]))]
-    samlet = valg.get("energi", "spredt") == "samlet"
+    for typ, l in smaa.items() if samlet else ():
+        # process cooling is many small circuits on many controllers
+        q = _sorter([x for x in l if x.v.get("rolle") != "skjult"])
+        if q:
+            deler.append({"i_gruppa": l, "primar_mer": [], "enhet_mappe": q[0].base.rsplit("/", 2)[0], "typ": typ, "typmappe": q[0].base.rsplit("/", 1)[0], "primar": None, "hoved": None,
+                          "kurser": q, "alle": q, "pref": typ, "kursdel": True})
     sider: list[dict] = []
     import nabu_energi
     ekstra = nabu_energi.sider(spec, an, sider, deler)
@@ -359,24 +383,33 @@ def plan(spec: dict, an: dict) -> list[dict]:
         for d in deler:
             sider.append({"deler": [d], "base": d["typmappe"], "pref": d["pref"], "samlet": False}
                          | ({"tittel": f"{d['samlesys'].nr} - {'Varme' if d['typ'] == '320' else 'Tappevann' if d['typ'] == '310' else 'Kjøle'}{'sentral' if d['kilder'] or d['tank'] else 'anlegg'}"} if d.get("samlesys") else {}))
+    # every controller of one building has the same place in front: then the controller is what tells them apart
+    for typ in {d["typ"] for d in deler}:
+        l_ = [sd for sd in sider if not sd["samlet"] and not sd["deler"][0].get("samlesys") and sd["deler"][0]["typ"] == typ]
+        for sd in l_:
+            if sum(q["pref"] == sd["pref"] for q in l_) > 1 or sd.get("_enh"):
+                sd["_enh"] = True
+        for sd in [q for q in l_ if q.get("_enh")]:
+            sd["pref"] = nm._dec(sd["base"].split("/points", 1)[0].rsplit("/", 1)[-1])
     # file names: 320/320.px when there is one, 320/320_A.px per controller when there are more
     brukt: set[str] = set()
     for sd in sider:
         typ = sd["deler"][0]["typ"]
         likt = [x for x in sider if (x["samlet"] or x["deler"][0]["typ"] == typ) and not x["deler"][0].get("samlesys")]
-        pref = re.sub(r"[^\w]+", "_", sd["pref"]).strip("_") or "1"
+        pref = re.sub(r"[^\w]+", "_", sd["pref"]).strip("_")[:60] or "1"
         if sd["samlet"]:
-            navn = ENERGI if len(likt) == 1 else f"320/Energisentral_{pref}.px"
+            navn = ENERGI
         else:
             navn = f"{sd['deler'][0]['samlesys'].nr.replace('.', '_')}.px" if sd["deler"][0].get("samlesys") else f"{typ}.px" if len(likt) == 1 else f"{typ}_{pref}.px"
             navn = f"{typ}/{navn}"
-        i = 2
-        while navn in brukt:
-            navn = re.sub(r"(_\d+)?\.px$", f"_{i}.px", navn)
-            i += 1
+        if navn in brukt:                              # the same system on two controllers: the controller goes in the name
+            rot_ = f"{navn[:-3]}_{re.sub(r'[^\w]+', '_', nm._dec(sd['base'].split('/points', 1)[0].rsplit('/', 1)[-1])).strip('_')[:60]}"
+            navn, i = f"{rot_}.px", 2
+            while navn in brukt:
+                navn, i = f"{rot_}_{i}.px", i + 1
         brukt.add(navn)
         sd["side"] = navn
-        sd["flere"] = len(likt) > 1
+        sd["flere"] = len(likt) > 1 and not sd["samlet"]
     if not samlet:
         sider += ekstra
     an["_sentral"], an["_sentral_n"] = sider, nokkel
@@ -401,6 +434,16 @@ def alle_sys(spec: dict, an: dict) -> list["_Sys"]:
     return an["_alle_sys"]
 
 
+def kursinfo(x, r: str, valg: dict) -> dict:
+    """A system or a circuit as the panel beside the page shows it."""
+    sb = x.rolle("SB401")
+    nr = _UTSTYR.match(nm._dec(sb.rsplit("/", 1)[-1])).group(2) if sb else ""
+    rom = r == "" and (len(x.rom) == 1 or bool(re.search(r"\brom [a-zæøå]?\d{3}", x.tekst)))
+    return {"id": x.s["id"], "nr": x.nr, "navn": x.v.get("navn") or x.navn, "auto": x.auto_navn, "rolle": r,
+            "ventil": (str(x.v.get("ventil") or ("2" if nr[:1] == "5" else "3")) if sb and r == "" else ""), "rom": rom,
+            "boks": bool(x.v.get("boks", valg.get("romBoks", True) and bool(re.match(r"(gulv|tak)varme", x.navn, re.I)))) if rom else False}
+
+
 def _styring(sd: dict, valg: dict) -> dict:
     """What the page was made from, for the panel beside it: the systems in order with name, part, valve and room."""
     if sd.get("hovedfordeling"):
@@ -414,16 +457,11 @@ def _styring(sd: dict, valg: dict) -> dict:
         for x, r in rekke + [(x, "skjult") for x in skjult]:
             if not x:
                 continue
-            sb = x.rolle("SB401")
-            nr = _UTSTYR.match(nm._dec(sb.rsplit("/", 1)[-1])).group(2) if sb else ""
-            rom = r == "" and (len(x.rom) == 1 or bool(re.search(r"\brom [a-zæøå]?\d{3}", x.tekst)))
-            ut.append({"id": x.s["id"], "nr": x.nr, "navn": x.v.get("navn") or x.navn, "auto": x.auto_navn, "rolle": r,
-                       "ventil": (str(x.v.get("ventil") or ("2" if nr[:1] == "5" else "3")) if sb and r == "" else ""), "rom": rom,
-                       "boks": bool(x.v.get("boks", valg.get("romBoks", True) and bool(re.match(r"(gulv|tak)varme", x.navn, re.I)))) if rom else False})
-        deler.append({"navn": {"320": "Varme", "370": "Kjøling", "330": "Kjøling", "310": "Tappevann"}.get(d["typ"], d["typ"]) + f" {d['typ']}", "systemer": ut})
+            ut.append(kursinfo(x, r, valg))
+        deler.append({"navn": {"320": "Varme", "370": "Kjøling", "330": "Kjøling", "350": "Prosesskjøling", "310": "Tappevann"}.get(d["typ"], d["typ"]) + f" {d['typ']}", "systemer": ut})
     navn = _byggnavn(sd).strip()
     typ = "/".join(dict.fromkeys(d["typ"] for d in sd["deler"]))
-    return {"type": "varme", "tittel": (navn or f"{typ} {deler[0]['navn'].rsplit(' ', 1)[0]}") if not sd["samlet"] else "Energisentral", "under": typ if navn else "", "deler": deler}
+    return {"type": "varme", "tittel": (navn or f"{typ} {deler[0]['navn'].rsplit(' ', 1)[0]}") if not sd["samlet"] else "Energisentral", "under": typ if navn else "", "deler": deler} | ({"koblinger": sd["noder"], "tattut": sd.get("tattut") or [], "former": bool(sd.get("former"))} if "noder" in sd else {})
 
 
 def side_for(spec: dict, an: dict, s: dict) -> str | None:
@@ -440,7 +478,7 @@ class _Mal:
         w, h = (float(v) for v in self.lerret.get("viewSize").split(","))
         self.w, self.h = w, h
         self.kort = next((copy.deepcopy(rp) for rp in self.flyt if (c := rp.find(".//CanvasPane")) is not None
-                          and (c.get("viewSize") or "").startswith("350")), None)
+                          and (c.get("viewSize") or "").startswith(("350.0,", "350,"))), None)
         barn = list(self.lerret)
         self.kol = sorted([(b[0], b[2]) for el in barn if el.tag == "Label" and _KOL.match(el.get("text", "")) and (b := _boks(el))])
         self.kolb = (self.kol[1][0] - self.kol[0][0]) if len(self.kol) > 1 else (self.kol[0][1] - self.kol[0][0] if self.kol else 270.0)
@@ -723,7 +761,7 @@ def _etikett(x: float, y: float, w: float, h: float, tekst: str) -> ET.Element:
 
 
 def _farger(typ: str) -> tuple[str, str]:
-    return ("dodgerBlue", "lightSkyBlue") if typ in ("370", "330") else ("orangeRed", "salmon")
+    return ("dodgerBlue", "lightSkyBlue") if typ in KJOLIG else ("orangeRed", "salmon")
 
 
 def _hoveddel(m: _Mal, b: _Binder, d: dict, koder: set[str]) -> tuple[list[ET.Element], float]:
@@ -760,6 +798,10 @@ def _hoveddel(m: _Mal, b: _Binder, d: dict, koder: set[str]) -> tuple[list[ET.El
                 continue
             kjenn[id(e)] = "veksler"
         ut.append(e)
+    # the twin takes the place of whatever other pump the template had there
+    for e, _ in [x for x in inc if "duo" in x[0].get("ord", "")]:
+        bx = _boks(e)
+        ut = [q for q in ut if q is e or "/pump/" not in q.get("ord", "") or (qb := _boks(q)) is None or qb[2] <= bx[0] or qb[0] >= bx[2] or qb[3] <= bx[1] or qb[1] >= bx[3]]
     bort = _velg_blant(inc, hoved)
     ut = _fjern_symboler([e for e in ut if id(e) not in bort], koder)
     if not primar and not inn:
@@ -920,7 +962,7 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
     if jp:
         b.funnet.add(jp)
         if k.tvilling(jp):
-            ut.append(_del("pump/inc_O_duo.px", xt - 75, 290, 150, 60, k, jp, b, m))
+            ut.append(_del("pump/inc_O_duo.px", xt - 70, 290, 150, 60, k, jp, b, m))
         elif sb and not paa_retur and len(nm._dec(jp.rsplit("/", 1)[-1])) <= 4:          # JP401 is too long to stand between the two pipes
             ut.append(_del("pump/inc_O_H.px", xt - 20, 290, 90, 60, k, jp, b, m))
         else:
@@ -935,6 +977,14 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
         else:
             ut.append(_linje(xr, 400, xt, 400, retur))
             ut.append(_del("valve/inc_3_O_V.px", xt - 70, 370, 90, 60, k, sb, b, m))
+    if jp and k.tvilling(jp) and len(nm._dec(jp.rsplit("/", 1)[-1])) > 4 and not i_rom:
+        # two pumps side by side have a name on each side, and the return stood in the last of them: it moves out a little
+        for e in ut:
+            if e.tag == "Line":
+                p = [q.split(",") for q in (e.get("geom") or "").split()]
+                e.set("geom", " ".join(f"{float(x) + (14 if abs(float(x) - xr) < 1.5 else 0):.1f},{y}" for x, y in p))
+            elif e.get("layout") and ("arrow/" in e.get("image", "") and abs(_boks(e)[0] + (_boks(e)[2] - _boks(e)[0]) / 2 - xr) < 12 or (e.tag == "PxInclude" and _boks(e)[0] >= xr - 21)):
+                _flytt(e, 14)
     # lines first, then what stands on them
     return [e for e in ut if e.tag == "Line"] + rom + [e for e in ut if e.tag != "Line"]
 
@@ -945,6 +995,7 @@ def _bereder(m: _Mal, b: _Binder, k: _Sys, x0: float, koder: set[str]) -> tuple[
     i = len(m.kol) - 1
     dx = x0 - m.kol[i][0]
     ut: list[ET.Element] = []
+    vv = next((_boks(el)[1] + 10 for el in m.lerret if el.get("text") == "V.V."), None)          # its arrow stands ten under its name
     for el in m.lerret:
         if m.region[id(el)] not in (("K", i), "R"):
             continue
@@ -959,6 +1010,8 @@ def _bereder(m: _Mal, b: _Binder, k: _Sys, x0: float, koder: set[str]) -> tuple[
             e.set("text", k.navn)
         elif e.tag == "Line" and _boks(e)[2] - _boks(e)[0] < 2 and abs(_boks(e)[0] - 1370) < 2 and _boks(e)[3] <= 212:
             continue                                     # the pipe up to the expansion vessel that was taken out
+        elif e.tag == "Picture" and _boks(e)[1] == vv and "simple_left" in e.get("image", ""):
+            e.set("image", e.get("image").replace("simple_left", "simple_right"))              # the hot water goes out to the taps: the template has it coming in
         _flytt(e, dx)
         ut.append(e)
     xt, xr = x0 + 110, x0 + 180
@@ -1000,9 +1053,48 @@ def _samlesys_del(m: _Mal, b: _Binder, d: dict, valg: dict, tittel: str) -> dict
             kol.append(e)
         x0 += m.kolb
     slutt = x0 - 60 if d["kurser"] else x + 40
-    start = 90.0 if d["kilder"] else 40.0
+    start = d.get("start", 90.0) if d["kilder"] else 40.0
+    if not d["kilder"]:                              # what heats it is not here: the pipes come from somewhere, and say so
+        for y_, pil in ((m.ytur, "right"), (m.yret, "left")):
+            ut.append(ET.Element("Picture", {"layout": f"20.0,{y_ - 10:.1f},20.0,20.0", "image": f"module://{m.modul}/symbols/arrow/simple_{pil}_black.svg", "scale": "fitRatio"}))
     linjer = [_linje(start, m.ytur, slutt, m.ytur, tur), _linje(start + (50 if d["kilder"] else 0), m.yret, slutt, m.yret, ret), _linje(slutt, m.ytur, slutt, m.yret, f"linearGradient( angle(90.0) stop(0.0% {tur}) stop(100.0% {ret}) )")]
     return {"typ": d["typ"], "mal": m, "elementer": linjer + kol + kilde + ledd + ut, "w": max(1300.0, slutt + 80), "h": max(m.h, bunn + 20), "bunn": bunn + 45, "deler": d, "tittel": tittel}
+
+
+def _kursdel(b: _Binder, d: dict, valg: dict) -> dict:
+    """Circuits with no main line of their own on this plant: side by side on a pair of lines that say with arrows that
+    what feeds them is somewhere else."""
+    m = _Mal(nk.modul_fil(f"{nk.TC2}/view/templates/{MAL['320']}"))
+    tur, ret = _farger(d["typ"])
+    x0, kol = 40.0, []
+    for k in d["kurser"]:
+        for e in _kurs(m, b, k, x0, "320" if d["typ"] == "310" else d["typ"], valg):
+            if d["typ"] in KJOLIG and e.tag == "Line":
+                e.set("stroke", e.get("stroke", "").replace("orangeRed", "dodgerBlue").replace("salmon", "lightSkyBlue"))
+            kol.append(e)
+        x0 += m.kolb
+    slutt = x0 - 60
+    ut = [ET.Element("Picture", {"layout": f"20.0,{y_ - 10:.1f},20.0,20.0", "image": f"module://{m.modul}/symbols/arrow/simple_{pil}_black.svg", "scale": "fitRatio"}) for y_, pil in ((m.ytur, "right"), (m.yret, "left"))]
+    linjer = [_linje(40, m.ytur, slutt, m.ytur, tur), _linje(40, m.yret, slutt, m.yret, ret), _linje(slutt, m.ytur, slutt, m.yret, f"linearGradient( angle(90.0) stop(0.0% {tur}) stop(100.0% {ret}) )")]
+    return {"typ": d["typ"], "mal": m, "elementer": linjer + kol + ut, "w": slutt + 80, "h": m.h, "deler": d, "tittel": ""}
+
+
+def _tappevann(ut: list[ET.Element], tekst: str) -> list[ET.Element]:
+    """The template of the tap water is of one building, with cold water to offices and to flats, and its arrows point the
+    wrong way in two places. What every plant has stays."""
+    bort = {id(e) for e in ut if (bx := _boks(e)) and (e.get("text") == "K.V bolig" or e.tag == "Line" and bx[1] == bx[3] == 490.0 or e.tag == "Picture" and bx[:2] == (1126.0, 480.0))}
+    ut = [e for e in ut if id(e) not in bort]
+    for e in ut:
+        bx = _boks(e)
+        if e.get("text") == "K.V kontor":
+            e.set("text", "K.V.")
+        elif (e.get("text") or "").startswith("Fjernvarmeveksler"):
+            e.set("text", "Fjernvarmeveksler" if "fjernvarme" in tekst else "Veksler")
+        elif e.tag == "Picture" and bx and bx[:2] == (1125.0, 150.0):
+            e.set("image", e.get("image", "").replace("simple_left", "simple_right"))
+        elif e.tag == "Picture" and bx and bx[:2] == (8.0, 220.0):
+            e.set("image", e.get("image", "").replace("simple_right", "simple_left"))
+    return ut
 
 
 def _bygg_del(d: dict, b: _Binder, valg: dict | None = None) -> dict | None:
@@ -1010,6 +1102,8 @@ def _bygg_del(d: dict, b: _Binder, valg: dict | None = None) -> dict | None:
     if not xml:
         return None
     valg = valg or {}
+    if d.get("kursdel"):
+        return _kursdel(b, d, valg)
     m = _Mal(xml)
     koder = _koder(d["alle"])
     tittel = m.rot.find(".//BoundLabel").get("text", "")
@@ -1020,6 +1114,8 @@ def _bygg_del(d: dict, b: _Binder, valg: dict | None = None) -> dict | None:
         for el in m.lerret:
             if m.region[id(el)] in ("ror", "ende"):
                 ut.append(copy.deepcopy(el))
+        if d["typ"] == "310":
+            ut = _tappevann(ut, " ".join(x.tekst for x in d["alle"]))
         return {"typ": d["typ"], "mal": m, "elementer": ut, "w": m.w, "h": m.h, "deler": d, "tittel": tittel}
     x0 = m.kol[0][0] + skyv
     x = x0
@@ -1104,6 +1200,67 @@ def _ord_paa(beskr: str, hele: str, orig: str) -> str:
     return t[:1].upper() + t[1:]
 
 
+_SLOTORD = {"KMD": "Vender", "AM": "Vender", "AUTO": "Vender", "HOA": "Vender", "SB_AUTO": "Ventilvender", "JP_AUTO": "Pumpevender", "LX_AUTO": "Gjenvinnervender",
+            "SP": "Settpunkt", "SYSVENDERSD": "SD-vender", "SYSTAVLE": "Tavlevender", "SPK": "Aktuelt settpunkt", "SP_AKT": "Aktuelt settpunkt", "AKT_SP": "Aktuelt settpunkt", "SP_MAX": "Høyeste settpunkt", "SP_MIN": "Laveste settpunkt"}
+
+
+def _slotord(s: str) -> str:
+    """A slot name in words: SP_VAV_MAX is Høyeste settpunkt VAV, SP_Lavtemp is Settpunkt lavtemp, SPMax is Høyeste settpunkt."""
+    if s.upper() in _SLOTORD:
+        return _SLOTORD[s.upper()]
+    n = re.sub(r"^sP", "SP", s)
+    n = re.sub(r"^SP(?=[A-ZÆØÅ][a-zæøå])", "SP_", n)
+    d = [x for x in re.split(r"[_\s.]+|(?<=[a-zæøå])(?=[A-ZÆØÅ])", n) if x]
+    tall = [re.sub(r"\D", "", x) for x in d if re.fullmatch(r"SP\d+", x, re.I)]
+    if not any(re.fullmatch(r"SP\d*", x, re.I) for x in d):
+        return s.replace("_", " ")
+    foran = next((o for r, o in (("AKT|KV|KALK\\w*|SPK", "Aktuelt settpunkt"), ("MAX|MAKS", "Høyeste settpunkt"), ("MIN", "Laveste settpunkt")) if any(re.fullmatch(r, x, re.I) for x in d)), "Settpunkt")
+    rest = [x for x in d if not re.fullmatch(r"SP\d*|AKT|KV|KALK\w*|MAX|MAKS|MIN", x, re.I)]
+    return " ".join([foran, *tall, *(x if x.isupper() and len(x) < 4 or re.search(r"\d", x) else x.lower() for x in rest)])
+
+
+def _radnavn(rader: list) -> list:
+    """The rows of a card with names a person can tell apart. A description that only says what the numbers mean is no
+    name, and neither is the slot: then the slot in words. Rows still alike get the code of their component."""
+    ut = []
+    for a, t, o, v in rader:
+        s = nm._dec(o.rsplit("/", 1)[-1])
+        if re.search(r"(^|\s)\d\s?=\s?\w", t) or t.strip().upper() == s.upper():
+            q = re.fullmatch(r"(Tilluft|Avtrekk|Utetemp|Frost\w*|Natt|Dag)_SP_?(Akt|Max|Min|\d)?", s, re.I)
+            t = _slotord(s)
+            if q:
+                foran = {"akt": "Aktuelt settpunkt", "max": "Høyeste settpunkt", "min": "Laveste settpunkt"}.get((q.group(2) or "").lower(), "Settpunkt")
+                t = f"{foran} {q.group(1).lower()}" + (f" {q.group(2)}" if (q.group(2) or "").isdigit() else "")
+        ut.append((a, t, o, v))
+    like = [t.lower() for _, t, _, _ in ut]
+    for i, (a, t, o, v) in enumerate(ut):
+        if like.count(t.lower()) > 1:
+            d = [nm._dec(q) for q in o.split("/points/", 1)[-1].split("/")]
+            kode = next((q for q in reversed(d[:-1]) if _UTSTYR.match(q)), None) or next(iter(re.findall(r"^[A-ZÆØÅ]{2}\d{2,4}", d[-1])), None) \
+                or next((q for q in reversed(d[:-1]) if re.search(r"[A-Za-zÆØÅæøå]{3}", q) and q not in ("Diverse", "SYSTEM")), None)
+            if kode and kode.lower() not in t.lower():
+                ut[i] = (a, f"{kode} {t[:1].lower() + t[1:]}", o, v)
+    return ut
+
+
+def _i_rekke(rader: list) -> list:
+    """The switch first, then the setpoints by number, then what is reckoned from them, then the limits."""
+    def nr(r):
+        t = r[1].lower()
+        return 0 if "vender" in t else 1 if re.search(r"settpunkt( \d+)?$", t) and not re.search(r"aktuelt|høyeste|laveste|maks|min", t) else 2 if re.search(r"aktuelt|kalkulert", t) else 3 if re.search(r"høyeste|laveste|maks|min", t) else 1.5
+    return sorted(rader, key=lambda r: (nr(r), r[1].lower()))
+
+
+def _jevnhoye(kort: list) -> list:
+    """Cards beside each other are as tall as the tallest: the row is set by its middle, and the titles would stand unevenly."""
+    cv = [c for k in kort for c in k.iter("CanvasPane") if re.match(r"[3-5]\d\d\.", c.get("viewSize", ""))]
+    if cv:
+        h = max(float(c.get("viewSize").split(",")[1]) for c in cv)
+        for c in cv:
+            c.set("viewSize", f"{c.get('viewSize').split(',')[0]},{h:.1f}")
+    return kort
+
+
 def _kort(mal: _Mal, x: _Sys, rader: list, b: _Binder, bygg: str = "") -> ET.Element | None:
     if mal.kort is None or not rader:
         return None
@@ -1128,6 +1285,10 @@ def _kort(mal: _Mal, x: _Sys, rader: list, b: _Binder, bygg: str = "") -> ET.Ele
             cv.remove(lab)
         cv.remove(inc)
     y = 60.0
+    rader = _radnavn(rader)
+    # the names decide where the values stand, and how wide the card is
+    bred = max(150.0, min(330.0, max(nm.tekst_px(t) for _, t, _, _ in rader) + 12))
+    skyv = bred - 150.0
     for n, (art, tekst, o, vis) in enumerate(rader):
         if art == "kurve" and n:
             y += 10.0                    # a little air before the curve, as in the plants
@@ -1135,10 +1296,13 @@ def _kort(mal: _Mal, x: _Sys, rader: list, b: _Binder, bygg: str = "") -> ET.Ele
         if not par:
             continue
         lab, inc = copy.deepcopy(par[0]), copy.deepcopy(par[1])
-        lab.set("text", tekst)
+        lab.set("text", nm.kort_tekst(tekst, bred - 8))
         for e in (lab, inc):
             bx = _boks(e)
-            _flytt(e, 0, y - bx[1])
+            _flytt(e, skyv if e is inc else 0, y - bx[1])
+        lx = lab.get("layout", "").split(",")
+        if len(lx) == 4:
+            lab.set("layout", ",".join([lx[0], lx[1], f"{bred:.1f}", lx[3]]))
         v = f"slotPath=s:{nm._esc_var(b.ord(o))}"
         if art != "sp":
             v += f"|slotPathView=s:{nm._esc_var(b.ord(vis or o))}"
@@ -1147,7 +1311,10 @@ def _kort(mal: _Mal, x: _Sys, rader: list, b: _Binder, bygg: str = "") -> ET.Ele
         cv.append(inc)
         y += 20.0
     h = max(250.0, y + 30.0)
-    cv.set("viewSize", f"350.0,{h:.1f}")
+    cv.set("viewSize", f"{350.0 + skyv:.1f},{h:.1f}")
+    if tittel is not None and skyv and len(lay) == 4:
+        lay[2] = f"{310.0 + skyv:.1f}"
+        tittel.set("layout", ",".join(lay))
     return ny
 
 
@@ -1183,10 +1350,14 @@ def _side(sd: dict, deler: list[dict], b: _Binder, spec: dict, ferdig: tuple | N
     if sd.get("tittel"):
         tit.set("text", sd["tittel"])
     elif sd["samlet"]:
-        typer = "/".join(dict.fromkeys(dl["typ"] for dl in deler))
+        typer = "/".join(sorted({dl["typ"] for dl in deler} | {n["typ"] for n in sd.get("noder") or ()}))
         tit.set("text", f"{typer} - Energisentral{pref}")
     else:
-        tit.set("text", f"{deler[0]['tittel']}{pref}")
+        nrs = {x.nr for x in deler[0]["deler"]["alle"]}
+        navn_ = deler[0]["tittel"]
+        if len(nrs) == 1 and re.match(r"3\d0 - ", navn_):
+            navn_ = f"{next(iter(nrs))}{navn_[3:]}"
+        tit.set("text", f"{navn_}{pref}")
     # the diagram: the parts under one another, each with its title when there are more
     cv = frame.lerret
     for c in list(cv):
@@ -1221,7 +1392,7 @@ def _side(sd: dict, deler: list[dict], b: _Binder, spec: dict, ferdig: tuple | N
     cv.set("viewSize", f"{w:.1f},{y:.1f}")
     # Betjening: one card per system, in the place of the template's
     rp = list(flyt)
-    kortp = [x for x in rp if x.find(".//CanvasPane") is not None and (x.find(".//CanvasPane").get("viewSize") or "").startswith("350")]
+    kortp = [x for x in rp if x.find(".//CanvasPane") is not None and (x.find(".//CanvasPane").get("viewSize") or "").startswith(("350.0,", "350,"))]
     pos = rp.index(kortp[0]) if kortp else len(rp)
     for x in kortp:
         flyt.remove(x)
@@ -1241,7 +1412,7 @@ def _side(sd: dict, deler: list[dict], b: _Binder, spec: dict, ferdig: tuple | N
                 k = _kort(dl["mal"], x, _kortrader(spec, x, b), b, bygg)
                 if k is not None:
                     nye.append(k)
-    for i, k in enumerate(nye):
+    for i, k in enumerate(_jevnhoye(nye)):
         flyt.insert(pos + i, k)
     if not nye:
         for x in list(flyt):
@@ -1298,7 +1469,8 @@ def bygg(spec: dict, an: dict) -> dict:
         t = nx.Tegning(w_, h_, sd["side"].rsplit("/", 1)[-1][:-3])
         t.xml = xml
         t.mangler = sorted(b.mangler)
-        t.ekstra = {}
+        t.ekstra = {k: x for d in sd["deler"] for k, x in (d.get("ekstra") or {}).items()}
+        t.xml = t.xml.replace("file:^@MAPPE@/", f"file:^{nx._mappe_for(spec)}/")
         t.kilde = "modul:" + MAL[sd["deler"][0]["typ"]]
         t.relativ = sd["base"]
         t.base = sd["base"]

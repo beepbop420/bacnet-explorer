@@ -150,6 +150,7 @@ function nnKoblInsp(el) {
     }
   });
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.felt) e.target.blur(); });
+  el.addEventListener('paste', nnLimRomnavn);
   nnDraKurs(el); nnKoblPalett(el);
 }
 function nnRettInn(k) {
@@ -167,10 +168,12 @@ function nnRettInn(k) {
 const NN_ROLLER = [['', 'Kurs', 'Circuit'], ['hoved', 'Hovedstokk', 'Main line'], ['primar', 'Før veksler', 'Before the exchanger'], ['bereder', 'Beredere', 'Tap water tanks']];
 function nnInspSide() {
   const b = BOG.svar.bilder[NN.side], s = b.styring || {}, [h, u] = nnSideNavn(NN.side), n = nnEndr(NN.side).length;
+  if (BY.paa) return byPanel();
   let ut = nnSporsmalHtml() + `<div class="nn-hode"><small>${T('Bildet', 'The page')}</small><b>${esc(h)}</b>${u ? `<p>${esc(u)}</p>` : ''}</div>`;
   if (s.type === 'varme') ut += nnVarmeValg(s);
   else if (s.type === 'luft') ut += nnLuftValg(s);
   else if (s.type === 'topologi') ut += nnTopoValg(s);
+  else if (s.type === 'rom' || s.type === 'maaler') ut += nnRomValg(s);
   if (NN.rediger) ut += nnPalettHtml();
   if (NN.rediger) ut += `<section><h4>${T('Legg til', 'Add')}</h4><div class="nn-leggtil">${[['tekst', T('Tekst', 'Text')], ['ror', T('Rør', 'Pipe')], ['ramme', T('Ramme', 'Frame')], ['punkt', T('Fra anlegget', 'From the plant')]].map(([k, t]) => `<button type="button" data-leggtil="${k}">${t}</button>`).join('')}</div></section>`;
   if (n) ut += `<section class="nn-knapper"><button type="button" data-nullstill="1">${T('Fjern mine endringer på dette bildet', 'Drop my changes on this page')}</button></section>`;
@@ -185,15 +188,33 @@ function nnSettSys(id, a) {
   if (Object.keys(x).length) BOG.valg.sys[id] = x; else delete BOG.valg.sys[id];
   bogLagreValg(); bogForhand(naboResultatVist(), true);
 }
+/* What hangs on what on the energy centre is put together on the board (nabu-bygg.js). Here stands the way in. */
+function nnKoblingHtml(l) {
+  const gjettet = l.filter(k => !k.sikker && k.typ !== '350' && !k.valgt).length;
+  return `<section class="nn-kobling"><h4>${T('Oppbygging', 'How it is put together')}</h4>
+    <p class="nn-tips">${T('Linja går gjennom det som henger sammen. Hva som henger på hva, hva som er en gren, rekkefølgen og kursene kan du flytte på selv.', 'The line runs through what hangs together. What hangs on what, what is a branch, the order and the circuits are yours to move.')}${gjettet ? ' ' + T(`${gjettet} ${gjettet === 1 ? 'kobling er gjettet' : 'koblinger er gjettet'}.`, `${gjettet} ${gjettet === 1 ? 'connection is a guess' : 'connections are guesses'}.`) : ''}</p>
+    <button type="button" class="nn-stor" data-byaapne="1">${T('Bygg opp', 'Build')}</button></section>`;
+}
+function nnSettHenger(ider, v) {
+  const n = Object.assign({}, BOG.valg.henger);
+  for (const id of ider) { if (v) n[id] = v; else delete n[id]; }
+  byHusk(); BOG.valg.henger = n; bogLagreValg(); bogForhand(naboResultatVist(), true);
+}
 function nnVarmeValg(s) {
+  if (s.koblinger) return nnKoblingHtml(s.koblinger);
   return s.deler.map((d, i) => `<section class="nn-kurser" data-del="${i}"><h4>${esc(T(d.navn, d.navn.replace('Varme', 'Heating').replace('Kjøling', 'Cooling').replace('Tappevann', 'Tap water')))}</h4>
-    <ol>${d.systemer.map(k => `<li class="nn-kurs${k.rolle === 'skjult' ? ' skjult' : ''}" data-kurs="${esc(k.id)}" data-rolle="${esc(k.rolle)}">
+    <ol>${d.systemer.map(k => nnKursRad(k)).join('')}</ol></section>`).join('');
+}
+/* One circuit in a list: its place, name, part, valve and room, and on the energy centre the system it belongs to. */
+function nnKursRad(k, node) {
+  return `<li class="nn-kurs${k.rolle === 'skjult' ? ' skjult' : ''}" data-kurs="${esc(k.id)}" data-rolle="${esc(k.rolle)}">
       <button type="button" class="nn-drag" title="${T('Dra for å endre rekkefølgen', 'Drag to change the order')}" aria-label="${T('Flytt', 'Move')} ${esc(k.nr)}"${k.rolle && k.rolle !== 'bereder' ? ' disabled' : ''}><i></i><i></i><i></i></button>
       <span class="nn-kursnr">${esc(k.nr)}</span><input data-sysnavn="${esc(k.id)}" value="${esc(k.navn)}" placeholder="${esc(k.auto || T('Navn', 'Name'))}" aria-label="${T('Navn på', 'Name of')} ${esc(k.nr)}">
       <button type="button" class="nn-vis" data-visk="${esc(k.id)}" aria-pressed="${k.rolle !== 'skjult'}" title="${k.rolle === 'skjult' ? T('Vis i bildet', 'Show on the page') : T('Ta ut av bildet', 'Leave out of the page')}">${k.rolle === 'skjult' ? '+' : '−'}</button>
-      <div class="nn-kursmer"><select data-rolle-for="${esc(k.id)}" aria-label="${T('Rolle', 'Part')}">${NN_ROLLER.map(r => `<option value="${r[0] || 'kurs'}"${(k.rolle || 'kurs') === (r[0] || 'kurs') ? ' selected' : ''}>${nnT(r, 1)}</option>`).join('')}</select>
+      <div class="nn-kursmer"><select data-rolle-for="${esc(k.id)}"${node ? ' hidden' : ''} aria-label="${T('Rolle', 'Part')}">${NN_ROLLER.map(r => `<option value="${r[0] || 'kurs'}"${(k.rolle || 'kurs') === (r[0] || 'kurs') ? ' selected' : ''}>${nnT(r, 1)}</option>`).join('')}</select>
       ${k.ventil ? `<select data-ventil-for="${esc(k.id)}" aria-label="${T('Ventil', 'Valve')}"><option value="3"${k.ventil === '3' ? ' selected' : ''}>${T('3-veis på tur', '3-way on supply')}</option><option value="2"${k.ventil === '2' ? ' selected' : ''}>${T('2-veis på retur', '2-way on return')}</option></select>` : ''}
-      ${k.rom ? `<label><input type="checkbox" data-boks-for="${esc(k.id)}"${k.boks ? ' checked' : ''}> ${T('Vis rommet', 'Show the room')}</label>` : ''}</div></li>`).join('')}</ol></section>`).join('');
+      ${node && !k.pumpe ? `<select data-til-for="${esc(k.id)}" aria-label="${T('Hører til', 'Belongs to')}"><option value="">${T('Hører til', 'Belongs to')} ${esc(node.nr)}</option>${node.kan.map(m => `<option value="${esc(m)}">${T('Flytt til', 'Move to')} ${esc(m)}</option>`).join('')}</select>` : ''}
+      ${k.rom ? `<label><input type="checkbox" data-boks-for="${esc(k.id)}"${k.boks ? ' checked' : ''}> ${T('Vis rommet', 'Show the room')}</label>` : ''}</div></li>`;
 }
 function nnLuftValg(s) {
   const seg = (navn, k, valg, naa) => `<section><h4>${navn}</h4><div class="nn-bildevalg">${valg.map(([v, t, sym]) => `<button type="button" data-luft="${k}" data-v="${v}" aria-pressed="${naa === v}">${sym ? `<img data-sym="${esc(sym)}" alt="">` : ''}<span>${t}</span></button>`).join('')}</div></section>`;
@@ -206,24 +227,55 @@ function nnLuftValg(s) {
 function nnTopoValg(s) {
   return `<section class="nn-enheter"><h4>${T('Enhetene', 'The devices')}</h4>${s.enheter.map(e => `<label class="nn-f"><span title="${esc(e.navn)}">${esc(e.navn)}</span><select data-enhetslag="${esc(e.navn)}">${[['cx', 'Beckhoff CX'], ['cp', 'Beckhoff CP'], ['hawk', 'Honeywell'], ['bacnet', T('Annen BACnet', 'Other BACnet')]].map(([v, t]) => `<option value="${v}"${v === e.slag ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}</section>`;
 }
+/* What the rooms are used for: the column Beskrivelse in the room list. A list from Excel can be pasted in any of the
+   fields: names alone go downwards from there, room number and name find their own room. */
+function nnRomValg(s) {
+  const gr = new Map(); for (const r of s.rom) { if (!gr.has(r.gruppe)) gr.set(r.gruppe, []); gr.get(r.gruppe).push(r); }
+  const uten = s.rom.filter(r => !r.navn && !r.auto).length, maaler = s.type === 'maaler';
+  return `<section class="nn-romnavn${maaler ? ' bred' : ''}"><h4>${maaler ? T('Hva målerne måler', 'What the meters measure') : T('Hva rommene brukes til', 'What the rooms are used for')}</h4>
+    <p class="nn-tips">${maaler ? T('Står i kolonnen Beskrivelse. En liste fra Excel kan limes inn, med eller uten nummer.', 'Stands in the column Beskrivelse. A list from Excel can be pasted, with or without numbers.') : uten === s.rom.length ? T('Skriv inn ett rom, så kommer kolonnen Beskrivelse i tabellen. En liste fra Excel kan limes inn, med eller uten romnummer.', 'Write one room, and the column Beskrivelse comes into the table. A list from Excel can be pasted, with or without room numbers.')
+      : T('Står i kolonnen Beskrivelse. En liste fra Excel kan limes inn, med eller uten romnummer.', 'Stands in the column Beskrivelse. A list from Excel can be pasted, with or without room numbers.')}</p>
+    ${[...gr].map(([g, l]) => `${gr.size > 1 ? `<h5>${esc(g)}</h5>` : ''}${l.map(r => `<label class="nn-f"><span>${esc(r.kode)}</span><input data-romnavn="${esc(r.id)}" data-kode="${esc(r.kode)}" value="${esc(r.navn)}" placeholder="${esc(r.auto || '')}"></label>`).join('')}`).join('')}</section>`;
+}
+function nnSettRomnavn(par) {
+  const n = Object.assign({}, BOG.valg.romnavn);
+  for (const [id, t] of par) { if (t) n[id] = t.slice(0, 80); else delete n[id]; }
+  BOG.valg.romnavn = n; bogLagreValg(); bogForhand(naboResultatVist(), true);
+}
+function nnLimRomnavn(e) {
+  const f = e.target.closest && e.target.closest('[data-romnavn]'), t = e.clipboardData && e.clipboardData.getData('text/plain');
+  if (!f || !t || !/[\t\n]/.test(t.trim())) return;
+  e.preventDefault();
+  const felt = [...NN.el.querySelectorAll('[data-romnavn]')], norm = (x) => String(x || '').toUpperCase().replace(/^ROM\s*/, '').replace(/[^A-ZÆØÅ0-9]/g, '');
+  const kart = new Map(felt.map(x => [norm(x.dataset.kode), x])), par = [], rader = t.replace(/\r/g, '').split('\n').filter(x => x.trim()).map(x => x.split('\t').map(y => y.trim()));
+  if (rader.some(r => r.length > 1)) for (const r of rader) { const i = r.findIndex(c => kart.has(norm(c))), navn = i < 0 ? '' : r.slice(i + 1).find(Boolean); if (navn) par.push([kart.get(norm(r[i])), navn]); }
+  else { const fra = felt.indexOf(f); rader.forEach((r, i) => { if (felt[fra + i]) par.push([felt[fra + i], r[0]]); }); }
+  for (const [x, v] of par) x.value = v;
+  toast(par.length ? T(`${par.length} fikk navn.`, `${par.length} got a name.`) : T('Fant ingen av numrene i lista.', 'None of the numbers in the list were found.'), !par.length);
+  if (par.length) { f.blur(); nnSettRomnavn(par.map(([x, v]) => [x.dataset.romnavn, v])); }
+}
 function nnValgKlikk(k) {
+  if (byPanelKlikk(k)) return;
   if (k.dataset.visk) { const id = k.dataset.visk; nnSettSys(id, {rolle: nnSys(id).rolle === 'skjult' || k.getAttribute('aria-pressed') === 'false' ? '' : 'skjult'}); return; }
   if (k.dataset.luft) { const s = BOG.svar.bilder[NN.side].styring; nnSettSys(s.id, {[k.dataset.luft]: k.dataset.v}); return; }
   if (k.dataset.svar !== undefined) { nnSvar(k.dataset.sp, k.dataset.svar); return; }
   if (k.dataset.spmbla) { NN.spm = (NN.spm || 0) + Number(k.dataset.spmbla); nnInsp(); }
 }
 function nnValgEndre(t) {
+  if (byPanelEndre(t)) return;
+  if (t.dataset.romnavn !== undefined) { nnSettRomnavn([[t.dataset.romnavn, t.value.trim()]]); return; }
   if (t.dataset.sysfelt) { nnSettSys(t.dataset.sysid, {[t.dataset.sysfelt]: t.value.trim()}); return; }
   if (t.dataset.enhetfelt) { const e = BOG.valg.enhet || {}, n = t.dataset.enhet; BOG.valg.enhet = Object.assign({}, e, {[n]: Object.assign({}, e[n], {[t.dataset.enhetfelt]: t.value.trim()})}); bogLagreValg(); bogForhand(naboResultatVist(), true); return; }
   if (t.dataset.enhetslag) { const e = BOG.valg.enhet || {}, n = t.dataset.enhetslag; BOG.valg.enhet = Object.assign({}, e, {[n]: Object.assign({}, e[n], {type: t.value})}); bogLagreValg(); bogForhand(naboResultatVist(), true); return; }
   if (t.dataset.sysnavn) nnSettSys(t.dataset.sysnavn, {navn: t.value.trim()});
   else if (t.dataset.rolleFor) nnSettSys(t.dataset.rolleFor, {rolle: t.value === 'kurs' && !nnSys(t.dataset.rolleFor).rolle ? 'kurs' : t.value});
+  else if (t.dataset.henger) nnSettHenger(t.dataset.henger.split('|'), t.value);
   else if (t.dataset.ventilFor) nnSettSys(t.dataset.ventilFor, {ventil: t.value});
   else if (t.dataset.boksFor) nnSettSys(t.dataset.boksFor, {boks: t.checked});
 }
 /* The circuits in the order they stand on the page: drag, or arrow keys on the handle. */
 function nnDraKurs(el) {
-  const ordne = (ol) => { const ids = [...ol.children].filter(li => !li.dataset.rolle || li.dataset.rolle === 'bereder' || li.dataset.rolle === 'kurs').map(li => li.dataset.kurs);
+  const ordne = (ol) => { if (BY.paa) byHusk(); const ids = [...ol.children].filter(li => !li.dataset.rolle || li.dataset.rolle === 'bereder' || li.dataset.rolle === 'kurs').map(li => li.dataset.kurs);
     BOG.valg.sys = Object.assign({}, BOG.valg.sys); ids.forEach((id, i) => { BOG.valg.sys[id] = Object.assign({}, BOG.valg.sys[id], {rekke: i + 1}); }); bogLagreValg(); bogForhand(naboResultatVist(), true); };
   el.addEventListener('pointerdown', (e) => {
     const h = e.target.closest('.nn-drag'); if (!h || h.disabled) return;

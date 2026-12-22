@@ -378,6 +378,16 @@ def royktest():
               " nabobog: (() => { aapneBog(); const r = !!document.querySelector('#bogInn .nabo-bog-laas, #bogInn .nabo-bog') && document.body.classList.contains('side-bog') && !!$('bogHus'); lukkBog(true); return r && !document.body.classList.contains('side-bog'); })(),"
               " naboside: !$('naboOverlay').classList.contains('gs-overlay') && typeof naboTilbake === 'function'"
               "   && typeof niagaraVennlig === 'function' && niagaraVennlig(' 320 A.RT401.Ør temp ') === '320_A.RT401.Or_temp',"
+              # the choices of one plant stay with that plant, and are there again when it is read the next time
+              " nabuanlegg: (() => { const v = JSON.stringify(BOG.valg), a = JSON.stringify([ANL.aktiv, ANL.lager]);"
+              "   ANL.aktiv = []; ANL.lager = []; bogSkiftAnlegg(['A1', 'A2']); BOG.valg.adresse = 'Gata 1'; BOG.valg.bilder.ventilasjon = false;"
+              "   const ett = bogSkiftAnlegg(['A2', 'A3']) === false && BOG.valg.adresse === 'Gata 1' && ANL.aktiv.length === 3;"
+              "   const to = bogSkiftAnlegg(['B1']) === true && !BOG.valg.adresse && BOG.valg.bilder.ventilasjon === true;"
+              "   const tre = bogSkiftAnlegg(['A3']) === true && BOG.valg.adresse === 'Gata 1' && BOG.valg.bilder.ventilasjon === false;"
+              "   BOG.valg = JSON.parse(v); [ANL.aktiv, ANL.lager] = JSON.parse(a); bogLagreValg(); bogLagreAnlegg(); return ett && to && tre; })(),"
+              # S1 is a start signal and no system number, wherever in the name it stands
+              " nabostart: ['CDE_36_01_8BD1 _S1_AL', 'B_320_010_JP41_S1', 'JP401_S1', 'Mod_TCP.s432_001.QE01', 's360001_RT401', 's36_01.8BD1.SP'].map(n => naboSti(n, '', {})).join('|')"
+              "   === 'CDE.36.01.8BD1.S1.AL|B.320.010.JP41.S1|JP401.S1|432.001.QE01|360.001.RT401|36.01.8BD1.SP',"
               " naboid: (() => { aapneNabo(); const id = [...document.querySelectorAll('[id]')].map(e => e.id); lukkNabo();"
               "   return new Set(id).size === id.length; })(),"
               " nabotvilling: (() => { const rad = (d) => ({enhetNavn: d, key: d, sti: 'RT401', linje: ['BacnetNetwork','',d,d + '.RT401','0','1'].join(';')});"
@@ -3392,7 +3402,7 @@ def kjor_tester():
                        {"navn": "OU2", "rader": [_rad("360.003_SK403.VOL", t_="0"), _rad("360.003.SYSTEM.KMD.HB"), _rad("563.10110.Rom.RT601.PV", "Romtemperatur", "0"), _rad("563.10110.Rom.VARME.C", t_="0"), _rad("563.10110.Rom.RT601.SPK", t_="0")]}],
            "anlegg": "Bygg", "valg": {"oppsett": "stasjon", "standard": True}}
     _st = [[r_[3] for r_ in e_["rader"]] for e_ in _nx.standardiser(_sp, _nx.analyser(_sp))]
-    sjekk("nabu: stedskoden blir én mappe, også der den er skrevet annerledes eller mangler", {x_ for x_ in _st[0]} == {"+[21]AB.320.001.JP401.C", "+[21]AB.320.001.JP401.S"} and _st[1][0] == "+[21]AB.360.003.SK403.VOL" and _st[1][1].startswith("+[21]AB.360.003.SYSTEM."), str(_st[1]))
+    sjekk("nabu: stedskoden blir én mappe, også der den er skrevet annerledes eller mangler", {re.sub(r"_\d+$", "", x_) for x_ in _st[0]} == {"+[21]AB.320.001.JP401.C", "+[21]AB.320.001.JP401.S"} and len(set(_st[0])) == 24 and _st[1][0] == "+[21]AB.360.003.SK403.VOL" and _st[1][1].startswith("+[21]AB.360.003.SYSTEM."), str(_st[1]))
     sjekk("nabu: et rom får navnene modulens rombilder leser", _st[1][2:] == ["+[21]AB.563.10110.Rom.RT601_PV", "+[21]AB.563.10110.Rom.SB601_C", "+[21]AB.563.10110.Rom.SPK"], str(_st[1][2:]))
     _sp["valg"]["prefiks"] = ""
     sjekk("nabu: stedskoden settes ikke på når brukeren sier nei", _nx.standardiser(_sp, _nx.analyser(_sp))[1]["rader"][0][3] == "360.003.SK403.VOL", "")
@@ -3424,6 +3434,145 @@ def kjor_tester():
     _nk0 = next(k_ for k_ in _ne.bruk(_px, [])[1] if "JP401" in k_)
     _e1 = _ne.bruk(_px, [{"k": _nk0, "a": {"layout": "50.0,60.0,60.0,20.0", "onclick": "alert(1)"}}])
     sjekk("nabu: det som flyttes i bildet, flyttes i fila, og bare kjente felt slipper inn", 'layout="50.0,60.0,60.0,20.0"' in _e1[0] and "onclick" not in _e1[0] and _e1[2] == 1, _e1[0][-300:])
+    # tags that do not say straight out where the point belongs
+    import nabu_tagg as _ng
+    def _rd(s_, d_="", i_=1, t_="0"):
+        r_ = _rad(s_, d_, t_); r_[5] = str(i_); return r_
+    _plan = [_rd(f"05.{n_:02d}.SQ401.Akt.Max", f"+05.{n_:02d}=360.001-SQ401 Rom 05-{n_:02d} VAV-spjeld tilluft", n_) for n_ in range(10, 32)] + [
+        _rd("sRom.34.SQ401.SP", "Rom 10-34 VAV-spjeld tilluft", 90), _rd("05.40_til.45.SQ501.SP", "Rom 05-40 til 45 Grenspjeld avtrekk", 91),
+        _rd("05.10_til.12.SQ401.Akt.Max", "Rom 05-10 til 12 Grenspjeld tilluft", 92), _rd("SYSTEM.OU001.AL", "Fellesfeil", 93)]
+    _lo, _en = _ng.les_om({"enheter": [{"navn": "OU1", "rader": _plan}]})
+    _lt = [r_[3] for r_ in _lo["enheter"][0]["rader"]]
+    sjekk("nabu: rom skrevet som plan og nummer får sin mappe per plan", _lt[0] == "563.Plan_5.05_10.SQ401.Akt_Max" and _lt[-4:] == ["563.Plan_10.10_34.SQ401.SP", "563.Plan_5.05_40.SQ501.SP", "563.Plan_5.05_10_til_12.SQ401.Akt_Max", "SYSTEM.OU001.AL"]
+          and _nx.stasjon_deler(_lt[0]) == (["563", "Plan_5", "05_10", "SQ401"], "Akt_Max") and len(_en) == 25, str(_lt[-4:]))
+    _lo, _ = _ng.les_om({"enheter": [{"navn": f"Agg_36000{n_}", "rader": [_rd("360.001.JV401.S"), _rd("360.001.RT401.PV")]} for n_ in (1, 2, 3, 4)]})
+    sjekk("nabu: et kopiert aggregat får nummeret enheten heter", [e_["rader"][0][3] for e_ in _lo["enheter"]] == [f"360.00{n_}.JV401.S" for n_ in (1, 2, 3, 4)], str([e_["rader"][0][3] for e_ in _lo["enheter"]]))
+    _lo, _ = _ng.les_om({"enheter": [{"navn": "OU1", "rader": [_rd("BUS1.360101.JP401 Drift pumpe"), _rd("$3434.014.OU001.HB"), _rd("310.001.RT401.PV", "RT502 Temperaturføler Målt verdi", 1), _rd("310.001.RT401.PV", "RT401 Temperaturføler", 2)]
+                                      + [_rd(f"563.20002.Rom.{s_}", "", 10 * n_ + i_) for n_ in (1, 2) for i_, s_ in enumerate(("RT601.PV", "RT601.SP", "VARME.C"))]}]})
+    _lt = [r_[3] for r_ in _lo["enheter"][0]["rader"]]
+    sjekk("nabu: bussen foran, $34 for sifferet 4 og like tagger leses ut av resten", _lt[:4] == ["360.101.JP401 Drift pumpe", "434.014.OU001.HB", "310.001.RT502.PV", "310.001.RT401.PV"]
+          and _lt[4:] == [f"563.20002_{n_}.Rom.{s_}" for n_ in (1, 2) for s_ in ("RT601.PV", "RT601.SP", "VARME.C")], str(_lt))
+    # what a hand-made list can hold, and what Niagara refuses a whole file for
+    _va = _nb.vask({"enheter": [{"navn": None, "instans": "abc", "rader": [["N", "", "", "360.001.JV401.S\x01", 3.0, " 7 "], [], None, [None] * 34, ["", "", "", "..", "0", "1"], ["", "", "", "a.b", "0", "99999999"]]}, "tull"], "valg": {"bilder": [], "sys": {"x": 1}}})
+    sjekk("nabu: en liste med hull og rare tegn vaskes, og det som ikke blir med blir sagt", _va["enheter"][0]["navn"] == "Enhet" and _va["enheter"][0]["instans"] is None and [r_[3:6] for r_ in _va["enheter"][0]["rader"]] == [["360.001.JV401.S", "3", "7"]]
+          and len(_va["_vasket"]) == 2 and _va["valg"] == {"sys": {}}, str(_va)[:500])
+    sjekk("nabu: navn begynner på en bokstav, og visningsnavn skrives slik Niagara leser dem", [_nb.slot(x_) for x_ in ("_a", "a_b", "3a", "", "æ")] == ["$5fa", "a_b", "$33a", "$5f", "$e6"]
+          and _nb.namemap_v("a=b;c\\d{100%}$") == "a\\=b\\;c\\\\d\\{100%%\\}$" and "&#x1f" not in _nb.xml("a\U0001f600b"), _nb.namemap_v("a=b;c\\d{100%}$"))
+    import io as _io, zipfile as _zf
+    def _bogzip(x_):
+        b_ = _io.BytesIO()
+        with _zf.ZipFile(b_, "w") as z_:
+            z_.writestr("file.xml", x_)
+        return b_.getvalue()
+    _bx = ('<bajaObjectGraph><p m="b=baja" t="b:UnrestrictedFolder"><p n="_feil" h="1" t="b:Folder"/><p n="D" h="2" m="bac=bacnet" t="bac:BacnetDevice"><p n="points" h="3"><p n="P" h="4"><p n="proxyExt" h="5"><p n="objectId" v="analogInput:1"/></p><p n="description" v="a&#x1;b"/></p></p></p></p></bajaObjectGraph>')
+    import nabu_fasit as _nfa
+    try:
+        _nfa.les(b"PK tull"); _nfe = ""
+    except ValueError as _e:
+        _nfe = str(_e)
+    sjekk("nabu: et navn Niagara ikke godtar stoppes, og en eksport med styretegn i leses likevel", _nb.valider(_bogzip(_bx.replace("&#x1;", ""))) == ["Ugyldig navn: _feil"] and _nfa.les(_bogzip(_bx))["enheter"][0]["punkter"][0]["sti"] == ["P"] and "ikke hel" in _nfe, _nfe)
+    sjekk("nabu: ingen strek er skrevet på en måte Niagara ikke leser", not re.search(r'pen=\\?"[\d.]+ *\[', "".join(p_.read_text(encoding="utf-8") for p_ in Path(__file__).parent.glob("nabu_*.py"))), "")
+    sjekk("nabu: et bilde ber ikke om filer fra anlegget malen kom fra", _nt._HEL_INC.sub(_nt._uten_alt, '<a/><PxInclude ord="file:^px/Felles/x.px" variables="a=b"/><PxInclude ord="file:^px/Bygg/T/y.px"/>') == '<a/><PxInclude ord="file:^px/Bygg/T/y.px"/>', "")
+    sjekk("nabu: tekst måles og kortes til det den har plass til", 60 < _nm.tekst_px("Settpunkt") < 72 or 40 < _nm.tekst_px("Settpunkt") < 72 and _nm.tekst_px(_nm.kort_tekst("En lang beskrivelse av et punkt", 90)) <= 92 and _nm.kort_tekst("Kort", 90) == "Kort", str(_nm.tekst_px("Settpunkt")))
+    _ts = _nx.Tegning(760, 900, "Liste")
+    _nl._med_seksjoner(_ts, "<px>", [(f"Plan {n_}", 150, f"<s{n_}/>") for n_ in range(1, 5)], "</px>")
+    _si = _nl.i_sider(_ts, "Liste/Liste.px", "px/Bygg/T")
+    sjekk("nabu: en lang liste blir flere sider med lenker mellom seg", list(_si) == ["Liste/Liste.px", "Liste/Liste_2.px", "Liste/Liste_3.px", "Liste/Liste_4.px"] and "<s2/>" in _si["Liste/Liste_2.px"].xml and "<s1/>" not in _si["Liste/Liste_2.px"].xml
+          and _si["Liste/Liste_2.px"].xml.count("hyperlink=") == 3, str(list(_si)))
+    import nabu_teknisk as _nq
+    _tm = [(_nq.tema(*x_) or _nq.Tema("-", "-")).navn for x_ in (("320", "RT601", "Bakkeføler nord"), ("360", "LI900", "Startsignal VK inntaksrist vent."), ("-", "KL001", "Utelys fasade vender"), ("542", "OS001", "Brannsentral feil"),
+                                                               ("432", "XX001", "Isolasjonsovervåkning alarm"), ("320", "OE001", "Energimåler feil"), ("360", "JV401", "Tilluftsvifte feil"), ("360", "RY401", "Røykdetektor tilluft"), ("310", "QH601", "Lekkasje teknisk rom"))]
+    sjekk("nabu: det ingen bilder tegner havner i sin seksjon i tekniske signaler", _tm == ["Snøsmelt", "Varmekabler", "Utelys", "Brannsentral", "Isolasjonsovervåkning", "Feil på målere og vakuumutskillere", "-", "-", "Lekkasje"], str(_tm))
+    # rooms: a damper that is open or shut and somebody being there stand by the room, and the page has no column nobody fills
+    sjekk("nabu: en tekst sier hvilke rom den gjelder, og hva signalet er", _nl.rom_i_tekst("Endebryter tilluftspjeld Rom C123/C124") == ["C123", "C124"] and _nl.rom_i_tekst("VAV-enhet Rom A159/026") == ["A159", "A026"] and not _nl.rom_i_tekst("Romtemperatur")
+          and [_nl._digital(x_) for x_ in ("Endebryter tilluftspjeld Rom C1", "Endebryter avtrekkspjeld Rom C1", "Bevegelsesensor Rom C1", "Brannspjeld endebryter", "Åpne spjeld Rom C1")] == ["DT", "DA", "PIR", None, None], "")
+    _kx = '<px><content><CanvasPane viewSize="300.0,20.0">\n  <Label layout="0.0,0.0,300.0,9.0" text="Gruppe"/>\n  <!-- b -->\n  <BoundLabel layout="100.0,0.0,100.0,20.0" text="B"><BoundLabelBinding ord="$(b)"/></BoundLabel>\n  <!-- c -->\n  <Label layout="200.0,0.0,100.0,20.0" text="C"/>\n  <Line geom="0.0,19.0 300.0,19.0"/>\n</CanvasPane></content></px>'
+    _ky = _nl._uten_kolonner(_kx, [(100.0, 200.0)])
+    sjekk("nabu: en kolonne ingen fyller tas ut, og resten rykker sammen", 'viewSize="200.0,' in _ky and "$(b)" not in _ky and "<!-- b -->" not in _ky and "<!-- c -->" in _ky and 'layout="100.0,0.0,100.0,20.0" text="C"' in _ky and 'geom="0.0,19.0 200.0,19.0"' in _ky and 'layout="0.0,0.0,200.0,9.0"' in _ky, _ky)
+    _rr = lambda sti_, b_="", t_="3", kl_="": ["N", "T", "OU1", sti_, t_, str(next(_tell)), "", "", "", "", b_, "", kl_] + [""] * 21
+    _tell = iter(range(1, 9999))
+    _rs = {"enheter": [{"navn": "OU1", "rader": [q_ for n_ in (123, 124, 125) for q_ in (_rr(f"C.563.C{n_}.RT601.MV", "Romtemperatur", "0"), _rr(f"C.563.C{n_}.RT601.SP", "Settpunkt romtemperatur", "2"), _rr(f"C.563.C{n_}.SB601.C", "Pådrag varme", "1"))]
+                        + [_rr("CDE.36.01.8BD1.D1", "Bevegelsesensor Rom C123/C124"), _rr("CDE.36.01.8BD1.D2", "Endebryter tilluftspjeld Rom C123/C124"), _rr("CDE.36.01.8BD1.D3", "Endebryter avtrekkspjeld Rom C123/C124"), _rr("CDE.36.01.8BD1.Tvangsstyring", "1=Av 2=På 3=Auto", "19"),
+                           _rr("CDE.36.01.8BD1.S1", "Åpne spjeld Rom C123/C124", "4"), _rr("CDE.36.01.8BD1.S1_AL", "Spjeldposisjon ikke oppnådd innen tidsgrense", "5", "1"), _rr("DE.744.001.UP901.AM", "Utelys 1=Av 2=Man 3=Auto", "19"), _rr("DE.744.001.UP901.BO", "Utelys", "4"),
+                           _rr("DE.744.001.UP901.LysAvKl", "Utelys av kl tt.mm med offset", "2"), _rr("DE.744.001.UP901.LysPaaKl", "Utelys paa kl tt.mm med offset", "2"), _rr("DE.744.001.UP901.OffsetOpp", "Utelys av offset fra soloppgang", "2"), _rr("A.744.001.K36.BO", "Utelys Blokk A", "4", "3"),
+                           *(_rr(f"C.320.001.OE501.{s_}", f"Energimåler. Gulvvarme nord - {b_}", t_) for s_, b_, t_ in (("Energy", "Total energi", "2"), ("Power", "Effekt", "2"), ("TurTemp", "Turtemperatur", "2"), ("ReturTemp", "Returtemperatur", "2"), ("Err", "Feil", "3")))]}],
+           "anlegg": "T", "valg": {"bilder": {"teknisk": True}, "romnavn": {"C|C123": "Klasserom"}}}
+    _rf = _nx.forhand(_rs)
+    _ra, _rp = _nx._SIST["an"], _nx._SIST["spec"]
+    _st = _nl.spjeldstyringer(_rp, _ra)
+    sjekk("nabu: spjeldstyringen leses med rom, vender og alarm hver vei", len(_st) == 1 and _st[0]["rom"] == ["C123", "C124"] and _st[0]["DT"].endswith("/D2") and _st[0]["DA"].endswith("/D3") and _st[0]["V"].endswith("/Tvangsstyring") and _st[0].get("OA", "").endswith("AL"), str(_st)[:300])
+    _as = _nq.astrour(_rp, _ra)
+    sjekk("nabu: utelys etter sola kjennes igjen på tidspunktene", len(_as) == 1 and {"AM", "BO", "LysAvKl", "LysPaaKl", "OffsetOpp"} <= set(_as[0]["sign"]) and _as[0]["auto"] == 3, str(_as)[:300])
+    import nabu_maaler as _nqm
+    _ml = _nqm.finn(_rp, _ra)
+    sjekk("nabu: en måler får navn av det tekstene har felles, og kolonner etter signalene", len(_ml) == 1 and _ml[0]["tekst"] == "Gulvvarme nord" and set(_ml[0]["sign"]) == {"kWh", "kW", "RT4", "RT5", "Err"} and _nqm._tekst(["Differansetemperatur", "Effekt"], "OE1") == "", str([(q_["tekst"], sorted(q_["sign"])) for q_ in _ml]))
+    _rb = _nb.bygg_bog(_rs)[0]
+    _rx = __import__("zipfile").ZipFile(__import__("io").BytesIO(_rb)).read("file.xml").decode("utf-8")
+    _rx = _rx[_rx.index('n="LysAvKl"'):]
+    sjekk("nabu: et klokkeslett skrevet som tall får to desimaler og ingen enhet", "precision=i:2" in _rx[: _rx.index("</p>") + 400], _rx[:300])
+    if __import__("nabu_kilder").mal("inc_romliste_rad_v7.px") and __import__("nabu_kilder").mal("tekniskSignalRad.px"):
+        _rom = _rf["bilder"]["Romliste/Romoversikt.px"]["px"]
+        _rad7, _hode7 = (_rf["filer"][f"Romliste/inc_romliste_{q_}_v7.px"] for q_ in ("rad", "overskrift"))
+        _tek = "".join(b_["px"] for n_, b_ in _rf["bilder"].items() if "TekniskeSignaler" in n_)
+        sjekk("nabu: romlista har spjeld og bevegelse hver for seg, og ingen tomme kolonner", "$(DT)" in _rad7 and "$(PIR)" in _rad7 and 'text="Tilstedeværelse"' in _hode7 and 'text="Spjeldstilling"' in _hode7 and 'text="CO2"' not in _hode7 and 'text="Justering"' not in _hode7 and 'text="Beskrivelse"' in _hode7
+              and "Spjeldstyring" in _rom and "8BD1" not in _tek and 'text="VAV"' not in _rom, _hode7[-600:])
+        if __import__("nabu_kilder").mal("inc_astrour_kort.px"):
+            sjekk("nabu: utelys er ett kort for hele anlegget, med døgnbaren ved siden av", 'text="Felles – Utelys"' in _tek and _tek.count("inc_astrour_kort.px") == 1 and "LysAvKl" not in _tek.replace("inc_astrour_kort", "").split("Astrour")[0], _tek[:200])
+        if __import__("nabu_kilder").mal("maaler_rad.px"):
+            _mh = _rf["filer"]["Maalere/maaler_hode.px"]
+            sjekk("nabu: målersiden er brukerens, med de kolonnene målerne har", "Varmeanlegg" in _rf["bilder"]["Energimaalere.px"]["px"] and 'text="Effekt"' in _mh and "Totalt volum" not in _mh and "Vannmengde" not in _mh, _mh[-500:])
+    _nsx = __import__("nabu_sentral")
+    # the energy centre has everything but ventilation, on one line where it hangs together: the heat pumps between the cooling and
+    # the heating, a system whose parts are on two controllers, a dry cooler that is no source, a pump on the water by itself
+    def _er(s_, d_=""):
+        return _rad(s_, d_, "0" if re.search(r"RT|C$", s_) else "3")
+    _es = {"enheter": [{"navn": "OU1", "rader": [_er(*r_) for r_ in (
+        ("320.001.IK001.S", "Varmepumpe 1 drift"), ("320.001.IK002.S", "Varmepumpe 2 drift"), ("320.001.JP401.S", "Pumpe hovedkurs varme"), ("320.001.JP403.S", "Pumpe ventilasjon"), ("320.001.JP404.S", "Pumpe radiatorkurs"),
+        ("320.002.JP401.S", "Sirkulasjonspumpe gulvvarme"), ("320.002.RT401.PV", "Turtemperatur gulvvarme"), ("320.002.RT501.PV", "Returtemperatur gulvvarme"),
+        ("320.004.LB001.S", "Tørrkjøler drift"), ("320.004.JP401.S", "Pumpe tørrkjøler"), ("310.001.JP401.S", "Pumpe trykkøkning"),
+        ("370.001.JP501.S", "Pumpe VP1 IK001"), ("370.001.JP502.S", "Pumpe VP2 IK002"), ("370.001.JP403.S", "Pumpe ventilasjon"), ("350.002.OE501.PV", "Energimåler"))]},
+                       {"navn": "OU2", "rader": [_er(*r_) for r_ in (("350.002.RT401.PV", "Tur kjøling rom 20101"), ("350.002.RT501.PV", "Retur kjøling rom 20101"), ("320.002.SB401.C", "Ventil gulvvarme"))]}],
+           "anlegg": "Bygg", "valg": {"energi": "samlet", "energiValgt": True}}
+    _ek = _nx.anbefaling(_nx.analyser(_es), _es)
+    sjekk("nabu: kjøling er 330, 350 og 370", len(_ek["kjol"]) >= 2 and all(x_[:3] in ("330", "350", "370") for x_ in _ek["kjol"]), str(_ek["kjol"]))
+    if __import__("nabu_kilder").har_modul():
+        _e1 = _nx.forhand(_es)["bilder"]["320/Energisentral.px"]
+        sjekk("nabu: pumpa på en tavle og ventilen på en annen er én kurs", _e1["px"].split('text="Logger')[0].count('text="320.002"') == 1 and "OU2$2fpoints$2f$243320$2f$243002" in _e1["px"], str(_e1["px"].count('text="320.002"')))
+        _mor = {k_["nr"]: k_["mor"] for k_ in _e1["styring"]["koblinger"]}
+        sjekk("nabu: NABU finner ut hva som henger på hva", _mor == {"320.001": "", "320.002": "320.001", "320.004": "320.001", "310.001": "", "370.001": "", "350.002": "370.001"}
+              and "Kald side av varmepumpene" in next(k_["hvorfor"] for k_ in _e1["styring"]["koblinger"] if k_["nr"] == "370.001"), str(_mor))
+        _tur = lambda px_, f_: [tuple(float(v_) for v_ in re.split(r"[ ,]", g_)) for g_ in re.findall(rf'<Line stroke="{f_}"[^>]*geom="([^"]+)"', px_)]
+        _lang = [max((l_ for l_ in _tur(_e1["px"], f_) if l_[1] == l_[3]), key=lambda l_: abs(l_[2] - l_[0])) for f_ in ("orangeRed", "salmon", "dodgerBlue", "lightSkyBlue")]
+        _bein = [l_ for l_ in _tur(_e1["px"], "dodgerBlue") if l_[0] == l_[2] and l_[3] == _lang[2][1] and l_[1] < _lang[2][1] - 100]
+        sjekk("nabu: energisentralen er én linje for varmen og én for kulden, med varmepumpene i begge", "310/320/350/370 - Energisentral" in _e1["px"] and min(abs(l_[2] - l_[0]) for l_ in _lang) > 700
+              and _lang[0][1] + 70 == _lang[1][1] and _lang[2][1] + 70 == _lang[3][1] and len(_bein) >= 2 and _e1["px"].count("small_red_right") >= 1 and "OU2$2fpoints$2f$243350$2f$243002" in _e1["px"] and "Egen krets" in _e1["px"], f"{_lang} {_bein}")
+        _es["valg"]["henger"] = {"320.002": "-", "350.002": "320.001"}
+        _e2 = _nx.forhand(_es)["bilder"]["320/Energisentral.px"]
+        _mor = {k_["nr"]: (k_["mor"], k_["valgt"]) for k_ in _e2["styring"]["koblinger"]}
+        sjekk("nabu: brukeren bestemmer hva som henger på hva, og en egen krets tegnes for seg", _mor["320.002"] == ("", True) and _mor["350.002"][0] == "370.001" and _mor["320.004"] == ("320.001", False) and _e2["px"].count("simple_right_black") > _e1["px"].count("simple_right_black"), str(_mor))
+        # what the person does on the board: a branch, an exchanger, a name, an order, a circuit to another system, and what is left out
+        _e0 = _nx.forhand(dict(_es, valg={"energi": "samlet", "energiValgt": True}))["bilder"]["320/Energisentral.px"]
+        _kurs = {c_["navn"]: c_["id"] for k_ in _e0["styring"]["koblinger"] if k_["nr"] == "320.001" for c_ in k_["kurser"]}
+        _es["valg"] = {"energi": "samlet", "energiValgt": True, "linje": {"320.002": {"gren": "gren", "veksler": True, "navn": "Gulvvarme bad"}, "320.004": {"skjult": True}}, "sys": {_kurs["Radiatorkurs"]: {"til": "320.002"}, _kurs["Ventilasjonskurs"]: {"rolle": "skjult"}}}
+        _e3 = _nx.forhand(_es)["bilder"]["320/Energisentral.px"]
+        _k3 = {k_["nr"]: k_ for k_ in _e3["styring"]["koblinger"]}
+        sjekk("nabu: gren, veksler, navn og kurser fra byggetavla kommer i bildet", _k3["320.002"]["tegnet"] == "gren" and _k3["320.002"]["veksler"] and len(_k3["320.002"]["kurser"]) == 2 and not _k3["320.001"]["kurser"] and "320.002 - Gulvvarme bad" in _e3["px"]
+              and _e3["px"].count("exchanger_horizontal") == _e0["px"].count("exchanger_horizontal") + 1 and "small_red_down" in _e3["px"], str({n_: (k_["tegnet"], k_["veksler"], len(k_["kurser"])) for n_, k_ in _k3.items()}))
+        sjekk("nabu: det som er tatt ut av energisentralen kan tas inn igjen", "320.004" not in _k3 and {u_["nr"] for u_ in _e3["styring"]["tattut"]} == {"320.004", "320.001"} and "LB001" not in _e3["px"].split('text="Logger')[0], str(_e3["styring"]["tattut"]))
+        # a circuit without a single signal is written in, and drawn with what the person says it has
+        _es["valg"] = {"energi": "samlet", "energiValgt": True, "egne": [{"id": "egen:a", "slag": "kurs", "node": "320.001", "nr": "320.008", "navn": "Varme ny skole", "typ": "320", "deler": {}},
+                                                                           {"id": "egen:b", "slag": "system", "nr": "320.009", "navn": "Hall <2>", "typ": "320", "deler": {"pumpe": "JP9", "ventil3": "SB9"}}, {"id": "feil"}, "tull"], "henger": {"egen:b": "320.001"}}
+        _e4 = _nx.forhand(_nb.vask(_es))["bilder"]["320/Energisentral.px"]
+        _k4 = {k_["id"]: k_ for k_ in _e4["styring"]["koblinger"]}
+        sjekk("nabu: en kurs uten signaler skrives inn med nummer, navn og deler", [c_["nr"] for c_ in _k4["320.001"]["kurser"]][-1] == "320.008" and _k4["egen:b"]["mor"] == "320.001" and 'text="Varme ny skole"' in _e4["px"] and 'text="Hall &lt;2&gt;"' in _e4["px"]
+              and _e4["px"].count("pump/up_off.svg") == 1 and _e4["px"].count("valve/three_way_up_left.svg") == 1 and 'text="JP9"' in _e4["px"], str(list(_k4)))
+        # two buildings with a boiler each are two plants, and each keeps what is on its own controller
+        _to = {"enheter": [{"navn": f"OU{i_}", "rader": [_er(*r_) for r_ in ((f"320.{i_}01.IE401.S", "Elkjel drift"), (f"320.{i_}01.JP401.S", "Pumpe hovedkurs"), (f"320.{i_}01.JP402.S", "Pumpe ventilasjon"), (f"320.{i_}02.JP401.S", "Pumpe radiatorkurs"), (f"320.{i_}02.RT401.PV", "Tur radiatorkurs"))]} for i_ in (1, 2)],
+               "anlegg": "Bygg", "valg": {"energi": "samlet", "energiValgt": True}}
+        _mor = {k_["nr"]: k_["mor"] for k_ in _nx.forhand(_to)["bilder"]["320/Energisentral.px"]["styring"]["koblinger"]}
+        sjekk("nabu: to bygg med hver sin kjel blir to anlegg", _mor == {"320.101": "", "320.102": "320.101", "320.201": "", "320.202": "320.201"}, str(_mor))
+    sjekk("nabu: like rader på et kort får komponenten foran, og slotnavn blir ord", [x_[1] for x_ in _nsx._radnavn([("sp", "KMD", "/D/points/$3360/$3001/JP401/KMD", ""), ("sp", "KMD", "/D/points/$3360/$3001/JP402/KMD", ""), ("sp", "SP_MAX", "/D/points/$3360/$3001/JV401/SP_MAX", "")])]
+          == ["JP401 vender", "JP402 vender", "Høyeste settpunkt"], "")
     _kilde = "".join((Path(__file__).parent / f).read_text(encoding="utf-8").lower() for f in
                      ["nabo_bog.py", "js/nabo-bog.js", "js/nabo-flate.js", *(p.name for p in Path(__file__).parent.glob("nabu_*.py")), *("js/" + p.name for p in (Path(__file__).parent / "js").glob("nabu-*.js"))]
                      if (Path(__file__).parent / f).is_file())
@@ -3462,7 +3611,7 @@ def kjor_tester():
             ugyldige.append(navn)
     sjekk("logoene er gyldig XML (Edge forkaster dem ellers)", not ugyldige, str(ugyldige))
 
-    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabo-side", "nabo-bog", "nabo-plan", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger-nabu", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor", "nabe-ytelse", "nabe-mbtest", "nabe-ukeprogram", "nabe-ede", "nabe-kurver", "nabe-venstre", "nabe-anleggsbilde"):
+    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabo-side", "nabo-bog", "nabo-plan", "nabu-bygg", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger-nabu", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor", "nabe-ytelse", "nabe-mbtest", "nabe-ukeprogram", "nabe-ede", "nabe-kurver", "nabe-venstre", "nabe-anleggsbilde"):
         try:
             with urllib.request.urlopen(f"{BASE}/js/{fil}.js", timeout=5) as rr:
                 ok = rr.status == 200

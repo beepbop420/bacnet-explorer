@@ -215,12 +215,16 @@ function romkoder(biter) {
    number in the name, and only when the next part is not a number too -
    360_001 is already split, and in 360.360013 the 360 comes first. */
 function delSystemnummer(biter) {
-  // An s marks the system (s432_001, s360001). Whatever stands before it is a
+  // An s marks the system (s432_001, s36_01, s360001). Whatever stands before it is a
   // program's namespace - Mod_TCP in a Beckhoff - and the old generator leaves it out.
-  const s = biter.findIndex(b => /^s\d+$/i.test(b));
-  if (s > 0) biter = biter.slice(s);
+  // S1 is a start signal and no system: CDE_36_01_8BD1_S1_AL is not 1.AL, and
+  // 320_010_JP41_S1 is not 1. So it takes three digits, or two and a number after
+  // them, and no system number in front.
+  const merke = (b, j) => /^(\+[^=]*=)?s\d{3,}$/i.test(b) || (/^(\+[^=]*=)?s\d{2}$/i.test(b) && /^\d+$/.test(biter[j + 1] || ''));
+  const s = biter.findIndex(merke);
+  if (s > 0 && !biter.slice(0, s).some(b => /^\d{2,}$/.test(b))) biter = biter.slice(s);
   // The first number, counting the old generator's +PRE= in front of it; the s goes.
-  const i = biter.findIndex(b => /^(\+[^=]*=)?s?\d+$/i.test(b));
+  const i = biter.findIndex((b, j) => /^(\+[^=]*=)?\d+$/.test(b) || merke(b, j));
   if (i < 0) return biter;
   const m = /^(\+[^=]*=)?s?(\d+)$/i.exec(biter[i]);
   const tall = m[2], foran = m[1] || '';

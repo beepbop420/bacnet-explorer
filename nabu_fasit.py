@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import re
+import zlib
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -19,12 +20,39 @@ def _dek(n: str) -> str:
     return re.sub(r"\$([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), n or "")
 
 
+def _xml_som_er_lov(x: bytes) -> bytes:
+    """Niagara writes the control characters that got into a text as &#x1; and reads them back. XML does not allow them,
+    so no reader but its own opens the file."""
+    def lov(m: re.Match) -> bytes:
+        n = int(m.group(1), 16) if m.group(1) else int(m.group(2))
+        return m.group(0) if n in (9, 10, 13) or 32 <= n <= 0xD7FF or 0xE000 <= n <= 0xFFFD or 0x10000 <= n <= 0x10FFFF else b""
+    x = re.sub(rb"&#(?:[xX]([0-9a-fA-F]+)|(\d+));", lov, x)
+    return x.lstrip(b"\xef\xbb\xbf\x00 \r\n\t")
+
+
+STEDSORD = ("Betjener", "Plassering", "Tavle", "Kapasitet")
+
+
 def les(data: bytes, navn: str = "") -> dict:
     """Devices and points of an exported station: {enheter: [{navn, punkter: [{oid, sti, btg}]}]}."""
     try:
-        z = zipfile.ZipFile(io.BytesIO(data))
-        rot = ET.fromstring(z.read("file.xml"))
-    except Exception as e:
+        if data[:2] == b"PK":
+            z = zipfile.ZipFile(io.BytesIO(data))
+            inni = z.namelist()
+            fil = "file.xml" if "file.xml" in inni else next((n for n in inni if n.lower().endswith((".xml", ".bog"))), "")
+            if not fil:
+                raise ValueError("det ligger ingen file.xml i den")
+            data = z.read(fil)
+            if data[:2] == b"PK":                          # a zip with a bog in it, the way a mail program sends it
+                return les(data, navn)
+        rot = ET.fromstring(_xml_som_er_lov(data))
+    except (zipfile.BadZipFile, zlib.error, RuntimeError, EOFError, OSError):
+        raise ValueError("Fila er ikke hel. Eksporter den på nytt.")
+    except ET.ParseError as e:
+        raise ValueError(f"Dette er ikke en eksport fra Niagara, eller så er den ikke hel ({e}).")
+    except UnicodeError:
+        raise ValueError("Fila er ikke hel. Eksporter den på nytt.")
+    except ValueError as e:
         raise ValueError(f"Ikke en gyldig bog-fil: {e}")
     enheter: list[dict] = []
 
@@ -34,9 +62,12 @@ def les(data: bytes, navn: str = "") -> dict:
             p = sti + [_dek(n)] if n else sti
             d = dev
             if (c.get("t") or "").endswith("BacnetDevice"):
-                d = {"navn": _dek(n), "punkter": []}
+                d = {"navn": _dek(n), "punkter": [], "tekster": {}}
                 enheter.append(d)
                 p = []
+            if d is not None and n in STEDSORD and (c.get("v") or "").strip():         # what somebody has written on a folder: Klasserom on a room, Hovedkurs on a system
+                sted = tuple(sti[1:]) if sti[:1] == ["points"] else ()
+                d["tekster"].setdefault(sted, {})[n] = c.get("v").strip()[:120]
             if d is not None and n == "proxyExt" and "points" in p:
                 oid = next((q.get("v") for q in c if q.get("n") == "objectId"), None)
                 if oid:
@@ -57,6 +88,8 @@ def les(data: bytes, navn: str = "") -> dict:
 
 def sett(data: bytes, navn: str) -> dict:
     f = les(data, navn)
+    if not f["enheter"]:
+        raise ValueError("Fant ingen BACnet-enheter med punkter i fila. Eksporter mappa som har enhetene i seg, som BacnetNetwork.")
     FASIT.update(navn=navn, enheter=f["enheter"], punkter=sum(len(e["punkter"]) for e in f["enheter"]))
     return status()
 
@@ -79,7 +112,7 @@ def bruk(enheter: list[dict]) -> tuple[list[dict], dict]:
     if not aktiv():
         return enheter, {"aktiv": False}
     brukt: set[int] = set()
-    ut, rap = [], {"aktiv": True, "navn": FASIT["navn"], "enheter": [], "funnet": 0, "ukjent": 0, "ekstra": 0}
+    ut, rap = [], {"aktiv": True, "navn": FASIT["navn"], "enheter": [], "funnet": 0, "ukjent": 0, "ekstra": 0, "tekster": {}}
     kandidater = []
     for k, e in enumerate(enheter):
         tagger = {str(r[3]) for r in e.get("rader", []) if len(r) > 3}
@@ -102,6 +135,8 @@ def bruk(enheter: list[dict]) -> tuple[list[dict], dict]:
             rap["ukjent"] += len(e.get("rader", []))
             continue
         f = FASIT["enheter"][j]
+        if f.get("tekster"):
+            rap["tekster"][e.get("navn")] = f["tekster"]
         etter_tag = {p["btg"]: p for p in f["punkter"] if p["btg"]}
         etter_oid = {p["oid"]: p for p in f["punkter"]}
         sett_ = set()
@@ -123,6 +158,18 @@ def bruk(enheter: list[dict]) -> tuple[list[dict], dict]:
         rap["ukjent"] += ukjent
         rap["ekstra"] += ekstra
     return ut, rap
+
+
+def tekst(spec: dict, sti: str) -> dict[str, str]:
+    """What the station has written on this folder or controller, by its path in the station NABU makes."""
+    import nabu_px as nx
+    for navn, t in (spec.get("_stasjon") or {}).items():
+        e = nx._enhet_ord(spec, navn)[5:]
+        if sti == e:
+            return t.get((), {})
+        if sti.startswith(e + "/points/"):
+            return t.get(tuple(_dek(x) for x in sti[len(e) + 8:].split("/")), {})
+    return {}
 
 
 _TYPER = {"0": "analogInput", "1": "analogOutput", "2": "analogValue", "3": "binaryInput", "4": "binaryOutput", "5": "binaryValue",

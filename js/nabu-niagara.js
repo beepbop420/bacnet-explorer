@@ -47,7 +47,9 @@ function nnPlante() {
       if (!punkt[abs]) return omEnhet(abs);
       const p = nnPl.kilde(abs);
       if (!p || p.value === null || p.value === undefined || p.value === '') return null;
-      const art = punkt[abs].t, n = Number(p.value), f = art === 'num' && !isNaN(n) ? nnTall(n, p) : fmtVal(p.value).t;
+      const art = punkt[abs].t, n = Number(p.value);
+      if (art === 'num' && !isNaN(n) && /\btt\.mm\b/i.test(punkt[abs].b || '')) return {tekst: n.toFixed(2), tall: n};          // a time of day as a number, as the bog has it: 9.37 is 09:37
+      const f = art === 'num' && !isNaN(n) ? nnTall(n, p) : fmtVal(p.value).t;
       const paa = art === 'bool' ? /^(1|true|active|on)$/i.test(String(p.value)) : undefined;
       const tekst = stateTextFor(p) || (punkt[abs].tt && punkt[abs].tt[art === 'bool' ? (paa ? 1 : 0) : n]) || p.value_text || f;
       return {tekst: (art === 'num' ? `${f} ${p.unit_symbol || ''}` : String(tekst)).trim(), tall: isNaN(n) ? undefined : n, bool: paa, enum: art === 'enum' ? n : undefined};
@@ -100,7 +102,7 @@ function nnRamme() {
         <span class="nn-sti"></span>
         <span class="nn-gr nn-red-gr"><button type="button" data-nn="angre" title="${T('Angre', 'Undo')}  Ctrl+Z">${nnIk('angre')}</button><button type="button" data-nn="gjenta" title="${T('Gjør om igjen', 'Redo')}  Ctrl+Y">${nnIk('gjenta')}</button></span>
         <span class="nn-gr"><button type="button" data-nn="minus" title="${T('Mindre', 'Smaller')}">−</button><button type="button" class="nn-zoom" data-nn="tilpass" title="${T('Tilpass bredden', 'Fit the width')}">100 %</button><button type="button" data-nn="pluss" title="${T('Større', 'Larger')}">+</button></span>
-        <span class="nn-modus" role="radiogroup" aria-label="${T('Modus', 'Mode')}"><button type="button" role="radio" data-nn="se">${T('Se', 'View')}</button><button type="button" role="radio" data-nn="rediger">${T('Rediger', 'Edit')}</button><i aria-hidden="true"></i></span>
+        <span class="nn-modus" role="radiogroup" aria-label="${T('Modus', 'Mode')}"><button type="button" role="radio" data-nn="se">${T('Se', 'View')}</button><button type="button" role="radio" data-nn="bygg" hidden>${T('Bygg opp', 'Build')}</button><button type="button" role="radio" data-nn="rediger">${T('Rediger', 'Edit')}</button><i aria-hidden="true"></i></span>
       </div>
       <div class="nn-scene" tabindex="0" aria-label="${T('Bildet', 'The page')}"><div class="nn-ark"></div></div>
       <div class="nn-fot"><span class="nn-merk"></span><span class="nn-hjelp"></span></div>
@@ -191,6 +193,7 @@ async function nnSide(ny) {
   if (ny) { sc.scrollTo(0, 0); if (!bevegelseAv()) d.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 220, easing: 'cubic-bezier(.2,.7,.2,1)'}); }
   else sc.scrollTo(...rull);
   nnVisValg();
+  byTegn();
   nnInsp();
   nnFot();
 }
@@ -236,7 +239,11 @@ function nnLinje() {
   const av = (n, x) => { const k = el.querySelector(`[data-nn="${n}"]`); if (k) k.disabled = x; };
   av('tilbake', !NN.hist.length); av('fram', !NN.fram.length); av('hjem', !BOG.svar.bilder['Hjemside.px']);
   av('angre', !NN.angre.length); av('gjenta', !NN.gjenta.length);
-  el.querySelector('[data-nn="se"]').setAttribute('aria-checked', String(!NN.rediger));
+  const bygg = byKan(); if (!bygg && BY.paa) BY.paa = false;
+  el.querySelector('.nn-modus').classList.toggle('tre', bygg); el.querySelector('[data-nn="bygg"]').hidden = !bygg;
+  el.querySelector('.nn-modus').style.setProperty('--m', NN.rediger ? (bygg ? 2 : 1) : BY.paa ? 1 : 0);
+  el.querySelector('[data-nn="bygg"]').setAttribute('aria-checked', String(BY.paa));
+  el.querySelector('[data-nn="se"]').setAttribute('aria-checked', String(!NN.rediger && !BY.paa));
   el.querySelector('[data-nn="rediger"]').setAttribute('aria-checked', String(NN.rediger));
   return b;
 }
@@ -345,7 +352,8 @@ function nnKnapp(k) {
   else if (k === 'minus') nnZoomTil(nnSkala() / 1.2);
   else if (k === 'pluss') nnZoomTil(nnSkala() * 1.2);
   else if (k === 'tilpass') { NN.zoom = NN.zoom === 'bredde' ? 1 : 'bredde'; nnMaal(); }
-  else if (k === 'se' || k === 'rediger') nnModusTil(k === 'rediger');
+  else if (k === 'bygg') byModus(true);
+  else if (k === 'se' || k === 'rediger') { byModus(false); nnModusTil(k === 'rediger'); }
   else if (k === 'angre') nnAngre();
   else if (k === 'gjenta') nnGjenta();
 }

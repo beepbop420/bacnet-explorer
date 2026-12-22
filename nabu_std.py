@@ -616,8 +616,8 @@ def _rad_celler(x_slutt: int, celler: list[tuple]) -> tuple[list[str], int]:
     ut: list[str] = []
     x = 0
     for bredde, art, innh, ha in celler:
-        if art == "val" and innh:
-            ut.append(_bound(x, 0, bredde, 20, innh).replace('halign="left"', f'halign="{ha}"'))
+        if art in ("val", "sp") and innh:                    # a number under its heading, the setpoint in blue as on the user's own page
+            ut.append(_bound(x, 0, bredde, 20, innh, "dodgerBlue" if art == "sp" else TEKST).replace('padding="0.0 5.0 0.0 8.0"', f'halign="{ha}" padding="0.0 5.0"'))
         elif art == "lnk":
             tekst, lenke = innh
             ut.append(f'<BoundLabel layout="{x:.1f},0.0,{bredde:.1f},20.0" text={quoteattr(tekst)} font="12.0pt Tahoma" foreground="dodgerBlue" halign="left" mouseOver="outline" padding="0.0 5.0">'
@@ -641,6 +641,9 @@ def _rad(celler: list[tuple]) -> str:
 def _tabell(overskrift: list[tuple], rader: list[list[tuple]]) -> str:
     if not rader:
         return ""
+    # a column no row has anything in is not there: no KB in a plant without cooling
+    med = [i for i in range(len(overskrift)) if i < 2 or any(i >= len(r) or r[i][2] for r in rader)]
+    overskrift, rader = [overskrift[i] for i in med], [[r[i] for i in med if i < len(r)] for r in rader]
     kropp = _rad(overskrift) + "".join(_rad(r) for r in rader)
     return ('<ResponsivePane minWidth="pref" forceNewRow="true"><BorderPane name="content" margin="5.0 5.0 5.0 10.0" padding="5.0" border="1.0 solid #949494">'
             f'<GridPane name="content" columnCount="1" halign="left" rowGap="0.0">{kropp}</GridPane></BorderPane></ResponsivePane>')

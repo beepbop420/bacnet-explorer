@@ -102,10 +102,41 @@ _GRENSE = r"minimum|maks|maximum|grense|for kalkulering|manuel|h[øo]y\b|lav\b|f
 def roller(plant, o: str, tekst: dict[str, str] | None = None) -> dict[str, str]:
     """{S, D, A, C, KMD, PV, SP, SPK: path} of a component's points, by name first and description second."""
     pkt = _under(plant, o)
-    ut: dict[str, str] = {}
     if not pkt:                                          # the component is one point: it is its own signal
         art = getattr(plant, "art", {}).get(o)
         return {"S": o, "D": o, "A": o, "PV": o} if art == "bool" else {"PV": o, "C": o} if art else {"PV": o, "C": o, "S": o}
+    ut = _roller_av(pkt, o, tekst)
+    if (l := loest(plant, o)) and l not in ut.values():
+        t = (tekst or {}).get(l, "").lower()
+        if getattr(plant, "art", {}).get(l) == "bool":
+            rolle = "A" if re.search(r"feil|alarm|utl[øo]st", t) else "D" if re.search(r"\bdrift", t) else "S"
+        else:
+            rolle = "C" if re.search(r"p[åa]drag|styresignal|utgang|hastighet", t) else "PV"
+        ut.setdefault(rolle, l)
+    return ut
+
+
+def loest(plant, o: str) -> str:
+    """The one signal of a component that lies in Diverse under its own name, while the rest lie in its folder."""
+    mor, _, navn = o.rpartition("/")
+    l = f"{mor}/Diverse/{navn}"
+    return l if l in plant.kjent and not mor.endswith("/Diverse") else ""
+
+
+def annet_sted(plant, o: str) -> dict[str, str]:
+    """A machine with a controller of its own: the signals of the same component of the same system on another controller,
+    {name under the component: path}. The central knows the heat pump by one switch, the heat pump knows the rest."""
+    hode, _, hale = o.partition("/points/")
+    ut: dict[str, str] = {}
+    for p in plant.kjent:
+        h, _, t = p.partition("/points/")
+        if h != hode and t.startswith(hale) and t[len(hale):len(hale) + 1] in ("_", "/") and p + "/" not in plant.kjent:
+            ut[nm._dec(t[len(hale) + 1:])] = p
+    return ut
+
+
+def _roller_av(pkt: dict[str, str], o: str, tekst: dict[str, str] | None = None) -> dict[str, str]:
+    ut: dict[str, str] = {}
     egen = re.match(r"[A-Za-zÆØÅæøå]*", nm._dec(o.rsplit("/", 1)[-1])).group(0).upper()      # SB40: its own signals are SB_AU and SB_Auto
     rekke = sorted(pkt.items(), key=lambda x: (x[0].count("/"), len(x[0])))
     for rolle, m in _NAVN.items():
@@ -179,6 +210,11 @@ def velg(fil: str, plant, o: str, ord_, tekst: dict[str, str] | None = None) -> 
                 v |= {"slotPathC": "slot:NA"} if r.get("S") else {}
                 v |= {"slotPathD": "slot:NA", "slotPathA": "slot:NA"}
         elif art == "valve":
+            dig = fri.replace("/analog/", "/digital/")
+            if not r.get("C") and (r.get("S") or r.get("D")):              # open or closed, nothing between
+                if nk.modul_fil("px/" + dig):
+                    return dig, {"slotPathS": x("S") if r.get("S") else x("D"), "slotPathUteKompSPK": x("SPK")}, navn, _flytt(tc2, dig)
+                r["C"] = r.get("S") or r["D"]
             v = {"slotPathC": x("C"), "slotPathUteKompSPK": x("SPK")}
         else:
             v = {"slotPathC": x("C"), "slotPathS": x("S") if r.get("S") else x("D")}
@@ -193,6 +229,8 @@ def _duo(kort: str, tc2: str, plant, o: str, ord_, tekst: dict[str, str] | None)
     navn = nm._dec(o.rsplit("/", 1)[-1])
     ab = [x.strip() for x in re.split(r"[/_+]", navn) if re.search(r"\d", x)] if re.search(r"[/_+]", navn) else []
     ab = ab[:2] if len(ab) >= 2 else [navn + "A", navn + "B"]
+    if ab[1].isdigit():                                    # JP40_41 is JP40 and JP41
+        ab[1] = re.match(r"\D*", ab[0]).group(0) + ab[1]
     if {"DriftA", "FeilA", "StartA"} & set(pkt):
         return tc2, {"slotPath": ord_(o), "slotPathXSA": "", "slotPathXSB": ""}, {"nameJpA": ab[0], "nameJpB": ab[1]}, None
     retn = {"H": "right", "V": "left", "O": "up", "N": "down"}.get(kort.split("inc_")[-1][:1], "up")

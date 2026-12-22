@@ -7914,6 +7914,7 @@ body.glatt .plan-rot{transition:none}
 .nx-mus-highlight:hover{background:#306bc2}
 .nx-mus-highlight:hover .nx-tekst{color:#fff !important}
 .nx-mus-outline:hover{box-shadow:inset 0 0 0 1px #306bc2}
+.nx-vaer{font:12px Tahoma,sans-serif;color:#707070}
 .nx-knapp{border-radius:3px}
 .nx-knapp:hover{background:rgba(48,107,194,.12)}
 .nx-kant{display:flex;flex-direction:column;min-width:0;flex:1 1 100%}
@@ -8004,7 +8005,6 @@ body.glatt .plan-rot{transition:none}
 .nn-modus button{padding:0 13px;border:0;background:none;font-size:12px !important;color:var(--fg-3) !important;transition:color .18s ease}
 .nn-modus button[aria-checked="true"]{color:var(--panel) !important}
 .nn-modus i{position:absolute;z-index:-1;left:2px;top:2px;bottom:2px;width:calc(50% - 2px);border-radius:4px;background:var(--fg);transition:transform .24s cubic-bezier(.3,.8,.2,1)}
-.nn-rediger .nn-modus i{transform:translateX(100%)}
 .nn-scene{flex:1 1 auto;min-height:0;overflow:auto;background:#e4e4e1;outline:none;cursor:grab;overscroll-behavior:contain}
 :root:not([data-theme="light"]) .nn-scene{background:#0b0b0d}
 .nn-scene.nn-drar{cursor:grabbing}
@@ -8222,6 +8222,89 @@ body.uten-bevegelse .nn *{transition:none !important}
 .nn-pal img:not([src]){visibility:hidden}
 .nn-pal span{width:100%;font-size:10.5px;line-height:1.25;text-align:center;overflow-wrap:anywhere}
 .nn-kobl{width:100%}
+.nn-romnavn .nn-f{grid-template-columns:64px 1fr}.nn-romnavn .nn-f span{overflow-wrap:anywhere;line-height:1.25}
+.nn-romnavn.bred .nn-f{grid-template-columns:96px 1fr}
+.nn-romnavn .nn-tips{padding:0;margin:0 0 12px}.nn-romnavn h5{margin:18px 0 8px;font-size:12px;font-weight:500;color:var(--fg-2)}
+.bog-kilde[hidden],.bog-arbeid[hidden]{display:none}.bog-arbeid{flex:1;font-size:12px;color:var(--fg-2);text-align:right;white-space:nowrap}
+.nn-kobling .nn-tips{padding:0;margin:0 0 14px}
+.nn-stor{width:100%;min-height:34px;border:1px solid var(--line-2);border-radius:7px;background:none;font-size:12.5px !important;font-weight:500}
+.nn-stor:hover{border-color:var(--fg-3);background:var(--hover)}
+
+/* byggetavla: linja er et spor, systemene er kort på det */
+.nn-modus.tre{grid-template-columns:repeat(3,1fr)}
+.nn-modus.tre i{width:calc(33.333% - 2px)}
+.nn .nn-modus i{transform:translateX(calc(var(--m,0) * 100%))}
+.nn-bygg{--nb-luft:28px;position:relative;display:flex;flex-direction:column;flex:0 0 auto;max-height:54%;min-height:0;border-bottom:1px solid var(--line);background:var(--panel)}
+.nb-topp{display:flex;align-items:center;gap:8px;flex:none;padding:10px 14px 8px 20px;font-size:12px}
+.nb-topp p{flex:1;min-width:0;margin:0;color:var(--fg-3);line-height:1.4}
+.nn .nb-topp>button{height:27px;padding:0 10px;border:0;border-radius:6px;background:none;font-size:12px;color:var(--fg-2);white-space:nowrap}
+.nn .nb-topp>button:hover:not(:disabled){background:var(--hover);color:var(--fg)}
+.nb-form[hidden]{display:none !important}
+.nb-form{display:flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:7px}
+.nn .nb-form button{height:22px;padding:0 9px;border:0;border-radius:5px;background:none;font-size:11.5px;color:var(--fg-3)}
+.nn .nb-form button:hover{color:var(--fg)}
+.nn .nb-form button[aria-checked="true"]{background:var(--raised);color:var(--fg);font-weight:500}
+.nb-tavle{flex:1 1 auto;min-height:0;overflow:auto;padding:6px 20px 16px;outline:none;overscroll-behavior:contain}
+.nb-spor{position:relative;width:max-content;min-width:100%;padding-bottom:18px;transition:opacity .18s ease}
+.nb-spor[data-kald=""]{--tur:#ff4500;--ret:#fa8072}.nb-spor[data-kald="1"]{--tur:#1e90ff;--ret:#87cefa}
+.nb-spor h5{display:flex;gap:12px;margin:0 0 7px;font-size:11.5px;font-weight:500;color:var(--fg-3)}
+.nb-spor h5 .nb-vp{font-weight:400}
+.nb-bane{position:relative;display:flex;align-items:flex-start;gap:var(--nb-luft);width:max-content;padding-right:34px}
+.nb-bane::before{content:"";position:absolute;left:12px;right:6px;top:17px;height:9px;border:solid;border-width:2px 2px 2px 0;border-color:var(--tur) var(--ret) var(--ret) var(--tur);border-radius:0 3px 3px 0}
+.nb-gren::before{content:"";position:absolute;left:-22px;top:calc(var(--opp,20px) * -1);width:34px;height:calc(var(--opp,20px) + 41px);pointer-events:none;border:solid var(--tur);border-width:0 0 2px 2px;border-radius:0 0 0 9px}
+.nb-gren .nb-bane::before{left:12px}
+.nb-kort{position:relative;z-index:1;box-sizing:border-box;min-width:118px;max-width:470px;padding:9px 12px 11px;border:1px solid var(--line-2);border-radius:10px;background:var(--panel);box-shadow:0 1px 2px rgba(0,0,0,.05),0 6px 16px -12px rgba(0,0,0,.35);cursor:grab;user-select:none;touch-action:none;transition:border-color .15s ease,box-shadow .15s ease}
+.nb-kort:hover{border-color:var(--fg-3)}
+.nb-kort:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.nb-kort.valgt{border-color:var(--fg);box-shadow:0 0 0 1px var(--fg)}
+.nb-kort+.nb-kort::before{content:"";position:absolute;left:calc(var(--nb-luft) * -.5 - 5px);top:12px;border:5px solid transparent;border-left:7px solid var(--tur);border-right:0}
+.nb-kort header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font:11px var(--mono);color:var(--fg-3)}
+.nb-kort header em{font-family:var(--sans);font-style:normal}
+.nb-kort b{display:block;margin-top:2px;font-size:13px;font-weight:500;line-height:1.3;color:var(--fg)}
+.nb-kort p{max-width:300px;margin:4px 0 0;font-size:11.5px;line-height:1.4;color:var(--fg-3)}
+.nb-veksler{position:absolute;left:-7px;top:10px;overflow:visible}
+.nb-veksler rect{fill:var(--panel);stroke:var(--fg-2);stroke-width:1.2}.nb-veksler path{fill:none;stroke:var(--fg-2);stroke-width:1.2}
+.nb-brikker{display:flex;flex-wrap:wrap;gap:4px;margin-top:9px}
+.nb-brikke{padding:3px 7px;border-radius:5px;background:var(--raised);font-size:11.5px;line-height:1.35;color:var(--fg-2);cursor:grab;transition:background .15s ease}
+.nb-brikke:hover{background:var(--hover);color:var(--fg)}
+.nb-brikke.valgt{box-shadow:0 0 0 1px var(--fg);color:var(--fg)}
+.nn .nb-ny{width:24px;padding:0;border:1px dashed var(--line-2);border-radius:5px;background:none;font-size:13px;line-height:1;color:var(--fg-3);opacity:0;transition:opacity .15s ease}
+.nb-kort:hover .nb-ny,.nb-kort.valgt .nb-ny,.nb-kort:focus-within .nb-ny,.nb-ny:focus-visible{opacity:1}
+.nn .nb-ny:hover{border-style:solid;color:var(--fg)}
+.nb-brikker:has(>.nb-ny:only-child){position:absolute;right:10px;bottom:-12px;margin:0}.nb-brikker:has(>.nb-ny:only-child) .nb-ny{height:22px;background:var(--panel)}
+.nn .nb-nytt{position:relative;z-index:1;align-self:flex-start;height:53px;padding:0 14px;border:1px dashed var(--line-2);border-radius:10px;background:var(--panel);font-size:12px;color:var(--fg-3);white-space:nowrap;transition:color .15s ease,border-color .15s ease}
+.nn .nb-nytt:hover{border-color:var(--fg-3);color:var(--fg)}
+.nb-los .nb-nytt{opacity:0}.nb-los:hover .nb-nytt,.nb-los .nb-nytt:focus-visible{opacity:1}
+.nb-drar .nb-nytt,.nb-drar .nb-ny{visibility:hidden}
+.nb-deler .nn-tips{padding:0;margin:0 0 8px}
+.nn-insp .nb-deler label{display:grid;grid-template-columns:auto 1fr 76px;align-items:center;gap:9px;min-height:32px;color:var(--fg-2)}
+.nn-insp .nb-deler input:not([type="checkbox"]){height:26px;font:11.5px var(--mono)}.nb-deler input:disabled{opacity:.4}
+.nb-brikke.fast{background:none;box-shadow:inset 0 0 0 1px var(--line);cursor:inherit}
+.nb-bunke .nb-brikker{max-width:226px;max-height:74px;overflow:auto}.nb-bunke .nb-brikke{font:11px var(--mono)}
+.nb-bunke{box-shadow:3px 3px 0 -1px var(--panel),3px 3px 0 0 var(--line-2),6px 6px 0 -1px var(--panel),6px 6px 0 0 var(--line)}
+.nb-ute{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:4px}
+.nb-ute h5{margin:0 6px 0 0;font-size:11.5px;font-weight:500;color:var(--fg-3)}
+.nn .nb-ute button{height:26px;padding:0 10px;border:1px dashed var(--line-2);border-radius:7px;background:none;font-size:11.5px;color:var(--fg-3)}
+.nn .nb-ute button:hover{border-style:solid;color:var(--fg)}
+.nb-felt{display:grid;grid-template-columns:1fr 1fr;gap:10px;height:0;overflow:hidden;opacity:0;position:sticky;left:0;bottom:-16px;transition:height .2s cubic-bezier(.2,.7,.2,1),opacity .15s ease}
+.nb-felt div{display:grid;place-items:center;border:1px dashed var(--line-2);border-radius:9px;background:var(--panel);font-size:12px;color:var(--fg-3)}
+.nb-drar .nb-felt{height:46px;opacity:1;margin-bottom:10px;z-index:4}
+.nb-drar[data-drar="brikke"] .nb-felt{grid-template-columns:1fr}.nb-drar[data-drar="brikke"] [data-felt="egen"]{display:none}
+.nb-hjelp h4{margin:0 0 3px !important}.nb-hjelp p{margin:0 0 16px;line-height:1.5;color:var(--fg-3)}
+.nb-felt .mottar{border-style:solid;border-color:var(--fg);color:var(--fg)}
+.nb-drar .nb-kort{cursor:grabbing}
+.nb-drar[data-drar-kald=""] .nb-spor[data-kald="1"],.nb-drar[data-drar-kald="1"] .nb-spor[data-kald=""]{opacity:.35}
+.nb-hull{opacity:.32;box-shadow:none !important;border-style:dashed}
+.nb-kort.mottar{border-color:var(--fg);box-shadow:0 0 0 1px var(--fg);translate:0 -2px}
+.nb-svev{position:fixed;left:0;top:0;z-index:9000;pointer-events:none;color:var(--fg);font-size:12.5px}
+.nb-svev>:first-child{max-width:none;box-shadow:0 18px 40px -14px rgba(0,0,0,.5);rotate:1.2deg;background:var(--panel)}
+.nb-svev>.nb-kort::before{display:none}
+.nb-svev>.nb-brikke{display:inline-block;border:1px solid var(--line-2)}
+.nb-svev>small{position:absolute;left:0;top:calc(100% + 9px);width:max-content;max-width:300px;padding:5px 9px;border-radius:6px;background:var(--fg);color:var(--panel);font-size:11.5px}
+.nb-svev>small:empty{display:none}
+.nb-si{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.nn-bildevalg.nb-tre{grid-template-columns:1.25fr 1fr 1fr}.nn-bildevalg.nb-tre button{padding:6px 4px;text-align:center;font-size:12px}
+@media (prefers-reduced-motion:reduce){html:not(.med-bevegelse) .nb-felt,html:not(.med-bevegelse) .nb-kort{transition:none}}
 .nn-enheter .nn-f span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* NABO i samme ramme som NABU */

@@ -147,6 +147,7 @@ const PX = (() => {
         const s = ctx.plante.steder || {}, o = m[1] ? '/' + sti.join('/').split('/points')[0] : '/' + sti.slice(0, sti.length - opp).join('/');
         return (s[o] && s[o][m[2]]) || '';
       }
+      if (rest === 'device.displayName') return dek(sti.join('/').split('/points')[0].split('/').pop() || '');
       if (rest === 'nmDescription') return (r.punkt && (r.punkt.nm || r.punkt.b)) || '';
       if (rest === 'description') return (r.punkt && r.punkt.b) || '';
       if (/^(out(\.value)?|\.)$/.test(rest)) { const v = r.abs ? ctx.plante.verdi(r.abs) : null; ctx.verdiSett = true; if (v) ctx.levende = true; return v ? v.tekst : '–'; }
@@ -161,7 +162,7 @@ const PX = (() => {
     const v = r.abs ? ctx.plante.verdi(r.abs) : null, navn = k.getAttribute('name');
     const barn = (n) => [...k.children].find(c => c.getAttribute('name') === n)?.getAttribute('value');
     switch (k.tagName) {
-      case 'ObjectToString': return bformat(ctx.sub(k.getAttribute('format') || '%out%'), r, ctx);
+      case 'ObjectToString': return bformat(ctx.sub(k.getAttribute('format') ?? '%out%'), r, ctx);           // format="" is a square with no text in it
       case 'IBooleanToSimple': {
         const paa = v ? !!(v.bool ?? v.tall) : false;
         const t = barn('trueValue'), f = barn('falseValue');
@@ -182,7 +183,7 @@ const PX = (() => {
         }
         for (const [a, b] of par) {
           if (a === 'default') continue;
-          const g = a.split(':').map(Number);
+          const g = a.split(':').map(x => /^[+-]?inf$/i.test(x.trim()) ? (x.trim()[0] === '-' ? -Infinity : Infinity) : Number(x));
           if (g.length === 2 ? n >= g[0] && n < g[1] : n === g[0]) return b;
         }
         return std;
@@ -227,6 +228,7 @@ const PX = (() => {
     st.justifyContent = flex(e.getAttribute('halign') || 'center') === 'stretch' ? 'center' : flex(e.getAttribute('halign') || 'center');
     st.alignItems = flex(e.getAttribute('valign') || 'center') === 'stretch' ? 'center' : flex(e.getAttribute('valign') || 'center');
     const p = kanter(e.getAttribute('padding'));
+    if (knapp && e.getAttribute('buttonStyle') === 'toolBar') { p[1] += 8; p[3] += 8; }      // the station's theme keeps 8 on each side of the text in a tool button
     const bg = pensel(a('background')); if (bg) st.background = bg.css;
     const ramme = /^\s*([\d.]+)\s+(\w+)\s+(\S+)/.exec(e.getAttribute('border') || '');
     if (ramme && ramme[2] !== 'none' && ramme[3] !== 'null') st.boxShadow = `inset 0 0 0 ${ramme[1]}px ${ramme[3]}`;
@@ -304,7 +306,7 @@ const PX = (() => {
     f.setAttribute('stroke-width', tall(pen)[0] || 1);
     f.setAttribute('stroke-linecap', /capRound/.test(pen) ? 'round' : /capSquare/.test(pen) ? 'square' : 'butt');
     f.setAttribute('stroke-linejoin', /joinRound/.test(pen) ? 'round' : /joinBevel/.test(pen) ? 'bevel' : 'miter');
-    const strek = /\[([^\]]+)\]/.exec(pen); if (strek) f.setAttribute('stroke-dasharray', tall(strek[1]).join(' '));
+    const strek = /dash\(([^)]+)\)/.exec(pen); if (strek) f.setAttribute('stroke-dasharray', tall(strek[1]).join(' '));
     s.appendChild(f);
     if (boks) s.dataset.boks = boks.map(x => Math.round(x * 10) / 10).join(',');
     return s;
@@ -510,6 +512,7 @@ const PX = (() => {
       case 'WebWidget': {
         const js = e.getAttribute('js') || '';
         if (/ChartWidget/i.test(js)) return graf(e, ctx);
+        if (/WeatherWidget/i.test(js)) { const d = elem('div', 'nx-vaer'); d.textContent = T('Været vises her i stasjonen.', 'The weather is shown here in the station.'); return d; }
         const d = elem('div', 'nx-usynlig'); return d;
       }
       case 'CurrentDaySummary': return dagsplan(e, ctx);
@@ -521,13 +524,14 @@ const PX = (() => {
         const fra = (navn) => { const x = [...e.querySelectorAll('ValueBinding')].find(q => q.querySelector(`[name="${navn}"]`)); return x ? tallPaa(x) : NaN; };
         const n = fra('value'), eller = (x, y) => isNaN(x) ? y : x;
         const a = eller(fra('min'), Number(e.getAttribute('min') || 0)), z = eller(fra('max'), Number(e.getAttribute('max') || 100));
-        const flate = pensel(e.getAttribute('background')); d.style.background = flate ? flate.css : '#ececec';
+        const flate = pensel(e.getAttribute('background')); d.style.background = flate ? flate.css : e.getAttribute('background') === 'null' ? 'transparent' : '#ececec';
         let farge = (pensel(e.getAttribute('fill')) || {css: '#404040'}).css;
         const sp = e.querySelector('SpectrumBinding[widgetProperty="fill"]');
         if (sp) {
           const x = tallPaa(sp), sett = e.querySelector('SpectrumSetpointBinding'), m = sett ? tallPaa(sett) : Number(sp.getAttribute('setpoint')), halv = Number(sp.getAttribute('extent') || 100) / 2;
           if (!isNaN(x) && !isNaN(m)) { const del = Math.max(-1, Math.min(1, (x - m) / (halv || 1))); farge = `color-mix(in srgb, ${sp.getAttribute(del < 0 ? 'lowColor' : 'highColor')} ${Math.round(Math.abs(del) * 100)}%, ${sp.getAttribute('midColor')})`; }
         }
+        if (isNaN(n) && flate) d.style.background = '#ececec';                 // no value yet: an empty bar, not a full one
         if (!isNaN(n)) { const i = elem('i'); i.style.cssText = `display:block;height:100%;width:${Math.max(0, Math.min(100, (n - a) / (z - a || 1) * 100))}%;background:${farge}`; d.appendChild(i); }
         if (!b.vis) d.style.display = 'none';
         return ferdig(d, b, e, ctx) || d;
