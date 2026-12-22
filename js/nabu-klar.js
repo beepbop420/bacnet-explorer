@@ -19,6 +19,8 @@ function nkRader() {
   const navnlos = !(v.bygg || BOG.anleggVist);
   ut.push({id: 'bygget', tittel: T('Bygget', 'The building'), tekst: navnlos ? T('Navnet brukes i stiene til bildene, i alarmklassene og øverst på hjemsiden.', 'The name is used in the paths of the pages, the alarm classes and at the top of the home page.') : T('Bildet, navnet og adressen øverst på hjemsiden.', 'The picture, name and address at the top of the home page.'),
     status: navnlos ? T('Mangler navn', 'Needs a name') : v.byggbilde ? T('Bilde lagt inn', 'Picture added') : T('Uten bilde', 'No picture'), ma: navnlos, inn: nkByggHtml});
+  if (d && d.statsbygg) ut.push({id: 'statsbygg', tittel: 'Statsbygg', tekst: d.statsbygg.stil === 'vanlig' ? T('Taggene er Statsbyggs, bildene er som på andre anlegg.', 'The tags are Statsbygg\'s, the pages are as on other plants.') : T('Bildene er laget etter et levert Statsbygg-anlegg og PA 5602.', 'The pages are made after a delivered Statsbygg plant and PA 5602.'),
+    status: nkTelt(d.statsbygg.bygg.length, T('bygg', 'building'), T('bygg', 'buildings')), inn: nkStatsbyggHtml});
   ut.push({id: 'innhold', tittel: T('Dette lages', 'What is made'), tekst: T('Slå av det du ikke trenger.', 'Turn off what you do not need.'), status: nkInnholdTekst(a), inn: () => nkInnholdHtml(BOG.svar && BOG.svar.anbefalt)});
   if (a && a.rom) ut.push({id: 'plan', tittel: T('Planbilder', 'Floor plans'), tekst: T('Legg inn plantegningene og dra rommene på plass.', 'Add the floor plans and drag the rooms into place.'),
     status: typeof PLAN !== 'undefined' && PLAN.planer.length ? nkTelt(PLAN.planer.length, T('plan', 'plan'), T('planer', 'plans')) : T('Valgfritt', 'Optional'), gaa: 'plan'});
@@ -40,6 +42,19 @@ function nkByggHtml() {
       <label><span>${T('Adresse', 'Address')}</span><input class="field" data-nkbog="adresse" value="${esc(v.adresse || '')}" placeholder="${T('Gateveien 1, 0001 Byen', '1 Street, Town')}" spellcheck="false"></label>
       ${v.byggbilde ? `<button type="button" class="btn" data-nkbildebort="1">${T('Fjern bildet', 'Remove the picture')}</button>` : ''}</div></div>`;
 }
+/* A Statsbygg plant: whose templates, the number of the property, and what the buildings are called. */
+function nkStatsbyggHtml() {
+  const v = BOG.valg.statsbygg || {}, l = (BOG.svar && BOG.svar.statsbygg && BOG.svar.statsbygg.bygg) || [], van = v.stil === 'vanlig';
+  return `<div class="nk-valgrad"><span>${T('Bildene tegnes etter', 'The pages are drawn after')}</span><div class="nk-svar">
+      <button type="button" data-nksb="" aria-pressed="${!van}">${T('Statsbyggs maler', 'Statsbygg\'s templates')}</button><button type="button" data-nksb="vanlig" aria-pressed="${van}">${T('De vanlige malene', 'The usual templates')}</button></div></div>
+    ${van ? '' : `<div class="nk-felt nk-felt2"><label><span>${T('Eiendomsnummer', 'Property number')}</span><input class="field" data-nksbfelt="eiendomsnr" inputmode="numeric" value="${esc(v.eiendomsnr || '')}" spellcheck="false"></label></div>
+    <div class="nk-felt nk-felt2">${l.map(b => `<label><span>${T('Bygg', 'Building')} ${esc(b)}</span><input class="field" data-nksbbygg="${esc(b)}" value="${esc((v.bygg || {})[b] || '')}" placeholder="${T('Navn på bygget', 'Name of the building')}" spellcheck="false"></label>`).join('')}</div>`}`;
+}
+function nkSbSett(k, v, bygg) {
+  const s = Object.assign({}, BOG.valg.statsbygg);
+  if (bygg) { s.bygg = Object.assign({}, s.bygg); if (v) s.bygg[bygg] = v; else delete s.bygg[bygg]; } else if (v) s[k] = v; else delete s[k];
+  BOG.valg.statsbygg = s; bogLagreValg();
+}
 const nkTing = (a) => {
   const b = BOG.valg.bilder;
   return [['lagBog', T('Bog-fil', 'Bog file'), T('punktene i stasjonen', 'the points in the station'), BOG.valg.lagBog], ['bilder.hjem', T('Hjemside', 'Home page'), T('bygget og alle systemene', 'the building and all systems'), b.hjem],
@@ -52,7 +67,7 @@ const nkInnholdTekst = (a) => { const l = nkTing(a), n = l.filter(x => x[3]).len
 function nkInnholdHtml(a) {
   const v = BOG.valg;
   return `<div class="nk-ting">${nkTing(a).map(([k, t, u, paa]) => `<label><input type="checkbox" class="bog-bryter" data-nkbog="${k}"${paa ? ' checked' : ''}><span><b>${t}</b><small>${u}</small></span></label>`).join('')}</div>
-    ${a && a.varme.length ? `<div class="nk-valgrad"><span>${T('Varme, kjøling og tappevann', 'Heating, cooling and tap water')}</span><div class="nk-svar">
+    ${a && a.varme.length && !(BOG.svar.statsbygg && BOG.svar.statsbygg.stil !== 'vanlig') ? `<div class="nk-valgrad"><span>${T('Varme, kjøling og tappevann', 'Heating, cooling and tap water')}</span><div class="nk-svar">
       <button type="button" data-nkenergi="spredt" aria-pressed="${v.energi !== 'samlet'}">${T('Ett bilde hver', 'A page each')}</button><button type="button" data-nkenergi="samlet" aria-pressed="${v.energi === 'samlet'}">${T('Én energisentral', 'One energy centre')}</button></div></div>` : ''}`;
 }
 function nkStasjonHtml() {
@@ -128,6 +143,7 @@ function nkKobl(el) {
     if (k.classList.contains('nk-hode')) { nkAapne(k.closest('.nk-rad').dataset.nk); return; }
     if (k.dataset.svar !== undefined) { k.parentNode.querySelectorAll('button').forEach(x => { x.setAttribute('aria-pressed', String(x === k)); x.classList.remove('forslag'); }); nnSvar(k.dataset.sp, k.dataset.svar); return; }
     if (k.dataset.nkenergi) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett('energi', k.dataset.nkenergi); bogForhand(naboResultatVist(), true); return; }
+    if (k.dataset.nksb !== undefined) { nkSbSett('stil', k.dataset.nksb); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nkvalg) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett(k.dataset.nkvalg, k.dataset.verdi); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nkbildebort) { delete BOG.valg.byggbilde; delete BOG.valg.byggmaal; bogLagreValg(); nkTegn(); bogForhand(naboResultatVist(), true); }
   });
@@ -137,7 +153,9 @@ function nkKobl(el) {
     if (t.dataset.nkbog && t.type === 'checkbox') { bogSett(t.dataset.nkbog, t.checked); bogForhand(naboResultatVist(), true); nkStatus(el); }
   });
   el.addEventListener('input', (e) => {
-    const t = e.target; if (!t.dataset.nkbog || t.type === 'checkbox') return;
+    const t = e.target;
+    if (t.dataset.nksbfelt || t.dataset.nksbbygg) { nkSbSett(t.dataset.nksbfelt, t.value.trim(), t.dataset.nksbbygg); bogForhand(naboResultatVist()); return; }
+    if (!t.dataset.nkbog || t.type === 'checkbox') return;
     bogSett(t.dataset.nkbog, t.value); bogForhand(naboResultatVist());
     if (t.dataset.nkbog === 'bygg') el.querySelector('.nk-topp h1').textContent = t.value || BOG.anleggVist || '';
   });

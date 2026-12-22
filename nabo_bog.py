@@ -262,7 +262,7 @@ def _rad(f: list[str]) -> dict:
     except (TypeError, ValueError): typ = -1
     return {"anlegg": f[1], "enhet": f[2], "sti": f[3], "type": typ, "inst": f[5], "verdi": f[6],
             "enh": f[7], "des": f[8], "tilst": f[9], "beskr": f[10], "trend": f[11],
-            "klasse": f[12], "alarmTekst": f[13], "alarmKilde": f[14], "navn": f[30]}
+            "klasse": f[12], "alarmTekst": f[13], "alarmKilde": f[14], "navn": f[30], "fysisk": f[34] if len(f) > 34 else ""}
 
 
 def _tilstander(s: str) -> list[tuple[int, str]]:
@@ -349,6 +349,10 @@ def _valg(v: dict | None) -> dict:
             ut[k] = x
     bib = (v or {}).get("_bibliotek")
     ut["_bibliotek"] = bib if hasattr(bib, "filer") else None       # set by nabu_px, never by what came over the wire
+    k_ = (v or {}).get("_kart")
+    ut["_kart"] = k_ if hasattr(k_, "v2r") else None                 # a Statsbygg plant: set by nabu_px as well
+    ut["_flerevis"] = ((v or {}).get("_flerevis") or {}) if ut["_kart"] else {}
+    ut["_sbbog"] = ((v or {}).get("_sbbog") or {}) if ut["_kart"] else {}         # the folders behind the buttons of their pages
     sl = (v or {}).get("_stedslotter")
     ut["_stedslotter"] = sl if isinstance(sl, Stedslotter) else {}
     return ut
@@ -367,6 +371,12 @@ def _modul_vis() -> str:
     """Where the module keeps its views, by the name the module on this PC has."""
     import nabu_kilder
     return f"module://{nabu_kilder.modulnavn()}/px/beckhoff/TC2/view"
+
+
+def _sb_vis(fil: str) -> str:
+    """A view of the family the module has for Statsbygg."""
+    import nabu_kilder
+    return f"module://{nabu_kilder.modulnavn()}/px/statsbygg/view/{fil}"
 
 
 def modul_vis_fil(fil: str) -> str | None:
@@ -393,6 +403,40 @@ def _pxview(navn: str, fil: str):
     v = N(navn, "b:PxView")
     v.add(N("media", "b:TypeSpec", "hx:HxPxMedia"), N("pxFile", "b:Ord", _vis_ord(fil)))
     return v
+
+
+def _tekstblokk(tre: Tre, navn: str, tekst: str) -> N:
+    """A text the buttons of a Statsbygg page read: %text% of a block in the folder they open."""
+    return tre.h(N(navn, "b:WsTextBlock")).add(N("text", None, tekst.replace("\n", "\\n")))
+
+
+def _knappemapper(tre: Tre, mappe: dict, rot: str, sb: dict) -> None:
+    """The ten buttons under a system picture are folders under the system, and a building has a button of its own."""
+    for nk, node in mappe.items():
+        o = rot + "".join("/" + slot(x) for x in nk)
+        har = {b_.n for b_ in node.barn}
+        for n, tittel, tips in sb.get("system", {}).get(o, ()):
+            if n not in har:
+                node.add(tre.h(N(n, "b:Folder")).add(_tekstblokk(tre, "tips", tips), _tekstblokk(tre, "tittel", tittel)))
+        if o in sb.get("bygg", {}):
+            tittel, tips, lenke = sb["bygg"][o]
+            node.add(*(_tekstblokk(tre, n, t) for n, t in (("lenke", lenke), ("tips", tips), ("tittel", tittel)) if n not in har))
+        if (t := sb.get("omrade", {}).get(o)) and "BetjeningsOmrade" not in har:
+            node.add(tre.h(N("BetjeningsOmrade", "c:StringWritable")).add(N("fallback", "b:StatusString").add(N("value", None, trygg_tekst(t)))))
+
+
+def _eiendommer(tre: Tre, sb: dict) -> N:
+    """Drivers/Eiendommer: the pages that belong to no controller. A folder each, with its page and the words on its button."""
+    alle: dict[str, N] = {"": tre.h(N("Eiendommer", "b:Folder"))}
+    for sti, tittel, tips, fil in sb.get("eiendom", ()):
+        if sti:
+            alle[sti] = tre.h(N(sti.rsplit("/", 1)[-1], "b:Folder"))
+            alle[sti.rpartition("/")[0]].add(alle[sti])
+        if tittel:
+            alle[sti].add(_tekstblokk(tre, "tips", tips), _tekstblokk(tre, "tittel", tittel))
+        if fil:
+            alle[sti].add(_pxview("Systembilde", fil))
+    return alle[""]
 
 
 def komponent_visninger(navn: str, beskr: str, i_360: bool) -> list[tuple[str, str]]:
@@ -451,7 +495,7 @@ def _navn_under(node, foran: str = "") -> set[str]:
     return ut
 
 
-def _legg_visninger(mappe: dict, sti: str, beskr: dict, systemer: dict, bib=None) -> dict[str, list[tuple[str, str]]]:
+def _legg_visninger(mappe: dict, sti: str, beskr: dict, systemer: dict, bib=None, kart=None, flere=None) -> dict[str, list[tuple[str, str]]]:
     """Component and system pictures on the folders. A system gets the page NABU drew for it (systemer: station path of
     the folder -> file ord); a component gets the module's view, which reads its signals by relative path.
     Returns what was set: {station path: [(view, file)]}."""
@@ -461,11 +505,24 @@ def _legg_visninger(mappe: dict, sti: str, beskr: dict, systemer: dict, bib=None
         if not nk:
             continue
         o = "slot:/Drivers/" + sti + "/" + "/".join(slot(x) for x in nk)
+        for vn, fil in (flere or {}).get(o, ()):
+            node.add(_pxview(vn, fil))
+            ut.setdefault(o, []).append((vn, fil))
         if o in systemer:                                  # V320_001 is a system in one folder, right under points
             node.add(_pxview("Systembilde", systemer[o]))
-            ut[o] = [("Systembilde", systemer[o])]
+            ut.setdefault(o, []).insert(0, ("Systembilde", systemer[o]))
             continue
         if len(nk) < 2:
+            continue
+        if kart:                                          # 100501/3200/002/04/RTB02: their component folders, with the views made for them
+            import nabu_kilder
+            import nabu_statsbygg
+            if _re.fullmatch(r"[A-ZÆØÅ]{3}\d{2,4}", nk[-1]) and not nk[-1].startswith("OU"):
+                har = nabu_kilder.modul_filer()
+                for vn, fil in nabu_statsbygg.visninger(nk[-1], beskr.get(nk, ""), nk[1].startswith("36")):
+                    if not har or f"px/statsbygg/view/{fil}" in har:
+                        node.add(_pxview(vn, _sb_vis(fil)))
+                        ut.setdefault(o, []).append((vn, _sb_vis(fil)))
             continue
         if len(nk) >= 3 and nk[-1] == "Rom" and _re.fullmatch(r"56[34]", nk[-3]):              # the module's own room pages
             for vn, fil in (("Komponentbilde", "overview"), ("KomponentbildeTrendTemp", "trend_Temp"), ("KomponentbildeTrendCO2", "trend_CO2"), ("KomponentbildeSpjeld", "spjeld")):
@@ -493,7 +550,7 @@ _STYR = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2
 # nothing one can see, and half of it no file may hold. The last are the signs past FFFF, emoji most of them: Niagara reads
 # them as something else in a bog and cannot open a page that has one
 _VALGTYPE = {"bilder": dict, "sys": dict, "planer": list, "bare": dict, "slotOverstyr": dict, "forsyning": dict, "enhet": dict, "svar": dict, "endringer": dict,
-             "systemVisninger": dict, "romnavn": dict, "henger": dict, "linje": dict, "egne": list, "energiForm": str, "byggbilde": str, "adresse": str, "prefiks": str, "romsystem": str, "fasit": bool}
+             "systemVisninger": dict, "romnavn": dict, "henger": dict, "linje": dict, "egne": list, "energiForm": str, "statsbygg": dict, "byggbilde": str, "adresse": str, "prefiks": str, "romsystem": str, "fasit": bool}
 
 
 def _celle(x) -> str:
@@ -727,6 +784,10 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                     pt.add(N("nmDescription", "b:String", vis_tekst(beskr)))
                 elif ex == "btgPath":
                     pt.add(N("btgPath", "b:String", r["sti"], f="r"))
+            if v["_kart"]:                                        # what the Statsbygg includes show, instead of the names of the slots
+                import nabu_statsbygg
+                for tn_, tv_ in nabu_statsbygg.tfm(r["sti"], r["fysisk"]).items():
+                    pt.add(N(tn_, "b:String", trygg_tekst(tv_)))
             # history
             logg = v["logg"] == "alle" or (v["logg"] == "trend" and bool(r["trend"]))
             if logg:
@@ -781,14 +842,17 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
             if v["visninger"]:
                 digital = art in ("Boolean", "Enum")
                 grunn = f"{_modul_vis()}/point/{'digital' if digital else 'analog'}"
+                fire = {"Punktbilde": f"{grunn}.px", "PunktbildeAlarm": f"{grunn}Alarm.px", "PunktbildeTrendTabell": f"{grunn}TrendTable.px", "PunktbildeSettings": f"{grunn}Settings.px"}
+                if v["_kart"]:
+                    fire = {k_: _sb_vis(x_) for k_, x_ in nabu_statsbygg.PUNKT.items()}
                 har_alarm = any(b_.n == "Alarm" for b_ in pt.barn)
-                pt.add(_pxview("Punktbilde", f"{grunn}.px"))
+                pt.add(_pxview("Punktbilde", fire["Punktbilde"]))
                 alle4 = v.get("punktvisninger") == "alle"
                 if har_alarm or alle4:
-                    pt.add(_pxview("PunktbildeAlarm", f"{grunn}Alarm.px"))
+                    pt.add(_pxview("PunktbildeAlarm", fire["PunktbildeAlarm"]))
                 if logg or alle4:
-                    pt.add(_pxview("PunktbildeTrendTabell", f"{grunn}TrendTable.px"))
-                pt.add(_pxview("PunktbildeSettings", f"{grunn}Settings.px"))
+                    pt.add(_pxview("PunktbildeTrendTabell", fire["PunktbildeTrendTabell"]))
+                pt.add(_pxview("PunktbildeSettings", fire["PunktbildeSettings"]))
             forelder.add(pt)
             ant += 1
             rapport["punkter"] += 1
@@ -801,7 +865,9 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                 if not any(b_.n == n_ for b_ in node_.barn):
                     node_.add(N(n_, "b:String", trygg_tekst(t_)))
         if v["visninger"]:
-            rapport.setdefault("visninger", {}).update(_legg_visninger(mappe, slotsti, mappe_beskr, v.get("systemVisninger") or {}, v.get("_bibliotek")))
+            rapport.setdefault("visninger", {}).update(_legg_visninger(mappe, slotsti, mappe_beskr, v.get("systemVisninger") or {}, v.get("_bibliotek"), v["_kart"], v["_flerevis"]))
+        if v["_sbbog"]:
+            _knappemapper(tre, mappe, "/Drivers/" + slotsti, v["_sbbog"])
         # displayNames, as one NameMap in each folder that has children whose slot name differs
         for nk, mp in navnmap.items():
             mappe_n = mappe.get(nk)
@@ -817,6 +883,8 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
             if k in sett:
                 rapport["dobbelObjekt"].append(f"{enavn}: {r['sti']}")
             sett.add(k)
+    if v["_sbbog"]:
+        rot.add(_eiendommer(tre, v["_sbbog"]))
     if not lag_fil:
         return b"", rapport
     _prefikser(rot, hon_mod)
@@ -884,7 +952,7 @@ def valider(bog: bytes) -> list[str]:
         t = el.get("t")
         if t and ":" in t and t.split(":", 1)[0] not in dekl:
             feil.append(f"Modulprefiks ikke deklarert før bruk: {t}")
-        if el.get("n") == "fallback":
+        if el.get("n") == "fallback" and el.get("t") != "b:StatusString":        # a text no controller gets
             feil.append("Fallback funnet")
         if el.get("n") == "sourceHandle" and (el.get("v") or "").replace("h:", "") not in alle_h:
             feil.append(f"sourceHandle peker på ukjent handle {el.get('v')}")

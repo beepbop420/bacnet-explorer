@@ -139,7 +139,18 @@ function naboInnst() {
           mappe: p.mappe || '', mapper: p.mapper || [],
           // Write the SD code (alarm class, then T for trend or 0) in front
           // of the description, for tools that read it from there.
-          sdBeskr: false};
+          sdBeskr: false,
+          // Statsbygg: the maker has locked Object Name, so the mark goes in the description.
+          sbLaast: !!her.sbLaast};
+}
+/* A name or a prefix typed in makes the site another site to these settings. What the site is drawn as was
+   chosen a moment ago for the same devices, and comes along when the new one has no choice of its own. */
+async function naboNyttNavn(patch) {
+  const foer = anleggNokkel(), gml = ((loadPrefs().nabo || {}).anlegg || {})[foer] || {};
+  await lagreTagging(patch);
+  const etter = anleggNokkel(), ny = ((loadPrefs().nabo || {}).anlegg || {})[etter] || {};
+  if (etter !== foer && gml.pxModul && !ny.pxModul) lagreAnlegg({pxModul: gml.pxModul, ...(gml.sbLaast ? {sbLaast: true} : {})});
+  tegnNabo();
 }
 function lagreNabo(patch) {
   savePrefs({nabo: Object.assign({}, loadPrefs().nabo || {}, patch)});
@@ -311,7 +322,7 @@ const ORDLISTE_STD = 'OE: Energy=kWh, Power=kW, Flow=m3, FT=RT4, RT=RT5, TurTemp
    A line starting with * applies to every kind of component. */
 const PX_MODULER = {
   freeTag: {navn: 'freeTag', liste: ORDLISTE_STD + '\n*: Gn=C, Err=A, Feil=A, Alm=A, Alarm=A, Drift=D, Start=S, Kmd=KMD'},
-  statsbygg: {navn: T('Statsbygg (TFM, understrek)', 'Statsbygg (TFM, underscore)'), liste: '*: Gn=C, Err=A, Feil=A, Alm=A, Alarm=A, Drift=D, Start=S, Kmd=KMD', statsbygg: true},
+  statsbygg: {navn: T('Statsbygg (merkemanualen)', 'Statsbygg (their tag manual)'), liste: '*: Gn=C, Err=A, Feil=A, Alm=A, Alarm=A, Drift=D, Start=S, Kmd=KMD', statsbygg: true},
   tc2: {navn: 'Beckhoff TC2', liste: 'OE: kWh=Energy, kW=Power, RT4=TurTemp, RT5=ReturTemp, FT=TurTemp, RT=ReturTemp, DT=DiffTemp, m3=Flow\n*: D=Drift, Err=Feil, A=Feil, S=Start, Gn=AO, C=AO'},
   ingen: {navn: T('ingen', 'none'), liste: ''},
 };
@@ -322,45 +333,12 @@ let ORD_CACHE = {k: null, kart: null};
    TC2 words when most of them are Beckhoff, freeTag otherwise. */
 function pxForslag() {
   const enheter = (typeof S !== 'undefined' && S.devices) || [];
-  if (enheter.some(d => /^\d{6}_OU[A-Z]\d+/i.test(d.object_name || ''))) return 'statsbygg';
+  if (typeof sbErAnlegg === 'function' && sbErAnlegg()) return 'statsbygg';
   const beck = enheter.filter(d => /beckhoff/i.test(d.vendor_name || '')).length;
   return enheter.length && beck / enheter.length > 0.5 ? 'tc2' : 'freeTag';
 }
 
-/* Statsbygg's BACnet tag, from their «Merkemanual BACnet - GK Cloud Standard
-   for Automatikk» rev. 2.10: <building>_<system 4>_<no>_<sub>_<comp3><nn>_<function>,
-   111096_3601_001_04_RTB01_MV - underscores all the way.
-   - system: NS 3451 plus a digit, 360 -> 3601 (balanced ventilation), the
-     rest -> 3200, 3500, 5640 ...
-   - sub-number from the component number: 4xx is supply/flow (04), 5xx
-     extract/return (05), 1xx intake (01), 2xx exhaust (02), else 00.
-   - component: three letters, the third taken from the manual's own
-     examples (RT -> RTB, JP -> JPA, SB -> SBB, LX -> LXZ ...), and the last
-     two digits of the number.
-   - function: what the ending says (Gn -> C, Err -> A), or from the object
-     type when there is none (an input is MV, a binary input D, an output C).
-   The building number is the prefix; without a six-digit one the tag starts
-   with AAAAAA, which the review flags. */
-const SB_TREDJE = {IC: 'A', IE: 'Z', IG: 'A', IK: 'Z', JK: 'Z', JP: 'A', JQ: 'A', JV: 'Z', KA: 'A', LB: 'A', LC: 'Z', LH: 'A', LI: 'B', LK: 'A', LR: 'A', LU: 'Z', LV: 'A', LX: 'Z', MT: 'Z', MW: 'B', NB: 'A', OE: 'A', OU: 'F', QD: 'A', QE: 'A', QF: 'Z', QH: 'Z', QN: 'Z', QT: 'B', QX: 'Z', RB: 'A', RD: 'A', RF: 'B', RH: 'B', RJ: 'Z', RM: 'A', RP: 'B', RT: 'B', RY: 'C', SB: 'B', SI: 'Z', SK: 'Z', SM: 'A', SQ: 'Z', UP: 'A', XH: 'Z', XO: 'Z', XS: 'A'};
-const SB_SYSTEM = {360: '3601', 310: '3101'};
-const SB_FUNK = {GN: 'C', C: 'C', AU: 'C', AO: 'C', SP: 'SP', D: 'D', DRIFT: 'D', S: 'S', START: 'S', A: 'A', ERR: 'A', FEIL: 'A', ALM: 'A', ALARM: 'A', F: 'A', KMD: 'KMD', KV: 'KV', K: 'K'};
-function tilStatsbygg(sti, prefiks, p) {
-  const bygg = /^\d{6}$/.test(String(prefiks || '').trim()) ? String(prefiks).trim() : 'AAAAAA';
-  const d = String(sti).split('.');
-  const si = d.findIndex((x, i) => /^\d{3}$/.test(x) && /^\d{3,4}$/.test(d[i + 1] || ''));
-  const ki = d.findIndex((x, i) => i > si && /^[A-Z]{2}\d{3}$/i.test(x));
-  if (si < 0 || ki < 0) return [bygg, ...d].join('_');
-  const sys = SB_SYSTEM[d[si]] || d[si] + '0';
-  const lop = d[si + 1].padStart(3, '0').slice(-3);
-  const [, bok, nr] = /^([A-Z]{2})(\d{3})$/i.exec(d[ki]);
-  const under = {4: '04', 5: '05', 1: '01', 2: '02'}[nr[0]] || '00';
-  const komp = bok.toUpperCase() + (SB_TREDJE[bok.toUpperCase()] || 'A') + nr.slice(1);
-  const hale = d.slice(ki + 1).join('_');
-  const t = typeof p === 'object' && p ? String(p.type || '') : '';
-  const funk = hale ? (SB_FUNK[hale.toUpperCase()] || hale.toUpperCase())
-    : t === 'analog-input' ? 'MV' : t === 'binary-input' ? 'D' : t.endsWith('output') ? (t.startsWith('binary') ? 'S' : 'C') : 'KV';
-  return [bygg, sys, lop, under, komp, funk].join('_');
-}
+/* Statsbygg's own marks are made in nabo-statsbygg.js. */
 function ordKart(tekst) {
   if (ORD_CACHE.k === tekst) return ORD_CACHE.kart;
   const kart = new Map();
@@ -470,7 +448,7 @@ function normaliser(navn, o) {
 }
 
 /* ------------------------------------------------------------ one row */
-function naboRad(p, t, o, anlegg, enhetNavn, rett) {
+function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
   const type = VAR_TYPE[p.type];
   if (type === undefined) return null;
   rett = rett || {};
@@ -502,9 +480,12 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett) {
   // The controller and floor folders go last, so the underscore rule above
   // could still see OU001 and find RT in OU001.RT.SP.DIFF.NATT.
   const stiNO = smart ? utenMapper(stiHale) : stiHale;
-  const stiAuto = o.pxModul === 'statsbygg' && !system ? tilStatsbygg(stiNO, t.prefiks, p) : stiNO;
+  // A Statsbygg site has its own marks. The tag as it is otherwise is what they are made from.
+  const sb = o.pxModul === 'statsbygg' && typeof sbPunkt === 'function'
+    ? sbPunkt(p, stiNO.replace(/(^|\.)\+[^.=]*=/, '$1'), (sbInn && sbInn.bygg) || t.prefiks, sbValg(stiNO, sbInn && sbInn.naboer)) : null;
+  const stiAuto = sb ? sb.sti : stiNO;
   const sti = rett.sti ?? stiAuto;
-  const sd = varSd(p.description || '');
+  const sd = varSd((sb && sb.a) || p.description || '');
   const beskrAuto = sd.rest || p.name || '';
   const beskr = rett.beskr ?? beskrAuto;
   const enhetAuto = analog ? varEnhet(p.units) : '';
@@ -545,6 +526,7 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett) {
     sti, type, typeNavn: shortType(p.type), inst: p.instance, enhet, des,
     trend: !!trend, klasse, beskr, navn: p.name || '', harSd: sd.rest !== (p.description || '').trim(),
     hale: !!hale, stiRen, grunn, smart: !!smart, sdKode, beskrSd,
+    ...(sb ? {merke: sti.replace(/\./g, '_'), fysisk: sb.c, merkeLest: sb.lest && sti === stiAuto, stiNO} : null),
     auto: {sti: stiAuto, beskr: beskrAuto, enhet: enhetAuto, des: desAuto, trend: sd.trend, klasse: sd.klasse},
     rett,
   };
@@ -573,6 +555,8 @@ function naboResultat() {
   const anlegg = (t.anleggsnavn || '').trim();
   const rader = [];
   let hoppet = 0;
+  const sbInn = o.pxModul === 'statsbygg' && typeof sbNaboer === 'function'
+    ? {bygg: SB_BYGG.test((t.prefiks || '').trim()) ? t.prefiks.trim() : sbByggnummer(NABO.kilder.filter(k => !k.av)), naboer: null} : null;
   // Two devices that end up with the same name would be one device in the import.
   const navnBrukt = new Map();
   for (const k of NABO.kilder) if (!k.av) {
@@ -585,9 +569,11 @@ function naboResultat() {
     const enhetNavn = enhetsfelt(k, t);
     const sett = new Map();
     const objekter = new Set();
+    // Their marks say what the other signals of the same component make of it, so the tags are read once first.
+    if (sbInn) sbInn.naboer = sbNaboer(k.punkter.map(p => naboRad(p, t, o, anlegg, enhetNavn, null)?.stiNO || ''));
     for (const p of k.punkter) {
       const key = naboKey(k, p);
-      const r = naboRad(p, t, o, anlegg, enhetNavn, o.rett[key]);
+      const r = naboRad(p, t, o, anlegg, enhetNavn, o.rett[key], sbInn);
       if (!r) { hoppet++; continue; }
       r.kilde = k; r.enhetNavn = enhetNavn; r.feil = []; r.adv = []; r.key = key;
       if (!r.navn) r.feil.push(T('Mangler objektnavn', 'No object name'));
@@ -608,7 +594,7 @@ function naboResultat() {
       if (rare.length) r.adv.push(T(`Niagara må escape ${rare.map(c => c === ' ' ? 'mellomrom' : c).join(' ')}`,
                                     `Niagara has to escape ${rare.map(c => c === ' ' ? 'space' : c).join(' ')}`));
       // A tag suggested from the description (nabo-fasit.js), when there is one.
-      r.forslag = typeof naboForslag === 'function' && !r.rett.sti ? naboForslag(r) : null;
+      r.forslag = typeof naboForslag === 'function' && !r.rett.sti && !r.merke ? naboForslag(r) : null;
       rader.push(r);
     }
   }
@@ -618,6 +604,8 @@ function naboResultat() {
   const usikre = NABO.kilder.filter(k => !k.av && k.usikker && !o.navn[devNokkel(k)]).length;
   if (usikre) globalt.push(T(`${usikre} ${usikre === 1 ? 'enhet har' : 'enheter har'} et device-navn som må sjekkes`,
                              `${usikre} ${usikre === 1 ? 'device has' : 'devices have'} a device name to check`));
+  if (sbInn && rader.some(x => /^AAAAAA/.test(x.merke || '')))
+    globalt.push(T('Byggnummeret mangler. Det er seks siffer og står først i hvert merke', 'The building number is missing. It is six digits and comes first in every mark'));
   if (o.norm.paa && normOppsett(o).feil) globalt.push(T('Regex-feil i normaliseringen', 'Regex error in the normalisation'));
   return {rader, hoppet, globalt, t, o, anlegg};
 }
@@ -1066,11 +1054,15 @@ function eksporterEde() {
   const t = tagInnstillinger();
   const o = naboInnst();
   // With SD codes on, the description is the one in the table, code in front.
-  const rader = o.sdBeskr ? new Map(naboResultat().rader.map(x => [x.key, x])) : null;
+  const sb = o.pxModul === 'statsbygg' && typeof sbBeskrivelse === 'function';
+  const rader = o.sdBeskr || sb ? new Map(naboResultat().rader.map(x => [x.key, x])) : null;
   const beskrivelse = (k, p) => {
     const x = rader && rader.get(naboKey(k, p));
+    if (x && sb) return sbBeskrivelse({a: x.beskr, b: x.merke, c: x.fysisk}, o.sbLaast);
     return x ? x.beskrSd : p.description;
   };
+  // Statsbygg: the file says what the controller should say, mark in Object Name.
+  const navnet = (k, p) => { const x = sb && !o.sbLaast && rader.get(naboKey(k, p)); return x && x.merke ? x.merke : p.name; };
   let i = 0;
   for (const k of kilder) {
     const st = buildStateTexts(k.punkter);
@@ -1088,7 +1080,7 @@ function eksporterEde() {
     ];
     for (const p of k.punkter) {
       linjer.push(pad([`OBJECT_${String(p.type).toUpperCase().replace(/-/g, '_')}:${p.instance}`,
-        k.instans ?? '', f(p.name), EDE_OBJ_TYPE[p.type] ?? '', p.instance ?? '', f(beskrivelse(k, p)),
+        k.instans ?? '', f(navnet(k, p)), EDE_OBJ_TYPE[p.type] ?? '', p.instance ?? '', f(beskrivelse(k, p)),
         '', '', '', p.writable ? 'Y' : 'N', '', '', '', st.ref.get(p.objid) ?? '', EDE_UNIT[p.units] ?? '']));
     }
     // Without an instance the device's name stands in, so two such devices never share a file name.
@@ -1213,13 +1205,14 @@ function tegnKutt(r, o) {
         <button type="button" class="kutt-lenke" data-ordstd>${T('Tøm mine linjer', 'Clear my lines')}</button></span></div>` : '';
   const haleValg = kanHale
     ? `<label class="kutt-valg" title="${esc(T('Etter komponentkoden (RT601, JP400, OE500) står resten med understrek: RT601.SP_ADJ, JP400.TW_AUTO, SB500.I_tid.', 'After the component code (RT601, JP400, OE500) the rest goes with underscores: RT601.SP_ADJ, JP400.TW_AUTO, SB500.I_tid.'))}"><input type="checkbox" data-hale ${o.haleAuto ? 'checked' : ''}> ${T(`_ etter komponentkoden, som RT601.SP_ADJ (${kanHale})`, `_ after the component code, as in RT601.SP_ADJ (${kanHale})`)}</label>` : '';
+  const sbDel = typeof sbPanel === 'function' ? sbPanel(r, o, r.t) : '';
   if (o.smart) {
     const treff = vanlige.filter(x => x.smart).length;
     el.hidden = false;
     el.innerHTML = `<span class="kutt-tittel">${T('Taggen starter ved systemnummeret', 'Tags start at the system number')}</span>
       <span class="kutt-info" style="margin-left:0">${T(`${treff} av ${vanlige.length} tagger`, `${treff} of ${vanlige.length} tags`)}${
         treff < vanlige.length ? T(` · resten som før`, ` · the rest as before`) : ''}</span>
-      <span class="kutt-info">${haleValg}${ordLenke}<button type="button" class="kutt-lenke" data-smart="0">${T('Slå av', 'Turn off')}</button>${haandLenke}</span>${ordPanel}`;
+      <span class="kutt-info">${haleValg}${ordLenke}<button type="button" class="kutt-lenke" data-smart="0">${T('Slå av', 'Turn off')}</button>${haandLenke}</span>${ordPanel}${sbDel}`;
     return;
   }
   const eks = vanlige[0];
@@ -1243,7 +1236,7 @@ function tegnKutt(r, o) {
       ? `${T(`${n} ledd tas bort fra ${berort} tagger`, `${n} parts taken off ${berort} tags`)} <button type="button" class="kutt-lenke" data-kutt="0">${T('Ikke fjern noe', 'Remove nothing')}</button>`
       : forslag
         ? `<button type="button" class="kutt-lenke" data-kutt="${forslag}">${T(`Fjern ${deler.slice(0, forslag).join('.')}.`, `Remove ${deler.slice(0, forslag).join('.')}.`)}</button>`
-        : T('Klikk et ledd for å kutte der', 'Click a part to cut there')}${haleValg}${ordLenke}${haandLenke}</span>${ordPanel}`;
+        : T('Klikk et ledd for å kutte der', 'Click a part to cut there')}${haleValg}${ordLenke}${haandLenke}</span>${ordPanel}${sbDel}`;
 }
 
 /* Working out 7500 rows takes a tenth of a second or more, and most redraws (a tick, a filter, a search)
@@ -2092,7 +2085,7 @@ function koblNabo(ov) {
   hentMapper();
   const felt = {naboAnlegg: 'anleggsnavn', naboPrefiks: 'prefiks', naboCluster: 'cluster'};
   for (const [id, nokkel] of Object.entries(felt)) {
-    $(id).addEventListener('input', (e) => senere(() => lagreTagging({[nokkel]: e.target.value.trim()}).then(() => tegnNabo()), id));
+    $(id).addEventListener('input', (e) => senere(() => naboNyttNavn({[nokkel]: e.target.value.trim()}), id));
   }
   $('naboNormKnapp').onclick = () => { NABO.visning = 'norm'; ov.querySelector('.nabo-des').open = false; tegnNabo(); };
   $('naboPrefMod').onchange = (e) => { lagreNabo({prefMod: e.target.value}); tegnNabo(); };
@@ -2100,6 +2093,7 @@ function koblNabo(ov) {
   const kutt = $('naboKutt');
   kutt.addEventListener('click', (e) => {
     if (e.target.closest('[data-ordliste]')) { NABO.ordApen = !NABO.ordApen; tegnNabo(); if (NABO.ordApen) $('naboOrd')?.focus(); return; }
+    if (e.target.closest('[data-sbliste]')) { sbLagreListe(); return; }
     if (e.target.closest('[data-ordstd]')) { lagreNabo({ordliste: ''}); tegnNabo(); return; }
     const ha = e.target.closest('[data-hale]');
     if (ha) { lagreAnlegg({haleAuto: ha.checked}); tegnNabo(); return; }
@@ -2125,6 +2119,8 @@ function koblNabo(ov) {
   kutt.addEventListener('change', (e) => {
     if (e.target.id === 'naboOrd') { lagreNabo({ordliste: e.target.value}); tegnNabo(); }
     if (e.target.matches('[data-px]')) { lagreAnlegg({pxModul: e.target.value}); tegnNabo(); }
+    if (e.target.id === 'sbBygg') naboNyttNavn({prefiks: e.target.value.trim()});
+    if (e.target.matches('[data-sblaast]')) { lagreAnlegg({sbLaast: e.target.checked}); tegnNabo(); }
   });
   kutt.addEventListener('mouseover', (e) => {
     const b = e.target.closest('.kutt-del');

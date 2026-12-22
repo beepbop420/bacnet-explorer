@@ -1683,6 +1683,8 @@ def kilde_tekst(t) -> str:
     k = getattr(t, "kilde", None)
     if not k:
         return ""
+    if k == "modul:statsbygg":
+        return "Statsbyggs maler"
     if k.startswith("modul:"):
         navn = {"ventilation/rotary.px": "ventilasjon med roterende gjenvinner", "ventilation/cross.px": "ventilasjon med kryssveksler",
                 "ventilation/glycol.px": "ventilasjon med batterigjenvinner", "view_system_360.px": "ventilasjon",
@@ -1732,9 +1734,59 @@ def _les_om(spec: dict, fasit: dict) -> dict:
     return dict(ny, _lest=endret) if endret else spec
 
 
+def _flere_visninger(sider: dict) -> dict[str, list]:
+    """{station path of a folder: [(view, file)]} besides the Systembilde: Innstillinger on a system, Rombilde on a room."""
+    ut: dict[str, list] = {}
+    for t in sider.values():
+        for v in getattr(t, "visninger", None) or []:
+            ut.setdefault("slot:" + t.base, []).append(v)
+        for o, fil in (getattr(t, "rom", None) or {}).items():
+            ut.setdefault("slot:" + o, []).append(("Rombilde", fil))
+    return ut
+
+
+def _sbbog(sider: dict) -> dict:
+    """The folders of a Statsbygg station that hold no points."""
+    return next((t.bog for t in sider.values() if getattr(t, "bog", None)), {})
+
+
+def _med_mapper(plante: dict, bog: dict, kart) -> dict:
+    """The plant as the station will have it: with the folders behind the buttons, what they say, and the mark on every point."""
+    import nabu_statsbygg
+    steder, mapper, vis = plante["steder"], set(plante["mapper"]), plante["visninger"]
+    for o, knapper in bog.get("system", {}).items():
+        for n, tittel, tips in knapper:
+            mapper.add(f"{o}/{n}")
+            steder[f"{o}/{n}/tittel"], steder[f"{o}/{n}/tips"] = {"text": tittel}, {"text": tips}
+    for o, (tittel, tips, lenke) in bog.get("bygg", {}).items():
+        steder |= {f"{o}/tittel": {"text": tittel}, f"{o}/tips": {"text": tips}, f"{o}/lenke": {"text": lenke}}
+    for o, t in bog.get("omrade", {}).items():
+        steder[f"{o}/BetjeningsOmrade"] = {"out.value": t}
+    for sti, tittel, tips, fil in bog.get("eiendom", ()):
+        o = "/Drivers/Eiendommer" + ("/" + sti if sti else "")
+        mapper.add(o)
+        if tittel:
+            steder[f"{o}/tittel"], steder[f"{o}/tips"] = {"text": tittel}, {"text": tips}
+        if fil:
+            vis[o] = [("Systembilde", fil)]
+    merke = {}
+    for deler, c in kart.plass.values():
+        if t := nabu_statsbygg.tfm(".".join(deler), c).get("tfmMerke"):
+            merke.setdefault("/".join(nb.slot(x) for x in deler), t)
+    return dict(plante, mapper=sorted(mapper), merke=merke)
+
+
+def _statsbyggs_egne(spec: dict, kart) -> bool:
+    """A Statsbygg plant gets Statsbygg's own pages, unless the person wants it drawn as every other plant."""
+    import nabu_sbmal
+    return bool(kart) and ((spec.get("valg") or {}).get("statsbygg") or {}).get("stil") != "vanlig" and nabu_sbmal.har_maler()
+
+
 def forhand(spec: dict) -> dict:
     spec, fasit = _med_fasit(nb.vask(spec))
-    spec = _les_om(spec, fasit)
+    import nabu_statsbygg
+    kart = nabu_statsbygg.start(spec)                    # a Statsbygg plant is drawn with the tags the others have, and written back
+    spec = kart.spec if kart else _les_om(spec, fasit)
     spec = _med_anbefalt(spec)
     an = analyser(spec)
     spec2 = rader_ferdig(spec, an)
@@ -1744,12 +1796,28 @@ def forhand(spec: dict) -> dict:
     import nabu_niagara
     import nabu_sporsmal
     spec2 = nabu_hjem.med_stasjonstekst(spec2, an2)
-    tegninger = bygg_bilder(spec2, an2)
+    egne = _statsbyggs_egne(spec, kart)
+    if egne:
+        import nabu_sbmal
+        kart.knytt(spec2)
+    tegninger = nabu_sbmal.lag(spec2, kart, _mappe_for(spec)) if egne else bygg_bilder(spec2, an2)
+    import nabu_tabell
+    bib = an2.get("_bibliotek")
+    romvis = nabu_tabell.romvisninger(spec2, an2, bib) if bib and ((spec.get("valg") or {}).get("bilder") or {}).get("rom", True) else {}
+    steder = nabu_hjem.stedslotter(spec2, an2, tegninger)
+    sporsmal = [] if egne else nabu_sporsmal.finn(spec2, an2, tegninger)
+    plante = nabu_niagara.plante(spec2, an2)
+    ekte = spec2
+    if kart:
+        if not egne:
+            kart.ferdig(spec2, tegninger, bib)
+        romvis, steder, ekte = kart.nokler(romvis), kart.nokler(steder), kart.ekte(spec2)
+        plante = {"punkt": kart.nokler(plante["punkt"]), "mapper": sorted({kart.hjem(o) for o in plante["mapper"]} | {o.rsplit("/", i)[0] for o in kart.v2r.values() for i in (1, 2, 3)})}
     _SIST.clear()
     _SIST.update(spec=spec2, an=an2, tegninger=tegninger)
     ferdige = med_endringer(spec2, tegninger)
     bilder = {n: {"w": t.w, "h": t.h, "navn": t.navn, "px": ferdige[n][0], "nokler": ferdige[n][1], "endret": ferdige[n][2],
-                  "base": getattr(t, "base", None) or "", "sted": nabu_hjem._bygg_av(t.base) if getattr(t, "base", None) else "", "styring": getattr(t, "styring", None),
+                  "base": getattr(t, "base", None) or "", "sted": getattr(t, "sted", None) or (nabu_hjem._bygg_av(t.base) if getattr(t, "base", None) else ""), "styring": getattr(t, "styring", None),
                   "kilde": kilde_tekst(t), "mangler": list(getattr(t, "mangler", []) or [])[:40]}
               for n, t in tegninger.items()}
     # the same number on several controllers, and nothing in the tags to tell them apart: the panel does
@@ -1768,18 +1836,17 @@ def forhand(spec: dict) -> dict:
     mappe_ = _mappe_for(spec)
     sv = nabu_hjem.systemvisninger(tegninger, mappe_)
     import nabu_regler
-    import nabu_tabell
-    bib = an2.get("_bibliotek")
-    if bib and ((spec.get("valg") or {}).get("bilder") or {}).get("rom", True):
-        sv.update({"slot:" + o: f for o, f in nabu_tabell.romvisninger(spec2, an2, bib).items()})
-    steder = nabu_hjem.stedslotter(spec2, an2, tegninger)
-    rapport = nb.forhandsvis(dict(spec2, valg=dict(spec2.get("valg") or {}, systemVisninger=sv, _bibliotek=bib)))
+    sv.update({"slot:" + o: f for o, f in romvis.items()})
+    rapport = nb.forhandsvis(dict(ekte, valg=dict(ekte.get("valg") or {}, systemVisninger=sv, _bibliotek=bib, _kart=kart, _flerevis=_flere_visninger(tegninger), _sbbog=_sbbog(tegninger))))
     visninger = {k[5:] if k.startswith("slot:") else k: v for k, v in (rapport.pop("visninger", None) or {}).items()}
     filer = {k: v for t in tegninger.values() for k, v in (getattr(t, "ekstra", None) or {}).items() if isinstance(v, str)} | (bib.filer if bib else {})
     sl = [{k: v for k, v in s.items() if k != "komp" and k[:1] != "_"} | {"komp": [{"navn": k["navn"], "type": k["type"], "n": len(k["punkter"])} for k in s["komp"].values()]} for s in an["systemer"]]
+    plante = dict(plante, visninger=visninger, steder={o: q for o, x in steder.items() if (q := {k: t for k, t in x.items() if t})})
+    if egne:
+        plante = _med_mapper(plante, _sbbog(tegninger), kart)
     return {"rapport": rapport, "systemer": sl, "enheter": an["enheter"], "forslag": an["forslag"],
-            "anbefalt": anbefaling(an, spec), "bilder": bilder, "filer": filer, "plante": dict(nabu_niagara.plante(spec2, an2), visninger=visninger, steder={o: q for o, x in steder.items() if (q := {k: t for k, t in x.items() if t})}),
-            "varianter": {"grupper": nabu_niagara.varianter()}, "palett": nabu_regler.palett(), "symboler": nabu_niagara.symbolbibliotek(), "sporsmal": nabu_sporsmal.finn(spec2, an2, tegninger),
+            "anbefalt": anbefaling(an, spec), "bilder": bilder, "filer": filer, "plante": plante,
+            "varianter": {"grupper": nabu_niagara.varianter()}, "palett": nabu_regler.palett(), "symboler": nabu_niagara.symbolbibliotek(), "sporsmal": sporsmal, "statsbygg": {"bygg": sorted({d[0] for d, _ in kart.plass.values() if re.fullmatch(r"\d{6}", d[0])}), "stil": "vanlig" if not egne else "statsbygg"} if kart else None,
             "mappe": _mappe_for(spec), "fasit": fasit}
 
 
@@ -1913,22 +1980,32 @@ def nav_fil(spec: dict, mappe: str, bilder: dict) -> str:
 
 def lag(spec: dict) -> dict:
     spec, fasit = _med_fasit(nb.vask(spec))
-    spec = _les_om(spec, fasit)
+    import nabu_statsbygg
+    kart = nabu_statsbygg.start(spec)
+    spec = kart.spec if kart else _les_om(spec, fasit)
     spec = _med_anbefalt(spec)
     an = analyser(spec)
     spec2 = rader_ferdig(spec, an)
     an2 = analyser(dict(spec2, valg=dict(spec2.get("valg") or {}, slotNavn="original")))
     import nabu_hjem
     spec2 = nabu_hjem.med_stasjonstekst(spec2, an2)
-    bilder = bygg_bilder(spec2, an2)
+    egne = _statsbyggs_egne(spec, kart)
+    if egne:
+        import nabu_sbmal
+        kart.knytt(spec2)
+    bilder = nabu_sbmal.lag(spec2, kart, _mappe_for(spec)) if egne else bygg_bilder(spec2, an2)
     # every system page is the Systembilde of its system folder, the way the plants are set up
     mappe = _mappe_for(spec)
-    sv = nabu_hjem.systemvisninger(bilder, mappe)
     bib = an2.get("_bibliotek")
     import nabu_tabell
-    if bib and ((spec.get("valg") or {}).get("bilder") or {}).get("rom", True):
-        sv.update({"slot:" + o: f for o, f in nabu_tabell.romvisninger(spec2, an2, bib).items()})
-    spec3 = dict(spec2, valg=dict(spec2.get("valg") or {}, systemVisninger=sv, _bibliotek=bib, _stedslotter=nabu_hjem.stedslotter(spec2, an2, bilder)))
+    romvis = nabu_tabell.romvisninger(spec2, an2, bib) if bib and ((spec.get("valg") or {}).get("bilder") or {}).get("rom", True) else {}
+    steder, ekte = nabu_hjem.stedslotter(spec2, an2, bilder), spec2
+    if kart:
+        if not egne:
+            kart.ferdig(spec2, bilder, bib)
+        romvis, steder, ekte = kart.nokler(romvis), kart.nokler(steder), kart.ekte(spec2)
+    sv = nabu_hjem.systemvisninger(bilder, mappe) | {"slot:" + o: f for o, f in romvis.items()}
+    spec3 = dict(ekte, valg=dict(ekte.get("valg") or {}, systemVisninger=sv, _bibliotek=bib, _stedslotter=steder, _kart=kart, _flerevis=_flere_visninger(bilder), _sbbog=_sbbog(bilder)))
     data, rapport = nb.bygg_bog(spec3) if (spec.get("valg") or {}).get("lagBog", True) else (b"", {})
     px, filer = {}, {}
     px[f"{CUSTOM_MAPPE}/LESMEG.txt"] = ("Her legger du egne PX-er.\r\n\r\nCustom/Generert er tegnet av NABU av punktene ingen andre bilder viser (systemer uten bilde, signaler uten komponent). "
@@ -1945,7 +2022,8 @@ def lag(spec: dict) -> dict:
         filer.update(getattr(t, "filer", {}))
     if bib:
         px.update(bib.filer)
-    px.update(nabu_tabell.vedlegg())
+    if not egne:                                       # the person's own templates are for the other plants
+        px.update(nabu_tabell.vedlegg())
     px["auto_gen.nav"] = nav_fil(spec, mappe, bilder)
     rapport = dict(rapport or {}, fasit=fasit)
     if spec2.get("_nummerert"):
@@ -1979,7 +2057,8 @@ def _lag_bare(spec: dict, spec3: dict, an: dict, bilder: dict, ferdige: dict, ba
                 brukt.add(posixpath.normpath(o if o.startswith("/") else base + "/" + o))
     data, rapport = b"", {"punkter": 0, "enheter": [], "logger": 0, "alarmer": 0, "skrivbare": 0, "dobbelObjekt": [], "navnekonflikt": [], "hoppetAlarm": 0, "ukjenteEnheter": {}, "utenTekst": 0, "lange": 0, "feil": [], "alarmklasser": {}}
     if bare.get("bog", True):
-        kjent = nabu_modul.kjente_stier(spec3, an)
+        kart = spec3["valg"].get("_kart")
+        kjent = set(kart.mappe.values()) if kart else nabu_modul.kjente_stier(spec3, an)
         # a component's include reads what is under it; a whole system or a controller is not a component
         komp = {o for o in brukt if o in kjent and o.count("/") > 5}
         enheter = []
@@ -1988,7 +2067,7 @@ def _lag_bare(spec: dict, spec3: dict, an: dict, bilder: dict, ferdige: dict, ba
             rader = []
             for f in e.get("rader", []):
                 o = _ord(spec3, navn, str(f[3]), re.split(r"[._]", str(f[3]))[-1])[5:]
-                if o in brukt or o.rsplit("/", 1)[0] in komp and not re.fullmatch(r"(\$3\d{2,3}|[A-Z]{1,3}|Diverse)", o.rsplit("/", 2)[-2]):
+                if o in brukt or kart and any("/".join(o.split("/")[:-i]) in brukt for i in (1, 2, 3)) or not kart and o.rsplit("/", 1)[0] in komp and not re.fullmatch(r"(\$3\d{2,3}|[A-Z]{1,3}|Diverse)", o.rsplit("/", 2)[-2]):
                     rader.append(f)
             if rader:
                 enheter.append(dict(e, rader=rader))

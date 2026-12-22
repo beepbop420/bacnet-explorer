@@ -23,7 +23,7 @@ const bogLagreValg = () => { try { localStorage.setItem('nabe_nabu_valg', JSON.s
    a page. A plant is known by its controllers. Coming to another one, the last one's choices are put away, and are
    there again when it is read the next time. How files are written (alarms, histories, names) is the same for all. */
 const BOG_ANLEGG = ['bygg', 'adresse', 'byggbilde', 'byggmaal', 'sys', 'svar', 'endringer', 'forsyning', 'slotOverstyr', 'enhet', 'romnavn', 'henger', 'linje', 'egne', 'energiForm', 'romsystem', 'prefiks', 'samlemappe',
-  'oppsett', 'oppsettValgt', 'energi', 'energiValgt', 'stokker', 'kursNavn', 'kursStokk', 'kursAvstand', 'romBoks', 'bare', 'bilder', 'fasit'];
+  'oppsett', 'oppsettValgt', 'energi', 'energiValgt', 'stokker', 'kursNavn', 'kursStokk', 'kursAvstand', 'romBoks', 'bare', 'bilder', 'fasit', 'statsbygg'];
 const bogLager = (n) => { try { const x = JSON.parse(localStorage.getItem(n) || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
 const ANL = {aktiv: bogLager('nabe_nabu_enheter'), lager: bogLager('nabe_nabu_anlegg'), planer: new Map()};
 function bogLagreAnlegg() {
@@ -210,7 +210,7 @@ function bogSpec(r) {
   for (const x of r.rader) {
     const id = x.kilde ? x.kilde.id : x.enhetNavn;
     if (!grupper.has(id)) grupper.set(id, {navn: x.enhetNavn, instans: x.kilde && x.kilde.instans, rader: []});
-    grupper.get(id).rader.push(x.linje.split(';'));
+    grupper.get(id).rader.push(x.fysisk ? [...x.linje.split(';'), x.fysisk] : x.linje.split(';'));       // the mark on the thing, for a Statsbygg plant
   }
   const kilder = new Map(r.rader.map(x => [x.kilde ? x.kilde.id : x.enhetNavn, x.kilde && x.kilde.fil]));
   const antallNavn = new Map();
@@ -572,9 +572,9 @@ function bogAnlegg(enheter) {
 
 function bogSideGruppe(n) {
   const d = n.split('/');
-  if (d.length === 1) return ['oversikt', T('Oversikt', 'Overview')];
-  if (d[0] === '360') return ['vent', T('Ventilasjon', 'Ventilation')];
-  if (/^3[1-8]0$/.test(d[0])) return ['varme', T('Varme og kjøling', 'Heating and cooling')];
+  if (d.length === 1 || d[0] === 'Oversikt') return ['oversikt', T('Oversikt', 'Overview')];
+  if (/^36\d$/.test(d[0])) return ['vent', T('Ventilasjon', 'Ventilation')];
+  if (/^(3[1-8]0|732)$/.test(d[0])) return ['varme', T('Varme og kjøling', 'Heating and cooling')];
   if (d[0] === 'Custom') return ['egne', T('Tabeller for punkter uten bilde', 'Tables for points without a picture')];
   return [d[0], d[0].replace(/_/g, ' ')];
 }
@@ -590,6 +590,10 @@ function bogKilde(sc) {
   // Which template the page was made from, and what of it the plant did not have.
   if (!sc || !sc.kilde) return '';
   const en = {hjemside: 'the home page', ventilasjon: 'ventilation'};
+  if (sc.kilde === 'Statsbyggs maler') {
+    const u = sc.utenPlass || [];
+    return `<b>${T('Satt sammen av Statsbygg-malene.', 'Put together from the Statsbygg templates.')}</b> ${u.length ? esc(T(`Ikke i bildet: ${u.slice(0, 6).join(', ')}${u.length > 6 ? ` og ${u.length - 6} til` : ''}.`, `Not in the picture: ${u.slice(0, 6).join(', ')}${u.length > 6 ? ` and ${u.length - 6} more` : ''}.`)) : ''} `;
+  }
   const k = sc.kilde.startsWith('Modulens mal for ') ? T(sc.kilde, 'The module\'s template for ' + sc.kilde.slice(17))
     : sc.kilde.startsWith('Din mal for ') ? T(sc.kilde, 'Your template for ' + (en[sc.kilde.slice(12)] || sc.kilde.slice(12)))
     : T(sc.kilde, 'Your page ' + sc.kilde.replace(/^Ditt bilde /, ''));

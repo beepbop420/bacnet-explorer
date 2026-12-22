@@ -168,11 +168,13 @@ def rom(spec: dict, an: dict) -> list[Rom]:
                     i = j - 1                                                 # 563/10110/Rom/RT601_PV
                 elif i is None and len(d) >= 4 and re.fullmatch(r"\$356[34]", d[-4]) and re.fullmatch(r"\$3\d{2,4}\w?(?:_\d)?", d[-3]) and re.match(r"S[KQ]\d", d[-2]):
                     i = len(d) - 3                                            # 563/10110/SQ401/POS
+                if i is None and (j := next((j for j in range(2, len(d) - 1) if re.fullmatch(r"\$3\d{2,4}\w?", d[j]) and re.fullmatch(r"\$3\d{3}", d[j - 1]) and re.fullmatch(r"\$356[34]", d[j - 2]) and re.match(r"[A-ZÆØÅ]{2}\d{3}(_|$)", d[j + 1])), None)) is not None:
+                    i = j                                                         # 564/001/1001/RT601_PV: the number after the system number
                 if i is None and (j := next((j for j in range(2, len(d) - 1) if d[j - 1].startswith("Plan_") and re.fullmatch(r"\$356[34]", d[j - 2])), None)) is not None:
                     i = j                                                         # 563/Plan_5/05_30/SQ401/POS
                 if i is None and s["id"] in talls and len(d) >= 3:
                     i = len(d) - 2
-                bygg = " ".join(nm._dec(x) for x in d[: next((j for j, x in enumerate(d) if re.match(r"\$?3?\d", x)), 0)])
+                bygg = nm._dec(d[0])[1:] if re.fullmatch(r"\$2b\d{6}", d[0]) else " ".join(nm._dec(x) for x in d[: next((j for j, x in enumerate(d) if re.match(r"\$?3?\d", x)), 0)])
                 if i is None:
                     m = _NAVN_I_TEKST.search(b)
                     if m and re.match(r"S[KQ]\d", nm._dec(d[-2] if len(d) > 1 else "")):

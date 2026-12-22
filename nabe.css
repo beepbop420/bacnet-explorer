@@ -3424,6 +3424,17 @@ html.nabo-halloween .nabo-fig .nabo-oyne rect,.lys .nabo-fig .nabo-oyne rect{fil
 .kutt-ord .lite{font-size:11px;color:var(--fg-3);display:flex;gap:10px;align-items:baseline}
 .kutt-modul{margin:0;font:11.5px var(--mono);color:var(--fg-2);white-space:pre-wrap;padding:6px 8px;border:1px dashed var(--line-2);border-radius:var(--radius)}
 .kutt-px{height:24px;font-size:12px;margin-left:4px;background:var(--sunken);color:var(--fg);border:1px solid var(--line-2);border-radius:6px}
+/* Statsbygg sites: the building number, and the three marks of one point as an example. */
+.sb-panel{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding-top:12px;margin-top:2px;border-top:1px solid var(--line)}
+.sb-bygg{display:inline-flex;align-items:center;gap:8px;color:var(--fg-2)}
+.sb-bygg input{width:92px;height:28px;padding:0 10px;font:13px var(--mono);letter-spacing:.04em;color:var(--fg);background:var(--sunken);border:1px solid var(--line-2);border-radius:var(--r-sm)}
+.sb-bygg input[aria-invalid=true]{border-color:var(--err)}
+.sb-lagre{margin-left:auto;height:28px;padding:0 14px;font:inherit;color:var(--fg);background:var(--sunken);border:1px solid var(--line-2);border-radius:var(--r-sm);cursor:pointer}
+.sb-lagre:hover{border-color:var(--accent)}
+.sb-eks{flex:1 1 100%;display:grid;gap:4px;padding:10px 0 2px}
+.sb-abc{display:flex;gap:14px;align-items:baseline;min-width:0}
+.sb-abc i{flex:none;width:26px;font:600 12px var(--mono);color:var(--fg-3)}
+.sb-abc code{font:13px var(--mono);color:var(--fg);overflow-wrap:anywhere}
 /* After a tag edit: the same change on the tags that share its path. */
 .nabo-like{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;border-bottom:1px solid var(--line);
   background:color-mix(in srgb,var(--accent) 10%,var(--panel));font-size:12px;color:var(--fg);animation:sk-inn .25s ease-out}
@@ -8182,7 +8193,7 @@ body.uten-bevegelse .nn *{transition:none !important}
 .nk-felt{display:flex;flex-direction:column;align-items:flex-start;gap:14px}
 .nk-felt label{display:flex;flex-direction:column;gap:5px;width:100%;font-size:12.5px;color:var(--fg-2)}
 .nk-felt .field{height:36px;font-size:14px}
-.nk-felt2{flex-direction:row;padding-bottom:8px !important}
+.nk-felt2{flex-direction:row;flex-wrap:wrap;padding-bottom:8px !important}.nk-felt2 label{flex:1 1 210px}
 .nk-ting{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:4px 26px}
 .nk-ting label{display:flex;align-items:center;gap:13px;padding:9px 0;cursor:pointer}
 .nk-ting span{display:flex;flex-direction:column;gap:1px}

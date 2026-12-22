@@ -117,7 +117,7 @@ const PX = (() => {
     let o = String(ord || '').trim(), view = '';
     if (!o) return {};
     const v = /\|view:([^|]*)$/.exec(o); if (v) { view = dek(v[1]).replace(/\?.*$/, ''); o = o.slice(0, v.index); }
-    if (/^(https?|file|module|neql|bql|local|ip|fox)/.test(o) || /neql:|bql:/.test(o)) return {ord: o, view, ute: true};
+    if (/^(https?|file|module|neql|bql|local|ip|fox)/.test(o) || /neql:|bql:/.test(o) || /slot:\/Services\//.test(o)) return {ord: o, view, ute: true};
     o = o.replace(/^station:\|/, '');
     if (o.startsWith('/')) return {ord: o, view, finnes: false};      // $(slotJP5)/Drift with nothing in slotJP5: no such thing
     if (!o.startsWith('slot:')) return {ord: o, view, ute: true};
@@ -127,7 +127,7 @@ const PX = (() => {
     for (const d of o.split('/')) { if (!d || d === '.') continue; if (d === '..') deler.pop(); else deler.push(d); }
     const abs = '/' + deler.join('/');
     const p = ctx.plante.punkt[abs];
-    return {ord, abs, view, set, punkt: p, finnes: !!p || ctx.plante.mapper.has(abs)};
+    return {ord, abs, view, set, punkt: p, finnes: !!p || ctx.plante.mapper.has(abs) || !!(ctx.plante.steder || {})[abs]};
   }
   function bformat(fmt, r, ctx) {
     // the parts of a Niagara format that a picture uses; what only the station knows stays empty
@@ -146,6 +146,12 @@ const PX = (() => {
       if ((m = /^(?:(device)\.)?(Betjener|Plassering|Tavle|Kapasitet)$/.exec(rest))) {
         const s = ctx.plante.steder || {}, o = m[1] ? '/' + sti.join('/').split('/points')[0] : '/' + sti.slice(0, sti.length - opp).join('/');
         return (s[o] && s[o][m[2]]) || '';
+      }
+      const tb = (ctx.plante.steder || {})[r.abs];
+      if (tb && tb[rest] !== undefined) return tb[rest];                    // a text block: the words on a button
+      if ((m = /^tfm(Komponent|Merke|Bygg|Hovedsystem|Undersystem)$/.exec(rest))) {
+        const t = (ctx.plante.merke || {})[(r.abs || '').split('/points/')[1]] || '', d = /^\+?([^=]*)=([^.-]*)\.?([^-]*)-?(.*)$/.exec(t);
+        return !t ? '' : m[1] === 'Merke' ? t : d ? {Bygg: d[1], Hovedsystem: d[2], Undersystem: d[3], Komponent: d[4]}[m[1]] : '';
       }
       if (rest === 'device.displayName') return dek(sti.join('/').split('/points')[0].split('/').pop() || '');
       if (rest === 'nmDescription') return (r.punkt && (r.punkt.nm || r.punkt.b)) || '';
@@ -198,7 +204,7 @@ const PX = (() => {
       if (!/Binding$/.test(b.tagName)) continue;
       const raa = ctx.sub(b.getAttribute('ord') || ''), r = losOrd(raa, ctx);
       const borte = !raa || (!r.ute && !r.finnes);
-      const skjul = b.getAttribute('degradeBehavior') === 'hide';
+      const skjul = b.getAttribute('degradeBehavior') === 'hide' || (b.tagName === 'EnhancedHyperlinkBinding' && !raa);       // a button that leads nowhere lets the grey one under it be seen
       if (borte && skjul) { ut.gjemt = true; continue; }
       if (skjul && !borte && !/ToolTip|Popup/.test(b.tagName)) ut.vis = true;
       if (b.tagName === 'ToolTipBinding') { if (!ut.tips) ut.tips = bformat(ctx.sub(b.getAttribute('toolTip') || ''), r, ctx).replace(/%/g, ''); continue; }
@@ -206,6 +212,10 @@ const PX = (() => {
       if (b.tagName === 'ActionBinding') { ut.klikk.push({art: 'sett', r, raa}); if (r.abs) ut.ord = r.abs; continue; }
       if (r.abs) { ut.ord = r.abs; ut.binder = true; if (!r.finnes) ut.brutt = r.abs; }
       const h = b.getAttribute('hyperlink'); if (h && h !== 'null') ut.klikk.push({art: 'lenke', r: losOrd(ctx.sub(h), ctx), raa: h});
+      if (b.tagName === 'EnhancedHyperlinkBinding' && r.finnes) {
+        const t = bformat(b.getAttribute('hyperlinkFormat') || '', r, ctx), m = /^(?:station:\|)?slot:/.test(t) ? losOrd(t, ctx) : r;
+        if (m.abs) ut.klikk.push({art: 'lenke', r: m, raa: t});
+      }
       for (const k of b.children) {
         const navn = k.getAttribute('name'); if (!navn) continue;
         const v = omregn(k, r, ctx);
@@ -332,6 +342,9 @@ const PX = (() => {
       if (/^(LayerTag|WsAnnotation)$/.test(c.tagName) || c.tagName === 'layers' || /Binding$/.test(c.tagName)) continue;
       const d = tegn(c, {...under, boks: (n => n.length >= 4 ? [n[2], n[3]] : null)(tall(c.getAttribute('layout')))});
       if (!d) { nr++; continue; }
+      if (!c.hasAttribute('layout') && /^(Bound)?Label$|Pane$|^PxInclude$/.test(c.tagName)) {                 // no place given: it fills the canvas
+        d.style.position = 'absolute'; d.style.left = d.style.top = '0'; d.style.width = d.style.height = '100%';
+      }
       if (c.hasAttribute('layout') && d.tagName !== 'svg') {
         const n = tall(c.getAttribute('layout'));
         Object.assign(d.style, {position: 'absolute', left: n[0] + 'px', top: n[1] + 'px', width: n[2] + 'px', height: n[3] + 'px'});

@@ -40,7 +40,7 @@ function nnPlante() {
     return m.get(`${n}:${i}`) || m.get(`${n},${i}`) || null;
   };
   nnPl = {
-    punkt, mapper: new Set(d.plante.mapper), visninger: d.plante.visninger || {}, steder: d.plante.steder || {},
+    punkt, mapper: new Set(d.plante.mapper), visninger: d.plante.visninger || {}, steder: d.plante.steder || {}, merke: d.plante.merke || {},
     kilde: (abs) => { const p = punkt[abs]; return p ? finn(p.e, p.o) : null; },
     verdi: (abs) => {
       if (!NN.verdier) return null;
@@ -249,7 +249,7 @@ function nnLinje() {
 }
 function nnFot() {
   const b = BOG.svar.bilder[NN.side], n = nnEndr(NN.side).length;
-  NN.el.querySelector('.nn-merk').innerHTML = bogKilde({kilde: b.kilde, mangler: (b.mangler || []).length}) + (n ? ` <span>${T(`${n} egne endringer`, `${n} changes of your own`)}</span>` : '');
+  NN.el.querySelector('.nn-merk').innerHTML = bogKilde({kilde: b.kilde, mangler: (b.mangler || []).length, utenPlass: b.mangler}) + (n ? ` <span>${T(`${n} egne endringer`, `${n} changes of your own`)}</span>` : '');
   NN.el.querySelector('.nn-hjelp').textContent = NN.rediger
     ? T('Dra for å flytte · piltaster 10 px, Shift 1 px · Ctrl+D kopierer · Delete tar bort', 'Drag to move · arrow keys 10 px, Shift 1 px · Ctrl+D copies · Delete removes')
     : nnHarVerdier() ? T('Verdiene er lest av NABE. Ingenting skrives til anlegget.', 'The values are read by NABE. Nothing is written to the plant.')
