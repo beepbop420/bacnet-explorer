@@ -542,7 +542,7 @@ def hjembog(spec: dict, an: dict, bilder: dict) -> bytes:
     topp = tre.h(nb.N(nb.slot(mappe.rsplit("/", 1)[-1]), "b:Folder")).add(nb._pxview("Forside", fil("Hjemside.px")))
     rot.add(topp)
     for navn, visning, m in _HJEM:
-        l = sorted((n for n, t in bilder.items() if t is not None and re.fullmatch(m, n)), key=lambda n: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", n)])
+        l = sorted((n for n, t in bilder.items() if t is not None and re.fullmatch(m, n)), key=lambda n: ("Innstillinger" in n, [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", n)]))
         if not l:
             continue
         f = tre.h(nb.N(nb.slot(navn), "b:Folder")).add(nb._pxview(visning, fil(l[0])))       # the folder opens the first of them

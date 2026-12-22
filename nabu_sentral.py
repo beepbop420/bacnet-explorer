@@ -306,6 +306,8 @@ def _utefoler_i(spec: dict, an: dict, enhet: str | None) -> str | None:
                 if (enhet is not None and p["enhet"] != enhet) or p["art"] == "bool":
                     continue
                 kode = (p.get("orig") or p["slot"] or "").upper()
+                if kode in ("PV", "MV"):                       # RT901.PV: the sensor is the folder
+                    kode = (k["navn"] or "").upper()
                 b = str(p.get("beskr") or "").lower()
                 if re.match(r"RT\d", kode) and re.search(r"\bute(temp|temperatur)?\b|utendørs|outdoor", b) and not re.search(r"\b(tur|retur)\b", b):
                     o = nx._ord(spec, p["enhet"], p["sti"], p["slot"])

@@ -105,7 +105,7 @@ def _tokens_t(t: str) -> tuple[str, ...]:
     if "." not in t and not any(re.fullmatch(r"[A-Z]?\d{3}|[A-ZÆØÅ]{2,3}\d{2,4}\w*|SYSTEM", x) for x in t.split("_")):
         return (re.sub(r"\s+", " ", t),) if t else ()                  # ALM_COOLER_LOCK_F is one name, not four folders
     r_ = [x.strip() for x in (t.split(".") if "." in t else t.split("_")) if x.strip()]
-    d = [re.sub(r"\s+", "_", x) for x in r_[:-1]] + [re.sub(r"\s+", " ", x) for x in r_[-1:]]      # the stations keep the spaces of a name
+    d = [re.sub(r"\s+", "_", x) for x in r_[:-1]] + r_[-1:]      # the stations keep the spaces of a name, two of them as well
     if "." in t and len(d) > 2 and "_" in d[1] + d[2]:           # 360.003_SK403.VOL: the number and the component got the wrong mark between them
         ut: list[str] = []
         for i, x in enumerate(d):
@@ -2359,7 +2359,7 @@ def harmoniser(rader: list, vaner: dict | None = None) -> list[tuple[str, str]]:
         for s, f in p.items():                                           # a curve is read as SP_Y1, and the summed alarms of a ready-made controller as AlmA and AlmBC
             if g := re.fullmatch(r"(\w+_SP)_Kurve([XY]\d)", s):
                 til(f, f"{m}.{g.group(1)}_{g.group(2)}")
-            elif s in ("AlmCl0", "AlmCl1", "AlmCl2"):
+            elif s in ("AlmCl0", "AlmCl1", "AlmCl2") and "AlmCl3" not in p:               # with a class 3 beside them they are four classes, and no sum
                 til(f, f"{m}.{ {'AlmCl0': 'AlmSum', 'AlmCl1': 'AlmA', 'AlmCl2': 'AlmBC'}[s]}")
         if len(p) > 2 and komp in ("Diverse", "") or re.fullmatch(r"56[34]", komp):
             for s, f in p.items():                                       # avEnergyHeat01: a heat meter on the bus, its values under one name

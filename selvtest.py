@@ -3462,6 +3462,12 @@ def kjor_tester():
     sjekk("nabu: V320_001 er system 320.001 i én mappe", (_tt["system"], _tt["nr"], _tt["komp"], _tt["slot"]) == ("320", "001", "IK001", "Al"), str(_tt))
     import nabu_samlesys as _ns
     sjekk("nabu: kursen heter det beskrivelsen sier", [_ns._navn("Alarmsignal pumpe gulvvarme sekundær"), _ns._navn("Driftsignal pumpe ventilasjon")] == ["Gulvvarme sekundær", "Ventilasjonskurs"], str(_ns._navn("Driftsignal pumpe ventilasjon")))
+    # the folder of the building under Hjem, a bog of its own
+    _hs = {"enheter": [{"navn": "OU1", "rader": [_rad("320.001.RT901.PV", "Utetemperatur", "0")]}], "valg": {}, "anlegg": "Bygg 1"}
+    _hb = _nh.hjembog(_hs, _nx.analyser(_hs), {n_: 1 for n_ in ("Hjemside.px", "Topologi.px", "Tekniske_Signaler/Innstillinger_Utelys.px", "Tekniske_Signaler/TekniskeSignaler.px", "Tekniske_Signaler/TekniskeSignaler_2.px", "Planbilder/Plan_2.px", "Planbilder/plan_rom.px", "360/360_001.px")})
+    _hx = _nx.nb_xml(_hb).decode("utf-8")
+    sjekk("nabu: bygget får mappa si under Hjem, med tekniske signaler foran innstillingene", not _nb.valider(_hb) and re.findall(r'pxFile" t="b:Ord" v="file:\^px/Bygg/Bygg 1/([^"]+)', _hx)[:3] == ["Hjemside.px", "Topologi.px", "Tekniske_Signaler/TekniskeSignaler.px"]
+          and 'n="Plan$202"' not in _hx and "Romregulering" in _hx and "Utetemperatur" in _hx and "360_001" not in _hx and "plan_rom" not in _hx and _nh.hjembog(_hs, _nx.analyser(_hs), {}) == b"", _hx[-1500:])
     import nabu_rediger as _ne
     _px = '<?xml version="1.0"?><px version="1.0"><content><CanvasPane viewSize="800,600"><Label layout="10,10,60,20" text="JP401"/></CanvasPane></content></px>'
     _nk0 = next(k_ for k_ in _ne.bruk(_px, [])[1] if "JP401" in k_)
@@ -3506,6 +3512,8 @@ def kjor_tester():
     sjekk("nabu: grenspjeldene står samlet under planet, og rommet er med der planet har flere", _l5 == [f"564.Plan_2.Grenspjeld.SQ40{n_}.SpjldPos" for n_ in (1, 2, 3)] + ["564.Plan_2.Grenspjeld.SQ401.SP", "SQ401.02_10.PID.rI", "564.Plan_2.Grenspjeld.Optimiser_aggregat.MaxTilPosi", "564.Plan_3.Grenspjeld.03_10_SQ401.SP", "564.Plan_3.Grenspjeld.03_22_SQ401.SP"], str(_l5))
     _l5 = _lt_av([("310.01.JP401.BI_10170", "JP401 Auto T"), ("310.01.SYSTEM.AV_11104", "X1"), ("OU1.MV_11826", "310.001 RT901 Følerfeil"), ("XQ112.EM24.Data.VA.L1", ""), ("563.201.A201.RT601_PV", ""), ("563.201.RB601", "Bevegelsesensor Rom A201"), *((f"563.001.Adr.{n_}.{s_}", "") for n_ in (1, 2, 3) for s_ in ("Com", "Freeze"))])
     sjekk("nabu: et punkt uten navn får det teksten sier, og 21 like ting får hver sin mappe", _l5[:6] == ["310.01.JP401.Auto T", "310.01.SYSTEM.Utekomp_X1", "310.01.Diverse.RT901 Følerfeil", "XQ112.EM24.Data.VA_L1", "563.201.A201.RT601_PV", "563.201.A201.RB601_D"] and _l5[6] == "563.001.Adr_1.Com" and _l5[-1] == "563.001.Adr_3.Freeze", str(_l5))
+    _l5 = [r_[3] for r_ in _ng.les_om({"enheter": [{"navn": "OU1", "rader": [_rd("360.01.SYSTEM.KaInntak", "Spjeld inntak", 1, "4"), _rd("360.01.SYSTEM.KaInntak", "Spjeld inntak", 0, "4"), _rd("360.02.SYSTEM.KaInntak", "Spjeld inntak", 5, "4")]}]})[0]["enheter"][0]["rader"]]
+    sjekk("nabu: to inntaksspjeld på samme aggregat er ett på inntaket og ett på avkastet", _l5 == ["360.01.SYSTEM.KaAvtrekk", "360.01.SYSTEM.KaInntak", "360.02.SYSTEM.KaInntak"], str(_l5))
     _l5 = _lt_av([("B210.312.202.RH001", ""), ("B210.312.203.RH001", ""), ("B210.312.204.RH001", ""), ("360.005.RT401", "")], "X_B210_434001"), _lt_av([(f"bF2.361.RT40{n_}", "") for n_ in range(1, 8)], "X_F2_434006")
     sjekk("nabu: bygningsdelen og nummeret som mangler i taggen, hentes fra navnet på enheten", _l5[0][-1] == "B210.360.005.RT401" and _l5[1][0] == "bF2.361.006.RT401", str(_l5))
     _l5 = _nx.analyser({"enheter": [{"navn": "OU1", "rader": [_rd("365.201.JV401.Start"), _rd("365.201.LV401.C"), _rd("322.001.JP401.Start"), _rd("361.002.RT401.PV"), _rd("332.001.XX001.Al")]}]})["systemer"]

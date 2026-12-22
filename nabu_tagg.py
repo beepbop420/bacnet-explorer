@@ -424,6 +424,14 @@ def _navnloese(rader: list, tagger: list[str]) -> None:
 def _dobbel(rader: list, tagger: list[str]) -> None:
     """Two objects with one name. The description often tells them apart: another component, another room. When a whole room
     stands there two or three times, each gets a folder of its own."""
+    # two intake dampers on one unit: the second output is the one on the exhaust, copied without its name and text being changed
+    ka: dict[str, list[int]] = {}
+    for j, t in enumerate(tagger):
+        if t.endswith(".KaInntak") and str(rader[j][4]) == "4":
+            ka.setdefault(t, []).append(j)
+    for t, l in ka.items():
+        if len(l) == 2 and (ny := t[:-6] + "Avtrekk") not in tagger and _inst(rader[l[0]]) != _inst(rader[l[1]]):
+            tagger[max(l, key=lambda j: _inst(rader[j]))] = ny
     antall = Counter(tagger)
     for j, t in enumerate(tagger):
         if antall[t] < 2:

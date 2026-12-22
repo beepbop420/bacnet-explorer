@@ -206,6 +206,17 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.68': [
+    ['Svarene kommer med en gang, også rett etter et skann over adresser der ingen er. Windows la tusenvis av feilmeldinger i køen foran dem', 'Answers arrive at once, also right after a scan over addresses where nobody is. Windows put thousands of error reports in line before them'],
+    ['Anleggssiden viser enhetene så snart skannet finner dem', 'The site page shows the devices as soon as the scan finds them'],
+    ['Åpner du en enhet midt i et skann, står det hva den venter på', 'Open a device in the middle of a scan, and it says what it is waiting for'],
+    ['NABO har fått samme ramme som resten: tagger, sammenligning og regler hver for seg, og valgene for fila bak pila på knappen', 'NABO has the same frame as the rest: tags, comparison and rules each in their place, and the choices for the file behind the arrow on the button'],
+    ['NABO holder Modbus- og KNX-enheter utenfor filene, som gjelder BACnet, og sier fra om det', 'NABO keeps Modbus and KNX devices out of the files, which are for BACnet, and says so'],
+    ['NABO lager og leser merker etter Statsbyggs BACnet-manual, på anlegg som er merket slik', 'NABO makes and reads marks after the BACnet manual of Statsbygg, on sites that are marked that way'],
+    ['Aggregater med egen automatikk bestemmer ikke lenger hvordan NABO navngir resten av anlegget', 'Units with controls of their own no longer decide how NABO names the rest of the site'],
+    ['26 flere måleenheter vises med tegnet sitt, blant annet l/min, kVA, mbar og g/kg', '26 more units of measure show by their symbol, among them l/min, kVA, mbar and g/kg'],
+    ['58 nye linjer å lese mens en oppdatering lastes ned', '58 new lines to read while an update downloads'],
+  ],
   '2.67': [
     ['NABE Mini starter igjen. Pakken manglet en fil, så den stoppet før vinduet kom opp', 'NABE Mini starts again. The package was missing a file, so it stopped before the window came up'],
     ['Et anlegg som nettopp svarte på skannet vises som nåbart, også bak en VPN med full tunnel, i stedet for «ingen rute» og grått', 'A site that just answered the scan shows as in reach, also behind a full-tunnel VPN, instead of «no route» and greyed out'],
