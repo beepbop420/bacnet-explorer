@@ -325,6 +325,24 @@ def _ventiler(sjekk) -> None:
     e = nx.forhand(spec(ventiler="3", sys={"320.003": {"ventil": "2b", "pumpeside": "retur"}}))["bilder"]["320/Energisentral.px"]["styring"]["koblinger"]
     k = {c["nr"]: c for q in e for c in q["kurser"]}
     sjekk("ventiler: det som sies om én kurs, går foran det som sies om alle", (k["320.003"]["ventil"], k["320.003"]["pumpested"], k["320.002"]["ventil"]) == ("2b", "retur", "3"), str(k["320.003"]))
+    # the tank and the hot water, which vary just as much
+    ror, tank, tapp = [], {}, {}
+    for v in ("mellom", "tur", "retur"):
+        s = vanlig(5)
+        s["valg"]["sys"] = {"320.001": {"tank": v}}
+        e = nx.forhand(s)["bilder"]["320/Energisentral.px"]
+        ror += [f"tank {v}: {q}" for q in kontroll(_farger(e["px"])) if "oppå hverandre" not in q]
+        tank[v] = [m for m in e["styring"]["mer"] if m["slag"] == "tank"]
+    for v in ("veksler", "bereder", "begge"):
+        for vvc in (True, False):
+            s = vanlig(4)
+            s["valg"]["sys"] = {"310.001": {"tappvarme": v, "vvc": vvc}}
+            e = nx.forhand(s)["bilder"]["320/Energisentral.px"]
+            ror += [f"tappevann {v} {vvc}: {q}" for q in kontroll(_farger(e["px"])) if "oppå hverandre" not in q]
+            tapp[v, vvc] = ('text="Veksler"' in e["px"], "tank/horizontal_outlets" in e["px"], 'text="VVC"' in e["px"], "K.V sirk." in e["px"])
+    sjekk("tank og tappevann: rørene treffer uansett hva som velges", not ror, "; ".join(ror[:4]))
+    sjekk("tank og tappevann: valget er det som tegnes, og kaldtvann sirkulerer bare når noen sier det", [tank[v][0]["hvor"] for v in tank] == ["mellom", "tur", "retur"] and all(t[0]["sikker"] for t in tank.values())
+          and tapp == {(v, c): (v != "bereder", v != "veksler", c, False) for v in ("veksler", "bereder", "begge") for c in (True, False)}, str(tapp))
     if not nabu_sbmal.har_maler():
         return
     ror, slag = [], []

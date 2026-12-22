@@ -127,6 +127,11 @@ def del_opp(x, valg_sys: dict | None = None) -> dict:
                 tank["tur"] = fri.pop(c)
     if not (tank["foler"] or tank["tur"]):
         tank = None
+    else:
+        # between the two pipes, or on one of them. No point says which
+        sagt = re.search(r"tank\w* (?:p[åa]|i) (tur|retur)", " ".join(T.values()), re.I)
+        hvor = x.v.get("tank") if x.v.get("tank") in ("mellom", "tur", "retur") else ""
+        tank |= {"hvor": hvor or (sagt[1].lower() if sagt else "mellom"), "sikker": bool(hvor or sagt)}
     hoved: dict[str, str] = {}
     # what is said to be after the tank stands after the tank
     for c in sorted(fri):
@@ -366,15 +371,21 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
     # the tank stands across both lines, its sensors beside it from the top down
     if d.get("tank"):
         t = d["tank"]
-        # the sensors touch the tank and keep off the two pipes. More than four of them, and the tank grows down for the rest
-        n = len(t["foler"])
-        mer = max(0, n - 4) * 34.0
-        ut.append(ET.Element("Picture", {"layout": f"{x + 20:.1f},{ytur - 40:.1f},80.0,{yret - ytur + 80 + mer:.1f}", "image": f"module://{nk.modulnavn()}/symbols/tank/horizontal_rounded.svg", "scale": "fit"}))
-        ut.append(_tekst(x + 5, ytur - 62, 110, next((m.group(0) for p in t["foler"] if (m := re.search(r"\bNT\d{3}", x_.beskr.get(p, "")))), "Akk.tank"), True))
-        hoyder = {0: [], 1: [35], 2: [20, 50], 3: [-24, 35, 94]}.get(n) or [-24, 20, 50, *(94 + 34 * i for i in range(n - 3))]
+        # the sensors touch the tank and keep off the two pipes. More than four of them, and the tank grows down for the rest.
+        # A tank between the pipes stands across both. One in the supply or in the return stands on that one alone
+        n, hvor = len(t["foler"]), t.get("hvor") or "mellom"
+        mer = max(0, n - 4) * (34.0 if hvor == "mellom" else 28.0)
+        topp, bunn_ = {"mellom": (ytur - 40, yret + 40 + mer), "tur": (ytur - 125 - mer, ytur + 25), "retur": (yret - 25, yret + 125 + mer)}[hvor]
+        ut.append(ET.Element("Picture", {"layout": f"{x + 20:.1f},{topp:.1f},80.0,{bunn_ - topp:.1f}", "image": f"module://{nk.modulnavn()}/symbols/tank/horizontal_rounded.svg", "scale": "fit"}))
+        ut.append(_tekst(x + 5, topp - 22 if hvor != "retur" else bunn_ + 2, 110, next((m.group(0) for p in t["foler"] if (m := re.search(r"\bNT\d{3}", x_.beskr.get(p, "")))), "Akk.tank"), True))
+        if hvor == "mellom":
+            hoyder = {0: [], 1: [ytur + 35], 2: [ytur + 20, ytur + 50], 3: [ytur - 24, ytur + 35, ytur + 94]}.get(n) or [ytur + q for q in (-24, 20, 50, *(94 + 34 * i for i in range(n - 3)))]
+        else:                                                       # clear of the one pipe it stands on
+            hoyder = [(topp + 16 if hvor == "tur" else yret + 26) + 28 * i for i in range(n)]
         for y_, o in zip(hoyder, reversed(t["foler"])):
-            inc("sensor/inc_H.px", x + 98, ytur + y_ - 30, 90, 60, o)
-        bunn = max(bunn, yret + 60 + mer)
+            inc("sensor/inc_H.px", x + 98, y_ - 30, 90, 60, o)
+        d["tankbunn"] = bunn_ + 24
+        bunn = max(bunn, bunn_ + 24)
         if t["tur"]:
             inc("sensor/inc_O.px", x - 45, ytur - 90, 60, 90, t["tur"])
         if t["ret"]:

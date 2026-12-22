@@ -572,6 +572,7 @@ class _Tegner:
                 ns._flytt(z, dx)
             el += e
             x += w - 40.0 + (40.0 if vp and l and not tank else 0.0)
+            bunn = max(bunn, d.get("tankbunn", 0.0))
             if l:
                 bunn = max(bunn, bn if not vp else YR + (300 if any(q["slag"] != "kompressor" for q in l) else 270))
         return _Bit(el, x, bunn, start=start if start is not None else 0.0), bein

@@ -16,8 +16,8 @@ function nkRader() {
   const spm = nkUbesvart(), alle = (d && d.sporsmal) || [];
   if (alle.length) ut.push({id: 'spm', tittel: T('NABU lurer på', 'NABU wonders'), tekst: spm.length ? T('Det navnene i anlegget ikke sier. Forslaget er markert.', 'What the names in the plant do not say. The suggestion is marked.') : T('Du kan ombestemme deg her.', 'You can change your mind here.'),
     status: spm.length ? nkTelt(spm.length, T('spørsmål', 'question'), T('spørsmål', 'questions')) : T('Besvart', 'Answered'), ma: spm.length > 0, inn: nkSpmHtml});
-  const ko = koListe(), kou = ko.filter(o => !o.sikker).length;
-  if (ko.length) ut.push({id: 'kobling', tittel: T('Ventiler og pumper', 'Valves and pumps'), tekst: kou ? T('Tre veier, to veier, bløder, tur eller retur. Punktene sier det ikke.', 'Three ways, two ways, bleed, supply or return. The points do not say.') : T('Slik kursene og batteriene er koblet.', 'How the circuits and the coils are piped.'),
+  const kou = koUsikre().length;
+  if (koListe().length || koMer().length) ut.push({id: 'kobling', tittel: T('Slik er det koblet', 'How it is piped'), tekst: kou ? T('Ventiler, bløder, pumper, tank og tappevann. Punktene sier det ikke.', 'Valves, bleeds, pumps, tank and tap water. The points do not say.') : T('Ventiler, pumper, tank og tappevann.', 'Valves, pumps, tank and tap water.'),
     status: kou ? T(`${kou} gjettet`, `${kou} guessed`) : T('Avklart', 'Settled'), ma: kou > 0, inn: koHtml});
   const navnlos = !(v.bygg || BOG.anleggVist);
   ut.push({id: 'bygget', tittel: T('Bygget', 'The building'), tekst: navnlos ? T('Navnet brukes i stiene til bildene, i alarmklassene og øverst på hjemsiden.', 'The name is used in the paths of the pages, the alarm classes and at the top of the home page.') : T('Bildet, navnet og adressen øverst på hjemsiden.', 'The picture, name and address at the top of the home page.'),

@@ -452,6 +452,18 @@ def kursinfo(x, r: str, valg: dict) -> dict:
             "boks": bool(x.v.get("boks", valg.get("romBoks", True) and bool(re.match(r"(gulv|tak)varme", x.navn, re.I)))) if rom else False}
 
 
+def _mer(d: dict, kald: bool = False) -> list[dict]:
+    """What there is to say about a part besides its circuits: where the tank is, and how the hot water is made."""
+    ut = []
+    if d.get("tank") and d.get("samlesys") is not None:
+        x = d["samlesys"]
+        ut.append({"slag": "tank", "id": x.s["id"], "nr": x.nr, "navn": "Akkumulatortank", "hvor": d["tank"]["hvor"], "sikker": d["tank"]["sikker"], "kald": d["typ"] != "320"})
+    if d["typ"] == "310" and d.get("hoved") is not None and not d.get("samlesys"):
+        x = d["hoved"]
+        ut.append({"slag": "tapp", "id": x.s["id"], "nr": x.nr, "navn": "Tappevann", "kald": False, **tappvalg(x, " ".join(q.tekst for q in d["alle"]), _koder(d["alle"]))})
+    return ut
+
+
 def _styring(sd: dict, valg: dict) -> dict:
     """What the page was made from, for the panel beside it: the systems in order with name, part, valve and room."""
     if sd.get("hovedfordeling"):
@@ -469,7 +481,7 @@ def _styring(sd: dict, valg: dict) -> dict:
         deler.append({"navn": {"320": "Varme", "370": "Kjøling", "330": "Kjøling", "350": "Prosesskjøling", "310": "Tappevann"}.get(d["typ"], d["typ"]) + f" {d['typ']}", "systemer": ut})
     navn = _byggnavn(sd).strip()
     typ = "/".join(dict.fromkeys(d["typ"] for d in sd["deler"]))
-    return {"type": "varme", "tittel": (navn or f"{typ} {deler[0]['navn'].rsplit(' ', 1)[0]}") if not sd["samlet"] else "Energisentral", "under": typ if navn else "", "deler": deler} | ({"koblinger": sd["noder"], "tattut": sd.get("tattut") or [], "former": bool(sd.get("former"))} if "noder" in sd else {})
+    return {"type": "varme", "mer": [q for d in sd["deler"] for q in _mer(d)], "tittel": (navn or f"{typ} {deler[0]['navn'].rsplit(' ', 1)[0]}") if not sd["samlet"] else "Energisentral", "under": typ if navn else "", "deler": deler} | ({"koblinger": sd["noder"], "tattut": sd.get("tattut") or [], "former": bool(sd.get("former"))} if "noder" in sd else {})
 
 
 def side_for(spec: dict, an: dict, s: dict) -> str | None:
@@ -695,6 +707,9 @@ def _fjern_symboler(elementer: list[ET.Element], koder: set[str]) -> list[ET.Ele
     """Takes out a drawn part whose code the plant does not have (IE001 El.kjele, NW001 tank): its code label, the
     picture under it, the texts in it, and the short pipes and valves that only lead to it."""
     bort: set[int] = set()
+    merke = lambda e: e.tag == "Label" and re.fullmatch(r"[A-Z]{2,3}\d{3}", e.get("text", ""))
+    # what stands under a code the plant has, is not taken along when its neighbour goes
+    vern = {id(e) for lab in elementer if merke(lab) and lab.get("text").upper() in koder for e in elementer if e.tag == "Picture" and (q := _boks(e)) and _over(q, _boks(lab))}
     for lab in elementer:
         t = lab.get("text", "")
         if lab.tag != "Label" or not re.fullmatch(r"[A-Z]{2,3}\d{3}", t) or t.upper() in koder or t.upper()[:2] in ("LV",):
@@ -709,7 +724,7 @@ def _fjern_symboler(elementer: list[ET.Element], koder: set[str]) -> list[ET.Ele
         bort.add(id(lab))
         for el in elementer:
             b = _boks(el)
-            if b is None or id(el) in bort:
+            if b is None or id(el) in bort or id(el) in vern:
                 continue
             if el.tag in ("Label", "Picture") and _over(b, omr) and _midt(b)[0] >= omr[0] and _midt(b)[0] <= omr[2] and _midt(b)[1] <= omr[3]:
                 bort.add(id(el))
@@ -721,7 +736,7 @@ def _fjern_symboler(elementer: list[ET.Element], koder: set[str]) -> list[ET.Ele
                 omr = [min(omr[0], b[0]), min(omr[1], b[1]), max(omr[2], b[2]), max(omr[3], b[3])]
         for el in elementer:
             b = _boks(el)
-            if el.tag == "Picture" and b and id(el) not in bort and "arrow" not in el.get("image", "") \
+            if el.tag == "Picture" and b and id(el) not in bort and id(el) not in vern and "arrow" not in el.get("image", "") \
                     and omr[0] - 15 <= _midt(b)[0] <= omr[2] + 15 and omr[1] - 15 <= _midt(b)[1] <= omr[3] + 15:
                 bort.add(id(el))
     return _lukk_hull([el for el in elementer if id(el) not in bort], [el for el in elementer if id(el) in bort])
@@ -1251,9 +1266,33 @@ def _kursdel(b: _Binder, d: dict, valg: dict) -> dict:
     return {"typ": d["typ"], "mal": m, "elementer": linjer + kol + ut, "w": slutt + 80, "h": m.h, "deler": d, "tittel": ""}
 
 
-def _tappevann(ut: list[ET.Element], tekst: str) -> list[ET.Element]:
+def tappvalg(x, tekst: str, koder: set[str]) -> dict:
+    """How the hot water is made, and what goes round: {varme: veksler/bereder/begge, vvc, kvsirk, sikker}. The person first,
+    then the parts the plant has, then its words."""
+    v = x.v if x is not None else {}
+    tank = any(re.match(r"NW\d", c) for c in koder) or bool(re.search(r"\bbereder|\bvvb\b|varmtvannsber|akk\w*tank", tekst))
+    veksler = any(re.match(r"LV\d", c) for c in koder) or "veksler" in tekst
+    varme = v.get("tappvarme") if v.get("tappvarme") in ("veksler", "bereder", "begge") else ""
+    vvc, kv = v.get("vvc"), v.get("kvsirk")
+    har_vvc = bool(re.search(r"\bvvc\b|varmtvannssirk|sirkulasjon varmt", tekst)) or (x is not None and (x.har("RT", "5") or x.har("JP", "5")))
+    return {"varme": varme or ("begge" if tank and veksler else "bereder" if tank else "veksler"), "vvc": vvc if isinstance(vvc, bool) else True, "kvsirk": kv if isinstance(kv, bool) else bool(re.search(r"(kaldt?vann|\bkv)\w*[ .-]*sirk", tekst)),
+            "sikker": bool(varme or tank or veksler) and (isinstance(vvc, bool) or har_vvc)}
+
+
+def _tappevann(ut: list[ET.Element], tekst: str, v: dict | None = None) -> list[ET.Element]:
     """The template of the tap water is of one building, with cold water to offices and to flats, and its arrows point the
-    wrong way in two places. What every plant has stays."""
+    wrong way in two places. What every plant has stays, and the rest is there when this one has it."""
+    v = v or {"varme": "veksler", "vvc": True, "kvsirk": True}
+    ut = [e for e in ut if not re.fullmatch(r"\d+ L", e.get("text") or "")]          # how large the tank of the template is
+    if v["varme"] == "bereder":                             # the supply goes through the tank itself
+        ut = [e for e in ut if "heat/exchanger" not in e.get("image", "") and not (e.get("text") or "").startswith("Fjernvarmeveksler")]
+    if not v["kvsirk"]:
+        ut = [e for e in ut if e.get("text") != "K.V sirk." and not ((q := _boks(e)) and (e.tag == "Line" and q[1] == q[3] == 320.0 or e.tag == "Picture" and q[:2] == (1125.0, 310.0)))]
+    if not v["vvc"]:                                         # nothing comes back from the taps: the cold water is what goes in at the bottom
+        ut = [e for e in ut if e.get("text") != "VVC" and not ((q := _boks(e)) and e.tag == "Picture" and q[:2] == (1125.0, 220.0))]
+        for e in ut:
+            if e.tag == "Line" and (q := _boks(e)) and q[1] == q[3] == 230.0 and q[2] > 1000:
+                _strekk(e, None, 690.0)
     bort = {id(e) for e in ut if (bx := _boks(e)) and (e.get("text") == "K.V bolig" or e.tag == "Line" and bx[1] == bx[3] == 490.0 or e.tag == "Picture" and bx[:2] == (1126.0, 480.0))}
     ut = [e for e in ut if id(e) not in bort]
     for e in ut:
@@ -1288,13 +1327,29 @@ def _en_del(d: dict, b: _Binder, valg: dict | None = None) -> dict | None:
     tittel = m.rot.find(".//BoundLabel").get("text", "")
     if d.get("samlesys"):
         return _samlesys_del(m, b, d, valg, tittel)
+    if d["typ"] == "310":
+        tekst = " ".join(x.tekst for x in d["alle"])
+        tapp = tappvalg(d["hoved"], tekst, koder)
+        # the two tanks of the template go by the plant's own marks. One that is there by choice and not by signals is a tank all the same
+        tanker = sorted(c for c in koder if re.match(r"NW\d", c)) if tapp["varme"] != "veksler" else []
+        uten_merke = not tanker and tapp["varme"] != "veksler"
+        navn = dict(zip(("NW001", "NW002"), ["NW001"] if uten_merke else tanker[:2]))
+        koder = {c for c in koder if not re.match(r"NW\d", c)} | set(navn.values())
+        for el in m.lerret:
+            if el.get("text") in navn:
+                el.set("text", navn[el.get("text")])
     ut, skyv = _hoveddel(m, b, d, koder)
     if not m.kol:
         for el in m.lerret:
             if m.region[id(el)] in ("ror", "ende"):
                 ut.append(copy.deepcopy(el))
         if d["typ"] == "310":
-            ut = _tappevann(ut, " ".join(x.tekst for x in d["alle"]))
+            if sum("tank/horizontal_outlets" in e.get("image", "") for e in ut) < 2:           # the hot line is whole only now, so now it is seen whether it hangs together
+                ut = _lukk_hull(ut, [e for e in m.lerret if "tank/horizontal_outlets" in e.get("image", "") or e.tag == "Line" and (q := _boks(e)) and q[2] - q[0] > 1 and q[3] - q[1] > 1])
+            ut = _tanknavn(_tappevann(ut, tekst, tapp))
+            for el in ut:
+                if uten_merke and el.get("text") == "NW001":
+                    el.set("text", "Bereder")
         return {"typ": d["typ"], "mal": m, "elementer": ut, "w": m.w, "h": m.h, "deler": d, "tittel": tittel}
     x0 = m.kol[0][0] + skyv
     x = x0
