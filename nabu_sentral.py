@@ -445,11 +445,10 @@ def alle_sys(spec: dict, an: dict) -> list["_Sys"]:
 
 def kursinfo(x, r: str, valg: dict) -> dict:
     """A system or a circuit as the panel beside the page shows it."""
-    sb = x.rolle("SB401")
-    nr = _UTSTYR.match(nm._dec(sb.rsplit("/", 1)[-1])).group(2) if sb else ""
+    kob = kobling(x, valg) if r in ("", "bereder") and hasattr(x, "tvilling") and x.komp else {}
     rom = r == "" and (len(x.rom) == 1 or bool(re.search(r"\brom [a-zæøå]?\d{3}", x.tekst)))
     return {"id": x.s["id"], "nr": x.nr, "navn": x.v.get("navn") or x.navn, "auto": x.auto_navn, "rolle": r,
-            "ventil": (str(x.v.get("ventil") or ("2" if nr[:1] == "5" else "3")) if sb and r == "" else ""), "rom": rom,
+            "ventil": kob.get("ventil", "") if r == "" else "", "side": kob.get("side", ""), "pumpested": kob.get("pumpe", ""), "ventilSikker": bool(kob.get("sikker", True)), "rom": rom,
             "boks": bool(x.v.get("boks", valg.get("romBoks", True) and bool(re.match(r"(gulv|tak)varme", x.navn, re.I)))) if rom else False}
 
 
@@ -1024,6 +1023,43 @@ def _sno_felt(k: _Sys, b: _Binder, m: _Mal, x0: float) -> list[ET.Element]:
     return [e]
 
 
+VENTILER = ("3", "2b", "2")                      # three-way, two-way with a bleed between the pipes, two-way alone
+_TREVEIS = re.compile(r"\b(3|tre)-?\s?veis|\b3-?way|three-?way|blandeventil|shuntventil", re.I)
+_TOVEIS = re.compile(r"\b(2|to)-?\s?veis|\b2-?way|two-?way", re.I)
+_BLODER = re.compile(r"bl[øo]der|by-?pass|oml[øo]p|bleed", re.I)
+
+
+def kobling(k, valg: dict | None = None) -> dict:
+    """How the valve and the pump of a circuit are piped: {ventil, side, pumpe, sikker}. What the person has said goes first,
+    then what the points say in words, then what the person has said about the whole plant. The number of a valve only tells
+    which pipe it is on: whether it has two ways or three, and a bleed or not, nobody can read from a point."""
+    sb, jp, v = k.rolle("SB401"), k.rolle("JP401"), k.v
+    nr = lambda o: (m_.group(2) if o and (m_ := _UTSTYR.match(nm._dec(o.rsplit("/", 1)[-1]))) else "")
+    t = " ".join(x for p, x in k.beskr.items() if sb and (p == sb or p.startswith((sb + "/", sb + "_")))) if sb else ""
+    ventil, sikker = str(v.get("ventil") or ""), True
+    if ventil not in VENTILER:
+        plant = str((valg or {}).get("ventiler") or "")
+        if _TREVEIS.search(t):
+            ventil = "3"
+        elif _BLODER.search(t):
+            ventil = "2b"
+        elif _TOVEIS.search(t):
+            ventil = "2b" if jp else "2"
+            sikker = not jp
+        elif plant in VENTILER:
+            ventil = plant
+        else:
+            ventil, sikker = ("2b" if jp else "2") if nr(sb)[:1] == "5" else "3", False
+    side = v.get("ventilside") if v.get("ventilside") in ("tur", "retur") else "retur" if nr(sb)[:1] == "5" else "tur"
+    pumpe = v.get("pumpeside") if v.get("pumpeside") in ("tur", "retur") else "retur" if re.fullmatch(r"5\d\d", nr(jp)) else "tur"
+    return {"ventil": ventil if sb else "", "side": side if sb else "", "pumpe": pumpe if jp else "", "sikker": sikker or not sb}
+
+
+def bloder(modul: str, xt: float, xr: float, y: float, farge: str) -> list[ET.Element]:
+    """The bleed: a small line between the two pipes, with the valve it is set by."""
+    return [_linje(xr, y, xt, y, farge), ET.Element("Picture", {"layout": f"{(xt + xr) / 2 - 15:.1f},{y - 10:.1f},30.0,20.0", "image": f"module://{modul}/symbols/valve/manual_horizontal_up.svg", "scale": "fitRatio"})]
+
+
 def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list[ET.Element]:
     """One circuit: the template's column with this circuit's parts in the places the plants use."""
     tur, retur = _farger(typ)
@@ -1040,9 +1076,7 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
     if ende == 140.0:                                    # in on one side of the ground and out on the other
         ut += [_linje(xt, ende, x0 + 113, ende, tur), _linje(x0 + 157, ende, xr, ende, retur)]
     jp, sb = k.rolle("JP401"), k.rolle("SB401")
-    sbk = _UTSTYR.match(nm._dec(sb.rsplit("/", 1)[-1])).group(2) if sb else ""
-    paa_retur = {"3": False, "2": True}.get(str(k.v.get("ventil") or ""), sbk[:1] == "5")
-    ventil_y = 360.0 if jp else 330.0
+    kob = kobling(k, valg) if hasattr(k, "tvilling") else {"ventil": "", "side": "", "pumpe": "", "sikker": True}
     for el in m.lerret:
         if m.region[id(el)] != ("K", i):
             continue
@@ -1083,25 +1117,30 @@ def _kurs(m: _Mal, b: _Binder, k: _Sys, x0: float, typ: str, valg: dict) -> list
     if k.plant and not i_rom and hasattr(k, "_av") and (oe := k._av("OE")):
         import nabu_samlesys
         ut += nabu_samlesys.maaler(k, oe[0][1], b, "energimaler_v", xt - 90, 175)
-    # the pump on the supply; its texts on the free side when a three-way valve stands to the left of it
+    # the pump on the pipe its number says; its texts on the free side when a three-way valve stands to the left of it
     if jp:
         b.funnet.add(jp)
-        if k.tvilling(jp):
+        if kob["pumpe"] == "retur":
+            ut.append(_del("pump/inc_N_duo.px", xr - 70, 290, 150, 60, k, jp, b, m) if k.tvilling(jp) else _del("pump/inc_N_H.px", xr - 20, 290, 90, 60, k, jp, b, m))
+        elif k.tvilling(jp):
             ut.append(_del("pump/inc_O_duo.px", xt - 70, 290, 150, 60, k, jp, b, m))
-        elif sb and not paa_retur and len(nm._dec(jp.rsplit("/", 1)[-1])) <= 4:          # JP401 is too long to stand between the two pipes
+        elif sb and kob["side"] == "tur" and len(nm._dec(jp.rsplit("/", 1)[-1])) <= 4:          # JP401 is too long to stand between the two pipes
             ut.append(_del("pump/inc_O_H.px", xt - 20, 290, 90, 60, k, jp, b, m))
         else:
             ut.append(_del("pump/inc_O_V.px", xt - 70, 290, 90, 60, k, jp, b, m))
-    # the valve: three-way on the supply, or two-way on the return, with the bypass when there is a pump to shunt
+    # the valve: three-way with its third way to the other pipe, or two-way, with or without a bleed. With a pump the bleed
+    # is on the pump's side of the valve, so the pump has somewhere to take water from. Without one it keeps the pipe warm up to the valve
     if sb:
         b.funnet.add(sb)
-        if paa_retur:
-            ut.append(_del("valve/inc_2_V_H.px", xr - 20, ventil_y, 90, 60, k, sb, b, m))
-            if jp:
-                ut.append(_linje(xr, ventil_y - 10, xt, ventil_y - 10, retur))
-        else:
+        tur_ = kob["side"] == "tur"
+        if kob["ventil"] == "3":
             ut.append(_linje(xr, 400, xt, 400, retur))
-            ut.append(_del("valve/inc_3_O_V.px", xt - 70, 370, 90, 60, k, sb, b, m))
+            ut.append(_del("valve/inc_3_O_V.px", xt - 70, 370, 90, 60, k, sb, b, m) if tur_ else _del("valve/inc_3_N_H.px", xr - 20, 370, 90, 60, k, sb, b, m))
+        else:
+            vy = 360.0 if jp else 330.0
+            ut.append(_del("valve/inc_2_V_V.px", xt - 70, vy, 90, 60, k, sb, b, m) if tur_ else _del("valve/inc_2_V_H.px", xr - 20, vy, 90, 60, k, sb, b, m))
+            if kob["ventil"] == "2b":
+                ut += bloder(m.modul, xt, xr, 350.0 if jp else 425.0, retur)
     if jp and k.tvilling(jp) and len(nm._dec(jp.rsplit("/", 1)[-1])) > 4 and not i_rom:
         # two pumps side by side have a name on each side, and the return stood in the last of them: it moves out a little
         for e in ut:

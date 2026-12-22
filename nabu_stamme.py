@@ -913,6 +913,8 @@ def _blokk(p: _Plan, n: Node, kald: Node | None, y: float) -> float:
             for kode, fil, xx, yy in (("RT401", "sensor/inc_V.px", xb - 70, 10), ("RT501", "sensor/inc_H.px", xb + 70, 10), ("JP401", "pump/inc_O_V.px", xb - 50, 70)):
                 o = s.rolle(kode)
                 if o:
+                    if kode == "JP401":                                             # the cold goes down from the machine, and the water it is taken from comes up: the pump is on one of them
+                        fil, xx = ("pump/inc_O_H.px", xb + 50) if ns.kobling(s, t.valg)["pumpe"] == "retur" else ("pump/inc_N_V.px", xb - 50)
                     t.b.funnet.add(o)
                     el.append((fil, xx, ned + 12 + yy, s, o))
             p.bein += el

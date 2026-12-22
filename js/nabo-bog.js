@@ -23,7 +23,7 @@ const bogLagreValg = () => { try { localStorage.setItem('nabe_nabu_valg', JSON.s
    a page. A plant is known by its controllers. Coming to another one, the last one's choices are put away, and are
    there again when it is read the next time. How files are written (alarms, histories, names) is the same for all. */
 const BOG_ANLEGG = ['bygg', 'adresse', 'byggbilde', 'byggmaal', 'sys', 'svar', 'endringer', 'forsyning', 'slotOverstyr', 'enhet', 'romnavn', 'henger', 'linje', 'egne', 'energiForm', 'romsystem', 'prefiks', 'samlemappe',
-  'oppsett', 'oppsettValgt', 'energi', 'energiValgt', 'stokker', 'kursNavn', 'kursStokk', 'kursAvstand', 'romBoks', 'bare', 'bilder', 'fasit', 'statsbygg'];
+  'oppsett', 'oppsettValgt', 'energi', 'energiValgt', 'stokker', 'kursNavn', 'kursStokk', 'kursAvstand', 'romBoks', 'bare', 'bilder', 'fasit', 'statsbygg', 'ventiler', 'batterier'];
 const bogLager = (n) => { try { const x = JSON.parse(localStorage.getItem(n) || '[]'); return Array.isArray(x) ? x : []; } catch { return []; } };
 const ANL = {aktiv: bogLager('nabe_nabu_enheter'), lager: bogLager('nabe_nabu_anlegg'), planer: new Map()};
 function bogLagreAnlegg() {

@@ -41,9 +41,10 @@ _VERDI = ("PV", "MV", "KV", "MV1", "C", "S", "D", "A", "AL")
 def _passende(ord_: str, inn: dict[str, K]) -> str:
     """The part of the module a component is shown with, or one like it that looks where this component has its value.
     A part that asks for MV shows neither name nor number on a sensor whose value is called PV."""
-    if not ord_.startswith(INC):
+    egen = re.fullmatch(r"@Include/(water_\w+_(?:uten|navnlos))\.px", ord_)
+    if not ord_.startswith(INC) and not egen:
         return ord_
-    x = nabu_kilder.modul_fil(ord_.removeprefix(MOD)) or ""
+    x = _smaafil(egen[1]) if egen else nabu_kilder.modul_fil(ord_.removeprefix(MOD)) or ""
     ny = f"{ord_.rsplit('/', 1)[-1][:-3]}"
     ut = x
     for var, k in inn.items():
@@ -65,6 +66,10 @@ def _smaafil(navn: str) -> str:
     f = MAPPE / "rader" / f"{navn}.px"
     if f.is_file():
         return med_modul(f.read_text(encoding="utf-8"))
+    if m := re.fullmatch(r"(water_(?:heat|cool)_2v)_uten", navn):    # a two-way valve with no bleed: the module's own always has one
+        return re.sub(r'\s*<Line(?=[^>]*geom="[\d.]+,210\.0 [\d.]+,210\.0")[^>]*?(?:/>|>.*?</Line>)', "", nabu_kilder.modul_fil(f"px/statsbygg/include/coil/{m[1]}.px") or "", flags=re.S)
+    if navn == "water_cool_3v_navnlos":                           # the module writes LV401 over it whatever it is called
+        return (nabu_kilder.modul_fil("px/statsbygg/include/coil/water_cool_3v.px") or "").replace('text="LV401"', 'text=""')
     if navn == "inc_vb_el_C":                                   # an electric coil whose signal is called C
         return _smaafil("inc_vb_el").replace("/KV_C", "/C")
     rot = ET.fromstring((nabu_kilder.modul_fil("px/statsbygg/include/coil/vgv_rot.px") or "<px><content><CanvasPane/></content></px>").encode("utf-8"))
@@ -477,14 +482,36 @@ def _luftroller(s: System) -> dict[str, K | None]:
     return r
 
 
-def luft(s: System, ute: K | None) -> tuple[Side, list[K]]:
+def _batterier(s: System, r: dict, valg: dict) -> dict:
+    """How the coils are piped, as nabu_luft says it for the other plants: {varme, kjol, ventilside, pumper, ventilSikker}."""
+    import nabu_sentral as ns
+    v, ut = (valg.get("sys") or {}).get(f"sb|{s.bygg}|{s.id}") or {}, {"type": "luft", "sb": True, "id": f"sb|{s.bygg}|{s.id}", "nr": s.id, "ventilside": {}, "pumper": {}, "ventilSikker": {}}
+    for slag, n, mal in (("varme", "v", "3v"), ("kjol", "k", "2b")):
+        sb, jp = r[f"{n}4SBB"] or r[f"{n}5SBB"], r[f"{n}4JPA"] or r[f"{n}5JPA"]
+        t, plant = sb.tekst if sb else "", str(valg.get("batterier") or "")
+        sagt = str(v.get(slag) or "") or ("3v" if ns._TREVEIS.search(t) else "2b" if ns._BLODER.search(t) else plant)
+        sagt = sagt if sagt in ("3v", "2b", "2v") else ""
+        ut[slag] = (sagt or mal) if sb else "ingen"
+        # 04 and 05 are the supply and the extract of the air here, not of the water: the template has the valve of the heating
+        # coil on the supply pipe and that of the cooling coil on the return
+        mal_v, mal_p = ("tur" if bool(r[f"{n}4SBB"]) == (slag == "varme") else "retur"), "tur" if r[f"{n}4JPA"] else "retur"
+        ut["ventilside"][slag] = v.get(f"{slag}side") or mal_v
+        ut["pumper"][slag] = (v.get(f"{slag}pumpeside") or mal_p) if jp else ""
+        ut["ventilSikker"][slag] = bool(sagt) or not sb
+        ut["bytt"] = [*ut.get("bytt", []), *([f"{slag}SB"] if sb and ut["ventilside"][slag] != mal_v else []), *([f"{slag}JP"] if jp and ut["pumper"][slag] != mal_p else [])]
+    return ut
+
+
+def luft(s: System, ute: K | None, valg: dict | None = None) -> tuple[Side, list[K]]:
     r = _luftroller(s)
+    batteri = _batterier(s, r, valg or {})
     g = gjenvinner(s)
     kjol = any(r[f"k{u}{a}"] for u in "45" for a in ("RTB", "JPA", "SBB"))
     varme = any(r[f"{q}{u}{a}"] for q in "vh" for u in "45" for a in ("RTB", "JPA", "SBB"))
     el = not varme and bool(r["el"] or r["frost"] and "el" in r["frost"].tekst)
     mal = "luft_kjol" if kjol else "luft_el" if el else "luft"
     side = Side(mal, s.base)
+    side.styring = batteri
     c = side.lerret
     q = lambda n: "3601/-/" + n
     hv = "h" if any(r[f"h{u}{a}"] for u in "45" for a in ("RTB", "JPA", "SBB")) else "v"
@@ -514,6 +541,18 @@ def luft(s: System, ute: K | None) -> tuple[Side, list[K]]:
                 continue
             if mitt == "h":
                 e.set("ord", INC + "coil/water_combi_3v.px")
+            elif (vil := batteri["kjol" if mitt == "k" else "varme"]) in ("3v", "2b", "2v"):
+                # the coils of the module have their pipes in different places in a frame of different width
+                hva, bred = "cool" if mitt == "k" else "heat", (mitt == "k") != (vil == "3v")
+                midt = b[0] + 110
+                e.set("ord", f"@Include/water_{hva}_2v_uten.px" if vil == "2v" else "@Include/water_cool_3v_navnlos.px" if (hva, vil) == ("cool", "3v") else INC + f"coil/water_{hva}_{'3v' if vil == '3v' else '2v'}.px")
+                e.set("layout", f"{midt - (110 if bred else 80):.1f},{b[1]:.1f},{220 if bred else 160}.0,{b[3] - b[1]:.1f}")
+                for st in e.findall("String"):                          # some of them have a name over the coil and some have not: the page has none
+                    e.remove(st)
+                ET.SubElement(e, "String", {"name": "CompName" if vil == "3v" else "compName", "value": ""})
+                for a in ("SB", "JP"):                                  # on the other pipe than the template has it
+                    if ("kjol" if mitt == "k" else "varme") + a in batteri["bytt"]:
+                        e.set("variables", re.sub(rf"slotPath([45]){a}=", lambda m: f"slotPath{9 - int(m[1])}{a}=", e.get("variables")))
             foran = next(k for k in (r[f"{mitt}{u}{a}"] for a in ("JPA", "SBB", "RTB") for u in "45") if k)
             e.set("variables", re.sub(r"^slotPath=.*$", "slotPath=mal:batteri", e.get("variables"), flags=re.M))
             rolle["batteri"] = foran
@@ -578,7 +617,7 @@ def _luftplass(c: ET.Element, y: float, x0: float, x1: float) -> float | None:
     for e in c:
         if (b := boks(e)) and e.tag not in ("Line", "WebWidget", "Polygon"):
             o = e.get("ord") or ""                              # over the duct a coil is its symbol, and the wheel is what is right of its words
-            b_.append((b[0] + 80, b[1] + 30, b[0] + 140, b[3]) if "coil/water" in o else (b[0] + 100, b[1], b[0] + 170, b[3]) if "vgv_rot" in o or "Gjenvinner" in o else b)
+            b_.append(((b[0] + b[2]) / 2 - 30, b[1] + 30, (b[0] + b[2]) / 2 + 30, b[3]) if "coil/water" in o or "Include/water" in o else (b[0] + 100, b[1], b[0] + 170, b[3]) if "vgv_rot" in o or "Gjenvinner" in o else b)
     x = x0
     while x + 80 <= x1 + 40:
         if not any(b[0] < x + 66 and b[2] > x + 14 and b[1] < y + 96 and b[3] > y + 10 for b in b_):
@@ -688,7 +727,7 @@ def lag(spec: dict, kart, mappe: str) -> dict:
     """{file: page} for a plant that is theirs."""
     import nabu_px as nx
     import nabu_sboversikt as ov
-    from nabu_sbvann import Stokk, _vannkort, hoved, vann
+    from nabu_sbvann import Stokk, _vannkort, hoved, koblet, vann
     an = Anlegg(spec, kart)
     inn = (spec.get("valg") or {}).get("bilder") or {}
     ut: dict = {}
@@ -729,23 +768,27 @@ def lag(spec: dict, kart, mappe: str) -> dict:
         h, b = hoved(l_), l_[0].bygg
         if art in ("varme", "tapp"):
             side, ks, rest = vann(l_, h, an, ute(b), base(art, l_))
+            styring = {"type": "sb", "tittel": h.id, "under": "", "kurser": [koblet(q, spec.get("valg") or {}) for q in ks if q.ventil or q.pumpe]}
             _vannkort(side, ks, h, l_)
             kurve = next((k for k in [Stokk(l_, h, ks).regulert, *(q.tur for q in ks)] if k and any(n.startswith("K_X") for n in k.punkter)), None)
             slag = {"3500": "Kj\u00f8leanlegg", "7320": "Sn\u00f8smelteanlegg", "3103": "Tappevann"}.get(h.kode, "Varmeanlegg")
             side.erstatt((" Varmeanlegg", " " + slag))
             w, hh = 1760, 1500
         elif art == "luft":
-            side, rest = luft(h, ute(b))
+            side, rest = luft(h, ute(b), spec.get("valg") or {})
+            styring = side.styring
             _luftkort(side, h)
             kurve = next((k for k in side.r.values() if isinstance(k, K) and any(n.startswith("K_X") for n in k.punkter)), None) or next((k for _, k in sorted(h.k.items()) if any(n.startswith("K_X") for n in k.punkter)), None)
             slag, w, hh = "Ventilasjonsanlegg", 1760, 1500
         else:
             side, rest = avtrekk(l_, ute(b), base(art, l_))
+            styring = None
             _avtrekkskort(side, l_)
             kurve, slag, w, hh = None, "Avtrekk", 1760, 1100
         knapper(side, h, an, lenke(i - 1) if i and plan[i - 1][1][0].bygg == b else "", lenke(i + 1) if i + 1 < len(plan) and plan[i + 1][1][0].bygg == b else rommene if any(q == b for q, _ in an.rom) else "", kurve)
         n = f"{h.kode[:3]}/{h.kode[:3]}_{h.nr}_{b}.px"
         ut[n] = ny(f"{h.id if art != 'avtrekk' else h.kode[:3]} {slag}", side, w, hh, h.id, rest, ov.byggnavn(an, b) or b)
+        ut[n].styring = styring
     # the pages over them, and the small files they share
     import nabu_hjem
     b_ = nabu_hjem.byggbilde(spec)

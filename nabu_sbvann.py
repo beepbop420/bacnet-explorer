@@ -29,12 +29,33 @@ class Kurs:
         self.skille = ""
 
     @property
+    def id(self) -> str:
+        """What the choices for it are kept under."""
+        k = self.ventil or self.pumpe or self.tur or self.ret or self.oe
+        return f"sb|{self.s.bygg}|{self.s.id}|{k.under}/{k.komp}" if k else f"sb|{self.s.bygg}|{self.s.id}"
+
+    @property
     def navn(self) -> tuple[str, str, str]:
         """On the pipe, on the card and in the list. Two of the same kind are told apart by what the plant calls them."""
         if self.ordet in KURSNAVN:
             return tuple(f"{x} {self.skille}".strip() for x in KURSNAVN[self.ordet])
         n = str(self.s.navn or "") if self.nr < 0 else ""
         return (n, n, n) if n and n not in ("Varmekurs", "Kjølekurs") else (f"{self.nr:02d}", f"Kurs {self.nr:02d}", f"Kurs {self.nr:02d}") if self.nr >= 0 else (self.s.id, f"Kurs {self.s.id}", self.s.id)
+
+
+def koblet(q: Kurs, valg: dict) -> dict:
+    """How the valve and the pump of a circuit are piped, as nabu_sentral.kobling says it for the other plants. The template
+    has a two-way valve with the bleed between it and the pump, and that is the guess."""
+    import nabu_sentral as ns
+    v = (valg.get("sys") or {}).get(q.id) or {}
+    t, plant = q.ventil.tekst if q.ventil else "", str(valg.get("ventiler") or "")
+    ventil, sikker = str(v.get("ventil") or ""), True
+    if ventil not in ns.VENTILER:
+        ventil = "3" if ns._TREVEIS.search(t) else "2b" if ns._BLODER.search(t) else plant if plant in ns.VENTILER else ""
+        ventil, sikker = ventil or "2b", bool(ventil)
+    paa = lambda k, navn: v.get(navn) if v.get(navn) in ("tur", "retur") else "retur" if k and k.under == "05" else "tur"
+    return {"id": q.id, "nr": q.s.id, "navn": q.navn[1], "rolle": "", "ventil": ventil if q.ventil else "", "side": paa(q.ventil, "ventilside") if q.ventil else "",
+            "pumpested": paa(q.pumpe, "pumpeside") if q.pumpe else "", "ventilSikker": sikker or not q.ventil}
 
 
 _IKKE_KURS = re.compile(r"hovedpumpe|hovedstokk|hovedkurs|akk?um|kjel|påfyll|varmepumpe|brønn|vvc")
@@ -206,7 +227,7 @@ def vann(klynge: list[System], h: System, an: Anlegg, ute: K | None, base: str) 
         x += 70                                                  # room for the line between the parts
     if len({q.s.nr for q in ks}) > 1:                           # the systems of their own first, what the main one feeds itself after them
         ks = [q for q in ks if q.s is not h] + [q for q in ks if q.s is h]
-    ror = _kursene(side, ks, h, x)
+    ror = _kursene(side, ks, h, x, an.spec.get("valg") or {})
     if tapp:
         _tappevann(side, tapp[0], ror + 200 if ks else x + 60)
     slutt = _hovedror(side, x)
@@ -430,7 +451,29 @@ def _stokk(side: Side, st: Stokk, x: float) -> float:
     return x
 
 
-def _kursene(side: Side, ks: list[Kurs], h: System, x: float) -> float:
+def _slik(deler: list[ET.Element], q: Kurs, kob: dict) -> list[ET.Element]:
+    """The parts of the template's circuit, piped as this one is: the valve and the pump on their pipe, and the line between
+    the pipes where it belongs."""
+    ut = []
+    for e in deler:
+        inc = e.get("ord") or ""
+        if "/valve/" in inc and q.ventil:
+            fil, x = {("3", "tur"): ("3_up_left", 619.0), ("3", "retur"): ("3_down_right", 770.0)}.get((kob["ventil"], kob["side"])) or (("2_vert_left", 620.0) if kob["side"] == "tur" else ("2_vert_right", 775.0))
+            e.set("ord", re.sub(r"/valve/.*$", f"/valve/analog/{fil}.px", inc))
+            e.set("layout", f"{x:.1f},340.0,{120 if kob['ventil'] == '3' else 110}.0,60.0")
+        elif "/pump/" in inc and q.pumpe and kob["pumpested"] == "retur":
+            e.set("ord", re.sub(r"/pump/.*$", "/pump/JP_down_right.px", inc))
+            e.set("layout", "771.0,240.0,120.0,60.0")
+        elif e.tag == "Line" and boks(e)[1] == boks(e)[3]:
+            y = 370.0 if q.ventil and kob["ventil"] == "3" else 330.0 if q.pumpe else 430.0
+            if q.ventil and kob["ventil"] == "2":
+                continue
+            e.set("geom", f"790.0,{y:.1f} 720.0,{y:.1f}")
+        ut.append(e)
+    return ut
+
+
+def _kursene(side: Side, ks: list[Kurs], h: System, x: float, valg: dict) -> float:
     """The circuits, one after the other. Returns where the supply pipe of the last one stands."""
     ror = x + 80 - 290.0
     for i, q in enumerate(ks):
@@ -442,7 +485,7 @@ def _kursene(side: Side, ks: list[Kurs], h: System, x: float) -> float:
         if not q.ventil and not (q.pumpe and q.tur):            # nothing to mix with
             deler = [e for e in deler if not (e.tag == "Line" and boks(e)[1] == boks(e)[3])]
         foer = len(side.lerret)
-        side.legg(deler, r, ror - 720)
+        side.legg(_slik(deler, q, koblet(q, valg)), r, ror - 720)
         for e in list(side.lerret)[foer:]:
             if e.get("text") == "Varmekurs Radiatorer":
                 e.set("text", q.navn[0] if q.ordet == "bygg" or not (q.ordet or q.nr >= 0) else f"{'Varmekurs' if h.kode != '3500' else 'Kjølekurs'} {q.navn[0]}")

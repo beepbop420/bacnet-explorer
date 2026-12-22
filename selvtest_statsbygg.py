@@ -294,10 +294,54 @@ def _vanlige(sjekk) -> None:
     sjekk("vanlige anlegg: prosesskjøling med egen maskin er en kjølesentral, ikke en løs kurs", bool(noder[6]["350.001"]["kilder"]) and noder[6]["350.001"]["navn"] == "Prosesskjøling", str(noder[6]["350.001"]["navn"]))
 
 
+def _ventiler(sjekk) -> None:
+    """Every way a valve and a pump can be piped, on both kinds of plant."""
+    import nabu_kilder
+    import nabu_px as nx
+    import nabu_sbmal
+    if not nabu_kilder.har_modul():
+        return
+    l = [rad(f"320.001.{t}", ty, i, d) for i, (t, ty, d) in enumerate((("JP401.S", 3, "Sirkp. hovedstokk drift"), ("RT401.PV", 0, "Tur hovedstokk"), ("RT501.PV", 0, "Retur hovedstokk"), ("IE001.S", 3, "Elkjel drift")))]
+    n = 2
+    for jp in ("JP401", "JP501", ""):
+        for sb in ("SB401", "SB501"):
+            l += [rad(f"320.00{n}.{k}", ty, 100 * n + i, f"{d} radiatorkurs") for i, (k, ty, d) in enumerate(((jp + ".S", 3, "Pumpe"), (sb + ".C", 1, "Ventil"), ("RT401.PV", 0, "Tur"), ("RT501.PV", 0, "Retur"))) if k[0] != "."]
+            n += 1
+    l += [rad(f"360.001.{k}", ty, 900 + i, d) for i, (k, ty, d) in enumerate((("JV401.S", 3, "Tilluftsvifte"), ("JV501.S", 3, "Avtrekksvifte"), ("SB401.C", 1, "Varmebatteri ventil"), ("SB502.C", 1, "Kjølebatteri ventil"), ("JP401.S", 3, "Pumpe varmebatteri"),
+                                                                                     ("RT401.PV", 0, "Tilluft")))]
+    spec = lambda **v: {"anlegg": "Prøve", "enheter": [{"navn": "OU1", "rader": l}], "valg": {"energi": "samlet", "energiValgt": True, **v}}
+    ror, sett = [], {}
+    for v in ("", "3", "2b", "2"):
+        b = nx.forhand(spec(ventiler=v, batterier={"3": "3v", "2": "2v"}.get(v, v)))["bilder"]
+        e = b["320/Energisentral.px"]
+        ror += [f"{v or 'auto'}: {q}" for q in kontroll(_farger(e["px"])) if "oppå hverandre" not in q]
+        sett[v] = ({c["nr"]: (c["ventil"], c["side"], c["pumpested"], c["ventilSikker"]) for k in e["styring"]["koblinger"] for c in k["kurser"]}, e["px"].count("valve/manual_horizontal_up"), next(x["styring"] for n_, x in b.items() if n_.startswith("360/")))
+    sjekk("ventiler: hvert rør treffer noe, enten de er 3-veis, 2-veis med bløder eller 2-veis", not ror, "; ".join(ror[:4]))
+    auto = sett[""][0]
+    sjekk("ventiler: nummeret sier hvilket rør, og resten er merket som gjettet", [auto[f"320.00{q}"] for q in range(2, 8)] == [("3", "tur", "tur", False), ("2b", "retur", "tur", False), ("3", "tur", "retur", False), ("2b", "retur", "retur", False),
+          ("3", "tur", "", False), ("2", "retur", "", False)], str(auto))
+    sjekk("ventiler: ett svar for alle gjelder alle, og bløderen tegnes med strupeventil", all(all(q[0] == v and q[3] for q in sett[v][0].values()) for v in ("3", "2b", "2")) and [sett[v][1] for v in ("3", "2b", "2")] == [0, 6, 0], str([sett[v][1] for v in sett]))
+    sjekk("ventiler: batteriene følger sitt eget svar", [(sett[v][2]["varme"], sett[v][2]["kjol"], sett[v][2]["ventilSikker"]["varme"]) for v in ("3", "2b", "2")] == [("3v", "3v", True), ("2b", "2b", True), ("2v", "2v", True)] and sett[""][2]["ventilside"] == {"varme": "tur", "kjol": "retur"}, str(sett[""][2]))
+    e = nx.forhand(spec(ventiler="3", sys={"320.003": {"ventil": "2b", "pumpeside": "retur"}}))["bilder"]["320/Energisentral.px"]["styring"]["koblinger"]
+    k = {c["nr"]: c for q in e for c in q["kurser"]}
+    sjekk("ventiler: det som sies om én kurs, går foran det som sies om alle", (k["320.003"]["ventil"], k["320.003"]["pumpested"], k["320.002"]["ventil"]) == ("2b", "retur", "3"), str(k["320.003"]))
+    if not nabu_sbmal.har_maler():
+        return
+    ror, slag = [], []
+    for v in ("", "3", "2b", "2"):
+        s = lag(1)
+        s["valg"] = {**(s.get("valg") or {}), "ventiler": v, "batterier": {"3": "3v", "2": "2v"}.get(v, v)}
+        f = nx.forhand(s)
+        ror += [f"{v or 'auto'} {n_}: {q}" for n_, b in f["bilder"].items() if n_.startswith("320/") for q in kontroll(b["px"])] + [f"{v} {n_}: {b['mangler']}" for n_, b in f["bilder"].items() if b["mangler"]]
+        slag.append((next(b["styring"]["kurser"][0]["ventil"] for n_, b in f["bilder"].items() if n_.startswith("320/")), next(b["styring"]["varme"] for n_, b in f["bilder"].items() if n_.startswith("360/"))))
+    sjekk("ventiler: Statsbygg-sidene kan kobles på de samme måtene", not ror and slag == [("2b", "3v"), ("3", "3v"), ("2b", "2b"), ("2", "2v")], "; ".join(ror[:3]) + str(slag))
+
+
 def kjor(sjekk) -> None:
     _merker(sjekk)
     _bilder(sjekk)
     _vanlige(sjekk)
+    _ventiler(sjekk)
 
 
 if __name__ == "__main__":

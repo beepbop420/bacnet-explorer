@@ -32,8 +32,8 @@ _ROMMAPPE = re.compile(r"^(Rom|[A-ZÆØÅ]\d{3})")
 _IKKE_UTSTYR = re.compile(r"^(IV\d|SYSTEM|SP$|Diverse$|temp$|schedules?|ur\d|OS\d|DI8|XO\d)", re.I)
 
 GJENVINNERE = ("rotary", "cross", "glycol", "ingen")
-VARME = ("3v", "2v", "el", "ingen")
-KJOL = ("3v", "2v", "dx", "ingen")
+VARME = ("3v", "2b", "2v", "el", "ingen")           # 2b is a two-way valve with a bleed between the pipes
+KJOL = ("3v", "2b", "2v", "dx", "ingen")
 
 
 class _Del:
@@ -65,6 +65,7 @@ class Aggregat:
         self.nr, self.id, self.enhetnavn = self.x.nr, s["id"], (s["enheter"] or [""])[0]
         import nabu_px as nx
         self.mappe = nx._mappe_for(spec)
+        self.ventiler = str((spec.get("valg") or {}).get("batterier") or "")              # what the person has said of all the coils
         self.deler: list[_Del] = []
         if not self.x.plant:
             return
@@ -252,10 +253,11 @@ class Aggregat:
             # the letters say something: a damper (SK) bypasses an exchanger, a drive (FO) or a start signal turns a wheel
             gj = "cross" if self.gjenvinner.pre in ("SK", "KA", "SM") else "rotary"
             usikker_g = not (self.gjenvinner.pre in ("LR", "FO", "SK") or any(re.search(r"DO$|/S$|Start$", p) for p in self.gjenvinner.pkt))
+        sagt_v = sagt_k = True
         if self.el and not self.varme:
             va = "el"
         elif self.varme:
-            va = "2v" if re.search(r"2-?\s?veis|toveis", self.varme.tekst) or (self.varme.nr[:1] == "5") else "3v"
+            va, sagt_v = self._ventil(self.varme)
             usikker_v = False
         elif self.el:
             va = "el"
@@ -263,12 +265,34 @@ class Aggregat:
             va = "ingen"
         if self.kjol:
             maskin = re.search(r"kj[øo]lemaskin", self.kjol.tekst) and not any(re.match(r"SB", nm._dec(p.rsplit("/", 1)[-1])) for p in self.kjol.pkt)          # KM1 and KM2 and no valve: the machine cools the air itself
-            kj = "dx" if re.search(r"\bdx\b|kompressor|direkte", self.kjol.tekst) or self.kjol.pre in ("JK", "IK") or maskin else "2v" if re.search(r"2-?\s?veis|toveis", self.kjol.tekst) else "3v"
+            kj = "dx" if re.search(r"\bdx\b|kompressor|direkte", self.kjol.tekst) or self.kjol.pre in ("JK", "IK") or maskin else ""
+            if not kj:
+                kj, sagt_k = self._ventil(self.kjol)
         else:
             kj = "ingen"
         return {"type": "luft", "id": self.id, "enhet": self.enhetnavn, "nr": self.nr, "gjenvinner": v.get("gjenvinner") or gj, "varme": v.get("varme") or va, "kjol": v.get("kjol") or kj,
                 "vifte": v.get("vifte") or "etter", "auto": {"gjenvinner": gj, "varme": va, "kjol": kj, "vifte": "etter"},
+                "ventilside": {k: v.get(f"{k}side") or ("retur" if d and d.pre == "SB" and re.match(r"5\d\d", d.nr) else "tur") for k, d in (("varme", self.varme), ("kjol", self.kjol))},
+                "pumper": {k: v.get(f"{k}pumpeside") or ("retur" if re.fullmatch(r"5\d\d", j.nr) else "tur") if (j := self._pumpe(k == "kjol")) else "" for k in ("varme", "kjol")},
+                "ventilSikker": {"varme": sagt_v or bool(v.get("varme")), "kjol": sagt_k or bool(v.get("kjol"))},
                 "usikker_gjenvinner": usikker_g and not v.get("gjenvinner"), "usikker_varme": usikker_v and not v.get("varme")}
+
+    def _pumpe(self, kjol: bool):
+        """The pump of a coil."""
+        return next((j for j in self.jp if bool(re.search(r"kj[øo]l", j.tekst)) == kjol and not re.search(r"gjenvinn|glykol", j.tekst)), None)
+
+    def _ventil(self, d) -> tuple[str, bool]:
+        """(the kind of valve on a coil, whether anybody has said so): the words of the points, then what the person says of
+        all the coils of the plant, then a guess from the pipe the valve is numbered for."""
+        if ns._TREVEIS.search(d.tekst):
+            return "3v", True
+        if ns._BLODER.search(d.tekst):
+            return "2b", True
+        if ns._TOVEIS.search(d.tekst):
+            return "2v", True
+        if self.ventiler in ("3v", "2b", "2v"):
+            return self.ventiler, True
+        return ("2b" if d.pre == "SB" and d.nr[:1] == "5" else "3v"), False
 
     # ---- setpoints
     def _sp(self, navn: str, tekst: str, under: str | None = None) -> str:
@@ -327,6 +351,8 @@ class _Tegner:
         self.a, self.b, self.ut = a, b, []
         self.modul = nk.modulnavn()
         self.ekstra: dict[str, str] = {}
+        self.side: dict[str, str] = {}                     # which pipe the valve of a coil is on
+        self.pumper: dict[str, str] = {}                   # and its pump
 
     def inc(self, fil: str, x: float, y: float, w: float, h: float, d: _Del, sp: str = "") -> None:
         e = ET.Element("PxInclude", {"layout": f"{x:.1f},{y:.1f},{w:.1f},{h:.1f}"})
@@ -518,9 +544,10 @@ class _Tegner:
                     self.ut += self._navn_verdi("", x + 50, YTIL + 22, r["C"], d.o)[1:]
             return
         # water: the include that shows the valve, the pump, the return sensor and the frost guard together
+        bl, slag = slag == "2b", "2v" if slag == "2b" else slag
         rt5, rt4 = (a.retur_kjol, a.tur_kjol) if kjol else (a.retur, a.tur)
         qt = None if kjol else (next((p for p in (d.pkt if d else []) if re.fullmatch(r"QT_DI|QT|Frost_?Feil", nm._dec(p.rsplit("/", 1)[-1]))), None) or (a.frost.o if a.frost else None))
-        jp = next((j for j in a.jp if bool(re.search(r"kj[øo]l", j.tekst)) == kjol and not re.search(r"gjenvinn|glykol", j.tekst)), None)
+        jp = a._pumpe(kjol)
         under = {nm._dec(p.rsplit("/", 1)[-1]): p for p in d.pkt} if d else {}
         punkt = lambda q: "" if q is None else self.o(q.o if q.enkel else nabu_inc.roller(a.x.plant, q.o, a.x.beskr).get("PV") or q.pkt[0])
         kode = d.kode if d else ("SB402" if kjol else "SB401")
@@ -528,6 +555,9 @@ class _Tegner:
         n5 = "5" + tall[1:]
         if d:
             self.b.funnet.update(d.pkt)
+        # SB5xx and JP5xx stand in the return, unless the person says otherwise
+        v_retur = self.side.get("kjol" if kjol else "varme") == "retur"
+        p_retur = self.pumper.get("kjol" if kjol else "varme") == "retur"
         har_std = "SB_AU" in under and not (kjol and slag == "3v")
         if har_std:
             sti = "beckhoff/TC2/include/coil/" + ("inc_kb_2v.px" if kjol else f"inc_vb_{slag}.px")
@@ -535,6 +565,9 @@ class _Tegner:
             if not kjol:
                 v["slotQT"] = self.o(qt)
             v |= {"slotRT4": punkt(rt4) or "slot:NA", "slotRT5": punkt(rt5) or "slot:NA", "slotSB4": self.o(d.o), "slotSB5": "slot:NA"}
+            for ja, k4, k5 in ((v_retur, "slotSB4", "slotSB5"), (p_retur, "slotJP4", "slotJP5")):
+                if ja:
+                    v[k4], v[k5] = v[k5], v[k4]
         else:
             sti = f"freeTag/include/coil/water_{'cool' if kjol else 'heat'}_{slag}.px"
             r = nabu_inc.roller(a.x.plant, d.o, a.x.beskr) if d and not d.enkel else {"C": d.o} if d else {}
@@ -544,12 +577,18 @@ class _Tegner:
             NA = "slot:NA"
             v = {"JP4slotPathS": self.o(jr.get("S") or jr.get("D")), "JP4slotPathA": self.o(jr.get("A")), "JP5slotPathS": NA, "JP5slotPathA": NA, "RT4slotPathPV": punkt(rt4) or NA, "RT5slotPathPV": punkt(rt5) or NA,
                  "SB4slotPathC": self.o(r.get("C")), "SB5slotPathC": NA}
+            for ja, k4, k5 in ((v_retur, "SB4slotPathC", "SB5slotPathC"), (p_retur, "JP4slotPathS", "JP5slotPathS"), (p_retur, "JP4slotPathA", "JP5slotPathA")):
+                if ja:
+                    v[k4], v[k5] = v[k5], v[k4]
             if not (kjol and slag == "2v"):
                 v["QTslotPathA"] = self.o(qt)
             if slag == "3v":
                 v["slotPathPopup"] = self.o(d.o) if d else NA
         t = {"RT4": rt4.kode if rt4 else "RT4" + tall[1:], "RT5": rt5.kode if rt5 else "RT" + n5, "SB4": kode if kode.startswith("SB") else "SB" + tall, "SB5": "SB" + n5,
              "JP4": jp.kode if jp else "JP" + tall, "JP5": "JP" + n5}
+        for ja, k4, k5 in ((v_retur, "SB4", "SB5"), (p_retur, "JP4", "JP5")):
+            if ja:
+                t[k4], t[k5] = t[k5], t[k4]
         if sti.endswith(("inc_kb_2v.px", "cool_2v.px")):
             t["LK"] = "LK" + tall
         else:
@@ -566,6 +605,22 @@ class _Tegner:
             if "coil/heat.svg" in xml:
                 self.ekstra["Include/water_cool_3v.px"] = xml.replace("coil/heat.svg", "coil/cool.svg")
                 self.ut[-1].set("ord", f"file:^{self.a.mappe}/Include/water_cool_3v.px")
+        if sti.startswith("freeTag") and slag == "3v":
+            # the module's third way stops five short of the pipe on each side
+            tur, ret = ns._farger("370" if kjol else "320")
+            self.ut[-1:-1] = [ns._linje(x + 65, YTIL + 145, x + 70, YTIL + 145, ret), ns._linje(x + 90, YTIL + 145, x + 95, YTIL + 145, tur)]
+        if slag == "2v":
+            # one of the module's two families draws a line between the pipes here and the other hides it: it is there when there
+            # is a bleed. With a pump it is between the pump and the valve, without one it keeps the pipes warm up to the valve
+            xml = nk.modul_fil("px/" + sti) or ""
+            strek = re.search(r'\s*<Line(?![^>]*visible="false")[^>]*geom="70\.0,185\.0 90\.0,185\.0"[^>]*/>', xml)
+            y = 185.0 if jp or "JP_DO" in under else 227.0
+            if strek and not (bl and y == 185.0):
+                navn = sti.rsplit("/", 1)[-1].replace(".px", "_uten.px")
+                self.ekstra[f"Include/{navn}"] = xml.replace(strek[0], "", 1)
+                self.ut[-1].set("ord", f"file:^{self.a.mappe}/Include/{navn}")
+            if bl and not (strek and y == 185.0):
+                self.ut.append(ns._linje(x + 70, YTIL - 60 + y, x + 90, YTIL - 60 + y, "dodgerBlue" if kjol else "salmon"))
 
     @staticmethod
     def _kode(d: _Del) -> str:
@@ -575,6 +630,7 @@ class _Tegner:
 def lerret(a: Aggregat, b: ns._Binder, s: dict) -> tuple[list[ET.Element], float, float, dict[str, str]]:
     """The ducts and everything on them: (elements, width, height, the px files they need)."""
     t = _Tegner(a, b)
+    t.side, t.pumper = s.get("ventilside") or {}, s.get("pumper") or {}
     # ---- how far right things reach decides the width
     foran = 570.0 if s["gjenvinner"] != "glycol" else 640.0
     if s["gjenvinner"] == "ingen":

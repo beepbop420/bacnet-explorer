@@ -170,7 +170,8 @@ function nnInspSide() {
   const b = BOG.svar.bilder[NN.side], s = b.styring || {}, [h, u] = nnSideNavn(NN.side), n = nnEndr(NN.side).length;
   if (BY.paa) return byPanel();
   let ut = nnSporsmalHtml() + `<div class="nn-hode"><small>${T('Bildet', 'The page')}</small><b>${esc(h)}</b>${u ? `<p>${esc(u)}</p>` : ''}</div>`;
-  if (s.type === 'varme') ut += nnVarmeValg(s);
+  if (s.type === 'sb' || s.sb) ut += koPanel(s);
+  else if (s.type === 'varme') ut += nnVarmeValg(s);
   else if (s.type === 'luft') ut += nnLuftValg(s);
   else if (s.type === 'topologi') ut += nnTopoValg(s);
   else if (s.type === 'rom' || s.type === 'maaler') ut += nnRomValg(s);
@@ -212,16 +213,16 @@ function nnKursRad(k, node) {
       <span class="nn-kursnr">${esc(k.nr)}</span><input data-sysnavn="${esc(k.id)}" value="${esc(k.navn)}" placeholder="${esc(k.auto || T('Navn', 'Name'))}" aria-label="${T('Navn på', 'Name of')} ${esc(k.nr)}">
       <button type="button" class="nn-vis" data-visk="${esc(k.id)}" aria-pressed="${k.rolle !== 'skjult'}" title="${k.rolle === 'skjult' ? T('Vis i bildet', 'Show on the page') : T('Ta ut av bildet', 'Leave out of the page')}">${k.rolle === 'skjult' ? '+' : '−'}</button>
       <div class="nn-kursmer"><select data-rolle-for="${esc(k.id)}"${node ? ' hidden' : ''} aria-label="${T('Rolle', 'Part')}">${NN_ROLLER.map(r => `<option value="${r[0] || 'kurs'}"${(k.rolle || 'kurs') === (r[0] || 'kurs') ? ' selected' : ''}>${nnT(r, 1)}</option>`).join('')}</select>
-      ${k.ventil ? `<select data-ventil-for="${esc(k.id)}" aria-label="${T('Ventil', 'Valve')}"><option value="3"${k.ventil === '3' ? ' selected' : ''}>${T('3-veis på tur', '3-way on supply')}</option><option value="2"${k.ventil === '2' ? ' selected' : ''}>${T('2-veis på retur', '2-way on return')}</option></select>` : ''}
+      ${k.ventil && !k.rolle ? (o => `<div class="ko-ipanel">${koTegn(o, koTekst(o))}<div class="ko-valg">${koValg(o)}</div></div>`)({id: k.id, slag: 'kurs', ventil: k.ventil, side: k.side, pumpe: k.pumpested, kald: node ? node.kald : /^3[357]/.test(k.nr)}) : ''}
       ${node && !k.pumpe ? `<select data-til-for="${esc(k.id)}" aria-label="${T('Hører til', 'Belongs to')}"><option value="">${T('Hører til', 'Belongs to')} ${esc(node.nr)}</option>${node.kan.map(m => `<option value="${esc(m)}">${T('Flytt til', 'Move to')} ${esc(m)}</option>`).join('')}</select>` : ''}
       ${k.rom ? `<label><input type="checkbox" data-boks-for="${esc(k.id)}"${k.boks ? ' checked' : ''}> ${T('Vis rommet', 'Show the room')}</label>` : ''}</div></li>`;
 }
 function nnLuftValg(s) {
   const seg = (navn, k, valg, naa) => `<section><h4>${navn}</h4><div class="nn-bildevalg">${valg.map(([v, t, sym]) => `<button type="button" data-luft="${k}" data-v="${v}" aria-pressed="${naa === v}">${sym ? `<img data-sym="${esc(sym)}" alt="">` : ''}<span>${t}</span></button>`).join('')}</div></section>`;
   return seg(T('Varmegjenvinner', 'Heat recovery'), 'gjenvinner', [['rotary', T('Roterende', 'Rotary')], ['cross', T('Kryssveksler', 'Cross flow')], ['glycol', T('Batteri', 'Run-around')], ['ingen', T('Ingen', 'None')]], s.gjenvinner)
-    + seg(T('Varmebatteri', 'Heating coil'), 'varme', [['3v', T('Vann, 3-veis', 'Water, 3-way')], ['2v', T('Vann, 2-veis', 'Water, 2-way')], ['el', T('Elektrisk', 'Electric')], ['ingen', T('Ingen', 'None')]], s.varme)
-    + seg(T('Kjølebatteri', 'Cooling coil'), 'kjol', [['3v', T('Vann, 3-veis', 'Water, 3-way')], ['2v', T('Vann, 2-veis', 'Water, 2-way')], ['dx', 'DX'], ['ingen', T('Ingen', 'None')]], s.kjol)
-    + seg(T('Tilluftsvifte', 'Supply fan'), 'vifte', [['etter', T('Etter batteriene', 'After the coils')], ['foer', T('Før batteriene', 'Before the coils')]], s.vifte)
+    + seg(T('Varmebatteri', 'Heating coil'), 'varme', [['3v', T('Vann, 3-veis', 'Water, 3-way')], ['2b', T('Vann, 2-veis med bløder', 'Water, 2-way with bleed')], ['2v', T('Vann, 2-veis', 'Water, 2-way')], ['el', T('Elektrisk', 'Electric')], ['ingen', T('Ingen', 'None')]], s.varme)
+    + koBatteri(s, 'varme') + seg(T('Kjølebatteri', 'Cooling coil'), 'kjol', [['3v', T('Vann, 3-veis', 'Water, 3-way')], ['2b', T('Vann, 2-veis med bløder', 'Water, 2-way with bleed')], ['2v', T('Vann, 2-veis', 'Water, 2-way')], ['dx', 'DX'], ['ingen', T('Ingen', 'None')]], s.kjol)
+    + koBatteri(s, 'kjol') + seg(T('Tilluftsvifte', 'Supply fan'), 'vifte', [['etter', T('Etter batteriene', 'After the coils')], ['foer', T('Før batteriene', 'Before the coils')]], s.vifte)
     + `<section><h4>${T('Navn og sted', 'Name and place')}</h4>${[['navn', T('Navn', 'Name'), T('Ventilasjonsaggregat', 'Ventilation unit')], ['betjener', T('Betjener', 'Serves'), T('Plan 1 og 2', 'Floors 1 and 2')], ...(s.kapasitet ? [['kapasitet', T('Kapasitet', 'Capacity'), '25 000 m³/h']] : [])].map(([k, t, p]) => `<label class="nn-f"><span>${t}</span><input data-sysfelt="${k}" data-sysid="${esc(s.id)}" value="${esc(nnSys(s.id)[k] || '')}" placeholder="${p}"></label>`).join('')}${[['plassering', T('Plassering', 'Place'), T('Teknisk rom, plan 3', 'Plant room, floor 3')], ['tavle', T('Tavle', 'Panel'), '434.001']].map(([k, t, p]) => s.enhet ? `<label class="nn-f"><span>${t}</span><input data-enhetfelt="${k}" data-enhet="${esc(s.enhet)}" value="${esc(((BOG.valg.enhet || {})[s.enhet] || {})[k] || '')}" placeholder="${p}"></label>` : '').join('')}</section>`;
 }
 function nnTopoValg(s) {
@@ -255,6 +256,7 @@ function nnLimRomnavn(e) {
   if (par.length) { f.blur(); nnSettRomnavn(par.map(([x, v]) => [x.dataset.romnavn, v])); }
 }
 function nnValgKlikk(k) {
+  if (koKlikk(k)) return;
   if (byPanelKlikk(k)) return;
   if (k.dataset.visk) { const id = k.dataset.visk; nnSettSys(id, {rolle: nnSys(id).rolle === 'skjult' || k.getAttribute('aria-pressed') === 'false' ? '' : 'skjult'}); return; }
   if (k.dataset.luft) { const s = BOG.svar.bilder[NN.side].styring; nnSettSys(s.id, {[k.dataset.luft]: k.dataset.v}); return; }
@@ -270,7 +272,6 @@ function nnValgEndre(t) {
   if (t.dataset.sysnavn) nnSettSys(t.dataset.sysnavn, {navn: t.value.trim()});
   else if (t.dataset.rolleFor) nnSettSys(t.dataset.rolleFor, {rolle: t.value === 'kurs' && !nnSys(t.dataset.rolleFor).rolle ? 'kurs' : t.value});
   else if (t.dataset.henger) nnSettHenger(t.dataset.henger.split('|'), t.value);
-  else if (t.dataset.ventilFor) nnSettSys(t.dataset.ventilFor, {ventil: t.value});
   else if (t.dataset.boksFor) nnSettSys(t.dataset.boksFor, {boks: t.checked});
 }
 /* The circuits in the order they stand on the page: drag, or arrow keys on the handle. */

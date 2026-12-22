@@ -63,7 +63,7 @@ def finn(spec: dict, an: dict, tegninger: dict) -> list[dict]:
             if s.get("usikker_varme"):
                 ut.append({"id": f"varme:{s['id']}", "tekst": f"Er varmebatteriet i {s['nr']} vannbårent eller elektrisk?", "tekstEn": f"Is the heating coil in {s['nr']} water or electric?",
                            "forslag": s.get("varme"), "valg": [_valg(v, a, b, {f"sys|{s['id']}|varme": v}) for v, a, b in
-                                                               (("3v", "Vann, 3-veis", "Water, 3-way"), ("2v", "Vann, 2-veis", "Water, 2-way"), ("el", "Elektrisk", "Electric"))]})
+                                                               (("3v", "Vann, 3-veis", "Water, 3-way"), ("2v", "Vann, 2-veis", "Water, 2-way"), ("2b", "Vann, 2-veis med bløder", "Water, 2-way with bleed"), ("el", "Elektrisk", "Electric"))]})
     return ut[:40]
 
 

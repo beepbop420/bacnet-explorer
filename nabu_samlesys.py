@@ -288,7 +288,7 @@ KOL = 150.0
 
 def bredde(q: dict) -> float:
     """How much room one source takes along the line: more where something hangs on its return."""
-    return KOL + (80 if q["ret"] or q.get("ventil") else 0)
+    return KOL + (80 if q["ret"] or q.get("ventil") or q["pumpe"] and re.match(r"JP5\d\d", nm._dec(q["pumpe"].rsplit("/", 1)[-1])) else 0)
 
 
 def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> tuple[list[ET.Element], float, float]:
@@ -345,7 +345,11 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
                 d.setdefault("ekstra", {})["Include/boiler.px"] = re.sub(r"coil/heat_electric(_on)?\.svg", "coil/heat.svg", kjel)
                 ut[-1].set("ord", "file:^@MAPPE@/Include/boiler.px")
             ut.append(_tekst(x - 25, ynavn, 140, q["navn"]))
-        if q["pumpe"]:
+        # JP5xx is a pump in the return, and there the water runs the other way
+        i_retur = bool(q["pumpe"] and re.match(r"JP5\d\d", nm._dec(q["pumpe"].rsplit("/", 1)[-1])) and not q.get("ventil"))
+        if i_retur:
+            inc("pump/inc_O_H.px" if dumper else "pump/inc_N_H.px", xr - 20, yret + 95, 90, 60, q["pumpe"])
+        if q["pumpe"] and not i_retur:
             inc("pump/inc_N_V.px" if dumper else "pump/inc_O_V.px", xt - 70, yret + 95, 90, 60, q["pumpe"])
         else:
             ut.append(pil(xt, yret + 125, "down" if dumper else "up"))
@@ -354,8 +358,8 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
         if q["ret"]:
             inc("sensor/inc_H.px", xr, yret + 30, 90, 60, q["ret"])
         if q.get("ventil"):
-            inc("valve/inc_2_V_H.px", xr - 25, yret + 95, 90, 60, q["ventil"])
-        else:
+            inc("valve/inc_2_V_H.px", xr - 20, yret + 95, 90, 60, q["ventil"])
+        elif not i_retur:
             ut.append(pil(xr, yret + 125, "up" if dumper else "down"))
         x += bredde(q)
         bunn = max(bunn, ynavn + 26)
@@ -438,13 +442,18 @@ def hoveddel(d: dict, b, ytur: float, yret: float, x: float) -> tuple[list[ET.El
     if h.komp.get("RP501"):                                           # the expansion side is the return, before the pump
         inc("sensor/inc_N.px", x + 65, yret, 60, 90, h.komp["RP501"])
     jp = [h.komp[k] for k in ("JP401", "JP402") if h.komp.get(k)]
+    i_retur = bool(jp) and all(re.match(r"JP5\d\d", nm._dec(o.rsplit("/", 1)[-1])) for o in jp)
+    farge = ("salmon" if i_retur else "orangeRed") if d["typ"] == "320" else ("lightSkyBlue" if i_retur else "dodgerBlue")
     if len(jp) == 2:
-        ut.append(ET.Element("Rect", {"stroke": "orangeRed" if d["typ"] == "320" else "dodgerBlue", "pen": "3.0", "geom": f"{x + 145:.1f},{ytur - 40:.1f},70.0,40.0"}))
-        inc("pump/inc_H_O.px", x + 150, ytur - 100, 60, 80, jp[0])
-        inc("pump/inc_H_N.px", x + 150, ytur - 20, 60, 80, jp[1])
+        y = yret + 40 if i_retur else ytur
+        ut.append(ET.Element("Rect", {"stroke": farge, "pen": "3.0", "geom": f"{x + 145:.1f},{y - 40:.1f},70.0,40.0"}))
+        inc("pump/inc_V_O.px" if i_retur else "pump/inc_H_O.px", x + 150, y - 100, 60, 80, jp[0])
+        inc("pump/inc_V_N.px" if i_retur else "pump/inc_H_N.px", x + 150, y - 20, 60, 80, jp[1])
         x += 40
     elif jp:
-        inc("pump/inc_H_O.px", x + 130, ytur - 60, 60, 80, jp[0])
+        inc("pump/inc_V_N.px" if i_retur else "pump/inc_H_O.px", x + 130, yret - 20 if i_retur else ytur - 60, 60, 80, jp[0])
+    if i_retur and h.komp.get("SB501"):
+        x += 80
     if h.komp.get("SB501"):
         inc("valve/inc_2_H_N.px", x + 130, yret - 20, 60, 90, h.komp["SB501"])
     eier, oe = (h, h.komp["OE501"]) if h.komp.get("OE501") else d.get("_oe") or (None, None)

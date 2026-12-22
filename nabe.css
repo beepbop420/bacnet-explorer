@@ -8183,6 +8183,39 @@ body.uten-bevegelse .nn *{transition:none !important}
 .nk-inn>div>*{padding:4px 2px 26px}
 .uten-bevegelse .nk-inn,.uten-bevegelse .nk-inn>div,.uten-bevegelse .nk-hode i{transition:none}
 .nk .bog-kilde-boks{border:0;background:none;padding:0 0 8px}
+.ko>p{margin:0 0 22px;max-width:62ch;font-size:12.5px;line-height:1.55;color:var(--fg-3)}
+.ko-alle{margin:0 0 26px}
+.ko-alle h4{margin:0 0 10px;font-size:12px;font-weight:500;color:var(--fg-2)}
+.ko-alle>div{display:grid;grid-template-columns:repeat(3,minmax(0,150px));gap:10px}
+.ko-alle button{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 8px 12px;border:1px solid var(--line);border-radius:10px;background:none;color:var(--fg-2);font:inherit;font-size:12px;cursor:pointer;transition:border-color .15s ease,background .15s ease}
+.ko-alle button:hover{border-color:var(--fg-3);color:var(--fg)}
+.ko-alle button[aria-pressed="true"]{border-color:var(--fg);color:var(--fg);font-weight:500}
+.ko-tegn{--tur:#ff4500;--ret:#fa8072;width:48px;height:67px;flex:none;color:var(--fg);fill:none;stroke-linecap:round;stroke-linejoin:round}
+.ko-tegn[data-kald="1"]{--tur:#1e90ff;--ret:#87cefa}
+.ko-tur{stroke:var(--tur);stroke-width:2}.ko-ret{stroke:var(--ret);stroke-width:2}
+.ko-sym{fill:var(--panel);stroke:currentColor;stroke-width:1.300}.ko-fylt{fill:currentColor;stroke:none}.ko-strek{stroke:currentColor;stroke-width:1.300}
+.ko-alle .ko-tegn{width:60px;height:84px}
+.ko-liste{list-style:none;margin:0 0 18px;padding:0;display:flex;flex-direction:column;gap:22px}
+.ko-rad{display:grid;grid-template-columns:48px 1fr;gap:18px;align-items:center}
+.ko-rad b{display:flex;align-items:baseline;gap:9px;margin:0 0 9px;font-size:12.5px;font-weight:500;color:var(--fg)}
+.ko-rad b span{font-weight:400;color:var(--fg-2)}
+.ko-rad b em{font-style:normal;font-weight:400;font-size:11.5px;color:var(--fg-3)}
+.ko-valg{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.ko-seg{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--line);border-radius:7px}
+.ko-seg button{height:24px;padding:0 10px;border:0;border-radius:5px;background:none;font:inherit;font-size:11.5px;color:var(--fg-3);white-space:nowrap;cursor:pointer}
+.ko-seg button:hover{color:var(--fg)}
+.ko-seg button[aria-checked="true"]{background:var(--raised);color:var(--fg);font-weight:500}
+.ko-seg button:focus-visible,.ko-alle button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ko-par{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;color:var(--fg-3)}.ko-par i{font-style:normal}
+.ko-ipanel{display:grid;grid-template-columns:36px minmax(0,1fr);gap:12px;align-items:center}
+.ko-ipanel .ko-tegn{width:36px;height:51px}
+.ko-ipanel .ko-seg{flex-wrap:wrap}
+.ko-ipanel b{display:block;margin:0 0 8px;font-size:12px;font-weight:500}
+.nn-kursmer:has(.ko-ipanel){grid-auto-flow:row}
+.nn-kurs:focus-within .nn-kursmer:has(.ko-ipanel){max-height:220px}
+.nn .ko-ipanel .ko-seg button{height:22px;padding:0 8px;font-size:11px}
+.nn .ko-ipanel .ko-valg{gap:7px 10px}
+@media (max-width:720px){.ko-alle>div{grid-template-columns:repeat(3,1fr)}.ko-rad{align-items:start}}
 .nk-spm{display:flex;flex-direction:column;gap:26px}
 .nk-spm fieldset{margin:0;padding:0;border:0;min-width:0}
 .nk-spm legend{padding:0;font-size:14px;font-weight:600;color:var(--fg)}
