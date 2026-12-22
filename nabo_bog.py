@@ -856,6 +856,12 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
         rot.add(_eiendommer(tre, v["_sbbog"]))
     if not lag_fil:
         return b"", rapport
+    data = _xml_av(rot, hon_mod)
+    rapport["storrelse"] = len(data)
+    return _zip(data), rapport
+
+
+def _xml_av(rot: N, hon_mod: str | None = None) -> str:
     _prefikser(rot, hon_mod)
     ut = ['<?xml version="1.0" encoding="UTF-8"?>',
           '<bajaObjectGraph version="4.0" reversibleEncodingKeySource="none" FIPSEnabled="false" reversibleEncodingValidator="[null.1]=" >']
@@ -865,12 +871,19 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
         _skriv(b, ut, 1)
     ut.append("</p>")
     ut.append("</bajaObjectGraph>")
-    data = "\n".join(ut) + "\n"
+    return "\n".join(ut) + "\n"
+
+
+def _zip(data: str) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("file.xml", data.encode("utf-8"))
-    rapport["storrelse"] = len(data)
-    return buf.getvalue(), rapport
+    return buf.getvalue()
+
+
+def pakk(rot: N) -> bytes:
+    """A tree as a bog file of its own."""
+    return _zip(_xml_av(rot))
 
 
 # ------------------------------------------------------------- validation ---

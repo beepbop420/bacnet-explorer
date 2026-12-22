@@ -216,7 +216,8 @@ def vann(klynge: list[System], h: System, an: Anlegg, ute: K | None, base: str) 
         side.legg(kloss("varme", 10, 10, 120, 80), {"ute": ute})
     x = _inn(side, st)
     x = _varmepumper(side, st, x)
-    x = _tank(side, st, x)
+    side.tankvalg = tankvalg(h, st, an.spec.get("valg") or {})
+    x = _tank(side, st, x, side.tankvalg["hvor"] if side.tankvalg else "mellom")
     x = _kjeler(side, st, x, _effekt(an, h))
     x = _stokk(side, st, x)
     if st.teknisk:
@@ -354,12 +355,36 @@ def _bilder(e: ET.Element) -> str:
     return " ".join((z.get("image") or "") + (z.get("value") or "") for z in e.iter())
 
 
-def _tank(side: Side, st: Stokk, x: float) -> float:
-    """The store, standing across both pipes."""
+def tankvalg(h: System, st: Stokk, valg: dict) -> dict | None:
+    """Where the store stands: across both pipes, or on one of them. The words of its sensors say it now and then, and the
+    person always knows."""
+    if not st.tank:
+        return None
+    id_ = f"sb|{h.bygg}|{h.id}|tank"
+    egen = ((valg.get("sys") or {}).get(id_) or {}).get("tank")
+    egen = egen if egen in ("mellom", "tur", "retur") else ""
+    sagt = re.search(r"(?:akk?um\w*|tank|buffer\w*)\W+(?:på |i )(tur|retur)\b", st.tank.tekst)
+    return {"slag": "tank", "id": id_, "nr": h.id, "navn": "Akkumulatortank", "hvor": egen or (sagt[1] if sagt else "mellom"), "sikker": bool(egen or sagt), "kald": h.kode in ("3500", "3700")}
+
+
+def _tank(side: Side, st: Stokk, x: float, hvor: str = "mellom") -> float:
+    """The store: standing across both pipes, or with the one it is on running through it and the other one going clear."""
     if not st.tank:
         return x
-    side.legg([e for e in kloss("varme_kilder", 255, 395, 345, 600) if e.tag != "Line"], {V("04/RTB02"): st.tank}, x - 235)
-    side.tankx = x + 65.0
+    deler, dy = [e for e in kloss("varme_kilder", 255, 395, 345, 600) if e.tag != "Line"], {"tur": -45.0, "retur": 45.0}.get(hvor, 0.0)
+    deler.sort(key=lambda e: "Tank" in (e.get("text") or ""))              # its name on top of it: the template has it behind
+    for e in deler:
+        if "Tank" in (e.get("text") or ""):                     # between the outlets, or on the side of the pipe where there is room
+            y = {"tur": 456.0, "retur": 600.0}.get(hvor, 527.0) - dy
+            e.set("layout", f"275.0,{y:.1f},60.0,36.0")
+            e.set("halign", "center")
+        elif dy and "rounded_outlets" in (e.get("image") or ""):
+            e.set("image", e.get("image").replace("_outlets", ""))
+        elif hvor == "retur" and e.tag == "PxInclude":          # the supply passes over it, so its sensor hangs below
+            e.set("ord", e.get("ord").replace("/analog/up.px", "/analog/down.px"))
+            flytt(e, 0, 600.0 - boks(e)[1])
+    side.legg(deler, {V("04/RTB02"): st.tank}, x - 235, dy)
+    side.tankx = x + 65.0 if hvor == "mellom" else x - 10.0
     return x + 130
 
 

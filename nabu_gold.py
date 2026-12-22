@@ -10,6 +10,7 @@ plants use for these units (RT40, LV400, LX40, JV40 ...)."""
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 TYPE = {"AI": "0", "AO": "1", "AV": "2", "BI": "3", "BO": "4", "BV": "5", "MI": "13", "MO": "14", "MV": "19"}
 
@@ -269,6 +270,8 @@ def plasser(rader: list, system: str, nr: str, alle: bool = False) -> tuple[list
     when the user wants all of them, the alarms by their number and the others under what the controller calls them."""
     ut, utelatt, sett = [], 0, set()
     raa = kjenn(rader) == "raa"
+    # the fans are JV40 and JV50, or JV401 and JV501 where the plant writes three digits
+    vifte = {} if raa else {v: c.most_common(1)[0][0] for v in ("JV40", "JV50") if (c := Counter(m.group(1) for f in rader if (m := re.search(rf"\.({v}\d?)(?=\.|$)", str(f[3])))))}
     for f in rader:
         f = list(f) + [""] * (34 - len(f))
         k = _nok(f)
@@ -297,7 +300,7 @@ def plasser(rader: list, system: str, nr: str, alle: bool = False) -> tuple[list
             continue
         sett.add(k)
         mappe, _, navn = sti.partition("/")
-        f[3] = f"{system}.{nr}.{mappe}.{navn}"
+        f[3] = f"{system}.{nr}.{vifte.get(mappe, mappe)}.{navn}"
         if treff and k[0] == "3" and not f[12] and sti not in ("LV400/Start", "Damper/Spjeld", "SYSTEM/Drift"):
             f[12] = "2"
             f[13] = f[13] or f[10]

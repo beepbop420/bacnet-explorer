@@ -98,16 +98,16 @@ def _dec_var(s: str) -> str:
 
 def systype(navn: str, xml: str) -> str | None:
     """Which system a page is for: by its file name or folder, else by its title."""
-    m = re.search(r"(?<!\d)(3[1-7]0)(?:[_.]\d{2,3})?(?!\d)", Path(navn).name) or re.search(r"(?<!\d)(3[1-7]0)(?!\d)", navn)
+    m = re.search(r"(?<!\d)(3[1-7]\d)(?:[_.]\d{2,3})?(?!\d)", Path(navn).name) or re.search(r"(?<!\d)(3[1-7]\d)(?!\d)", navn)
     if m:
-        return m.group(1)
+        return m.group(1)[:2] + "0"
     low = navn.lower()
     if "ventilasjon" in low or Path(low).stem == "vent":
         return "360"
     if "energisentral" in low:
         return "320"
-    m = re.search(r'text="(3[1-7]0)\.\d{2,3} ?\|', xml)
-    return m.group(1) if m else None
+    m = re.search(r'text="(3[1-7]\d)\.\d{2,3} ?\|', xml)
+    return m.group(1)[:2] + "0" if m else None
 
 
 @functools.lru_cache(maxsize=512)
@@ -170,7 +170,7 @@ class _Plant:
     """What exists under one system folder, and how to find a component by its code."""
 
     def __init__(self, base: str, kjent: set[str], enhet: str):
-        self.base, self.kjent, self.enhet = base, kjent, enhet
+        self.base, self.kjent, self.enhet, self.ute = base, kjent, enhet, ""
         alle, self.etter_navn = _register(kjent)
         self.under = alle[bisect.bisect_left(alle, base + "/"):bisect.bisect_left(alle, base + "0")]       # 0 comes right after the slash
         self.koder = {d for o in self.under for d in o[len(base) + 1:].split("/") if _KODE.match(_dec(d))}
@@ -196,6 +196,8 @@ class _Plant:
         o = posixpath.normpath(self.base + "/" + rel)
         if o in self.kjent:
             return o
+        if self.ute and rel.startswith("../../") and re.fullmatch(r"RT9\d{1,2}(_[PM]V)?", _dec(deler[-1])):
+            return self.ute                                # the outdoor sensor, whichever controller it is on
         scope = self.base
         if ".." in deler:
             # a neighbour system (../../$3320/$3010/Diverse/RT01): look for the component inside that folder
@@ -275,7 +277,7 @@ def tilpass(mal: dict, plant: _Plant, nr: str, mappe: str) -> dict | None:
             rel = v[5:]
             if "/schedules/" in rel or rel.startswith("schedules/"):
                 # the controller's own schedule: the same name with this system's number
-                return "slot:" + re.sub(r"(?<=\$2e)3[1-7]0\d{2,3}(?=\$2e)", sysnr, rel) + hale, True
+                return "slot:" + re.sub(r"(?<=\$2e)3[1-7]\d{3,4}(?=\$2e)", sysnr, rel) + hale, True
             if rel in ("device",):
                 return "slot:" + rel + hale, True
             o = plant.finn(rel)
@@ -376,11 +378,11 @@ def tilpass(mal: dict, plant: _Plant, nr: str, mappe: str) -> dict | None:
     _tett_hull(rot)
     # non-ASCII as character references, the way Workbench writes them
     ut = re.sub(r"^<\?xml[^>]*\?>\s*", "", ET.tostring(rot, encoding="us-ascii").decode("ascii"))
-    m = re.search(r'text="(3[1-7]0\.\d{2,3}) ?\|', ut)
+    m = re.search(r'text="(3[1-7]\d\.\d{2,3}) ?\|', ut)
     if m and m.group(1) != nr:
         ut = ut.replace(f'text="{m.group(1)}', f'text="{nr}').replace(m.group(1).replace(".", "$2e"), nr.replace(".", "$2e"))
     # the building the page was drawn for is not this one: "360.001 | Ventilasjonsaggregat Bygg G" keeps the kind only
-    ut = re.sub(r'(text="3[1-7]0\.\d{2,3} ?\|[^"]*?)\s+(?:Bygg|Blokk|Fl&#248;y|Fløy|Hus|Del)\s+[\w&#;-]{1,12}(?=")', r"\1", ut, count=1)
+    ut = re.sub(r'(text="3[1-7]\d\.\d{2,3} ?\|[^"]*?)\s+(?:Bygg|Blokk|Fl&#248;y|Fløy|Hus|Del)\s+[\w&#;-]{1,12}(?=")', r"\1", ut, count=1)
     ut = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Niagara Presentation XML -->\n' + ut
     dekket = {d for o in funnet for d in o[len(plant.base) + 1:].split("/") if d in plant.koder}
     return {"xml": ut, "funnet": len(funnet), "mangler": sorted(mangler), "ekstra": ekstra, "dekket": len(dekket)}
@@ -489,7 +491,10 @@ def plant_for(spec: dict, an: dict, s: dict) -> _Plant | None:
     kjente_stier(spec, an)
     p0 = next((p for k in s["komp"].values() for p in k["punkter"]), None)
     enhet = nx._enhet_ord(spec, p0["enhet"]) if p0 else ""
-    return _Plant(base, an["_kjent"], enhet[5:] if enhet.startswith("slot:") else enhet)
+    import nabu_sentral
+    pl = _Plant(base, an["_kjent"], enhet[5:] if enhet.startswith("slot:") else enhet)
+    pl.ute = nabu_sentral._utefoler(spec, an, p0["enhet"] if p0 else None) or ""
+    return pl
 
 
 @functools.lru_cache(maxsize=1024)
@@ -539,12 +544,13 @@ def beste(spec: dict, an: dict, s: dict):
     nr = s["id"].split(" ")[0]
     mappe = nx._mappe_for(spec)
     best = None
-    kand = sorted(kandidater(s["system"]), key=lambda k: -_forhand(k["xml"], plant))[:4]
+    utkast = lambda k: bool(re.search(r"(?<![a-zæøå])(master|mal|test\w*|kopi|copy|gammel|utkast|draft)(?![a-zæøå])", Path(k["navn"]).stem, re.I))
+    kand = sorted(kandidater(s["system"]), key=lambda k: -_forhand(k["xml"], plant) + 60 * utkast(k))[:4]
     for k in kand:
         r = tilpass(k, plant, nr, mappe)
         if not r or r["funnet"] < 6 or r["funnet"] / (r["funnet"] + len(r["mangler"])) < 0.5:
             continue
-        r["poeng"], r["kilde"] = _poeng(r, plant), k["navn"]
+        r["poeng"], r["kilde"], r["fil"] = _poeng(r, plant) - 60 * utkast(k), k["navn"], k["fil"]          # a draft beside the finished page
         if k["navn"].startswith("modul:"):
             # the module's ventilation pages differ only in the heat recovery they draw
             gj = gjenvinner(s) if s["system"] == "360" else None
@@ -562,7 +568,7 @@ def beste(spec: dict, an: dict, s: dict):
     t.xml = best["xml"]
     t.mangler = best["mangler"]
     t.ekstra = best["ekstra"]
-    t.kilde = best["kilde"]
+    t.kilde, t.fil = best["kilde"], best.get("fil")
     t.relativ = plant.base          # the page reads its signals relative to this folder: it is that folder's view
     ords = sorted({posixpath.normpath(plant.base + "/" + _dec(o)) for o in re.findall(r'ord="slot:([^"/|][^"|]*)', t.xml)}
                   | {posixpath.normpath(plant.base + "/" + _dec(o)) for o in re.findall(r"=s:slot\$3a([^|\"]+)", t.xml) if o != "NA"})

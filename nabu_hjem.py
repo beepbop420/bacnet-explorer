@@ -218,7 +218,7 @@ def topologi(spec: dict, an: dict):
     for s in an["systemer"]:
         for dev in s["enheter"]:
             if re.fullmatch(r"[1-9]\d\d", s["system"]):
-                innh.setdefault(dev, set()).add(s["system"])
+                innh.setdefault(dev, set()).add(s["nummer"])
     # the module's part has 130 pixels for the name of the controller: with longer names a wider copy of it goes along
     lengst = max((nm.tekst_px(e["navn"], 12, True) for e in enh), default=0)
     mer = float(round(max(0, min(lengst + 6 - 130, 110)) / 5) * 5)
@@ -512,3 +512,43 @@ def lenker(spec: dict, sider: dict) -> None:
         for f in getattr(t, "f", []):
             if f.get("lenke") in til:
                 f["lenke"] = til[f["lenke"]]
+
+
+# --------------------------------------------------------------------------- the building under Hjem
+# the folders a building has under Hjem, the view each of them opens, and the pages that belong there
+_HJEM = (("Topologi", "Topologi", r"Topologi(_\d+)?\.px"), ("Teknisk", "Teknisk", r"Tekniske_Signaler/(TekniskeSignaler(_\d+)?|Innstillinger\w*)\.px"),
+         ("Energioversikt", "Energioversikt", r"Energimaalere(_\d+)?\.px"), ("Romregulering", "Systembilde", r"Romliste/Romoversikt(_\d+)?\.px|Planbilder/(?!plan_rom)[^/]+\.px"),
+         ("VAV-Oversikt", "Systembilde", r"Spjeldliste/Spjeldoversikt(_\d+)?\.px|56[34]/Plan_\w+_Grenspjeld\.px"))
+
+
+def _hjemnavn(side: str) -> str:
+    """What a page is called as a folder: Plan 2, Romoversikt 2, Grenspjeld plan 2."""
+    n = side.rsplit("/", 1)[-1][:-3]
+    if m := re.fullmatch(r"Plan_(\w+)_Grenspjeld", n):
+        return f"Grenspjeld plan {m[1]}"
+    return re.sub(r"(?<=[a-zæøå])(?=[A-ZÆØÅ])", " ", n).replace("_", " ").replace("Energimaalere", "Energimålere").capitalize() if not n.startswith("Plan") else n.replace("_", " ")
+
+
+def hjembog(spec: dict, an: dict, bilder: dict) -> bytes:
+    """The folder of the building under Hjem in the station: its front page, the network, the lists and the floors, each
+    where the other buildings have theirs. A bog of its own, for it is pasted in another place than the points."""
+    import nabo_bog as nb
+    import nabu_px as nx
+    import nabu_sentral
+    if not bilder.get("Hjemside.px"):
+        return b""
+    mappe, tre = nx._mappe_for(spec), nb.Tre()
+    rot, fil = nb.N("", "b:UnrestrictedFolder"), lambda n: f"file:^{mappe}/{n}"
+    topp = tre.h(nb.N(nb.slot(mappe.rsplit("/", 1)[-1]), "b:Folder")).add(nb._pxview("Forside", fil("Hjemside.px")))
+    rot.add(topp)
+    for navn, visning, m in _HJEM:
+        l = sorted((n for n, t in bilder.items() if t is not None and re.fullmatch(m, n)), key=lambda n: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", n)])
+        if not l:
+            continue
+        f = tre.h(nb.N(nb.slot(navn), "b:Folder")).add(nb._pxview(visning, fil(l[0])))       # the folder opens the first of them
+        for n in l if len(l) > 1 else ():
+            f.add(tre.h(nb.N(nb.slot(_hjemnavn(n)), "b:Folder")).add(nb._pxview(visning, fil(n))))
+        topp.add(f)
+    if nabu_sentral._utefoler(spec, an, None):
+        topp.add(tre.h(nb.N("Utetemperatur", "c:NumericWritable")).add(nb.N("facets", "b:Facets", "units=u:celsius;°C;(K);+273.15;|precision=i:1")))
+    return nb.pakk(rot)

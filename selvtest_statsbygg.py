@@ -352,6 +352,14 @@ def _ventiler(sjekk) -> None:
         f = nx.forhand(s)
         ror += [f"{v or 'auto'} {n_}: {q}" for n_, b in f["bilder"].items() if n_.startswith("320/") for q in kontroll(b["px"])] + [f"{v} {n_}: {b['mangler']}" for n_, b in f["bilder"].items() if b["mangler"]]
         slag.append((next(b["styring"]["kurser"][0]["ventil"] for n_, b in f["bilder"].items() if n_.startswith("320/")), next(b["styring"]["varme"] for n_, b in f["bilder"].items() if n_.startswith("360/"))))
+    ror_, tank_ = [], []
+    for v in ("", "mellom", "tur", "retur"):
+        s = lag(2)
+        s["valg"] = {**(s.get("valg") or {}), "sys": {"sb|100501|320.001|tank": {"tank": v}} if v else {}}
+        b = next(b for n_, b in nx.forhand(s)["bilder"].items() if n_.startswith("320/"))
+        ror_ += [f"{v or 'auto'}: {q}" for q in kontroll(b["px"])]
+        tank_.append([(m["hvor"], m["sikker"]) for m in b["styring"]["mer"]])
+    sjekk("tank på Statsbygg-sidene: på tur, på retur eller mellom, og rørene treffer", not ror_ and tank_ == [[("mellom", False)], [("mellom", True)], [("tur", True)], [("retur", True)]], "; ".join(ror_[:3]) + str(tank_))
     sjekk("ventiler: Statsbygg-sidene kan kobles på de samme måtene", not ror and slag == [("2b", "3v"), ("3", "3v"), ("2b", "2b"), ("2", "2v")], "; ".join(ror[:3]) + str(slag))
 
 

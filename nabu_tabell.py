@@ -217,7 +217,7 @@ def rom(spec: dict, an: dict) -> list[Rom]:
     import nabu_fasit
     egne = (spec.get("valg") or {}).get("romnavn") or {}
     liste = []
-    # 563/301 with the rooms E301, E302 under it is where the rooms are, not a room
+    # 563/301 with the rooms A301, A302 under it is where the rooms are, not a room
     over = {m.rsplit("/", 1)[0] for r in ut.values() for m in r.mapper} | {m.rsplit("/", 2)[0] for r in ut.values() for m in r.mapper if m.endswith("/Rom")}
     for r in ut.values():
         if r.kode.isdigit() and set(r.mapper) & over:
@@ -1007,13 +1007,35 @@ def systemtabell(spec: dict, an: dict, s: dict):
             ords.append(o)
             n += 1
         ut += ["          </GridPane>", "        </BorderPane>", "      </ResponsivePane>"]
-    tittel = _systittel(s, ords[0])
+    tittel = s.get("tittel") or _systittel(s, ords[0])
     if len(grupper) == 1 and "Diverse" not in grupper:                  # a heat pump with its own controller
         kode = next(iter(grupper))
         r = nr.kjenn(kode, " ".join(str(p.get("beskr") or "") for k in s["komp"].values() for p in k["punkter"])[:4000].lower()) if re.match(r"(?:IK|VP|KM)\d", kode) else None
         tittel = f"{tittel.split(' ')[0]} {r.navn if r and r.id in ('varmepumpe', 'kjolemaskin') else tittel.partition(' ')[2] + ','} {kode}".replace(" ,", ",")
     t = _side(tittel, _enkel_side(tittel.replace(" ", " | ", 1), ut), {f"{TEKN}/systemSignalHode.px": hode, f"{TEKN}/systemSignalRad.px": rad}, None, ords, "systemtabell", 140 + 24 * n // 2 + 40 * len(grupper), 1480)
     return t
+
+
+def grenspjeld(spec: dict, an: dict) -> dict:
+    """The dampers of the branches of a floor on one page, the view of the folder they stand in: {file: page}."""
+    import nabu_px as nx
+    per: dict[tuple[str, str], dict] = {}
+    for s in an["systemer"]:
+        for kn, k in s["komp"].items():
+            for p in k["punkter"]:
+                o = nx._ord(spec, p["enhet"], p["sti"], p["slot"])[5:]
+                m = re.match(r"(.*/\$356[34]/(Plan_\w+)/Grenspjeld)/", o)
+                if m:
+                    q = per.setdefault((m.group(1), m.group(2)), {"id": m.group(2), "system": s["system"], "nummer": s["nummer"], "nr": "", "navn": "Grenspjeld", "enheter": s["enheter"], "komp": {}})
+                    q["komp"].setdefault(kn, dict(k, punkter=[]))["punkter"].append(p)
+    ut = {}
+    for (base, plan), q in sorted(per.items()):
+        q["tittel"] = f"{q['nummer']} Grenspjeld {plan.replace('_', ' ').lower()}"
+        if (t := systemtabell(spec, an, q)) is not None:
+            t.base = base
+            n = f"{q['nummer']}/{plan}_Grenspjeld.px"
+            ut[n if n not in ut else n[:-3] + "_2.px"] = t
+    return ut
 
 
 def _tekn_var(d: list[str], o: str, a: str, sted: str = "", steder: tuple[str, ...] = ()) -> str:

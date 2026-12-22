@@ -20,7 +20,7 @@ function nkRader() {
   if (koListe().length || koMer().length) ut.push({id: 'kobling', tittel: T('Slik er det koblet', 'How it is piped'), tekst: kou ? T('Ventiler, bløder, pumper, tank og tappevann. Punktene sier det ikke.', 'Valves, bleeds, pumps, tank and tap water. The points do not say.') : T('Ventiler, pumper, tank og tappevann.', 'Valves, pumps, tank and tap water.'),
     status: kou ? T(`${kou} gjettet`, `${kou} guessed`) : T('Avklart', 'Settled'), ma: kou > 0, inn: koHtml});
   const agg = (d && d.aggregat) || [], agu = agg.filter(x => x.gjettet).length;
-  if (agg.length) ut.push({id: 'aggregat', tittel: T('Aggregater med egen automatikk', 'Units with their own controls'), tekst: agu ? T('Navnet på enheten sier ikke hvilket system det er. Skriv nummeret.', 'The name of the device does not say which system it is. Write the number.') : T('Kjent igjen på objektnumrene. Punktene er plassert og har fått norske tekster.', 'Known by their object numbers. The points are placed and have their texts.'),
+  if (agg.length) ut.push({id: 'aggregat', tittel: T('Aggregater med egen automatikk', 'Units with their own controls'), tekst: agu ? T('Navnet på enheten sier ikke hvilket system det er. Skriv nummeret.', 'The name of the device does not say which system it is. Write the number.') : agg.some(x => x.laert !== undefined) ? T('Kjent igjen på objektnumrene, og plassert der dere har lagt slike før.', 'Known by their object numbers, and placed where you have put such units before.') : T('Kjent igjen på objektnumrene. Punktene er plassert og har fått norske tekster.', 'Known by their object numbers. The points are placed and have their texts.'),
     status: agu ? T(`${agu} gjettet`, `${agu} guessed`) : nkTelt(agg.length, T('aggregat', 'unit'), T('aggregater', 'units')), ma: agu > 0, inn: nkAggHtml});
   const navnlos = !(v.bygg || BOG.anleggVist);
   ut.push({id: 'bygget', tittel: T('Bygget', 'The building'), tekst: navnlos ? T('Navnet brukes i stiene til bildene, i alarmklassene og øverst på hjemsiden.', 'The name is used in the paths of the pages, the alarm classes and at the top of the home page.') : T('Bildet, navnet og adressen øverst på hjemsiden.', 'The picture, name and address at the top of the home page.'),
@@ -32,6 +32,9 @@ function nkRader() {
     status: typeof PLAN !== 'undefined' && PLAN.planer.length ? nkTelt(PLAN.planer.length, T('plan', 'plan'), T('planer', 'plans')) : T('Valgfritt', 'Optional'), gaa: 'plan'});
   ut.push({id: 'stasjon', tittel: T('Stasjonen', 'The station'), tekst: T('Nettverket og mappene filene skal passe inn i.', 'The network and folders the files must fit into.'),
     status: `${v.nettverk || 'BacnetNetwork'}${v.samlemappe ? ' / ' + v.samlemappe : ''}`, inn: nkStasjonHtml});
+  const lae = NK.laert;
+  ut.push({id: 'laert', tittel: T('Lært av stasjoner', 'Learned from stations'), tekst: T('Aggregater og regulatorer dere har lagt på plass før, legges likt neste gang.', 'Units and controllers you have put in place before, are placed the same way next time.'),
+    status: !lae ? '' : lae.produkter.length ? nkTelt(lae.produkter.length, T('produkt', 'product'), T('produkter', 'products')) : T('Ingenting ennå', 'Nothing yet'), inn: nkLaertHtml});
   ut.push({id: 'mer', tittel: T('Flere innstillinger', 'More settings'), tekst: T('Slotnavn, logger, alarmer og hva som kan skrives.', 'Slot names, histories, alarms and what can be written.'), status: T('Standard', 'Standard'), inn: () => '<div class="nabo-bog-valg" id="bogValg"></div>'});
   ut.push({id: 'kode', tittel: T('Koden', 'The code'), tekst: T('Bytt til en egen på denne maskinen. Den gamle slutter å virke her.', 'Change to one of its own on this machine. The old one stops working here.'), status: BOG.egenKode ? T('Egen kode', 'Its own code') : T('Koden den kom med', 'The code it came with'), inn: laasByttHtml});
   return ut;
@@ -53,12 +56,60 @@ function nkByggHtml() {
    the pages use are enough or every one of them is wanted. */
 function nkAggHtml() {
   const l = (BOG.svar && BOG.svar.aggregat) || [], n = l.filter(a => a.gjettet).length;
-  return `<ul class="nk-agg">${l.map(a => `<li><span><b>${esc(a.navn)}</b><small>${esc(a.slag)}</small></span>
-    <label><span>${T('System', 'System')}</span><input class="field" data-nkagg="${esc(a.navn)}" value="${esc(a.system)}" inputmode="decimal" spellcheck="false" aria-label="${T('Systemnummer for', 'System number of')} ${esc(a.navn)}">${a.gjettet ? `<em>${T('gjettet', 'a guess')}</em>` : ''}</label>
-    ${a.raa ? `<span class="ko-seg" role="radiogroup" aria-label="${T('Punkter fra', 'Points from')} ${esc(a.navn)}">${[[0, T('De vanlige', 'The usual')], [1, T(`Alle ${a.av}`, `All ${a.av}`)]].map(([v, t]) => `<button type="button" role="radio" data-nkaggalle="${esc(a.navn)}" data-v="${v}" aria-checked="${!!v === a.alle}">${t}</button>`).join('')}</span>` : ''}</li>`).join('')}</ul>
-    <p>${T('De vanlige er temperaturer, trykk, luftmengder, pådrag, settpunkter og alarmene for det et aggregat kan ha. Resten er innstillinger man sjelden ser på fra SD-anlegget.', 'The usual ones are temperatures, pressures, air flows, outputs, setpoints and the alarms for what a unit can have. The rest are settings that are seldom looked at from the station.')}</p>${n ? `<div class="nk-aggfot"><button type="button" class="btn" data-nkaggok="1">${n === 1 ? T('Nummeret stemmer', 'The number is right') : T('Numrene stemmer', 'The numbers are right')}</button></div>` : ''}`;
+  return `<ul class="nk-agg">${l.map(a => `<li><span><b>${esc(a.navn)}</b><small>${esc(a.slag)}${a.fra ? T(', som i ', ', as in ') + esc(a.fra) : ''}</small></span>
+    ${!a.system ? '<span></span>' : `<label><span>${T('System', 'System')}</span><input class="field" data-nkagg="${esc(a.navn)}" value="${esc(a.system)}" inputmode="decimal" spellcheck="false" aria-label="${T('Systemnummer for', 'System number of')} ${esc(a.navn)}">${a.gjettet ? `<em>${T('gjettet', 'a guess')}</em>` : ''}</label>`}
+    ${a.laert !== undefined ? `<span class="ko-seg" role="radiogroup" aria-label="${T('Plassering av', 'Placement of')} ${esc(a.navn)}">${[[1, T('Som før', 'As before')], [0, T('Etter taggene', 'By the tags')]].map(([v, t]) => `<button type="button" role="radio" data-nkagglaert="${esc(a.navn)}" data-v="${v}" aria-checked="${!!v === a.laert}">${t}</button>`).join('')}</span>` : a.raa ? `<span class="ko-seg" role="radiogroup" aria-label="${T('Punkter fra', 'Points from')} ${esc(a.navn)}">${[[0, T('De vanlige', 'The usual')], [1, T(`Alle ${a.av}`, `All ${a.av}`)]].map(([v, t]) => `<button type="button" role="radio" data-nkaggalle="${esc(a.navn)}" data-v="${v}" aria-checked="${!!v === a.alle}">${t}</button>`).join('')}</span>` : ''}</li>`).join('')}</ul>
+    ${l.some(a => a.raa && a.laert === undefined) ? `<p>${T('De vanlige er temperaturer, trykk, luftmengder, pådrag, settpunkter og alarmene for det et aggregat kan ha. Resten er innstillinger man sjelden ser på fra SD-anlegget.', 'The usual ones are temperatures, pressures, air flows, outputs, setpoints and the alarms for what a unit can have. The rest are settings that are seldom looked at from the station.')}</p>` : ''}${n ? `<div class="nk-aggfot"><button type="button" class="btn" data-nkaggok="1">${n === 1 ? T('Nummeret stemmer', 'The number is right') : T('Numrene stemmer', 'The numbers are right')}</button></div>` : ''}`;
 }
 function nkAggSett(navn, x) { BOG.valg.aggregat = Object.assign({}, BOG.valg.aggregat, {[navn]: Object.assign({}, (BOG.valg.aggregat || {})[navn], x)}); bogLagreValg(); }
+/* What NABU has seen in stations before: which products, how many of each, and where. A station is dropped here, or the exports
+   that already lie in the user's own folders are read in one go. */
+function nkLaertHtml() {
+  const l = NK.laert;
+  if (!l) return `<p class="nk-tekst">${T('Henter det som er lært…', 'Fetching what has been learned…')}</p>`;
+  const n = NK.laertFiler || 0;
+  return `<div class="nk-laert"><label class="nk-bilde nk-slipp${NK.laerer ? ' jobber' : ''}" tabindex="0"><span><b>${NK.laerer ? esc(NK.laerer) : T('Slipp en .bog fra en stasjon', 'Drop a .bog from a station')}</b>
+      <small>${NK.laerer ? T('en stor stasjon tar noen sekunder', 'a large station takes a few seconds') : T('hele BacnetNetwork, eller mappa for ett bygg', 'the whole BacnetNetwork, or the folder of one building')}</small></span><input type="file" accept=".bog" multiple hidden data-nklaerfil="1"></label>
+    ${n && !NK.laerer ? `<div class="nk-valgrad"><span>${nkTelt(n, T('eksport ligger', 'export lies'), T('eksporter ligger', 'exports lie'))} ${T('i mappene dine fra før.', 'in your folders already.')}</span><button type="button" class="btn" data-nklaert="mappene">${T('Les dem', 'Read them')}</button></div>` : ''}
+    ${l.produkter.length ? `<ul>${l.produkter.map(p => `<li><span><b>${esc(p.navn)}</b><small>${nkTelt(p.enheter, T('enhet', 'unit'), T('enheter', 'units'))}, ${esc(p.fra.slice(0, 3).join(', '))}${p.fra.length > 3 ? T(` og ${p.fra.length - 3} til`, ` and ${p.fra.length - 3} more`) : ''}</small></span>
+      <button type="button" class="nk-glem" data-nklaert="glem" data-produkt="${esc(p.navn)}" aria-label="${T('Glem', 'Forget')} ${esc(p.navn)}">${T('Glem', 'Forget')}</button></li>`).join('')}</ul>` : ''}
+    <p class="nk-tekst">${T('Gjelder utstyr med fast automatikk, der objektnumrene er like hver gang. Undersentraler som programmeres per anlegg, er holdt utenfor. Alt blir liggende på denne maskinen.', 'For equipment with fixed controls, where the object numbers are the same every time. Controllers that are programmed per plant are left out. All of it stays on this machine.')}</p></div>`;
+}
+function nkLaertVis() {
+  const w = document.querySelector('#bogInn [data-nk="laert"]'); if (!w) return;
+  nkStatus(document.querySelector('#bogInn .bog-flate-klar'));
+  if (NK.aapen === 'laert') settRolig(w.querySelector('.nk-inn > div'), nkLaertHtml());
+}
+async function nkLaertHent() {
+  if (NK.laert || NK.laertHenter) return;
+  NK.laertHenter = true;
+  try { const d = await api('/api/nabo/bog/laert', {token: BOG.token}); if (d.status === 'done') { NK.laert = d.laert; NK.laertFiler = d.filer; nkLaertVis(); } } finally { NK.laertHenter = false; }
+}
+async function nkLaertGjor(gjor, produkt) {
+  if (NK.laerer) return;
+  if (gjor === 'mappene') { NK.laerer = T('Leser stasjonene…', 'Reading the stations…'); nkLaertVis(); }
+  try {
+    const d = await api('/api/nabo/bog/laert', {token: BOG.token, gjor, produkt});
+    if (d.status !== 'done') { toast(d.error || '?', true); return; }
+    NK.laert = d.laert;
+    if (d.laert.feil) toast(nkTelt(d.laert.feil, T('fil lot seg ikke lese', 'file could not be read'), T('filer lot seg ikke lese', 'files could not be read')));
+  } finally { NK.laerer = ''; nkLaertVis(); }
+  bogForhand(naboResultatVist(), true);
+}
+async function nkLaerFiler(filer) {
+  if (NK.laerer) return;
+  try {
+    for (const f of filer.filter(f => /\.bog$/i.test(f.name))) {
+      NK.laerer = T(`Leser ${f.name}…`, `Reading ${f.name}…`); nkLaertVis();
+      const r = await fetch('/api/nabo/bog/laer', {method: 'POST', body: f, headers: {'Content-Type': 'application/octet-stream', 'X-Nabu': BOG.token || '', 'X-Navn': encodeURIComponent(f.name), 'X-Sprak': T('nb', 'en')}});
+      const d = await r.json();
+      if (d.status !== 'done') { toast(`${f.name}: ${d.error || '?'}`, true); continue; }
+      NK.laert = d.laert;
+      if (!d.laert.nye) toast(T(`Fant ikke noe å lære av i ${f.name}. Den har ikke utstyr med fast automatikk.`, `Found nothing to learn from in ${f.name}. It has no equipment with fixed controls.`));
+    }
+  } catch { toast(T('Fikk ikke lest fila.', 'Could not read the file.'), true); } finally { NK.laerer = ''; nkLaertVis(); }
+  bogForhand(naboResultatVist(), true);
+}
 /* A Statsbygg plant: whose templates, the number of the property, and what the buildings are called. */
 function nkStatsbyggHtml() {
   const v = BOG.valg.statsbygg || {}, l = (BOG.svar && BOG.svar.statsbygg && BOG.svar.statsbygg.bygg) || [], van = v.stil === 'vanlig';
@@ -78,6 +129,7 @@ const nkTing = (a) => {
     a && a.vent.length && ['bilder.ventilasjon', T('Ventilasjon', 'Ventilation'), nkTelt(a.vent.length, T('aggregat', 'unit'), T('aggregater', 'units')), b.ventilasjon],
     a && (a.varme.length || a.kjol.length || a.tappevann.length) && ['bilder.varme', T('Varme og kjøling', 'Heating and cooling'), nkTelt(a.varme.length + a.kjol.length + a.tappevann.length, T('system', 'system'), T('systemer', 'systems')), b.varme],
     a && a.rom && ['bilder.rom', T('Romtabell', 'Room table'), nkTelt(a.rom, T('rom', 'room'), T('rom', 'rooms')), b.rom], a && a.spjeld && ['bilder.spjeld', T('Spjeldliste', 'Damper list'), nkTelt(a.spjeld, T('spjeld', 'damper'), T('spjeld', 'dampers')), b.spjeld],
+    a && a.annet.length && ['bilder.resten', T('Andre systemer', 'Other systems'), T('en tabell for hvert, der det er noe å vise', 'a table each, where there is something to show'), b.resten],
     ['bilder.teknisk', T('Tekniske signaler', 'Technical signals'), T('det ingen bilder viser', 'what no page shows'), b.teknisk], ['bilder.topologi', T('Topologi', 'Topology'), nkTelt(a ? a.enheter : 0, T('enhet', 'device'), T('enheter', 'devices')), b.topologi]].filter(Boolean);
 };
 const nkInnholdTekst = (a) => { const l = nkTing(a), n = l.filter(x => x[3]).length; return n === l.length ? T('Alt', 'Everything') : T(`${n} av ${l.length}`, `${n} of ${l.length}`); };
@@ -116,6 +168,7 @@ function nkTegn() {
       <button type="button" class="btn primary" data-nkgaa="bilder"${d ? '' : ' disabled'}>${T('Se bildene', 'See the pages')}</button></footer></div>`;
   settRolig(el, html);
   if (NK.aapen === 'mer' && $('bogValg')) { bogKoblSkjema($('bogValg')); bogTegnValg(); }
+  nkLaertHent();
 }
 function nkStatus(el) {
   for (const r of nkRader()) { const s = el.querySelector(`[data-nk="${r.id}"] > .nk-hode em`); if (s && s.textContent !== r.status) s.textContent = r.status; }
@@ -163,6 +216,8 @@ function nkKobl(el) {
     if (k.dataset.svar !== undefined) { k.parentNode.querySelectorAll('button').forEach(x => { x.setAttribute('aria-pressed', String(x === k)); x.classList.remove('forslag'); }); nnSvar(k.dataset.sp, k.dataset.svar); return; }
     if (k.dataset.nkenergi) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett('energi', k.dataset.nkenergi); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nkaggok) { for (const a of BOG.svar.aggregat) if (a.gjettet) nkAggSett(a.navn, {system: a.system}); bogForhand(naboResultatVist(), true); return; }
+    if (k.dataset.nkagglaert !== undefined) { nkAggSett(k.dataset.nkagglaert, {laert: k.dataset.v === '1'}); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === k))); bogForhand(naboResultatVist(), true); return; }
+    if (k.dataset.nklaert) { nkLaertGjor(k.dataset.nklaert, k.dataset.produkt || ''); return; }
     if (k.dataset.nkaggalle !== undefined) { nkAggSett(k.dataset.nkaggalle, {alle: k.dataset.v === '1'}); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === k))); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nksb !== undefined) { nkSbSett('stil', k.dataset.nksb); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nkvalg) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett(k.dataset.nkvalg, k.dataset.verdi); bogForhand(naboResultatVist(), true); return; }
@@ -170,6 +225,7 @@ function nkKobl(el) {
   });
   el.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset.nklaerfil) { nkLaerFiler([...t.files]); t.value = ''; return; }
     if (t.dataset.nkbilde) { nkBilde(t.files[0]); t.value = ''; return; }
     if (t.dataset.nkbog && t.type === 'checkbox') { bogSett(t.dataset.nkbog, t.checked); bogForhand(naboResultatVist(), true); nkStatus(el); }
   });
@@ -188,7 +244,7 @@ function nkKobl(el) {
   for (const n of ['dragover', 'dragleave', 'drop']) el.addEventListener(n, (e) => {
     const m = e.target.closest?.('.nk-bilde'); if (!m) return;
     e.preventDefault(); m.classList.toggle('over', n === 'dragover');
-    if (n === 'drop') nkBilde(e.dataTransfer.files[0]);
+    if (n === 'drop') { if (m.classList.contains('nk-slipp')) nkLaerFiler([...e.dataTransfer.files]); else nkBilde(e.dataTransfer.files[0]); }
   });
   el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('nk-bilde')) e.target.querySelector('input').click(); });
 }

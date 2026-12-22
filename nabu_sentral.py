@@ -281,9 +281,19 @@ def _dekade(nr: str) -> str:
 
 def _utefoler(spec: dict, an: dict, enhet: str | None) -> str | None:
     """The outdoor sensor: a temperature whose description says outdoor, of this controller or else of another one."""
-    if enhet is not None:
-        return _utefoler_i(spec, an, enhet) or _utefoler_i(spec, an, None)
-    return _utefoler_i(spec, an, None)
+    return (enhet is not None and _utefoler_i(spec, an, enhet)) or _utefoler_i(spec, an, None) or _utefoler_navn(spec, an)
+
+
+def _utefoler_navn(spec: dict, an: dict) -> str | None:
+    """A value that comes over another bus has no component code, and is simply called Utetemp."""
+    import nabu_px as nx
+    for s in sorted(an["systemer"], key=lambda q: q["id"]):
+        for k in s["komp"].values():
+            for p in k["punkter"]:
+                if p["art"] == "num" and re.fullmatch(r"ute_?temp(eratur)?([_.][PM]V)?", str(p.get("orig") or p["slot"] or ""), re.I):
+                    o = nx._ord(spec, p["enhet"], p["sti"], p["slot"])
+                    return o[5:] if o.startswith("slot:") else o
+    return None
 
 
 def _utefoler_i(spec: dict, an: dict, enhet: str | None) -> str | None:

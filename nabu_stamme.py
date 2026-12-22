@@ -87,7 +87,7 @@ class Egen:
         self.id, self.nr, self.navn = str(e["id"]), str(e.get("nr") or "").strip()[:20], str(e.get("navn") or "").strip()[:60]
         self.auto_navn, self.tekst, self.v = self.navn, self.navn, v
         self.typ = str(e.get("typ") or "320")
-        self.s = {"id": self.id, "system": self.typ, "enheter": [], "komp": {}}
+        self.s = {"id": self.id, "system": self.typ, "nummer": self.typ, "enheter": [], "komp": {}}
         self.deler = {k: str(t or "").strip()[:14] for k, t in (e.get("deler") or {}).items()} if isinstance(e.get("deler"), dict) else {}
         self.plant = self.base = None
         self.komp, self.beskr, self.art, self.rom = {}, {}, {}, {}
@@ -303,7 +303,7 @@ def _slekt(l: list[Node], alle: list[Node], valg: dict, f: dict, kald: bool) -> 
     def nevner(n: Node) -> Node | None:
         """The line of its own kind that a system's descriptions point at: the one before it in the numbers, or a source."""
         ref: dict[str, int] = {}
-        for r in re.findall(r"\b3[1-7]0[._]\d{2,3}\b", n.tekst):
+        for r in re.findall(r"\b3[1-7]\d[._]\d{2,3}\b", n.tekst):
             ref[r.replace("_", ".")] = ref.get(r.replace("_", "."), 0) + 1
         return next((q for r, _ in sorted(ref.items(), key=lambda z: -z[1]) for q in l if q is not n and q.nr == r and q.typ != "350" and not q.tapp and (q.nr < n.nr or q in kilde)), None)
     # what has boilers or heat pumps is a source. That district heating is mentioned is one too, unless it points at another line

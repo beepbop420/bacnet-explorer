@@ -31,7 +31,8 @@ def finn(spec: dict, an: dict, tegninger: dict) -> list[dict]:
                    + [_valg("-", "Hvert bygg har sin egen", "Each has its own", {"forsyning|kilde": "-"})]})
     # ---- rooms written by floor (05.30), with no word about the system they belong to
     if any(".Plan_" in x[2] for x in spec.get("_lest") or ()):
-        nr = str(valg.get("romsystem") or "563")
+        import nabu_tagg
+        nr = nabu_tagg.romsystem(spec)
         ut.append({"id": "romsystem", "tekst": "Hvilket system ligger rommene under?", "tekstEn": "Which system are the rooms under?",
                    "hjelp": "Taggene har bare plan og rom, som 05.30. Rommene får sin egen mappe per plan under systemet du velger.", "hjelpEn": "The tags only have floor and room, like 05.30. The rooms get a folder per floor under the system you choose.",
                    "forslag": nr, "valg": [_valg(n, n, n, {"romsystem": n}) for n in ("563", "564")]})

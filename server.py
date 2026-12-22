@@ -69,6 +69,7 @@ import nabo_bog
 import nabu_laas
 import nabu_px
 import nabu_fasit
+import nabu_laert
 import nabe_knx as nkx
 import nabe_nyhetsbrev
 from bacpypes3.apdu import ErrorRejectAbortNack, ErrorPDU, RejectPDU, AbortPDU
@@ -1474,7 +1475,7 @@ def bog_lag(body: BogBody):
                 z.writestr(navn, innhold)
         zdata = base64.b64encode(buf.getvalue()).decode("ascii")
     return {"status": "done", "data": base64.b64encode(r["bog"]).decode("ascii") if r["bog"] else "", "rapport": r["rapport"],
-            "kontroll": r["kontroll"], "px": r["px"], "mappe": r["mappe"], "bilderZip": zdata, "sjekk": r["sjekk"]}
+            "hjem": base64.b64encode(r["hjem"]).decode("ascii") if r.get("hjem") else "", "kontroll": r["kontroll"], "px": r["px"], "mappe": r["mappe"], "bilderZip": zdata, "sjekk": r["sjekk"]}
 
 
 class RortegningBody(BaseModel):
@@ -1520,6 +1521,42 @@ def bog_fasit(body: FasitBody):
         return {"status": "done", "fasit": nabu_fasit.sett(raw, body.navn)}
     except ValueError as e:
         return {"status": "error", "error": str(e)}
+
+
+class LaertBody(BaseModel):
+    token: str = ""
+    gjor: str = "status"      # status, mappene, glem
+    produkt: str = ""
+
+
+@app.post("/api/nabo/bog/laert")
+async def bog_laert(body: LaertBody):
+    """What NABU remembers of the units that have been put in place before. Kept on this PC, never sent anywhere."""
+    if not nabu_laas.nokkel_ok(body.token):
+        return {"status": "error", "error": "laast"}
+    if body.gjor == "mappene":
+        r = await asyncio.to_thread(nabu_laert.laer_mappene)
+    elif body.gjor == "glem":
+        r = nabu_laert.glem(body.produkt)
+    else:
+        r = nabu_laert.status()
+    return {"status": "done", "laert": r, "filer": len(await asyncio.to_thread(nabu_laert.filer))}
+
+
+@app.post("/api/nabo/bog/laer")
+async def bog_laer(request: Request):
+    """One station export, as it is: a network can be a hundred megabytes, so it comes as bytes and not inside JSON."""
+    from urllib.parse import unquote
+    if not nabu_laas.nokkel_ok(request.headers.get("x-nabu", "")):
+        return {"status": "error", "error": "laast"}
+    if int(request.headers.get("content-length") or 0) > nabu_laert.STORST:
+        return {"status": "error", "error": t("Fila er for stor", "The file is too large")}
+    data, navn = await request.body(), unquote(request.headers.get("x-navn", ""))[:120]
+    try:
+        r = await asyncio.to_thread(nabu_laert.laer, data, re.sub(r"\.bog$", "", navn, flags=re.I) or "stasjon")
+    except ValueError as e:
+        return {"status": "error", "error": str(e) or t("Fikk ikke lest fila", "Could not read the file")}
+    return {"status": "done", "laert": r}
 
 
 class LagreBody(BaseModel):

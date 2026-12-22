@@ -8250,6 +8250,20 @@ body.uten-bevegelse .nn *{transition:none !important}
 .nk-agg .field{width:96px;height:32px;font-size:13.5px}.nk-agg .field[aria-invalid]{border-color:var(--fg)}
 .nk-agg em{font-style:normal;font-size:11.5px;color:var(--fg-3)}
 .nk-aggfot{padding-top:0 !important}
+/* what has been learned from stations: a place to drop them, and the products by name */
+.nk-laert{display:flex;flex-direction:column;gap:20px}
+.nk-slipp{aspect-ratio:auto;padding:26px 20px}
+.nk-slipp.jobber{pointer-events:none;border-style:solid}
+.nk-slipp.jobber b{animation:nkPust 1.6s ease-in-out infinite}
+@keyframes nkPust{50%{opacity:.45}}
+.nk-laert ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px 34px}
+.nk-laert li{display:flex;align-items:baseline;justify-content:space-between;gap:14px;min-width:0}
+.nk-laert li span{display:flex;flex-direction:column;gap:2px;min-width:0}
+.nk-laert li b{font-size:13.5px;font-weight:500;color:var(--fg);overflow-wrap:anywhere}.nk-laert li small{font-size:12px;line-height:1.45;color:var(--fg-3)}
+.nk-glem{flex:none;padding:4px 0;border:0;background:none;color:var(--fg-3);font:inherit;font-size:12px;cursor:pointer;opacity:.75;transition:color .16s,opacity .16s}
+.nk-glem:hover,.nk-glem:focus-visible{color:var(--fg);opacity:1;text-decoration:underline;text-underline-offset:3px;outline:none}
+.nk-tekst{margin:0;max-width:62ch;font-size:12.5px;line-height:1.55;color:var(--fg-3)}
+@media (prefers-reduced-motion:reduce){.nk-slipp.jobber b{animation:none}}
 .nk-agg+p{margin:0;padding-top:0 !important;padding-bottom:18px !important;max-width:62ch;font-size:12.5px;line-height:1.55;color:var(--fg-3)}
 @media (max-width:760px){.nk-agg li{grid-template-columns:1fr;gap:10px}}
 .nk-valgrad{display:flex;align-items:center;justify-content:space-between;gap:24px;font-size:13px;line-height:1.5;color:var(--fg-2)}

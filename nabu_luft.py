@@ -18,6 +18,7 @@ module, or from the unit's own setpoints when no page fits.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import nabu_gold
@@ -230,7 +231,7 @@ class Aggregat:
             (self.av if re.search(r"avtrekk|fraluft|extract|\beaf\b", d.tekst) or (d.nr[:1] == "5" and not re.search(r"tilluft|innbl|supply|\bsaf\b", d.tekst)) or self.royk else self.til).append(d)
             d.brukt = True
         rang = {"temperatur": 0, "trykk": 1, "dp": 1, "luftmengde": 2, "roykdetektor": 3}
-        self.til.sort(key=lambda d: (rang.get(d.regel.id, 4), d.kode))
+        self.til.sort(key=lambda d: (rang.get(d.regel.id, 4), [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", d.kode)]))
         self.av.sort(key=lambda d: (rang.get(d.regel.id, 4), d.kode))
 
     @staticmethod
@@ -826,6 +827,7 @@ def _egne_kort(spec: dict, a: Aggregat, b: ns._Binder) -> list[ET.Element]:
             dekket |= set(d.pkt)
     if nabu_gold.er_gold(a.x.beskr, a.x.base):
         sti = {nm._dec(p[len(a.x.base) + 1:]): p for p in a.x.beskr if p.startswith(a.x.base + "/")}
+        sti = {re.sub(r"^(JV[45]0)\d/", r"\1/", k): p for k, p in sti.items()} | sti
         for tittel, linjer in nabu_gold.KORT:
             rader = [(art, tekst, sti[n], "") for art, tekst, n in linjer if n in sti]
             for r in rader:
@@ -897,6 +899,18 @@ def side(spec: dict, an: dict, s: dict):
     if c is None:
         return None
     el, w, h, ekstra = lerret(a, b, st)
+    if kilde and not kilde.startswith("modul:"):
+        deres, vaar = _leser(c), _leser(el)
+        borte = [q for q in t.mangler if not q.startswith("..") and not q.startswith("notat")]
+        kjent = any(q.get("fra") and q["navn"] in s["enheter"] for q in spec.get("_aggregat") or ())
+        if deres >= 12 and len(borte) <= (0.25 if kjent else 0.05) * deres:
+            # somebody has drawn this very kind of unit, and it is all here. When it shows more than ours it is used as it is
+            egen = a.x.v.get("tegning") or ("egen" if deres > 1.3 * vaar else "nabu")
+            st = dict(st, tegning=egen, tegnet=Path(t.fil or "").stem)
+            if egen == "egen":
+                ny = _som_den_er(rot, t, a)
+                ny.styring = st
+                return ny
     skygge = [e for e in c if e.tag == "WebWidget"]
     for e in list(c):
         c.remove(e)
@@ -923,6 +937,44 @@ def side(spec: dict, an: dict, s: dict):
     return ny
 
 
+def _leser(deler) -> int:
+    """How many signals a drawing shows."""
+    x = "".join(ET.tostring(e, encoding="unicode") for e in deler)
+    return len(set(re.findall(r"=s:slot\$3a([^|\"]+)", x)) | set(re.findall(r'ord="slot:([^"/|][^"|]*)', x)))
+
+
+def _som_den_er(rot: ET.Element, t, a: Aggregat):
+    """A page of the user's own that fits the unit signal for signal is used as it stands. What it says about the place it
+    was drawn for goes: the floor, and the rooms, which get the name of the zone they are bound to."""
+    import nabu_px as nx
+    c = _hovedlerret(rot)
+    lx = lambda e: [float(v) for v in (e.get("layout") or "0,0,0,0").split(",")]
+    soner = [(lx(e), m.group(1)) for e in c.iter("PxInclude") if (m := re.search(r"=s:slot\$3a([A-Za-zÆØÅæøå]+_?\d*)\$2f", e.get("variables", ""))) and not re.match(r"[A-ZÆØÅ]{2,3}\d", m.group(1))]
+    for e in c.iter():
+        if e.tag in ("Label", "BoundLabel") and re.match(r"\s*(Rom|Plan)\s+\S+\s*$", e.get("text") or ""):
+            x, y = lx(e)[:2]
+            n = min(soner, key=lambda q: abs(q[0][0] - x) + abs(q[0][1] - y), default=None)
+            e.set("text", n[1].replace("_", " ") if n and abs(n[0][0] - x) + abs(n[0][1] - y) < 150 else "")
+    for p in list(rot.iter()):
+        for e in list(p):
+            if e.tag in ("Label", "BoundLabel") and re.fullmatch(r"\s*(Plan|Etasje|Etg\.?|\d+\.? ?etg\.?)\s*\w{0,3}\s*", e.get("text") or "") and not len(e):
+                p.remove(e)
+    ny = nx.Tegning(*(int(float(v)) for v in c.get("viewSize").split(",")[:2]), a.nr)
+    ny.xml = '<?xml version="1.0" encoding="UTF-8"?>\n<!-- Niagara Presentation XML -->\n' + ET.tostring(rot, encoding="unicode")
+    # the number of the unit it was drawn for, in the title and wherever it stands: 365.012, and AGG-012
+    if g := re.search(r'text="\s*(3[1-7]\d)[._](\d{2,4})\s*\|?\s*(?=[^"]*"[^>]*bold (?:2[4-9]|3\d))', ny.xml):
+        ny.xml = ny.xml.replace(g.group(0), f'text="{a.nr} | ')
+        ny.xml = re.sub(r'((?:text|value)="[^"]*?)\b' + g.group(1) + r"([._])" + g.group(2) + r"\b", lambda m: m.group(1) + a.nr.replace(".", m.group(2)), ny.xml)
+        if len(g.group(2)) == 3:
+            ny.xml = re.sub(r'(text="[^"\d]*[A-Za-zÆØÅ][- ]?)' + g.group(2) + r"(?=\D)", lambda m: m.group(1) + a.nr.rsplit(".", 1)[-1], ny.xml)
+    steder = {w for d in Path(t.fil or "").parts for w in re.findall(r"\w{3,}", d.lower().replace("_", " "))}
+    if (m := re.search(r'text="' + re.escape(a.nr) + r'\s*\|([^"|]+)"', ny.xml)) and (a.x.v.get("navn") or {w.lower() for w in re.findall(r"\w{3,}", m.group(1))} & steder):
+        ny.xml = ny.xml.replace(m.group(0), f'text="{a.nr} | {a.x.v.get("navn") or "Ventilasjonsaggregat"}"')
+    ny.mangler, ny.ekstra, ny.kilde, ny.f = [], t.ekstra, t.kilde, t.f
+    ny.relativ = ny.base = a.x.base
+    return ny
+
+
 def bare_soner(spec: dict, an: dict, s: dict) -> bool:
     """A controller that only has the dampers and rooms of a unit: no fan, no coil, no recovery."""
     if not nk.har_modul():
@@ -933,21 +985,21 @@ def bare_soner(spec: dict, an: dict, s: dict) -> bool:
 
 def _tittel(rot: ET.Element, a: Aggregat, an: dict) -> None:
     """360.001 | Ventilasjonsaggregat Bygg A, or the name the user gave it."""
-    e = next((e for e in rot.iter("BoundLabel") if re.match(r"^\s*3\d0[.\d]*\s*[|\-]", e.get("text", ""))), None) or \
-        next((e for e in rot.iter("BoundLabel") if re.search(r"\b3\d0[.\d]*\b", e.get("text", "")) and re.match(r"bold (2[4-9]|3\d)", e.get("font", ""))), None)      # Storgata 1 | 360.001: the place first
+    e = next((e for e in rot.iter("BoundLabel") if re.match(r"^\s*3\d\d[.\d]*\s*[|\-]", e.get("text", ""))), None) or \
+        next((e for e in rot.iter("BoundLabel") if re.search(r"\b3\d\d[.\d]*\b", e.get("text", "")) and re.match(r"bold (2[4-9]|3\d)", e.get("font", ""))), None)      # Storgata 1 | 360.001: the place first
     if e is None:
         return
     navn = a.x.v.get("navn")
     if not navn:
         ledd = [nm._dec(d) for d in a.x.base.split("/points/", 1)[-1].split("/")]
-        i = next((i for i, d in enumerate(ledd) if re.fullmatch(r"3\d0", d)), 0)
+        i = next((i for i, d in enumerate(ledd) if re.fullmatch(r"3\d\d", d)), 0)
         pre = nm.sted_tekst(ledd[:i])
         bygg = (f" Bygg {pre}" if re.fullmatch(r"[A-ZÆØÅ/]{1,4}", pre) else f" {pre}") if pre else ""
         kompakt = "Røykavtrekk" if getattr(a, "royk", False) else {"av": "Avtrekksvifte", "til": "Tilluftsvifte"}[a.kun] if getattr(a, "kun", "") else "Kompakt-ventilasjonsaggregat" if re.search(r"kompakt", e.get("text", ""), re.I) else "Ventilasjonsaggregat"
         navn = kompakt + bygg
     e.set("text", f"{a.nr} | {navn}")
     for st in rot.iter("String"):                           # and the log goes by the same name, not by the floor of another building
-        if st.get("name") == "title" and re.match(r"^\s*3\d0[.\d]*\s*[|\-]", st.get("value", "")):
+        if st.get("name") == "title" and re.match(r"^\s*3\d\d[.\d]*\s*[|\-]", st.get("value", "")):
             st.set("value", f"{a.nr} | {navn}")
     # the title runs as wide as the drawing under it, with the line about the controller at its right end
     cv, hoved = next((c for c in rot.iter("CanvasPane") if e in list(c)), None), _hovedlerret(rot)

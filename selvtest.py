@@ -3424,11 +3424,11 @@ def kjor_tester():
     sjekk("nabu: et bilde som spør om et navn komponenten ikke har, får det som betyr det samme",
           [_nt.finn("SB_AU", {"SB_AO", "SB_Auto"}, "SB"), _nt.finn("Feil", {"JP_Feil", "SB_AU"}, "JP"), _nt.finn("FrostFare", {"Frostfare"}), _nt.finn("TurTemp", {"RT4", "RT5"}), _nt.finn("Feil", {"JP_Feil"}, "SB"), _nt.finn("SpHoy", {"SP1", "SP2"})]
           == ["SB_AO", "JP_Feil", "Frostfare", "RT4", None, "SP2"], "")
-    _hr = [[""] * 34 for _ in range(6)]
-    for _r, (_s, _d) in zip(_hr, (("320.012.SB501.AM", ""), ("320.012.SB501.MAN", ""), ("320.010.JP41/JP42.S2", ""), ("360.001.RY40.A", "Røykføler"), ("563.101.SK401_POS", ""), ("360.001.A139.C", "Varmepådrag"))):
+    _hr = [[""] * 34 for _ in range(7)]
+    for _r, (_s, _d) in zip(_hr, (("320.012.SB501.AM", ""), ("320.012.SB501.MAN", ""), ("320.012.SB501.Utekomp_X1", ""), ("320.010.JP41/JP42.S2", ""), ("360.001.RY40.A", "Røykføler"), ("563.101.SK401_POS", ""), ("360.001.A139.C", "Varmepådrag"))):
         _r[3], _r[10] = _s, _d
     _nx.harmoniser(_hr)
-    sjekk("nabu: slotnavn rettes slik modulens bilder leser dem", [_r[3] for _r in _hr] == ["320.012.SB501.SB_Auto", "320.012.SB501.SB_Manuell", "320.010.JP41/JP42.StartB", "360.001.Diverse.RY40", "563.101.SK4_POS", "360.001.A139.C"], str([_r[3] for _r in _hr]))
+    sjekk("nabu: slotnavn rettes slik modulens bilder leser dem", [_r[3] for _r in _hr] == ["320.012.SB501.SB_Auto", "320.012.SB501.SB_Manuell", "320.012.SB501.Utekomp_X1", "320.010.JP41/JP42.StartB", "360.001.Diverse.RY40", "563.101.SK4_POS", "360.001.A139.C"], str([_r[3] for _r in _hr]))
     # one plant writes its location in three ways, and leaves it out on some controllers: it is still one folder
     _rad = lambda s_, d_="", t_="3": ["N", "Bygg", "OU1", s_, t_, "1", "", "", "", "", d_] + [""] * 23
     _sp = {"enheter": [{"navn": "OU1", "rader": [_rad("+_21_AB.320.001.JP401.C", t_="0") for _ in range(12)] + [_rad("+[21]AB.320.001.JP401.S") for _ in range(12)]},
@@ -3469,6 +3469,7 @@ def kjor_tester():
     sjekk("nabu: det som flyttes i bildet, flyttes i fila, og bare kjente felt slipper inn", 'layout="50.0,60.0,60.0,20.0"' in _e1[0] and "onclick" not in _e1[0] and _e1[2] == 1, _e1[0][-300:])
     # tags that do not say straight out where the point belongs
     import nabu_tagg as _ng
+    __import__("nabu_laert")._sti = lambda: Path(__file__).parent / "finnes-ikke" / "laert.json"      # what this machine has learned is no part of the test
     def _rd(s_, d_="", i_=1, t_="0"):
         r_ = _rad(s_, d_, t_); r_[5] = str(i_); return r_
     _plan = [_rd(f"05.{n_:02d}.SQ401.Akt.Max", f"+05.{n_:02d}=360.001-SQ401 Rom 05-{n_:02d} VAV-spjeld tilluft", n_) for n_ in range(10, 32)] + [
@@ -3476,8 +3477,8 @@ def kjor_tester():
         _rd("05.10_til.12.SQ401.Akt.Max", "Rom 05-10 til 12 Grenspjeld tilluft", 92), _rd("SYSTEM.OU001.AL", "Fellesfeil", 93)]
     _lo, _en = _ng.les_om({"enheter": [{"navn": "OU1", "rader": _plan}]})
     _lt = [r_[3] for r_ in _lo["enheter"][0]["rader"]]
-    sjekk("nabu: rom skrevet som plan og nummer får sin mappe per plan", _lt[0] == "563.Plan_5.05_10.SQ401.Akt_Max" and _lt[-4:] == ["563.Plan_10.10_34.SQ401.SP", "563.Plan_5.05_40.SQ501.SP", "563.Plan_5.05_10_til_12.SQ401.Akt_Max", "SYSTEM.OU001.AL"]
-          and _nx.stasjon_deler(_lt[0]) == (["563", "Plan_5", "05_10", "SQ401"], "Akt_Max") and len(_en) == 25, str(_lt[-4:]))
+    sjekk("nabu: rom skrevet som plan og nummer får sin mappe per plan", _lt[0] == "564.Plan_5.05_10.SQ401.Akt_Max" and _lt[-4:] == ["564.Plan_10.10_34.SQ401.SP", "564.Plan_5.05_40.SQ501.SP", "564.Plan_5.05_10_til_12.SQ401.Akt_Max", "SYSTEM.OU001.AL"]
+          and _nx.stasjon_deler(_lt[0]) == (["564", "Plan_5", "05_10", "SQ401"], "Akt_Max") and len(_en) == 25, str(_lt[-4:]))
     _lo, _ = _ng.les_om({"enheter": [{"navn": f"Agg_36000{n_}", "rader": [_rd("360.001.JV401.S"), _rd("360.001.RT401.PV")]} for n_ in (1, 2, 3, 4)]})
     sjekk("nabu: et kopiert aggregat får nummeret enheten heter", [e_["rader"][0][3] for e_ in _lo["enheter"]] == [f"360.00{n_}.JV401.S" for n_ in (1, 2, 3, 4)], str([e_["rader"][0][3] for e_ in _lo["enheter"]]))
     _lo, _ = _ng.les_om({"enheter": [{"navn": "OU1", "rader": [_rd("BUS1.360101.JP401 Drift pumpe"), _rd("$3434.014.OU001.HB"), _rd("310.001.RT401.PV", "RT502 Temperaturføler Målt verdi", 1), _rd("310.001.RT401.PV", "RT401 Temperaturføler", 2)]
@@ -3491,9 +3492,55 @@ def kjor_tester():
     _lr = _lo["enheter"][0]["rader"]
     sjekk("nabu: s310001 er 310.001, og det som hører til en måler ligger hos måleren", [r_[3] for r_ in _lr] == ["310.001.RF401.Total", "310.001.RF401.AktDag", "310.001.RF401.VannforbrukAlarm", "310.001.RF401.Forbruk_L_T", "320.001.JP401_402.StartA", "370.002.r223.RT601", "370.002.RT401"], str([r_[3] for r_ in _lr]))
     sjekk("nabu: SD-koden setter alarmprioritet og logg, og blir borte fra teksten", [(r_[10], r_[12], bool(r_[11])) for r_ in _lr[:6]] == [("Total", "", True), ("Forbruk", "", True), ("Lekkasje", "2", False), ("Snitt", "", False), ("Start", "", False), ("RT601 Temperatur Rom 223", "3", True)], str([(r_[10], r_[12], r_[11]) for r_ in _lr]))
-    _hr = [_rd("320.002.SB401.AM", "", 1, "19"), _rd("320.002.SB401.BO", "", 2, "4"), _rd("320.002.SB501.AM", "", 3, "19"), _rd("320.002.SB501.AO", "", 4, "1"), _rd("310.001.JP501.DR", "", 5, "3"), _rd("310.001.JP501.Start", "", 6, "4")]
+    _hr = [_rd("320.002.SB401.AM", "", 1, "19"), _rd("320.002.SB401.BO", "", 2, "4"), _rd("320.002.SB501.AM", "", 3, "19"), _rd("320.002.SB501.AO", "", 4, "1"), _rd("310.001.JP501.DR", "", 5, "3"), _rd("310.001.JP501.Start", "", 6, "4"),
+           _rd("320.003.SB401.AM", "", 7, "19"), _rd("320.003.SB401.Utekomp_X1", "", 8), _rd("360.001.JV401.Start", "", 9, "4"), _rd("360.001.Diverse.XS401", "Sikkerhetsbryter", 10, "3")]
     _nx.harmoniser(_hr)
-    sjekk("nabu: en ventil som bare åpner og stenger beholder navnene sine, en som regulerer får modulens", [r_[3].rsplit(".", 1)[-1] for r_ in _hr] == ["AM", "BO", "SB_Auto", "SB_AO", "Drift", "Start"], str([r_[3] for r_ in _hr]))
+    sjekk("nabu: en ventil beholder navnene sine til den har en kurve, og bryteren til en vifte står hos vifta", [r_[3].split(".", 2)[-1] for r_ in _hr] == ["SB401.AM", "SB401.BO", "SB501.AM", "SB501.AO", "JP501.Drift", "JP501.Start", "SB401.SB_Auto", "SB401.Utekomp_X1", "JV401.Start", "JV401.XS"], str([r_[3] for r_ in _hr]))
+    # what the tags of eighteen buildings taught: numbers in five digits, dampers of a branch, blocks without a name, a building part that is left out
+    def _lt_av(l_, navn_="OU1", **v_):
+        return [r_[3] for r_ in _ng.les_om({"enheter": [{"navn": navn_, "rader": [_rd(t_, b_, i_, "0") for i_, (t_, b_) in enumerate(l_, 1)]}], "valg": v_})[0]["enheter"][0]["rader"]]
+    _l5 = _lt_av([("36008.SYSTEM.SysVender", ""), ("36008.JV401.Start", ""), ("36008.JV401.Feil", ""), ("36008.RT400", ""), ("32002.RADKURS.SP", ""), ("32002.RT400", ""), ("32002.RADKURS.Man", "")])
+    _l6 = _lt_av([("32001.RT601", "Rom 32001"), ("32001.RY601", ""), ("32001.SB601", "")])
+    sjekk("nabu: 36008 er 360.08, og et rom med fem siffer er fortsatt et rom", _l5 == ["360.08.SYSTEM.SysVender", "360.08.JV401.Start", "360.08.JV401.Feil", "360.08.RT400", "320.02.RADKURS.SP", "320.02.RT400", "320.02.RADKURS.Man"] and _l6[0] == "32001.RT601", str(_l5 + _l6))
+    _l5 = _lt_av([(f"gren02_10.SQ40{n_}.SpjldPos", "") for n_ in (1, 2, 3)] + [("SQ401.02_10.PID.SP", "Settpunkt"), ("SQ401.02_10.PID.rI", "Integrasjonstid"), ("Etg2MaxTilPosi", ""), ("SQ401.03_10.PID.SP", ""), ("SQ401.03_22.PID.SP", "")])
+    sjekk("nabu: grenspjeldene står samlet under planet, og rommet er med der planet har flere", _l5 == [f"564.Plan_2.Grenspjeld.SQ40{n_}.SpjldPos" for n_ in (1, 2, 3)] + ["564.Plan_2.Grenspjeld.SQ401.SP", "SQ401.02_10.PID.rI", "564.Plan_2.Grenspjeld.Optimiser_aggregat.MaxTilPosi", "564.Plan_3.Grenspjeld.03_10_SQ401.SP", "564.Plan_3.Grenspjeld.03_22_SQ401.SP"], str(_l5))
+    _l5 = _lt_av([("310.01.JP401.BI_10170", "JP401 Auto T"), ("310.01.SYSTEM.AV_11104", "X1"), ("OU1.MV_11826", "310.001 RT901 Følerfeil"), ("XQ112.EM24.Data.VA.L1", ""), ("563.201.A201.RT601_PV", ""), ("563.201.RB601", "Bevegelsesensor Rom A201"), *((f"563.001.Adr.{n_}.{s_}", "") for n_ in (1, 2, 3) for s_ in ("Com", "Freeze"))])
+    sjekk("nabu: et punkt uten navn får det teksten sier, og 21 like ting får hver sin mappe", _l5[:6] == ["310.01.JP401.Auto T", "310.01.SYSTEM.Utekomp_X1", "310.01.Diverse.RT901 Følerfeil", "XQ112.EM24.Data.VA_L1", "563.201.A201.RT601_PV", "563.201.A201.RB601_D"] and _l5[6] == "563.001.Adr_1.Com" and _l5[-1] == "563.001.Adr_3.Freeze", str(_l5))
+    _l5 = _lt_av([("B210.312.202.RH001", ""), ("B210.312.203.RH001", ""), ("B210.312.204.RH001", ""), ("360.005.RT401", "")], "X_B210_434001"), _lt_av([(f"bF2.361.RT40{n_}", "") for n_ in range(1, 8)], "X_F2_434006")
+    sjekk("nabu: bygningsdelen og nummeret som mangler i taggen, hentes fra navnet på enheten", _l5[0][-1] == "B210.360.005.RT401" and _l5[1][0] == "bF2.361.006.RT401", str(_l5))
+    _l5 = _nx.analyser({"enheter": [{"navn": "OU1", "rader": [_rd("365.201.JV401.Start"), _rd("365.201.LV401.C"), _rd("322.001.JP401.Start"), _rd("361.002.RT401.PV"), _rd("332.001.XX001.Al")]}]})["systemer"]
+    sjekk("nabu: 365 med vifte er ventilasjon og 322 er varme, og nummeret står som det er", {(x_["id"], x_["system"], x_["nummer"]) for x_ in _l5} == {("365.201", "360", "365"), ("322.001", "320", "322"), ("361.002", "361", "361"), ("332.001", "332", "332")}, str([(x_["id"], x_["system"]) for x_ in _l5]))
+    # what has been put in place once is put in place the same way again: a product with fixed controls, learned from a station
+    import nabu_laert as _nle
+    import tempfile as _tfl
+    with _tfl.TemporaryDirectory() as _ld:
+        _gsti, _nle._sti = _nle._sti, lambda: Path(_ld) / "laert.json"
+        try:
+            _pk = [("VB", "SetPHeat", "1"), ("VB", "ValveHeat", "2"), ("SYSTEM", "Mode", "3"), ("JV401", "Speed", "4"), ("Diverse", "RT401", "5"), ("Diverse", "RT501", "6"), ("Diverse", "ExtraA", "7")]
+            _xe = lambda n_, lev_, mod_, sys_: (f'<p n="{n_}" h="1" t="bac:BacnetDevice"><p n="config"><p n="vendorName" v="{lev_}"/><p n="modelName" v="{mod_}"/></p><p n="points" h="2"><p n="$3365" h="3"><p n="$3{sys_}" h="4">'
+                                                + "".join(f'<p n="{m_}" h="5"><p n="{s_}" h="6" t="c:NumericPoint"><p n="proxyExt" h="7"><p n="objectId" v="analogValue:{i_}"/></p><p n="btgPath" v="{s_}"/><p n="description" v="Tekst {s_}"/></p></p>' for m_, s_, i_ in _pk) + "</p></p></p></p>")
+            _xb = ('<bajaObjectGraph><p m="b=baja" t="b:UnrestrictedFolder"><p n="BacnetNetwork" h="1" m="bac=bacnet" t="bac:BacnetNetwork"><p n="Bygg_A" h="1" t="b:Folder">'
+                   + _xe("A1", "Fabrikk AB", "XK-12 ver 4.1.2", 201) + _xe("A2", "Fabrikk AB", "XK-12 ver 4.1.2", 202) + _xe("P1", "Beckhoff Automation GmbH", "TwinCAT", 203) + "</p></p></p></bajaObjectGraph>").encode()
+            _ls = _nle.laer(_xb, "stasjon")
+            sjekk("nabu: en stasjon lærer bort produktene som har fast automatikk, ikke undersentralene", [(x_["navn"], x_["enheter"], x_["fra"]) for x_ in _ls["produkter"]] == [("Fabrikk XK-12", 2, ["Bygg A"])], str(_ls))
+            _rr = [_rd(s_, "", int(i_), "2") for _, s_, i_ in _pk] + [_rd("Ukjent", "", 99, "2")]
+            _en = {"navn": "Agg_365203", "modell": "Fabrikk AB XK-12", "rader": _rr}
+            _lo, _ = _ng.les_om({"enheter": [_en]})
+            _sti = ["/".join([*_nx.stasjon_deler(r_[3])[0], _nx.stasjon_deler(r_[3])[1]]) for r_ in _lo["enheter"][0]["rader"]]
+            sjekk("nabu: neste enhet av samme slag legges likt, med nummeret fra navnet og teksten med", _sti[:4] == ["365/203/VB/SetPHeat", "365/203/VB/ValveHeat", "365/203/SYSTEM/Mode", "365/203/JV401/Speed"] and _sti[-1] == "365/203/Diverse/Ukjent" and _lo["enheter"][0]["rader"][0][10] == "Tekst SetPHeat"
+                  and _lo["_aggregat"][0]["laert"] is True and _lo["_aggregat"][0]["system"] == "365.203", str(_sti))
+            _lo, _ = _ng.les_om({"enheter": [_en], "valg": {"aggregat": {"Agg_365203": {"laert": False}}}})
+            sjekk("nabu: brukeren kan si at en enhet skal følge taggene likevel", _lo["enheter"][0]["rader"][0][3] == "SetPHeat" and _lo["_aggregat"][0]["laert"] is False, str(_lo["_aggregat"]))
+            sjekk("nabu: samme objektnumre på et annet fabrikat er ikke det samme", _nle.finn({"navn": "X", "modell": "Annen maskin", "rader": [_rd(f"Noe{i_}", "Helt annet", i_, "2") for i_ in range(1, 8)]}) is None and _nle.finn(dict(_en, modell="Beckhoff TwinCAT")) is None)
+            sjekk("nabu: det som er lært kan glemmes", not _nle.glem("Fabrikk XK-12")["produkter"] and not _ng.les_om({"enheter": [_en]})[0].get("_aggregat"))
+            _fe = ""
+            try:
+                _nle.laer(b"PK\x03\x04 tull", "x")
+            except ValueError as e_:
+                _fe = str(e_)
+            sjekk("nabu: en ødelagt eksport sies fra om, uten å stoppe noe", bool(_fe), _fe)
+        finally:
+            _nle._sti = _gsti
     # units with controls of their own: two thousand objects in English, known by their numbers
     import nabu_gold as _go
     _ty = {v_: k_ for k_, v_ in _go.TYPE.items()}

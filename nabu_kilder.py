@@ -187,7 +187,7 @@ def bibliotek() -> list[Path]:
     return ut
 
 
-_SIDE = re.compile(r"(^|[/_ ])(3[1-7]0)[_.]\d{2,3}[^/]*\.px$|ventilasjon[^/]*\.px$|energisentral[^/]*\.px$|^std/vent\.px$", re.I)
+_SIDE = re.compile(r"(^|[/_ ])(3[1-7]\d)[_.]\d{2,3}[^/]*\.px$|ventilasjon[^/]*\.px$|energisentral[^/]*\.px$|^std/vent\.px$", re.I)
 _BORT = re.compile(r"(^|/)(old|backup|include|includes|inc|bak)(/|$)|_kopi|_old|\.bak", re.I)
 
 

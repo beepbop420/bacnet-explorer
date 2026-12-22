@@ -95,7 +95,7 @@ function koBatteri(s, slag) {
 /* What the panel has for a page made from Statsbygg's templates: the circuits or the coils that stand on it. */
 function koPanel(s) {
   const l = koListe().filter(o => s.sb ? o.id === s.id : (s.kurser || []).some(k => k.id === o.id));
-  return l.map(o => `<section class="ko-ipanel">${koTegn(o, koTekst(o))}<div><b>${esc(o.nr)} ${esc(o.navn)}</b><div class="ko-valg">${koValg(o)}</div></div></section>`).join('');
+  return l.map(o => `<section class="ko-ipanel">${koTegn(o, koTekst(o))}<div><b>${esc(o.nr)} ${esc(o.navn)}</b><div class="ko-valg">${koValg(o)}</div></div></section>`).join('') + (s.type === 'sb' ? s.mer || [] : []).map(m => `<section>${koMerHtml(m)}</section>`).join('');
 }
 
 const koBilder = (m, felt, l, naa, tegn) => `<div>${l.map(([v, t]) => `<button type="button" data-komer="${esc(`${m.slag}|${m.id}`)}" data-felt="${felt}" data-v="${v}" aria-pressed="${v === naa}">${tegn(v)}<span>${t()}</span></button>`).join('')}</div>`;

@@ -768,7 +768,7 @@ def lag(spec: dict, kart, mappe: str) -> dict:
         h, b = hoved(l_), l_[0].bygg
         if art in ("varme", "tapp"):
             side, ks, rest = vann(l_, h, an, ute(b), base(art, l_))
-            styring = {"type": "sb", "tittel": h.id, "under": "", "kurser": [koblet(q, spec.get("valg") or {}) for q in ks if q.ventil or q.pumpe]}
+            styring = {"type": "sb", "tittel": h.id, "under": "", "kurser": [koblet(q, spec.get("valg") or {}) for q in ks if q.ventil or q.pumpe], "mer": [side.tankvalg] if side.tankvalg else []}
             _vannkort(side, ks, h, l_)
             kurve = next((k for k in [Stokk(l_, h, ks).regulert, *(q.tur for q in ks)] if k and any(n.startswith("K_X") for n in k.punkter)), None)
             slag = {"3500": "Kj\u00f8leanlegg", "7320": "Sn\u00f8smelteanlegg", "3103": "Tappevann"}.get(h.kode, "Varmeanlegg")

@@ -8,7 +8,7 @@ const BOG_STD = {nettverk: 'BacnetNetwork', samlemappe: '', bygg: '', enheter: '
   logg: 'trend', loggIntervall: 300, loggKapasitet: 210240, loggPrefiks: '', alarm: 'merket', alarmAnalog: 'hopp',
   alarmLav: -40, alarmHoy: 100, alarmForsinkelse: 5, alarmTilbake: 1, alarmKlasseMal: '{bygg}_Pri_{n}', enhetsId: true, profil: true, prefiks: 'auto', punktvisninger: 'behov',
   standard: true, slotNavn: 'modul', oppsett: 'modul', energi: 'samlet', modul: true, lagBog: true,
-  bilder: {hjem: true, ventilasjon: true, varme: true, topologi: true, teknisk: true, rom: true, spjeld: true, custom: false, annet: false},
+  bilder: {hjem: true, ventilasjon: true, varme: true, topologi: true, teknisk: true, rom: true, spjeld: true, custom: false, resten: true},
   slotOverstyr: {}, sys: {}, endringer: {}, svar: {}, forsyning: {}};
 const BOG = {
   token: '', profil: false, svar: null, reserve: [], leser: null, fasit: null, melding: '', bygger: false, tid: 0, neste: 0, fane: 'klar', enhetKilde: [],
@@ -16,6 +16,7 @@ const BOG = {
 };
 BOG.valg.bilder = Object.assign({}, BOG_STD.bilder, BOG.valg.bilder);
 if ((BOG.valg.utgave || 0) < 3) { Object.assign(BOG.valg.bilder, {custom: false, topologi: true, teknisk: true}); BOG.valg.utgave = 3; }      // the lists show what those tables did
+if (BOG.valg.utgave < 4) { Object.assign(BOG.valg.bilder, {ventilasjon: true, varme: true}); BOG.valg.utgave = 4; }      // turned off by a plant that had none, and stayed off for the next one
 try { BOG.token = sessionStorage.getItem('nabo_bog_token') || ''; } catch { /* private window */ }
 
 const bogLagreValg = () => { try { localStorage.setItem('nabe_nabu_valg', JSON.stringify(BOG.valg)); } catch { /* full */ } };
@@ -178,6 +179,8 @@ function bogSpec(r) {
   for (const [id, g] of grupper) {
     if (antallNavn.get(g.navn) > 1 && g.instans != null) g.navn = `${g.navn}_${g.instans}`;
     per.set(g.navn, g);
+    const d = g.instans != null && (S.devices || []).find(x => x.device_instance === g.instans);       // who made it: a unit with fixed controls is known again by it
+    if (d && (d.vendor_name || d.model_name)) g.modell = [d.vendor_name, d.model_name].filter(Boolean).join(' ');
     if (kilder.get(id)) BOG.enhetKilde.push([g.navn, kilder.get(id)]);       // where the values of a device are kept
   }
   // A Variabel file only fills in where the plant itself gave nothing under that name.
@@ -219,13 +222,11 @@ function bogArbeider(paa) {
   $('bogKilde').hidden = paa;
 }
 
-/* The first time the plant is read, what it is decides the pictures: no heating, no heating picture. */
+/* The first time the plant is read, what it is decides how it is set up. */
 function bogForstegang(d) {
-  const a = d.anbefalt, b = BOG.valg.bilder;
+  const a = d.anbefalt;
   if (a.oppsett && !BOG.valg.oppsettValgt) BOG.valg.oppsett = a.oppsett;
   if (a.energi && !BOG.valg.energiValgt) BOG.valg.energi = a.energi;
-  b.ventilasjon = b.ventilasjon && a.vent.length > 0;
-  b.varme = b.varme && (a.varme.length + a.kjol.length + a.tappevann.length) > 0;
 }
 
 /* ------------------------------------------------------------ the source: the plant itself, a Variabel file as the back-up */
@@ -677,6 +678,10 @@ async function bogLag(bare) {
       const bin = atob(d.data); const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       await naboLagre(ren(`${[anlegg, 'bog', stempel()].filter(Boolean).join(' ')}.bog`), bytes, 'application/octet-stream');
+      antall++;
+    }
+    if (d.hjem && !(bare && bare.bareBog)) {
+      await naboLagre(ren(`${[anlegg, 'Hjem', stempel()].filter(Boolean).join(' ')}.bog`), Uint8Array.from(atob(d.hjem), c => c.charCodeAt(0)), 'application/octet-stream');
       antall++;
     }
     if (d.bilderZip && !(bare && bare.bareBog)) {
