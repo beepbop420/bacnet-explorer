@@ -23,7 +23,11 @@ def _hold_udp_i_gang() -> None:
     The failure is Windows reporting an earlier "port unreachable" (a device gone, a PC with no BACnet, a router that
     answers with ICMP) on the next read. asyncio's proactor datagram transport hands that to error_received and then never
     asks for another datagram, so everything the other devices say afterwards is lost: reads time out for every device
-    until the connection is rebuilt. Asking again is all it takes."""
+    until the connection is rebuilt.
+
+    Windows can be told not to report it at all, and that is done on the first read of every socket. Where that does not
+    take, asking again is what it takes: at once, for a scan over dead addresses leaves thousands of them in line, and
+    the answers wait behind them."""
     try:
         from asyncio import proactor_events as pe
         klasse = pe._ProactorDatagramTransport
@@ -33,10 +37,25 @@ def _hold_udp_i_gang() -> None:
         return
     original = klasse._loop_reading
 
+    def uten_melding(sock) -> None:
+        import ctypes
+        from ctypes import wintypes
+        av, svar = wintypes.BOOL(False), wintypes.DWORD(0)
+        ctypes.windll.ws2_32.WSAIoctl(ctypes.c_size_t(sock.fileno()), wintypes.DWORD(0x9800000C), ctypes.byref(av), ctypes.sizeof(av), None, 0, ctypes.byref(svar), None, None)      # SIO_UDP_CONNRESET
+
     def _loop_reading(self, fut=None):
+        if not getattr(self, "_nabe_meldt", False):
+            self._nabe_meldt = True
+            try:
+                uten_melding(self._sock)
+            except (AttributeError, OSError, ValueError):
+                pass
         original(self, fut)
-        if self._read_fut is None and not self._closing and not self._conn_lost:
-            self._loop.call_later(0.01, self._loop_reading)
+        for _ in range(500):
+            if self._read_fut is not None or self._closing or self._conn_lost:
+                return
+            original(self, None)
+        self._loop.call_soon(self._loop_reading)
 
     klasse._loop_reading = _loop_reading
     klasse._nabe_i_gang = True

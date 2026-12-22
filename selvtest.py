@@ -20,6 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import bacnet_core  # noqa: F401  (the simulated devices here need it too: a socket on Windows goes deaf after one "port unreachable")
 from bacpypes3.ipv4.app import NormalApplication
 from bacpypes3.local.analog import AnalogValueObjectCmd, AnalogInputObject
 from bacpypes3.local.binary import BinaryInputObject, BinaryValueObject
@@ -1092,6 +1093,27 @@ def udp_holdes_i_gang():
         return
     p = subprocess.run([sys.executable, "-I", "-c", 'import asyncio, sys\nsys.path.insert(0, %r)\nimport bacnet_core\nclass P(asyncio.DatagramProtocol):\n    def __init__(self): self.fikk = []\n    def datagram_received(self, d, a): self.fikk.append(d)\nasync def main():\n    loop = asyncio.get_running_loop()\n    t, p = await loop.create_datagram_endpoint(P, local_addr=("127.0.0.70", 47999))\n    t2, _ = await loop.create_datagram_endpoint(P, local_addr=("127.0.0.71", 47999))\n    orig, n = loop._proactor.recvfrom, [0]\n    def recvfrom(sock, nbytes, flags=0):\n        if n[0] == 0 and sock is t._sock:\n            n[0] = 1\n            raise ConnectionResetError(10054, "reset")\n        return orig(sock, nbytes, flags)\n    loop._proactor.recvfrom = recvfrom\n    for ord_ in (b"en", b"to"):\n        t2.sendto(ord_, ("127.0.0.70", 47999))\n        await asyncio.sleep(0.4)\n    print(p.fikk)\nasyncio.run(main())\n' % str(HER)], capture_output=True, text=True, timeout=30)
     sjekk("UDP: socketen lytter videre etter en feilet lesing", "[b'en', b'to']" in p.stdout, (p.stdout + p.stderr).strip()[-200:])
+    # And with real ones: four thousand answers while sixteen thousand are sent to an address nobody listens on, as after a wide scan
+    p = subprocess.run([sys.executable, "-I", "-c", """import asyncio, sys
+sys.path.insert(0, %r)
+import bacnet_core
+class P(asyncio.DatagramProtocol):
+    def __init__(self): self.fikk = 0
+    def datagram_received(self, d, a): self.fikk += 1
+async def main():
+    loop = asyncio.get_running_loop()
+    t, p = await loop.create_datagram_endpoint(P, local_addr=("127.0.0.76", 47999))
+    t2, _ = await loop.create_datagram_endpoint(P, local_addr=("127.0.0.77", 47999))
+    for _ in range(4000):
+        for _ in range(4):
+            t.sendto(b"x", ("127.0.0.78", 47999))
+        t2.sendto(b"svar", ("127.0.0.76", 47999))
+        await asyncio.sleep(0)
+    await asyncio.sleep(0.5)
+    print(p.fikk)
+asyncio.run(main())
+""" % str(HER)], capture_output=True, text=True, timeout=60)
+    sjekk("UDP: svarene kommer fram selv om det sendes til adresser der ingen er", (p.stdout.strip() or "0").isdigit() and int(p.stdout.strip() or 0) >= 3900, (p.stdout + p.stderr).strip()[-200:])
 
 
 def nyhetsbrev():
