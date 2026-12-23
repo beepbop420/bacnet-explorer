@@ -37,12 +37,12 @@
   function bilde() {
     const sk = window.nabeSkjema;
     const kort = sk ? sk.oversiktKort() : [];
-    const navnPaa = (ip) => { const d = S.devices.find((x) => x.address === ip); return d ? (d.object_name || d.address) : ip; };
+    const navnPaa = (ip) => navnPaaEnhet(ip);
     const alarmer = [];
     for (const [ip, pts] of Object.entries(S.cache)) {
       for (const p of pts) {
         if (!hasFlag(p, 'in-alarm')) continue;
-        alarmer.push({navn: p.name || p.objid, enhet: navnPaa(ip), verdi: fmtVal(p.value).t + (p.unit_symbol ? ' ' + p.unit_symbol : '')});
+        alarmer.push({navn: p.name || p.objid, enhet: navnPaa(ip), verdi: verdiOrd(p)});
         if (alarmer.length >= 40) break;
       }
       if (alarmer.length >= 40) break;
@@ -51,7 +51,7 @@
     if (S.activeDev) {
       aktiv = {enhet: S.activeDev.object_name || S.activeDev.address, punkter: (S.points || []).length, alarmer: (S.points || []).filter((p) => hasFlag(p, 'in-alarm')).length, punkt: null};
       const p = S.selected && S.pointIndex ? S.pointIndex.get(S.selected) : null;
-      if (p) aktiv.punkt = {navn: p.name || p.objid, beskr: p.description || '', verdi: fmtVal(p.value).t, enhet: p.unit_symbol || ''};
+      if (p) aktiv.punkt = {navn: p.name || p.objid, beskr: p.description || '', verdi: verdiOrd({...p, unit_symbol: ''}), enhet: p.unit_symbol || ''};
     }
     return {
       navn: plantNavn(),
@@ -94,7 +94,11 @@
     const tid = n.toLocaleDateString('nb-NO', {day: 'numeric', month: 'short'}) + ' kl. ' + n.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit', hour12: false});
     const b = bilde();
     const data = JSON.stringify({snap: b, navn: b.navn, tid}).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' ');
-    const html = side.replace('<script>', () => `<script>window.__SNAP__ = ${data};</script>\n<script>`);
+    // Skriften legges inn i fila: der den åpnes, er det ingen NABE å hente den fra.
+    let skrift = '';
+    try { skrift = await (await fetch('/js/nabe-skrift.js')).text(); } catch { /* maskinens egen duger */ }
+    const html = side.replace('<script>', () => `<script>window.__SNAP__ = ${data};</script>\n<script>`)
+      .replace('<script src="/m/skrift.js"></script>', () => (skrift ? `<script>${skrift}</script>` : ''));
     const trygt = (b.navn || 'anlegg').replace(/[^\wæøåÆØÅ.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'anlegg';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
@@ -123,14 +127,14 @@
       const rad = l.map((x, i) => `<div class="dl-lenke"><code>${E(x.url)}</code><button class="btn" data-del="kopier" data-i="${i}">${T('Kopier', 'Copy')}</button></div>`).join('');
       const qr = l[0] && window.nabeQr ? `<div class="dl-qr">${nabeQr.svg(l[0].url, {px: 150, label: 'NABE'})}</div>` : '';
       kropp = `<div class="dl-grid">${qr}<div>${rad || `<p class="dl-tekst">${T('Fant ingen adresse å dele. Sjekk nettet på PC-en.', 'Found no address to share. Check the network on the PC.')}</p>`}
-        <p class="dl-liten"><span data-del-ser></span> · ${T('varer i', 'lasts')} ${tidTekst(status.rest_s)} · ${T('bare lesing', 'read only')}</p></div></div>
+        <p class="dl-liten"><span data-del-ser></span>, ${T('varer i', 'lasts')} ${tidTekst(status.rest_s)}, ${T('bare lesing', 'read only')}</p></div></div>
         <div class="dl-knapper"><button class="btn" data-del="stopp">${T('Stopp deling', 'Stop sharing')}</button><button class="btn" data-del="forny">${T('Forny fire timer', 'Renew four hours')}</button></div>`;
     }
     const fil = `<div class="dl-fil"><div><b>${T('Send som fil', 'Send as a file')}</b><p class="dl-tekst">${T('En fil med anlegget slik det er nå. Åpnes i hvilken som helst nettleser, hvor som helst i landet, uten nett til anlegget. Send den på e-post eller i Teams. Den oppdateres ikke.', 'A file with the plant as it is now. Opens in any browser, anywhere, with no network to the plant. Send it by mail or in Teams. It does not update.')}</p></div>
       <button class="btn" data-del="fil">${T('Lagre som fil', 'Save as a file')}</button></div>`;
     const live = `<div class="dl-live"><b>${T('Live lenke', 'Live link')}</b><p class="dl-tekst">${T('For en kollega som kan nå denne PC-en: samme nett, din hotspot eller Tailscale. Hvis ikke, bruk filen.', 'For a colleague who can reach this PC: the same network, your hotspot or Tailscale. If not, use the file.')}</p>${kropp}</div>`;
     lag.innerHTML = `<div class="gs-modal dl-modal"><div class="gs-head"><span class="gd-tittel">${T('Del visningen', 'Share the view')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="dl-kropp">${fil}${live}</div></div>`;
     oppdaterSer();
   }
@@ -141,7 +145,7 @@
     if (!b) return;
     const h = b.dataset.del;
     if (h === 'fil') { lagreFil(); return; }
-    if (h === 'mobil') { lag.hidden = true; if (typeof window.aapneMobil === 'function') window.aapneMobil(); else $('mobBtn')?.click(); return; }
+    if (h === 'mobil') { lag.hidden = true; window.aapneMobil(); return; }
     if (h === 'start' || h === 'forny') {
       const r = await api('/api/del/start', {navn: plantNavn()});
       if (r.status === 'error') { toast(r.error); return; }

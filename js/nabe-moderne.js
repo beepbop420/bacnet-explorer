@@ -26,7 +26,7 @@
   }
 
   const klokke = (t) => new Date(t).toLocaleTimeString('no', {hour: '2-digit', minute: '2-digit'});
-  const komma = (v) => T(v.toFixed(1).replace('.', ','), v.toFixed(1));
+  const komma = (v) => visTall(v, 1);
 
   /* ------------------------------------------------------------------ trend */
   function noter(ip, o, v) {
@@ -41,7 +41,7 @@
   // Hver linje har sin egen skala i sitt eget bånd: tur og retur ligger langt fra hverandre, og en felles skala
   // gjorde begge flate. Minst to grader fra bunn til topp, så en føler som står stille ikke ser urolig ut.
   function sti(l, t0, t1, y0, h) {
-    let min = Math.min(...l.map((p) => p[1])), maks = Math.max(...l.map((p) => p[1]));
+    let [min, maks] = minMaks(l.map((p) => p[1]));
     if (maks - min < 2) { const m = (maks + min) / 2; min = m - 1; maks = m + 1; }
     if (l.length < 2) return '';
     const xy = l.map(([t, v]) => [((t - t0) / (t1 - t0 || 1)) * 260, y0 + h - ((v - min) / (maks - min)) * h]);
@@ -54,11 +54,11 @@
     if (!k.hoved || !k.hoved.o) return '';
     const a = serie(k.ip, k.hoved.o);
     const b = k.hoved2 && k.hoved2.o ? serie(k.ip, k.hoved2.o) : [];
-    if (a.length < 2) return `<span class="tr-rot tom"><small>${esc(T('Trenden fylles mens kortet er på skjermen', 'The trend fills while the card is on screen'))}</small></span>`;
+    if (a.length < 3) return '';          // two readings are not a trend. The card grows when there is something to draw
     const t0 = Math.min(a[0][0], b.length ? b[0][0] : Infinity), t1 = a[a.length - 1][0];
     const tid = spenn(Math.round((t1 - t0) / 1000));
     const navn = b.length > 1 ? `${k.hoved.n} ${T('heltrukket', 'solid')}, ${String(k.hoved2.n).toLowerCase()} ${T('stiplet', 'dashed')}` : k.hoved.n;
-    return `<span class="tr-rot" data-a="${esc(nokkel(k.ip, k.hoved.o))}" data-an="${esc(k.hoved.n)}"${b.length > 1 ? ` data-b="${esc(nokkel(k.ip, k.hoved2.o))}" data-bn="${esc(k.hoved2.n)}"` : ''}><svg viewBox="0 0 260 44" preserveAspectRatio="none" role="img" aria-label="${esc(T('Trend siste', 'Trend, last') + ' ' + tid)}"><path class="tr-a" d="${sti(a, t0, t1, 2, b.length > 1 ? 17 : 40)}"/>${b.length > 1 ? `<path class="tr-b" d="${sti(b, t0, t1, 25, 17)}"/>` : ''}<line class="tr-mark" x1="-9" x2="-9" y1="0" y2="44"/></svg><small>${esc(T('siste', 'last'))} ${tid} · ${esc(navn)}</small></span>`;
+    return `<span class="tr-rot" data-a="${esc(nokkel(k.ip, k.hoved.o))}" data-an="${esc(k.hoved.n)}"${b.length > 1 ? ` data-b="${esc(nokkel(k.ip, k.hoved2.o))}" data-bn="${esc(k.hoved2.n)}"` : ''}><svg viewBox="0 0 260 44" preserveAspectRatio="none" role="img" aria-label="${esc(T('Trend siste', 'Trend, last') + ' ' + tid + ', ' + navn)}"><path class="tr-a" d="${sti(a, t0, t1, 2, b.length > 1 ? 17 : 40)}"/>${b.length > 1 ? `<path class="tr-b" d="${sti(b, t0, t1, 25, 17)}"/>` : ''}<line class="tr-mark" x1="-9" x2="-9" y1="0" y2="44"/></svg><small>${esc(T('Siste', 'Last'))} ${tid}</small></span>`;
   }
 
   /* ------------------------------------------------------------ pek og les */
@@ -82,7 +82,7 @@
     const linje = rot.querySelector('.tr-mark');
     linje.setAttribute('x1', x.toFixed(1)); linje.setAttribute('x2', x.toFixed(1));
     const dag = new Date(pa[0]).toDateString() === new Date().toDateString() ? '' : `${T('i går', 'yesterday')} `;
-    rot.querySelector('small').textContent = `${dag}${klokke(pa[0])} · ${rot.dataset.an} ${komma(pa[1])}${b.length > 1 ? ` · ${rot.dataset.bn} ${komma(naermest(b, pa[0])[1])}` : ''}`;
+    rot.querySelector('small').textContent = `${dag}${klokke(pa[0])}, ${rot.dataset.an} ${komma(pa[1])}${b.length > 1 ? `, ${String(rot.dataset.bn).toLowerCase()} ${komma(naermest(b, pa[0])[1])}` : ''}`;
   }
   document.addEventListener('pointermove', (e) => {
     const svg = e.target.closest && e.target.closest('.tr-rot svg');
@@ -94,6 +94,9 @@
     peker = {nokkel: svg.parentElement.dataset.a, andel: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))};
     visPeker();
   });
+
+  // Drawn again with everything on its way to its new place
+  const stokk = () => window.nabeVei.omstokk('.tom-hjem :is(.hj-hode,.by-rot,.hj-opp,.hj-rekke,.hj-ghode,.hj-kort,.hj-rad)', () => window.nabeHjem.oppdater());
 
   /* ----------------------------------------------- trendlogger og ukeprogram */
   const UR = new Map();      // ip -> {hentet, liste, logger, kalendere}
@@ -112,7 +115,7 @@
     UR.set(ip, u);
     if (!harNoe || !d) return u;
     const r = await api('/api/device/schedules', {address: ip, device_instance: d.device_instance});
-    if (r.status !== 'done') return u;
+    if (r.status !== 'done') { u.hentet = Date.now() - FERSK_MS + 120000; return u; }      // no answer: asked again in two minutes, not in thirty
     u.liste = r.schedules || []; u.logger = r.trend_logs || []; u.kalendere = r.calendars || [];
     if (u.logger.length) {
       const k = await api('/api/trend/kart', {address: ip, objids: u.logger});
@@ -155,7 +158,7 @@
       .filter(([t]) => t > naa - DOGN && t <= naa + 60000);
     if (l.length < 12) return false;
     const tider = l.map((p) => p[0]), v = l[0][1];
-    if (Math.max(...tider) - Math.min(...tider) < 20 * 3600 * 1000 || l.some((p) => p[1] !== v)) return false;
+    if (minMaks(tider).reduce((a, b) => b - a) < 20 * 3600 * 1000 || l.some((p) => p[1] !== v)) return false;
     DOD.set(k, {t: naa, v});
     return true;
   }
@@ -256,18 +259,19 @@
     return [k.hoved, k.hoved2].map((h) => {
       const p = h && h.o && PEND.get(nokkel(k.ip, h.o));
       if (!p || p.dom !== 'pendler') return '';
-      return `<span class="pd-rad"><em>${T('Pendler', 'Hunting')}</em> ${esc(h.n.toLowerCase())} · ${T('periode', 'period')} ${spenn(Math.round(p.periode))} · ${Math.round(p.sykluser)} ${T('svingninger siste', 'swings in the last')} ${spenn(Math.round(p.spenn))}</span>`;
+      return `<span class="pd-rad"><em>${T('Pendler', 'Hunting')}</em> ${esc(h.n.toLowerCase())}, ${T('periode', 'period')} ${spenn(Math.round(p.periode))}, ${Math.round(p.sykluser)} ${T('svingninger siste', 'swings in the last')} ${spenn(Math.round(p.spenn))}</span>`;
     }).join('');
   }
 
   /* -------------------------------------------------- utekompenseringskurven */
-  function utetemp(ip, uten) {
+  // On the controller itself (ip), or else on any of them; `blant` keeps it to the devices of one plant.
+  function utetemp(ip, uten, blant) {
     const sk = window.nabeSkjema;
     let annen = null;
     for (const d of S.devices) {
       const pkt = S.cache[d.address];
-      if (!pkt) continue;
-      for (const s of sk.byggSystemer(pkt)) {
+      if (!pkt || (blant && !blant.has(d.address))) continue;
+      for (const s of sk.systemeneI(pkt, d.object_name)) {
         for (const c of s.komp) {
           const t = c.art === 'temp' && c.sted === 'ute' && !(uten && c.pkt.pv && uten.has(c.pkt.pv.objid)) ? tall(c.pkt.pv) : null;
           if (t === null || t < -60 || t > 60) continue;
@@ -284,7 +288,7 @@
     if (!(e.target.closest && e.target.closest('[data-detaljer]'))) return;
     detaljer = !detaljer;
     savePrefs({hjemDetaljer: detaljer});
-    window.nabeHjem.oppdater();
+    stokk();
   });
 
   function kurve(k) {
@@ -333,11 +337,11 @@
     if (b) {
       const t = b.dataset.sammen;
       if (sammen.has(t)) sammen.delete(t); else sammen.add(t);
-      window.nabeHjem.oppdater();
+      stokk();
       return;
     }
     const a = e.target.closest && e.target.closest('.sm-apne');
-    if (a && window.nabeSkjema) window.nabeSkjema.aapneKort({dataset: {ip: a.dataset.ip, fane: a.dataset.fane}});
+    if (a && window.nabeSkjema) window.nabeSkjema.aapneKort({dataset: {ip: a.dataset.ip, fane: a.dataset.fane}}, {dor: a});
   });
 
   /* ------------------------------------------------------------- vis fram */
@@ -404,7 +408,7 @@
     const felt = s.map((x) => { const h = hoyde(x.v); return h ? `<rect x="${x.fra}" y="${(10 - 10 * h).toFixed(1)}" width="${x.til - x.fra}" height="${(10 * h).toFixed(1)}"/>` : ''; }).join('');
     // Sammenfoldet: bare det som ikke stemmer.
     if (!detaljer) return avvik ? `<span class="pd-rad"><em>${esc(avvik)}</em> ${esc(tekst)}</span>` : '';
-    return `<span class="db-rot" title="${esc(ur.name || '')}"><svg viewBox="0 0 1440 14" preserveAspectRatio="none" role="img" aria-label="${esc(T('Ukeprogrammet', 'The schedule') + ' ' + tekst)}"><g class="db-felt">${felt}</g><line class="db-bunn" x1="0" x2="1440" y1="10" y2="10"/><line class="db-naa" x1="${naa}" x2="${naa}" y1="0" y2="14"/></svg><small>${esc(tekst)} · ${esc(T('nå', 'now'))} ${klokke(d.getTime())}${avvik ? ` · <em>${esc(avvik)}</em>` : ''}</small></span>`;
+    return `<span class="db-rot" title="${esc(ur.name || '')}"><svg viewBox="0 0 1440 14" preserveAspectRatio="none" role="img" aria-label="${esc(T('Ukeprogrammet', 'The schedule') + ' ' + tekst)}"><g class="db-felt">${felt}</g><line class="db-bunn" x1="0" x2="1440" y1="10" y2="10"/><line class="db-naa" x1="${naa}" x2="${naa}" y1="0" y2="14"/></svg><small>${esc(tekst)}, ${esc(T('nå', 'now'))} ${klokke(d.getTime())}${avvik ? `, <em>${esc(avvik)}</em>` : ''}</small></span>`;
   }
 
   /* Kortene som er på skjermen, og punktene deres. */
@@ -456,94 +460,121 @@
 
   /* --------------------------------------------------------------- romveggen */
   const tall = (p) => (p && typeof p.value === 'number' ? p.value : null);
-  function rom() {
+  /* Every room of the plant once, with what is known of it: a room that two air handling units serve stands under both, and is
+     still one room. */
+  const pst = (p) => { const v = tall(p); return v === null ? null : Math.max(0, Math.min(100, v)); };
+  const paa = (p) => !!p && (p.value === 'active' || p.value === true || p.value === 1);
+  // Air is said in cubic metres an hour, whatever the controller counts in.
+  const perTime = (p) => { const v = tall(p), u = p ? String(p.units || p.unit || '').toLowerCase() : ''; return v === null ? null : /meters?-per-second|m3\/s|m³\/s/.test(u) ? v * 3600 : /liters?-per-second|l\/s/.test(u) ? v * 3.6 : v; };
+  const rom = enGang(() => {
     const sk = window.nabeSkjema;
     if (!sk) return [];
-    const ut = [];
+    const alle = new Map();
     for (const d of S.devices) {
       const pkt = S.cache[d.address];
       if (!pkt) continue;
-      for (const s of sk.byggSystemer(pkt)) {
+      for (const s of sk.systemeneI(pkt, d.object_name)) {
         for (const r of s.romData.values()) {
-          const t = tall(r.temp);
-          // En «temperatur» utenfor det et rom kan ha er et annet punkt som har fått rommets nummer.
-          // Nøyaktig 0,0 er en føler som ikke er koblet, ikke et rom som fryser.
-          if (t === null || t === 0 || t < -10 || t > 60) continue;
-          const sp = tall(r.tempSp);
-          const settpunkt = sp !== null && sp > 5 && sp < 40 ? sp : null;
-          const avvik = settpunkt !== null ? (t - settpunkt >= 1.5 ? 1 : settpunkt - t >= 1.5 ? -1 : 0) : (t > 25 ? 1 : t < 19 ? -1 : 0);
-          ut.push({ip: d.address, enhet: d.object_name || d.address, rom: r.rom, t, sp: settpunkt, avvik});
+          // A «temperature» outside what a room can have is another point that has got the number of the room.
+          // Exactly 0.0 is a sensor that is not connected, not a room that freezes.
+          let t = tall(r.temp);
+          if (t === 0 || t < -10 || t > 60) t = null;
+          const sp0 = tall(r.tempSp), sp = sp0 !== null && sp0 > 5 && sp0 < 40 ? sp0 : null, luft = pst(r.luft), co2 = tall(r.co2), mengde = perTime(r.mengde), varme = pst(r.varme);
+          if (t === null && luft === null && co2 === null && mengde === null && !r.bevegelse && !r.lys && !r.persienne && varme === null) continue;
+          // 01-212 is house 1. So is 563.1-212, the other way of writing the same.
+          const hus = (/^Bygg 0*(\w+)$/.exec(r.sys || '') || /^56\d\.0?([1-9]\d?)$/.exec(r.sys || '') || ['', ''])[1], key = `${hus}|${r.rom}`, x = alle.get(key);
+          const ny = {syser: [`${d.address}|${r.sys}`], stille: !!window.nabeKontakt && window.nabeKontakt.borte(d.address), ip: d.address, enhet: enhNavn(d) || d.address, sys: r.sys, hus, rom: r.rom, t, sp, luft, mengde, co2, varme, folk: r.beveg ? r.beveg.some(paa) : null,
+            // More than one zone in a room is still one room: the light is on when one of them is.
+            lys: r.lysene ? r.lysene.some((q) => (/percent|%/.test(String(q.units || q.unit || '')) ? tall(q) > 1 : paa(q))) : null, persienne: pst(r.persienne), kjol: pst(r.kjol)};
+          if (!x) alle.set(key, ny); else x.syser.push(ny.syser[0]);
+          if (x) for (const [n, v] of Object.entries(ny)) if (x[n] === null || x[n] === undefined) x[n] = v;
         }
       }
     }
-    return ut.sort((a, b) => NORSK.compare(a.rom, b.rom) || NORSK.compare(a.ip, b.ip));
-  }
+    for (const r of alle.values()) r.avvik = r.t === null ? 0 : r.sp !== null ? (r.t - r.sp >= 1.5 ? 1 : r.sp - r.t >= 1.5 ? -1 : 0) : (r.t > 25 ? 1 : r.t < 19 ? -1 : 0);
+    return [...alle.values()].sort((a, b) => NORSK.compare(a.hus, b.hus) || NORSK.compare(a.rom, b.rom));
+  });
 
-  function romvegg(sok, lukket, ips) {
-    let l = rom();
-    if (ips) l = l.filter((r) => ips.has(r.ip));
-    if (sok) l = l.filter((r) => `${r.rom} ${r.enhet} ${r.ip}`.toLowerCase().includes(sok));
-    if (!l.length) return '';
-    const av = l.filter((r) => r.avvik).length;
+  /* The rooms, under the building. Two kinds of plants, one list: where the rooms hang on the controller there is a temperature and
+     a damper, and where the room control is on a bus of its own (KNX) there is the light, the motion, the blinds and the valve too.
+     Only the columns this plant has something in are there. */
+  let romUtvalg = '';
+  const ROMVALG = [
+    ['avvik', () => T('Avvik', 'Off target'), (r) => r.avvik !== 0],
+    ['folk', () => T('I bruk', 'In use'), (r) => r.folk === true],
+    ['lys', () => T('Lys på', 'Light on'), (r) => r.lys === true],
+    // Light on where the sensor in the same room says that nobody is there.
+    ['tomlys', () => T('Lys uten folk', 'Light, nobody there'), (r) => r.lys === true && r.folk === false],
+  ];
+  const hel = (v) => String(Math.round(v));
+  const ROMKOL = [
+    ['t', () => T('Temperatur', 'Temperature'), (r) => (r.t === null ? '' : `<b class="hj-tall" style="--f:${window.nabeBygget.farge(r.t)}">${komma(r.t)}</b>`)],
+    ['sp', () => T('Mål', 'Target'), (r) => { if (r.sp === null) return ''; const d = r.t === null ? 0 : r.t - r.sp; return `${komma(r.sp)}${Math.abs(d) >= .5 ? `<em${r.avvik ? ' class="ut"' : ''}>${d > 0 ? '+' : '−'}${komma(Math.abs(d))}</em>` : ''}`; }],
+    ['varme', () => T('Varme', 'Heating'), (r) => (r.varme === null ? '' : `${hel(r.varme)} %`)],
+    ['kjol', () => T('Kjøling', 'Cooling'), (r) => (r.kjol === null ? '' : `${hel(r.kjol)} %`)],
+    ['luft', () => T('Luft', 'Air'), (r) => [r.luft !== null ? `${hel(r.luft)} %` : '', r.mengde !== null ? `${hel(r.mengde)} m³/h` : ''].filter(Boolean).join(', ')],
+    ['co2', () => 'CO2', (r) => (r.co2 === null ? '' : `${hel(r.co2)} ppm`)],
+    ['folk', () => T('Bevegelse', 'Motion'), (r) => (r.folk === null ? '' : r.folk ? T('noen der', 'someone there') : `<i>${T('ingen', 'nobody')}</i>`)],
+    ['lys', () => T('Lys', 'Light'), (r) => (r.lys === null ? '' : r.lys ? T('på', 'on') : `<i>${T('av', 'off')}</i>`)],
+    ['persienne', () => T('Persienner', 'Blinds'), (r) => (r.persienne === null ? '' : r.persienne < 3 ? `<i>${T('oppe', 'up')}</i>` : r.persienne > 97 ? T('nede', 'down') : `${hel(r.persienne)} % ${T('nede', 'down')}`)],
+  ];
+  function romvegg(sok, lukket, ips, visning) {
+    let alle = rom();
+    if (ips) alle = alle.filter((r) => ips.has(r.ip));
+    if (sok) alle = alle.filter((r) => `${r.rom} ${r.enhet} ${r.ip}`.toLowerCase().includes(sok));
+    if (!alle.length) return '';
+    const utvalg = ROMVALG.map(([k, navn, f]) => [k, navn(), alle.filter(f).length]).filter(([, , n]) => n && n < alle.length);
+    if (romUtvalg && !utvalg.some(([k]) => k === romUtvalg)) romUtvalg = '';
+    const l = romUtvalg ? alle.filter(ROMVALG.find(([k]) => k === romUtvalg)[2]) : alle;
+    // By house and floor, in the order of the drawing: the top floor first.
+    const nk = (r) => `${r.hus || ''}|${r.rom}`, sted = window.nabeRom.plasser(alle.map((r) => ({key: nk(r), rom: r.rom, hus: r.hus}))), grupper = new Map();
+    for (const r of l) {
+      const p = sted.get(nk(r)), k = `${p.hus}|${p.etg === null ? '' : p.etg}`;
+      if (!grupper.has(k)) grupper.set(k, {hus: p.hus, etg: p.etg, navn: [p.hus ? `${T('Bygg', 'Building')} ${p.hus}` : '', p.etg === null ? '' : `${p.hus ? T('plan', 'floor') : T('Plan', 'Floor')} ${p.etgNavn}`].filter(Boolean).join(', '), rom: []});
+      grupper.get(k).rom.push(r);
+    }
+    const gr = [...grupper.values()].sort((a, b) => (a.hus === '') - (b.hus === '') || NORSK.compare(a.hus, b.hus) || (b.etg ?? -99) - (a.etg ?? -99));
+    const tittel = (r) => [`${T('Rom', 'Room')} ${r.rom}`, r.enhet, r.t !== null ? `${komma(r.t)} °C` : '', r.sp !== null ? `${T('mål', 'target')} ${komma(r.sp)}` : '', r.avvik ? (r.avvik > 0 ? T('for varmt', 'too warm') : T('for kaldt', 'too cold')) : ''].filter(Boolean).join(', ');
     const flis = (r) => {
-      const ord = r.avvik ? (r.avvik > 0 ? T('over', 'above') : T('under', 'below')) : '';
-      const tittel = `${T('Rom', 'Room')} ${r.rom} · ${r.enhet} · ${komma(r.t)} °C${r.sp !== null ? ` · ${T('mål', 'target')} ${komma(r.sp)}` : ''}${ord ? ` · ${ord}` : ''}`;
-      return `<button type="button" class="rv-flis${r.avvik ? ' avvik' : ''}" data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}" title="${esc(tittel)}" aria-label="${esc(tittel)}"><b>${r.avvik ? `<i aria-hidden="true">${r.avvik > 0 ? '▲' : '▼'}</i>` : ''}${komma(r.t)}</b><small>${esc(r.rom)}</small></button>`;
+      const hva = r.t !== null ? komma(r.t) : r.luft !== null ? `${hel(r.luft)} %` : r.co2 !== null ? hel(r.co2) : r.mengde !== null ? hel(r.mengde) : r.folk ? T('i bruk', 'in use') : r.lys ? T('lys på', 'light on') : '–';
+      return `<button type="button" class="rv-flis${r.avvik ? ' avvik' : ''}${r.lys || (r.lys === null && r.folk) ? ' lys' : ''}"${r.avvik ? ` style="--f:${window.nabeBygget.avviksfarge(r)}"` : ''} data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}" title="${esc(tittel(r))}" aria-label="${esc(tittel(r))}"><b>${r.avvik ? `<i aria-hidden="true">${r.avvik > 0 ? '▲' : '▼'}</i>` : ''}${hva}</b><small>${esc(r.rom)}</small></button>`;
     };
-    const tell = `${l.length}${av ? ` · ${av} ${T('avvik', 'off target')}` : ''}`;
-    return `<div class="hj-gruppe${lukket ? ' lukket' : ''}"><button type="button" class="hj-gt" data-grupper="rom" aria-expanded="${!lukket}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg><span>${T('Rom', 'Rooms')}</span><small>${tell}</small></button>${lukket ? '' : `<div class="rv-vegg">${l.map(flis).join('')}</div>`}</div>`;
+    const kol = ROMKOL.filter(([k]) => alle.some((r) => (k === 'luft' ? r.luft !== null || r.mengde !== null : r[k] !== null && r[k] !== undefined)));
+    const kropp = visning === 'liste'
+      ? `<table class="rl-tab"><thead><tr><th class="rl-rom">${T('Rom', 'Room')}</th>${kol.map(([k, n]) => `<th class="k-${k}">${esc(n())}</th>`).join('')}</tr></thead>${gr.map((g) => `<tbody>${gr.length > 1 || g.navn ? `<tr class="rl-plan"><th colspan="${kol.length + 1}">${esc(g.navn || T('Andre rom', 'Other rooms'))}<small>${g.rom.length}</small></th></tr>` : ''}${
+          g.rom.map((r) => `<tr class="rl-rad${r.avvik ? ' avvik' : ''}" data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}"><th class="rl-rom" scope="row"><button type="button">${window.nabeBygget.rute(r)}<b>${esc(r.rom)}</b></button></th>${kol.map(([k, , f]) => `<td class="k-${k}">${f(r)}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table>`
+      : `<div class="rv-plan">${gr.map((g) => `${gr.length > 1 ? `<h4>${esc(g.navn || T('Andre rom', 'Other rooms'))}</h4>` : ''}<div class="rv-vegg">${g.rom.map(flis).join('')}</div>`).join('')}</div>`;
+    const velg = utvalg.length && !lukket ? `<span class="hj-veksle rl-valg" role="group" aria-label="${esc(T('Utvalg av rom', 'Selection of rooms'))}"><button type="button" data-romvalg="" aria-pressed="${!romUtvalg}">${T('Alle', 'All')} ${alle.length}</button>${utvalg.map(([k, n, ant]) => `<button type="button" data-romvalg="${k}" aria-pressed="${romUtvalg === k}">${esc(n)} ${ant}</button>`).join('')}</span>` : '';
+    return `<div class="hj-gruppe hj-rom${lukket ? ' lukket' : ''}"><div class="hj-ghode"><button type="button" class="hj-gt" data-grupper="rom" aria-expanded="${!lukket}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg><span>${T('Rom', 'Rooms')}</span><small>${alle.length}</small></button>${velg}</div>${lukket ? '' : kropp}</div>`;
   }
 
   document.addEventListener('click', async (e) => {
-    const f = e.target.closest && e.target.closest('.rv-flis');
+    const v = e.target.closest && e.target.closest('[data-romvalg]');
+    if (v) { romUtvalg = v.dataset.romvalg; window.nabeHjem.oppdater(); return; }
+    const f = e.target.closest && e.target.closest('.rv-flis, .rl-rad');
     if (!f || !window.nabeSkjema) return;
     const {ip, rom: navn} = f.dataset;
-    await window.nabeSkjema.aapneKort({dataset: {ip, fane: 'rom'}});
+    await window.nabeSkjema.aapneKort({dataset: {ip, fane: 'rom'}}, {dor: f, finn: () => [...document.querySelectorAll('.rv-flis, .rl-rad')].find((x) => x.dataset.ip === ip && x.dataset.rom === navn)});
     window.nabeSkjema.aapneRom(navn);
   });
 
   /* -------------------------------------------------------------- overgangen */
-  const NAVN = 'nb-kort';
-  const rolig = () => !document.startViewTransition || !document.body.classList.contains('glatt') || (typeof bevegelseAv === 'function' && bevegelseAv());
-  const merk = (el, paa) => { if (el) el.style.viewTransitionName = paa ? NAVN : ''; };
-  let sist = null; // kortet tegningen ble åpnet fra
-
-  function overgang(fra, bytt, til) {
-    merk(fra, true);
-    document.documentElement.classList.add('nb-overgang');
-    let ny = null;
-    const vt = document.startViewTransition(async () => {
-      await bytt();
-      merk(fra, false);
-      ny = til();
-      merk(ny, true);
-    });
-    vt.ready.catch(() => {});
-    return vt.finished.catch(() => {}).then(() => { merk(ny, false); merk(fra, false); document.documentElement.classList.remove('nb-overgang'); });
-  }
-
-  if (window.nabeSkjema) {
+  const paaSiden = (ip, fane, hva = '.hj-kort,.hj-rad') => () => {
+    const k = [...document.querySelectorAll(`#pointsWrap :is(${hva})[data-ip="${CSS.escape(ip)}"][data-fane="${CSS.escape(fane)}"]`)].find((e) => e.getClientRects().length);
+    if (k) { const r = k.getBoundingClientRect(); if (r.bottom < 90 || r.top > innerHeight - 60) k.scrollIntoView({block: 'center'}); }
+    return k;
+  };
+  if (window.nabeSkjema && window.nabeVei) {
     const aapne = window.nabeSkjema.aapneKort;
-    window.nabeSkjema.aapneKort = function (el) {
-      const kort = el && el.classList && (el.classList.contains('hj-kort') || el.classList.contains('hj-rad'));
-      if (kort) sist = {ip: el.dataset.ip, fane: el.dataset.fane};
-      // Bare når enheten er lest: en overgang holder bildet stille, og kan ikke vente på nettet.
-      if (!kort || rolig() || !S.cache[el.dataset.ip]) return aapne.apply(this, arguments);
-      return overgang(el, () => aapne.call(this, el), () => document.getElementById('skjemaWrap'));
+    /* `o.dor` is where on the screen it was pressed, when that is not the element itself; `o.finn` finds the same place on the way out. */
+    window.nabeSkjema.aapneKort = function (el, o = {}) {
+      const slag = el && el.classList && ['hj-kort', 'hj-rad', 'hj-chip'].find((k) => el.classList.contains(k)), {ip, fane} = el.dataset;
+      // A page that has to be read first cannot be seen through the door: then there is only the wait for it.
+      if ((!o.dor && !slag) || !S.cache[ip]) return aapne.call(this, el);
+      return window.nabeVei.inn(o.dor || el, () => aapne.call(this, el), {lys: o.lys, hjorne: o.hjorne, ip, finn: o.finn || paaSiden(ip, fane, slag === 'hj-chip' ? '.hj-chip' : undefined)});
     };
   }
-
-  // Veien tilbake: samme overgang motsatt vei, til kortet man kom fra.
-  function tilbake(bytt) {
-    const tegning = document.getElementById('skjemaWrap');
-    if (!sist || rolig() || !tegning || tegning.hidden || !S.activeDev || S.activeDev.address !== sist.ip) { bytt(); return; }
-    const {ip, fane} = sist;
-    overgang(tegning, bytt, () => {
-      const k = document.querySelector(`#pointsWrap .hj-kort[data-ip="${CSS.escape(ip)}"][data-fane="${CSS.escape(fane)}"], #pointsWrap .hj-rad[data-ip="${CSS.escape(ip)}"][data-fane="${CSS.escape(fane)}"]`);
-      if (k) k.scrollIntoView({block: 'center'});
-      return k;
-    });
-  }
+  const tilbake = (bytt) => window.nabeVei.tilbake(bytt);
 
   window.nabeModerne = {get detaljer() { return detaljer; }, trend, pendling, kurve, utetemp, sosken, sammen, visFram, visPeker, dagsband, romvegg, tilbake, takt, rom, dode, serier: TREND, historikk: HIST};
 })();

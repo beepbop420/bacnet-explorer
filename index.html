@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NABE · Not Another BACnet Explorer</title>
+<title>NABE, Not Another BACnet Explorer</title>
 <script>try{var p=JSON.parse(localStorage.getItem('nm-bacnet-prefs'))||{},r=document.documentElement,v=p.fargesyn&&p.fargesyn!=='normal';if(v)r.setAttribute('data-fargesyn',p.fargesyn);if(typeof p.former==='boolean'?p.former:v)r.setAttribute('data-former','')}catch(e){}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cline%20x1%3D%2216%22%20y1%3D%226%22%20x2%3D%2216%22%20y2%3D%222.6%22%20stroke%3D%22%23ececee%22%20stroke-width%3D%221.6%22/%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%222.4%22%20r%3D%221.9%22%20fill%3D%22%23ffc900%22/%3E%3Crect%20x%3D%223%22%20y%3D%226%22%20width%3D%2226%22%20height%3D%2223%22%20rx%3D%226.5%22%20fill%3D%22%23ececee%22/%3E%3Ccircle%20cx%3D%2211.2%22%20cy%3D%2215.6%22%20r%3D%224.6%22%20fill%3D%22%23111113%22/%3E%3Ccircle%20cx%3D%2220.8%22%20cy%3D%2215.6%22%20r%3D%224.6%22%20fill%3D%22%23111113%22/%3E%3Ccircle%20cx%3D%2211.2%22%20cy%3D%2212.9%22%20r%3D%222.1%22%20fill%3D%22%23ececee%22/%3E%3Ccircle%20cx%3D%2220.8%22%20cy%3D%2212.9%22%20r%3D%222.1%22%20fill%3D%22%23ececee%22/%3E%3Cline%20x1%3D%2212.6%22%20y1%3D%2223.4%22%20x2%3D%2219.4%22%20y2%3D%2223.4%22%20stroke%3D%22%23111113%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/nabe.css">
@@ -14,7 +14,6 @@
 
   <!-- Behind everything: the picture, then a dimming layer over it. Both are
        empty until the user puts something there. -->
-  <div id="flylag" hidden></div>
   <div id="himmel" hidden>
     <div class="skjaer"></div>
     <div class="stjerner"></div>
@@ -80,12 +79,11 @@
       <div id="toolsPop" class="menu-pop menu-right menu-to" hidden>
         <div class="menu-kol">
           <div class="menu-gruppe">Verktøy</div>
-          <button id="oversiktBtn" class="menu-item">Anleggsoversikt…</button>
-          <button id="anleggsbildeBtn" class="menu-item">Systembilde…</button>
+          <button id="oversiktBtn" class="menu-item">Anleggssiden</button>
           <button id="besokBtn" class="menu-item">Siden sist…</button>
           <button id="delBtn" class="menu-item">Del visningen…</button>
           <button id="rapportBtn" class="menu-item">Besøksrapport…</button>
-          <button id="satBtn" class="menu-item">Idriftsettelse…</button>
+          <button id="satBtn" class="menu-item">Punktkontroll…</button>
           <button id="avvikBtn" class="menu-item">Avvik fra settpunkt…</button>
           <button id="forslagBtn" class="menu-item">Forslag til service…</button>
           <button id="apiBtn" class="menu-item">API og dokumentasjon…</button>
@@ -97,13 +95,14 @@
         <div class="menu-kol">
           <div class="menu-gruppe">Overvåk</div>
           <button id="opptakBtn" class="menu-item">Opptak av punkter…</button>
-          <button id="igangBtn" class="menu-item">Igangkjøring…</button>
+          <button id="igangBtn" class="menu-item">Igangkjøringsprotokoll…</button>
           <button id="bakoverBtn" class="menu-item">Se bakover…</button>
           <button id="alarmhistBtn" class="menu-item">Mest alarmerende…</button>
           <button id="trafikkBtn" class="menu-item">Trafikklogg…</button>
           <button id="modbusBtn" class="menu-item">Modbus…</button>
           <button id="mbTestBtn" class="menu-item">Modbus-tester…</button>
           <button id="knxBtn" class="menu-item">KNX…</button>
+          <button id="mbusBtn" class="menu-item">M-Bus…</button>
           <div class="menu-gruppe menu-gruppe-2">Nett</div>
           <button id="kartBtn" class="menu-item">Topologi…</button>
           <button id="mobilBtn" class="menu-item">Mobil…</button>
@@ -131,13 +130,12 @@
 
   <!-- Weekly schedule, laid out like a Niagara scheduler -->
   <div id="schOverlay" class="gs-overlay" role="dialog" aria-modal="true" hidden>
-    <div class="gs-modal" style="max-width:1120px">
+    <div class="gs-modal ur-modal">
       <div class="gs-head">
-        <span style="font-size:13px;font-weight:600">Ukeprogram</span>
-        <span id="schCount" class="gs-meta" style="border:none;padding:0"></span>
-        <button class="gs-close" style="margin-left:auto" onclick="closeSchedules()"><span class="lbl">Lukk</span> ✕</button>
+        <span class="gs-tittel">Ukeprogram</span>
+        <span id="schCount" class="gs-meta gs-ved"></span>
+        <button class="gs-close" onclick="closeSchedules()"><span class="lbl">Lukk</span> ✕</button>
       </div>
-      <div id="schMeta" class="gs-meta"></div>
       <div class="sch-split">
         <div class="sch-side">
           <input id="schFilter" class="field sch-filter" type="search"
@@ -145,6 +143,7 @@
           <div id="schTabs" class="sch-list"></div>
         </div>
         <div class="sch-main">
+          <div id="schMeta" class="ur-hodet"></div>
           <div id="schBody" class="gs-results sch-grid"></div>
           <div id="schEdit" class="wk-edit" hidden></div>
         </div>
@@ -154,21 +153,21 @@
 
   <!-- EDE comparison result -->
   <div id="raportOverlay" class="gs-overlay" role="dialog" aria-modal="true" hidden>
-    <div class="gs-modal" style="max-width:820px">
+    <div class="gs-modal sr-modal">
       <div class="gs-head">
-        <span id="rapTittel" style="font-size:13px;font-weight:600">Rapport</span>
-        <button class="btn" id="rapKopi" style="margin-left:auto">Kopier</button>
+        <span id="rapTittel" class="gs-tittel">Rapport</span>
         <button class="gs-close" onclick="closeRapport()"><span class="lbl">Lukk</span> ✕</button>
       </div>
-      <div id="rapBody" class="gs-results rapport"></div>
+      <div id="rapBody" class="sr-kropp"></div>
+      <div class="sr-knapper"><button class="btn" id="rapKopi">Kopier som tekst</button></div>
     </div>
   </div>
 
   <div id="cmpOverlay" class="gs-overlay" role="dialog" aria-modal="true" hidden>
     <div class="gs-modal" style="max-width:980px">
       <div class="gs-head">
-        <span style="font-size:13px;font-weight:600">Sammenlikn to enheter</span>
-        <button class="gs-close" style="margin-left:auto" onclick="closeSammenlign()"><span class="lbl">Lukk</span> ✕</button>
+        <span class="gs-tittel">Sammenlign to enheter</span>
+        <button class="gs-close" onclick="closeSammenlign()"><span class="lbl">Lukk</span> ✕</button>
       </div>
       <div class="cmp-velg">
         <select id="cmpA" class="field"></select>
@@ -184,8 +183,8 @@
   <div id="edeOverlay" class="gs-overlay" role="dialog" aria-modal="true" hidden>
     <div class="gs-modal" style="max-width:860px">
       <div class="gs-head">
-        <span style="font-size:13px;font-weight:600">EDE mot anlegg</span>
-        <button class="gs-close" style="margin-left:auto" onclick="closeEde()"><span class="lbl">Lukk</span> ✕</button>
+        <span class="gs-tittel">EDE mot anlegg</span>
+        <button class="gs-close" onclick="closeEde()"><span class="lbl">Lukk</span> ✕</button>
       </div>
       <div id="edeMeta" class="gs-meta"></div>
       <div id="edeBody" class="gs-results"></div>
@@ -213,7 +212,7 @@
   <div id="colsOverlay" class="gs-overlay" role="dialog" aria-modal="true" hidden>
     <div class="gs-modal" style="max-width:380px">
       <div class="gs-head">
-        <b style="font-size:13px">Kolonner</b>
+        <b class="gs-tittel">Kolonner</b>
         <button class="gs-close" onclick="closeCols()"><span class="lbl">Lukk</span> ✕</button>
       </div>
       <div class="gs-meta">Dra for å endre rekkefølge. Overskriftene i tabellen er uendret.</div>
@@ -243,9 +242,9 @@
   <div id="temaOverlay" class="gs-overlay" role="dialog" aria-modal="true" hidden>
     <div class="gs-modal" style="max-width:760px">
       <div class="gs-head">
-        <span style="font-size:13px;font-weight:600">Innstillinger</span>
-        <span id="temaModus" class="gs-meta" style="border:none;padding:0"></span>
-        <button class="gs-close" style="margin-left:auto" onclick="closeTema()"><span class="lbl">Lukk</span> ✕</button>
+        <span class="gs-tittel">Innstillinger</span>
+        <span id="temaModus" class="gs-meta gs-ved"></span>
+        <button class="gs-close" onclick="closeTema()"><span class="lbl">Lukk</span> ✕</button>
       </div>
       <div class="gs-meta">Endringer vises med en gang og lagres på denne maskinen. Lys og mørk visning huskes hver for seg.</div>
       <div class="sett-faner" role="tablist">
@@ -256,7 +255,7 @@
       <!-- Moved here from the overflow menu, markup and ids intact so the
            existing handlers and state sync keep working untouched. What
            changed is that each one now has room to say what it does. -->
-      <div id="settOppsett" class="gs-results" style="padding:14px">
+      <div id="settOppsett" class="gs-results">
         <div class="sett-gruppe"><div class="tema-tittel">Tabellen</div>
           <button id="denseBtn" class="sett-rad bryter" role="switch">Tett visning
             <small>Flere rader på skjermen, mindre luft</small>
@@ -309,7 +308,7 @@
         </div>
       </div>
 
-      <div id="temaBody" class="gs-results" style="padding:14px" hidden></div>
+      <div id="temaBody" class="gs-results" hidden></div>
       <div class="tema-foot">
         <span>
           <button class="btn" id="temaImport">Hent fra fil</button>
@@ -333,8 +332,10 @@
                title="IP-adressen til enheten du står ved">
         <button id="diagKjor" class="btn primary">Sjekk</button>
       </div>
-      <div id="diagSteg" class="diag-steg"></div>
-      <div id="diagSvar" class="diag-svar" hidden></div>
+      <div class="dg-kropp">
+        <div id="diagSvar" class="dg-dom" role="status" hidden></div>
+        <ul id="diagSteg" class="dg-liste"></ul>
+      </div>
     </div>
   </div>
 
@@ -343,8 +344,9 @@
       <button id="zoomClose" class="zoom-x" title="Lukk (Esc)" aria-label="Lukk">✕</button>
       <div id="zoomName" class="zoom-name"></div>
       <div id="zoomDesc" class="zoom-desc"></div>
-      <div id="zoomVal" class="zoom-val">—</div>
+      <div id="zoomVal" class="zoom-val">–</div>
       <div id="zoomMeta" class="zoom-meta"></div>
+      <div id="zoomKurve" class="zoom-kurve"></div>
     </div>
   </div>
 
@@ -358,7 +360,7 @@
       <dt>L</dt><dd>Live av/på</dd>
       <dt>Z</dt><dd>Zoom: stor visning av valgt punkt</dd>
       <dt>Dobbeltklikk på verdi</dt><dd>Skriv til et skrivbart punkt, bekreftelsen kommer som vanlig</dd>
-      <dt>Ctrl+.</dt><dd>Handlinger for punktet du staar på</dd>
+      <dt>Ctrl+.</dt><dd>Handlinger for punktet du står på</dd>
       <dt>F6</dt><dd>Neste rute: enheter, punkter, overvåking</dd>
       <dt>Ctrl+1/2/3</dt><dd>Rett til en rute</dd>
       <dt>g d / g p / g o / g s</dt><dd>Gå til enheter, punkter, overvåking, søk</dd>
@@ -369,10 +371,10 @@
       <dt>Ctrl+J</dt><dd>Spør NABE</dd>
       <dt>Ctrl+,</dt><dd>Innstillinger</dd>
       <dt>N</dt><dd>Åpne NABO, naboen</dd>
-      <dt>Ctrl-klikk</dt><dd>Velg enkeltrad · Shift for område · Ctrl+A alle</dd>
+      <dt>Ctrl-klikk</dt><dd>Velg enkeltrad. Shift for område, Ctrl+A alle</dd>
       <dt>Esc</dt><dd>Lukk</dd>
     </dl>
-    <div class="help-title" style="margin-top:10px">Slik bruker du den</div>
+    <div class="help-title">Slik bruker du den</div>
     <ol class="help-steps">
       <li>Skriv en IP, et område eller navnet på et anlegg øverst til venstre. NABE velger nettverkskort selv.</li>
       <li>Trykk Enter eller Skann. Anlegg du har vært på står under feltet.</li>
@@ -380,7 +382,7 @@
       <li>Klikk et punkt for detaljer, trend og skriving.</li>
     </ol>
     <a class="demo-lenke" href="https://github.com/beepbop420/bacnet-explorer/releases/download/v2.53/nabe-demo-no.mp4" target="_blank" rel="noopener">Last ned en kort demo (9 MB)</a>
-    <div class="help-credit">NABE · Not Another BACnet Explorer · Martin Lillebø</div>
+    <div class="help-credit">NABE, Not Another BACnet Explorer, Martin Lillebø</div>
   </div>
 
   <div id="backendWarn" class="backend-warn" hidden></div>
@@ -419,16 +421,15 @@
         <div class="empty">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01"/></svg>
           <div>Ingen enheter</div>
-          <div style="font-size:11px;margin-top:3px">Koble til og skann et IP-område</div>
+          <div>Koble til og skann et IP-område</div>
         </div>
       </div>
     </aside>
 
-    <div class="splitter" data-pane="devices" title="Dra for å endre bredde · dobbeltklikk for å nullstille"></div>
+    <div class="splitter" data-pane="devices" title="Dra for å endre bredde, dobbeltklikk for å nullstille"></div>
 
     <main class="pane pane-main">
       <div id="ctxBar" class="ctx-bar"><span class="ctx-empty">Ingen enhet valgt</span></div>
-      <div id="filterChips" class="filter-chips" hidden></div>
       <div class="filterbar" hidden>
         <input id="q" class="field" placeholder="Søk i tabellen (/)"
                title="Mellomrom betyr og: RT601 tilluft finner punkter med begge ordene.  -ord utelater.  &quot;to ord&quot; søker som frase.  Verdi: >25, <=10, =0 eller 20..22.">
@@ -437,6 +438,8 @@
         <div class="menu">
           <button id="filtBtn" class="btn">Filter</button>
           <div id="filtPop" class="menu-pop" hidden>
+            <button id="sysBtn" class="menu-item" type="button" title="Grupper punktene etter system: 360.003, 320.001">Grupper etter system <span class="menu-state"></span></button>
+            <div class="menu-sep"></div>
             <button class="menu-item" data-flag="in-alarm">Kun i alarm <span class="menu-state"></span></button>
             <button class="menu-item" data-flag="fault">Kun med feil <span class="menu-state"></span></button>
             <button class="menu-item" data-flag="overridden">Kun overstyrte <span class="menu-state"></span></button>
@@ -447,7 +450,6 @@
           </div>
         </div>
 
-        <button id="sysBtn" class="btn" type="button" title="Grupper punktene etter system - 360.003, 320.001 ...">System</button>
         <div class="menu">
           <button id="visBtn" class="btn" title="Lagrede visninger: filter, sortering og kolonner under ett navn">Visninger</button>
           <div id="visPop" class="menu-pop" hidden></div>
@@ -455,16 +457,18 @@
 
         <div class="spacer"></div>
 
-        <button id="reloadBtn" class="btn btn-icon" disabled title="Les punktene fra enheten på nytt">⟳</button>
-<div class="live-grp">
-                <button id="pollBtn" class="btn" disabled title="Start/stopp live-oppdatering (L)">Live av</button>
-        <select id="pollInt" class="field" title="Intervall">
-          <option value="1000">1s</option><option value="2000" selected>2s</option>
-          <option value="5000">5s</option><option value="10000">10s</option>
-        </select>
-        <select id="covModus" class="field" title="Hvordan live leser fra BACnet-enheter. Auto: enheten sier fra selv når en verdi endrer seg (COV), og de som ikke kan det leses med intervallet. Poll: alt leses med intervallet.">
-          <option value="auto" selected>COV</option><option value="poll">Poll</option>
-        </select>
+        <button id="reloadBtn" class="btn btn-icon" disabled title="Les punktene fra enheten på nytt"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M17.500 3v4h-4"/></svg></button>
+        <div class="menu live-grp">
+          <button id="pollBtn" class="btn" disabled title="Start/stopp live-oppdatering (L)">Live av</button>
+          <button id="liveValg" class="btn" title="Hvor ofte live leser, og hvordan">2 s</button>
+          <div id="livePop" class="menu-pop menu-right live-pop" hidden></div>
+          <select id="pollInt" hidden>
+            <option value="1000">1 s</option><option value="2000" selected>2 s</option>
+            <option value="5000">5 s</option><option value="10000">10 s</option>
+          </select>
+          <select id="covModus" hidden>
+            <option value="auto" selected>COV</option><option value="poll">Poll</option>
+          </select>
         </div>
 
         <div class="menu">
@@ -475,55 +479,52 @@
             <button id="rapSnapBtn" class="menu-item">Endret siden snapshot…</button>
             <div class="menu-sep"></div>
             <div class="menu-gruppe">Rapport og eksport</div>
-            <button id="rapOktBtn" class="menu-item">Sesjonsrapport…</button>
+            <button id="rapOktBtn" class="menu-item">Besøksrapport…</button>
             <button id="csvBtn" class="menu-item">CSV…</button>
             <button id="xlsxBtn" class="menu-item" title="Punktlisten som en Excel-fil: tall som tall, fast overskrift og filter">Excel…</button>
             <button id="strukturBtn" class="menu-item" hidden>Struktur i regulatoren…</button>
             <button id="edeBtn" class="menu-item">EDE 2.3…</button>
-            <button id="varBtn" class="menu-item" title="Tagger og Variabel-fil til import i Niagara, fra anlegget og EDE-filer">NABO · tagger og Variabel-fil…</button>
+            <button id="varBtn" class="menu-item" title="Tagger og Variabel-fil til import i Niagara, fra anlegget og EDE-filer">Tagger og Variabel-fil i NABO…</button>
             <div class="menu-sep"></div>
             <button id="edeCmpBtn" class="menu-item">Sammenlign med EDE-fil…</button>
           </div>
         </div>
       </div>
-      <div id="selBar" class="selbar" hidden>
-        <span id="selCount" class="selbar-count">0 valgt</span>
-        <span class="selbar-hint">Ctrl-klikk for enkeltrader, Shift for område, Ctrl+A for alle</span>
-        <div class="spacer"></div>
-        <select id="selPri" class="field" style="flex:0 0 84px" title="Prioritet som frigis" hidden></select>
-        <button id="selRel" class="btn" title="Skriv Null til valgt prioritet på alle markerte punkter" hidden>⏏ Frigi</button>
-        <button id="selCov" class="btn" title="Sett COV-inkrement på de markerte analoge punktene" hidden>COV-inkrement…</button>
-        <button id="selPin" class="btn">☆ Fest</button>
-        <button id="selCopy" class="btn">⧉ Kopier</button>
-        <button id="selClear" class="btn">Tøm utvalg</button>
-      </div>
-      <div id="punktrull" aria-hidden="true"></div>
-      <div id="pointsWrap" class="pane-body" tabindex="-1" style="scroll-timeline:--punktrull block">
+      <div id="filterChips" class="filter-chips" hidden></div>
+      <div id="pointsWrap" class="pane-body" tabindex="-1">
         <div class="empty">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>
           <div>Velg en enhet for å laste punkter</div>
         </div>
       </div>
+      <div id="selBar" class="selbar" role="toolbar" hidden>
+        <span id="selCount" class="selbar-count" title="Ctrl-klikk for enkeltrader, Shift for område, Ctrl+A for alle">0 valgt</span>
+        <button id="selPin" class="btn"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.800l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z"/></svg>Fest</button>
+        <button id="selCopy" class="btn"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.500 8.500V6A2.500 2.500 0 0 0 13 3.500H6A2.500 2.500 0 0 0 3.500 6v7A2.500 2.500 0 0 0 6 15.500h2.500"/></svg>Kopier</button>
+        <button id="selCov" class="btn" title="Sett COV-inkrement på de markerte analoge punktene" hidden><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h4.500v-5H13V8h4.500V4"/></svg>COV-inkrement…</button>
+        <span class="selbar-skriv" hidden><select id="selPri" class="field" title="Prioritet som frigis"></select><button id="selRel" class="btn" title="Skriv Null til valgt prioritet på alle markerte punkter"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="10.500" width="15" height="10" rx="2.500"/><path d="M8 10.500V7.500a4 4 0 0 1 7.700-1.500"/></svg>Frigi</button></span>
+        <button id="selClear" class="btn btn-icon" title="Tøm utvalg" aria-label="Tøm utvalg"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/></svg></button>
+      </div>
     </main>
 
-    <div class="splitter" data-pane="side" title="Dra for å endre bredde · dobbeltklikk for å nullstille"></div>
+    <div class="splitter" data-pane="side" title="Dra for å endre bredde, dobbeltklikk for å nullstille"></div>
 
     <aside class="pane pane-side">
       <div class="pane-head">Inspektør</div>
       <div id="inspector" class="pane-body">
-        <div class="empty" style="padding:20px 16px">Velg et punkt</div>
+        <div class="empty">Velg et punkt</div>
       </div>
-      <div class="pane-head" style="border-top:1px solid var(--line)">
+      <div class="pane-head pane-head-2">
         Overvåking <span id="watchCount" class="count">0</span>
         <div class="spacer"></div>
         <div class="watch-verktoy" hidden>
-          <button id="watchExport" class="btn btn-icon" title="Eksporter loggede verdier som CSV">⭳</button>
+          <button id="watchExport" class="btn btn-icon" title="Eksporter loggede verdier som CSV"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11.500M7.500 11l4.500 4.500 4.500-4.500M5 20h14"/></svg></button>
           <button id="watchClear" class="btn btn-icon" title="Tøm overvåkingslista">Tøm</button>
         </div>
       </div>
       <div id="festlag" aria-hidden="true"></div>
       <div id="watchList" tabindex="-1">
-        <div class="empty" style="padding:16px">Fest punkter med ☆ for å følge dem live på tvers av enheter</div>
+        <div class="empty">Fest punkter med ☆ for å følge dem live på tvers av enheter</div>
       </div>
     </aside>
 
@@ -531,7 +532,7 @@
 
   <footer class="statusbar">
     <div class="sb-item"><span id="sbLive">Live av</span></div>
-    <div class="sb-item"><b id="sbDev">—</b> enhet</div>
+    <div class="sb-item"><b id="sbDev">–</b> enhet</div>
     <div class="sb-item"><b id="sbPts">0</b> punkter</div>
     <div class="sb-item"><b id="sbShown">0</b><span id="sbShownTot" class="sb-tot"></span> vist</div>
     <div class="sb-item" id="sbRescan" hidden></div>
@@ -551,6 +552,9 @@
 <script src="/app.js"></script>
 <script src="/js/nabe-ukeprogram.js"></script>
 <script src="/js/nabe-ede.js"></script>
+<script src="/js/nabe-liv.js"></script>
+<script src="/js/nabe-bygget.js"></script>
+<script src="/js/nabe-stedsok.js"></script>
 <script src="/js/nabe-start.js"></script>
 <script src="/js/nabe-verktoy.js"></script>
 <script src="/js/nabe-felt.js"></script>
@@ -558,6 +562,7 @@
 <script src="/js/nabe-figur.js"></script>
 <script src="/js/nabe-finn.js"></script>
 <script src="/js/nabe-skann.js"></script>
+<script src="/js/nabe-adressekart.js"></script>
 <script src="/js/nabe-anlegg.js"></script>
 <script src="/js/nabe-bunn.js"></script>
 <script src="/js/nabe-graf.js"></script>
@@ -578,6 +583,7 @@
 <script src="/js/nabu-valg.js"></script>
 <script src="/js/nabu-bygg.js"></script>
 <script src="/js/nabu-rortegning.js"></script>
+<script src="/js/nabu-stasjon.js"></script>
 <script src="/js/nabu-palett.js"></script>
 <script src="/js/nabu-koblinger.js"></script>
 <script src="/js/nabu-klar.js"></script>
@@ -592,6 +598,7 @@
 <script src="/js/nabe-unntak.js"></script>
 <script src="/js/nabe-kopier.js"></script>
 <script src="/js/nabe-glatt.js"></script>
+<script src="/js/nabe-vei.js"></script>
 <script src="/js/nabe-tilgang.js"></script>
 <script src="/js/nabe-meny.js"></script>
 <script src="/js/nabe-legginn.js"></script>
@@ -620,21 +627,30 @@
 <script src="/js/nabe-modbus.js"></script>
 <script src="/js/nabe-mbtest.js"></script>
 <script src="/js/nabe-knx.js"></script>
+<script src="/js/nabe-mbus.js"></script>
+<script src="/js/nabe-annet.js"></script>
 <script src="/js/nabe-protokoller.js"></script>
 <script src="/js/nabe-rediger.js"></script>
+<script src="/js/nabe-register.js"></script>
+<script src="/js/nabe-sammenlign.js"></script>
 <script src="/js/nabe-besok.js"></script>
 <script src="/js/nabe-del.js"></script>
+<script src="/js/nabe-maaler.js"></script>
 <script src="/js/nabe-hjem.js"></script>
 <script src="/js/nabe-orientering.js"></script>
 <script src="/js/nabe-lesing.js"></script>
 <script src="/js/nabe-skjema-ordbok.js"></script>
+<script src="/js/nabe-rom.js"></script>
+<script src="/js/nabe-tegning.js"></script>
 <script src="/js/nabe-skjema.js"></script>
-<script src="/js/nabe-anleggsbilde.js"></script>
 <script src="/js/nabe-moderne.js"></script>
 <script src="/js/nabe-kurve.js"></script>
 <script src="/js/nabe-flater.js"></script>
 <script src="/js/nabe-runde.js"></script>
+<script src="/js/nabe-kontakt.js"></script>
+<script src="/js/nabe-gata.js"></script>
 <script src="/js/nabe-kart.js"></script>
+<script src="/js/nabe-lete.js"></script>
 <script src="/js/nabe-syn.js"></script>
 <script src="/js/nabe-raad.js"></script>
 <script src="/js/nabe-dialoger-innhold.js"></script>

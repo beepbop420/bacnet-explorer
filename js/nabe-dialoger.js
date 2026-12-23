@@ -45,7 +45,7 @@
   /* ----------------------------------------------------------- quiet enough to speak */
   const skriver = () => Date.now() - (typeof GARD !== 'undefined' ? GARD.sistInput : 0) < 2500;
   const snakker = () => typeof nabeSnakker === 'function' && nabeSnakker();
-  const overlegg = () => !!document.querySelector('.gs-overlay:not([hidden]), #startskjerm, .ss-overlay');
+  const overlegg = () => !!document.querySelector('.gs-overlay:not([hidden]), #startskjerm');
   function roligNok(reaktiv) {
     if (document.hidden || snakker()) return false;
     if (reaktiv) return !skriver();
@@ -325,7 +325,7 @@
       // After the start screen is gone, not over it.
       let v = 0;
       const t = setInterval(() => {
-        if (document.querySelector('#startskjerm, .ss-overlay') && ++v < 30) return;
+        if (document.querySelector('#startskjerm') && ++v < 30) return;
         clearInterval(t);
         setTimeout(() => dia('fortrinn', {}, {tvang: true}), 2500);
       }, 2000);

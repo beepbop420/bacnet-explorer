@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121b35" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#e2e6ec" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,28 +16,28 @@
 <link rel="manifest" href="/m/manifest.webmanifest">
 <title>NABE</title>
 <style>
-/* NABE på telefonen, i iOS sitt språk: store titler, grupperte lister, widgets, gjennomsiktig fanelinje, ark nedenfra.
-   Fargene, ansiktet, de rette tekstene og monospace på adresser er NABE sine. */
+/* NABE på telefonen. Store titler, grupperte lister og ark nedenfra, slik en telefon er vant til, i den samme kvelden som
+   appen på PC-en: ingen glass, ingen gløder, bare flater som ligger over hverandre. Farge er noe anlegget har. */
 :root{
   color-scheme:dark light;
-  --bg:#000;--gruppe:#1c1c1e;--hev:#2c2c2e;--sep:rgba(84,84,88,.65);
-  --fg:#fff;--fg2:rgba(235,235,245,.62);--fg3:rgba(235,235,245,.32);
-  --tint:#5aa2ff;--tint-bg:rgba(90,162,255,.16);--ok:#30d158;--warn:#ffd60a;--err:#ff453a;
-  --glass:rgba(24,24,26,.74);--felt:rgba(118,118,128,.24);--seg-valgt:#636366;--skygge:0 1px 3px rgba(0,0,0,.4);
-  --ark-bg:#1c1c1e;--ark-gruppe:#2c2c2e;
-  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
-  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI Variable","Segoe UI",system-ui,Roboto,sans-serif;
+  --bg:#0a0f1e;--himmel:#121b35;--gruppe:#141b30;--hev:#1e2842;--sep:rgba(186,204,250,.12);
+  --fg:#f1f4fc;--fg2:#b7c3e0;--fg3:#8b9abf;
+  --tint:#f1f4fc;--paa-tint:#141b30;--tint-bg:#1e2842;--ok:#3ccf6e;--warn:#f2c230;--err:#ff7461;
+  --linje-flate:#141b30;--felt:#0f1527;--seg-valgt:#2b375a;--skygge:0 1px 2px rgba(0,0,0,.4);
+  --ark-bg:#111830;--ark-gruppe:#1a2340;--hus:#1b2646;--hus2:#16203c;--vindu:#0f1730;--lys:#ffd98a;
+  --mono:var(--sans);
+  --sans:"Lexend",-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",system-ui,Roboto,sans-serif;
 }
 @media (prefers-color-scheme:light){:root{
-  --bg:#f2f2f7;--gruppe:#fff;--hev:#e5e5ea;--sep:rgba(60,60,67,.29);
-  --fg:#000;--fg2:rgba(60,60,67,.62);--fg3:rgba(60,60,67,.3);
-  --tint:#1f6fe0;--tint-bg:rgba(31,111,224,.12);--ok:#34c759;--warn:#9a6700;--err:#d70015;
-  --glass:rgba(249,249,251,.8);--felt:rgba(118,118,128,.12);--seg-valgt:#fff;--skygge:0 1px 3px rgba(0,0,0,.18);
-  --ark-bg:#f2f2f7;--ark-gruppe:#fff;
+  --bg:#ececea;--himmel:#e2e6ec;--gruppe:#fff;--hev:#f1f1ef;--sep:rgba(20,20,18,.11);
+  --fg:#17181a;--fg2:#45474b;--fg3:#66686d;
+  --tint:#17181a;--paa-tint:#fff;--tint-bg:#e4e4e1;--ok:#0b7a2c;--warn:#7a5800;--err:#cf1b08;
+  --linje-flate:#fff;--felt:#e0e0dd;--seg-valgt:#fff;--skygge:0 1px 3px rgba(0,0,0,.18);
+  --ark-bg:#f2f2f0;--ark-gruppe:#fff;--hus:#d5d9e2;--hus2:#dfe2e9;--vindu:#c4cad6;--lys:#ffe9a8;
 }}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{-webkit-text-size-adjust:100%;background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.3 var(--sans);-webkit-font-smoothing:antialiased;
+html{-webkit-text-size-adjust:100%;background:linear-gradient(var(--himmel),var(--bg) 62vh) fixed var(--bg)}
+body{margin:0;color:var(--fg);font:16px/1.35 var(--sans);-webkit-font-smoothing:antialiased;
   padding:calc(44px + env(safe-area-inset-top)) 0 calc(86px + env(safe-area-inset-bottom));min-height:100vh;touch-action:manipulation}
 button,input,select{font:inherit;color:inherit}
 button{-webkit-user-select:none;user-select:none;cursor:pointer}
@@ -46,9 +46,8 @@ button{-webkit-user-select:none;user-select:none;cursor:pointer}
 /* ---- navigasjonslinjen: gjennomsiktig, tittelen krymper inn når du ruller */
 .nav{position:fixed;top:0;left:0;right:0;z-index:20;height:calc(44px + env(safe-area-inset-top));padding-top:env(safe-area-inset-top);
   display:flex;align-items:center;justify-content:space-between;gap:8px;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));
-  background:transparent;border-bottom:.5px solid transparent;transition:background .2s,border-color .2s;
-  -webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
-body.skrullet .nav{background:var(--glass);border-bottom-color:var(--sep)}
+  background:transparent;border-bottom:1px solid transparent;transition:background-color .2s,border-color .2s}
+body.skrullet .nav{background:var(--bg);border-bottom-color:var(--sep)}
 .nav-venstre,.nav-hoyre{flex:1;display:flex;align-items:center;min-width:0}
 .nav-hoyre{justify-content:flex-end}
 .nav-tittel{font-weight:600;font-size:17px;opacity:0;transition:opacity .15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
@@ -56,60 +55,58 @@ body.skrullet .nav-tittel{opacity:1}
 .nav-tilbake{background:none;border:0;color:var(--tint);display:flex;align-items:center;gap:4px;padding:8px 6px;font-size:17px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .nav-tilbake svg{width:11px;height:19px;flex:none}
 .nav-tilbake[hidden]{display:none}
-.pille{font-size:12px;font-weight:600;color:var(--fg2);background:var(--felt);border-radius:99px;padding:4px 11px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
-.pille.skriv{color:var(--warn);background:color-mix(in srgb,var(--warn) 16%,transparent)}
+.pille{font-size:13px;font-weight:400;color:var(--fg3);padding:4px 2px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.pille.skriv{color:var(--warn);font-weight:600}
 
 /* ---- store titler */
-.stor-tittel{font-size:34px;line-height:1.1;font-weight:700;letter-spacing:.37px;margin:6px 20px 4px}
-.stor-under{margin:0 20px 16px;font-size:13px;color:var(--fg2);font-family:var(--mono);overflow-wrap:anywhere}
+.stor-tittel{font-size:30px;line-height:1.15;font-weight:600;letter-spacing:-.01em;margin:8px 20px 4px}
+.stor-under{margin:0 20px 16px;font-size:14px;color:var(--fg3);overflow-wrap:anywhere}
 .stor-tittel + .sok,.stor-tittel + .seg,.stor-tittel + .widgets,.stor-tittel + .liste{margin-top:14px}
 
 /* ---- varsler øverst */
-.merknad{margin:0 16px 14px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--fg);font-size:14px;display:flex;gap:10px;align-items:center}
-.merknad span{color:var(--warn);font-size:16px}
+.merknad{margin:0 20px 16px;padding:2px 0 2px 14px;border-left:3px solid var(--warn);border-radius:2px;color:var(--fg2);font-size:14px;line-height:1.45}
 
 /* ---- søkefelt og segmentert kontroll */
 .sok{position:relative;margin:0 16px 14px}
-.sok svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--fg2);pointer-events:none}
-.sok input{width:100%;height:36px;border:0;border-radius:10px;background:var(--felt);padding:0 12px 0 33px;font-size:17px;-webkit-appearance:none;appearance:none}
-.sok input::placeholder{color:var(--fg2)}
+.sok svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);width:16px;height:16px;color:var(--fg2);pointer-events:none}
+.sok input{width:100%;height:44px;border:0;border-radius:14px;background:var(--felt);padding:0 14px 0 40px;font-size:16px;-webkit-appearance:none;appearance:none}
+.sok input::placeholder{color:var(--fg3)}
 .sok input::-webkit-search-cancel-button{-webkit-appearance:none}
-.seg{display:flex;margin:0 16px 14px;background:var(--felt);border-radius:9px;padding:2px;gap:2px}
-.seg button{flex:1;height:30px;border:0;border-radius:7px;background:none;font-size:13px;font-weight:500;color:var(--fg);white-space:nowrap;transition:background .15s}
-.seg button[aria-pressed=true]{background:var(--seg-valgt);box-shadow:var(--skygge);font-weight:600}
+.seg{display:flex;margin:0 16px 14px;background:var(--felt);border-radius:14px;padding:3px;gap:2px}
+.seg button{flex:1;height:38px;border:0;border-radius:11px;background:none;font-size:14px;font-weight:500;color:var(--fg3);white-space:nowrap;transition:color .15s}
+.seg button[aria-pressed=true]{color:var(--fg)}
 
 /* ---- grupperte lister */
-.liste{margin:0 16px 22px;background:var(--gruppe);border-radius:12px;overflow:hidden}
+.liste{margin:0 16px 22px;background:var(--gruppe);border-radius:18px;overflow:hidden}
 .liste-fot{margin:-14px 20px 22px;font-size:13px;color:var(--fg2)}
-.seksjon{margin:22px 20px 7px;font-size:13px;text-transform:uppercase;letter-spacing:.02em;color:var(--fg2)}
-button.seksjon.gr{display:flex;align-items:center;gap:8px;width:calc(100% - 40px);background:none;border:0;padding:0;text-align:left;font:inherit;font-size:13px;text-transform:uppercase;letter-spacing:.02em;color:var(--fg2);cursor:pointer}
+.seksjon{margin:24px 20px 8px;font-size:14px;color:var(--fg3)}
+button.seksjon.gr{display:flex;align-items:center;gap:8px;width:calc(100% - 40px);background:none;border:0;padding:0;text-align:left;font:inherit;font-size:13px;color:var(--fg2);cursor:pointer}
 button.seksjon.gr b{font-weight:600;color:var(--fg)}
 button.seksjon.gr small{margin-left:auto;font-size:12px;color:var(--fg3);font-variant-numeric:tabular-nums}
 button.seksjon.gr i{width:7px;height:7px;border-right:1.5px solid var(--fg3);border-bottom:1.5px solid var(--fg3);transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s;flex:none}
 button.seksjon.gr[aria-expanded="false"] i{transform:rotate(-45deg)}
 .grvelger{margin:-4px 16px 12px}
 .celle{display:flex;align-items:center;gap:12px;min-height:54px;padding:8px 16px;width:100%;background:none;border:0;text-align:left;position:relative;color:inherit}
-.celle + .celle::before,.celle + label.celle::before,label.celle + .celle::before{content:"";position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--sep)}
-.celle.med-ikon + .celle.med-ikon::before{left:58px}
+.celle + .celle::before,.celle + label.celle::before,label.celle + .celle::before{content:"";position:absolute;top:0;left:16px;right:16px;height:1px;background:var(--sep)}
+
 button.celle:active{background:var(--hev)}
-.ik{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--tint);color:#fff;font:700 11px var(--mono);flex:none;letter-spacing:-.3px}
-.ik.ut{background:#ff9f0a}
-.ik.enhet{background:var(--tint)}
-.ik svg{width:17px;height:17px}
+/* Hva slags punkt det er, sagt i bokstaver. Bare det, for fargen hører til verdien. */
+.ik{width:26px;flex:none;color:var(--fg3);font-size:13px;line-height:1.4;align-self:flex-start;padding-top:1px}
+.ik.enhet{display:none}
 .ct{display:flex;flex-direction:column;min-width:0;flex:1}
-.ct1{font-size:17px;overflow-wrap:anywhere}
+.ct1{font-size:16px;font-weight:500;overflow-wrap:anywhere}
 .ct2{font-size:13px;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ct2.mono{font-family:var(--mono);font-size:12px}
-.suff{font-family:var(--mono);font-size:.62em;color:var(--fg2);font-weight:400}
+
+.suff{font-size:.78em;color:var(--fg3);font-weight:400}
 .systags{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
-.stor-under + .systags{margin:2px 16px 12px}
-.systag{font-style:normal;font-size:11.5px;color:var(--fg2);padding:2px 8px;border:1px solid var(--line,rgba(128,128,128,.35));border-radius:999px;white-space:nowrap}
-.systag b{font-family:var(--mono);font-weight:600;color:var(--fg)}
+.stor-under + .systags{margin:-8px 20px 16px}
+.systag{font-style:normal;font-size:13px;color:var(--fg3);white-space:nowrap;margin-right:8px}
+.systag b{font-weight:400}
 .lev-ikon{display:inline-block;height:11px;aspect-ratio:var(--ar,1);max-width:56px;vertical-align:-1px;background:currentColor;color:var(--fg2);
   -webkit-mask:var(--li) center/contain no-repeat;mask:var(--li) center/contain no-repeat;-webkit-mask-source-type:luminance;mask-mode:luminance}
-.lev-logo{font:700 9px/1 var(--mono);letter-spacing:.08em;padding:2px 5px 1px;border-radius:4px;border:1px solid currentColor;color:var(--fg2);white-space:nowrap}
-.cv{margin-left:auto;color:var(--fg2);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:17px;padding-left:8px}
-.cv small{font-size:13px;color:var(--fg3);margin-left:2px}
+.lev-logo{font:500 12px/1 var(--sans);color:var(--fg3);white-space:nowrap}
+.cv{margin-left:auto;color:var(--fg);font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:16px;padding-left:8px;max-width:46%;overflow:hidden;text-overflow:ellipsis}
+.cv small{font-size:13px;font-weight:400;color:var(--fg3);margin-left:3px}
 .chev{width:8px;height:14px;color:var(--fg3);flex:none;margin-left:2px}
 .celle input,.celle select{margin-left:auto;background:none;border:0;text-align:right;color:var(--tint);font-size:17px;max-width:62%;-webkit-appearance:none;appearance:none;padding:6px 0}
 .celle input::placeholder{color:var(--fg3)}
@@ -118,11 +115,11 @@ button.celle:active{background:var(--hev)}
 
 /* ---- widgets for festede punkter */
 .widgets{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 16px 22px}
-.widget{background:var(--gruppe);border:0;border-radius:20px;padding:14px 15px 13px;min-height:122px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;
+.widget{background:var(--gruppe);border:0;border-radius:22px;padding:14px 15px 13px;min-height:122px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;
   transition:transform .15s,opacity .2s;color:inherit;min-width:0}
 .widget:active{transform:scale(.96)}
 .w-navn{font-size:13px;font-weight:600;color:var(--fg2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.w-verdi{font-size:36px;font-weight:700;line-height:1;letter-spacing:-.5px;font-variant-numeric:tabular-nums;margin:10px 0 8px;white-space:nowrap}
+.w-verdi{font-size:32px;font-weight:600;line-height:1.05;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;margin:10px 0 8px;white-space:nowrap}
 .w-verdi small{font-size:15px;font-weight:500;color:var(--fg2);margin-left:3px;letter-spacing:0}
 .w-enhet{font-size:12px;color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .widget.gammel .w-verdi{color:var(--fg3)}
@@ -134,7 +131,7 @@ button.celle:active{background:var(--hev)}
 .tom p{margin:0 auto 18px;max-width:300px;font-size:15px;line-height:1.45}
 
 /* ---- knapper */
-.knapp-stor{display:flex;align-items:center;justify-content:center;width:calc(100% - 32px);margin:0 16px 12px;min-height:50px;border-radius:14px;border:0;background:var(--tint);color:#fff;font-size:17px;font-weight:600;transition:opacity .15s}
+.knapp-stor{display:flex;align-items:center;justify-content:center;width:calc(100% - 32px);margin:0 16px 12px;min-height:50px;border-radius:14px;border:0;background:var(--tint);color:var(--paa-tint);font-size:16px;font-weight:600;transition:opacity .15s}
 .knapp-stor:active{opacity:.7}
 .knapp-stor.lys{background:var(--tint-bg);color:var(--tint)}
 .knapp-stor.fare{background:color-mix(in srgb,var(--err) 16%,transparent);color:var(--err)}
@@ -142,14 +139,14 @@ button.celle:active{background:var(--hev)}
 .tekstknapp{background:none;border:0;color:var(--tint);font-size:17px;padding:8px 4px;min-width:60px}
 .tekstknapp.fet{font-weight:600;text-align:right}
 .tekstknapp:active{opacity:.5}
-.mini{border:0;border-radius:99px;background:var(--tint-bg);color:var(--tint);font-size:14px;font-weight:600;padding:6px 14px}
+.mini{border:0;border-radius:13px;background:var(--tint-bg);color:var(--fg);font-size:15px;font-weight:500;padding:11px 18px}
 .mini:active{opacity:.6}
 
 /* ---- tabellinjen */
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;padding:6px max(8px,env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom));
-  background:var(--glass);border-top:.5px solid var(--sep);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px)}
-.tabbar button{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0 2px;color:var(--fg3);font-size:10px;font-weight:500;position:relative;letter-spacing:.1px}
-.tabbar button svg{width:26px;height:26px}
+  background:var(--linje-flate)}
+.tabbar button{flex:1;background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0 2px;color:var(--fg3);font-size:12px;font-weight:500;position:relative}
+.tabbar button svg{width:23px;height:23px}
 .tabbar button[aria-selected=true]{color:var(--tint)}
 .tabbar button:active{opacity:.6}
 .tabbar .ant{position:absolute;top:0;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--err);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;line-height:1}
@@ -159,23 +156,23 @@ button.celle:active{background:var(--hev)}
 .ark{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.42);animation:blek .25s ease both}
 .ark[hidden]{display:none}
 .ark-kort{position:absolute;left:0;right:0;bottom:0;max-height:calc(100% - 28px - env(safe-area-inset-top));overflow:auto;-webkit-overflow-scrolling:touch;
-  background:var(--ark-bg);border-radius:14px 14px 0 0;padding:0 0 calc(24px + env(safe-area-inset-bottom));
+  background:var(--ark-bg);border-radius:26px 26px 0 0;padding:0 0 calc(24px + env(safe-area-inset-bottom));
   animation:opp .36s cubic-bezier(.2,.9,.25,1) both;--gruppe:var(--ark-gruppe);--bg:var(--ark-bg);overscroll-behavior:contain}
 .grabber{width:36px;height:5px;border-radius:99px;background:var(--fg3);margin:6px auto 2px}
 .ark-hode{position:sticky;top:0;z-index:2;background:var(--ark-bg);display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:4px 12px 6px;min-height:46px}
 .ark-tittel{font-weight:600;font-size:17px;text-align:center;max-width:56vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ark-tittel small{display:block;font-size:12px;font-weight:400;color:var(--fg2)}
 .ark-kropp{padding-bottom:6px}
-.verdi-stor{text-align:center;font-size:64px;line-height:1;font-weight:700;letter-spacing:-1px;font-variant-numeric:tabular-nums;margin:14px 0 6px}
+.verdi-stor{text-align:center;font-size:58px;line-height:1.05;font-weight:600;letter-spacing:-.02em;padding:0 20px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin:14px 0 6px}
 .verdi-stor small{font-size:24px;font-weight:500;color:var(--fg2);margin-left:4px;letter-spacing:0}
-.verdi-under{text-align:center;font-size:12px;color:var(--fg2);font-family:var(--mono);margin:0 24px 18px;overflow-wrap:anywhere}
+.verdi-under{text-align:center;font-size:13px;color:var(--fg3);margin:0 24px 18px;overflow-wrap:anywhere}
 .verdi-besk{text-align:center;font-size:14px;color:var(--fg2);margin:-10px 24px 18px}
 @keyframes blek{from{opacity:0}to{opacity:1}}
 @keyframes opp{from{transform:translateY(100%)}to{transform:none}}
 
 /* ---- handlingsark: bekreftelser */
 .as{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.4);display:flex;flex-direction:column;justify-content:flex-end;padding:0 8px calc(8px + env(safe-area-inset-bottom));animation:blek .2s ease both}
-.as-kort,.as-avbryt{background:color-mix(in srgb,var(--ark-gruppe) 94%,transparent);border-radius:14px;overflow:hidden;-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px)}
+.as-kort,.as-avbryt{background:var(--ark-gruppe);border-radius:20px;overflow:hidden}
 .as-kort{animation:opp .34s cubic-bezier(.2,.9,.25,1) both}
 .as-topp{padding:18px 18px 10px;text-align:center}
 .as-topp h3{margin:0;font-size:17px;font-weight:600}
@@ -184,27 +181,27 @@ button.celle:active{background:var(--hev)}
 .as-kort .diff{margin:6px 16px 10px}
 .as-kort .chips{justify-content:center;margin:0 16px 10px}
 .as-kort .advarsel{justify-content:center;margin:0 16px 14px}
-.as-knapp{display:block;width:100%;border:0;border-top:.5px solid var(--sep);background:none;min-height:56px;font-size:20px;color:var(--tint)}
+.as-knapp{display:block;width:100%;border:0;border-top:1px solid var(--sep);background:none;min-height:56px;font-size:17px;color:var(--tint)}
 .as-knapp.prim{font-weight:600}
 .as-knapp:active{background:var(--hev)}
 .as-avbryt{margin-top:8px;animation:opp .34s .03s cubic-bezier(.2,.9,.25,1) both}
 .as-avbryt .as-knapp{border:0;font-weight:600}
 .diff{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:14px 16px;border-radius:12px;background:var(--ark-bg)}
 .diff b{display:block;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px;letter-spacing:-.3px}
-.diff .merke{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--fg2)}
+.diff .merke{font-size:10px;color:var(--fg2)}
 .diff .pil{color:var(--fg3);font-size:18px}
 .diff .ny{text-align:right}.diff .ny b{color:var(--tint)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip2{font-size:12px;color:var(--fg2);background:var(--felt);border-radius:99px;padding:4px 11px}
+.chip2{font-size:13px;color:var(--fg2)}
 .advarsel{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--fg2)}.advarsel span{color:var(--warn);font-size:15px}
 
 /* ---- melding øverst, som en kapsel */
 .hud{position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translate(-50%,-160%);z-index:80;width:max-content;max-width:calc(100% - 32px);
-  background:#000;color:#fff;padding:11px 18px;border-radius:99px;font-size:14px;font-weight:600;text-align:center;line-height:1.3;
-  box-shadow:0 8px 28px rgba(0,0,0,.35);border:.5px solid rgba(255,255,255,.14);opacity:0;transition:transform .5s cubic-bezier(.2,1.25,.3,1),opacity .2s;pointer-events:none}
+  background:var(--fg);color:var(--bg);padding:12px 18px;border-radius:16px;font-size:14px;font-weight:500;text-align:center;line-height:1.3;
+  box-shadow:0 8px 28px rgba(0,0,0,.35);opacity:0;transition:transform .5s cubic-bezier(.2,1.25,.3,1),opacity .2s;pointer-events:none}
 .hud.vis{transform:translate(-50%,0);opacity:1}
 /* Mistet kontakten: blir stående til PC-en svarer igjen, under vanlige meldinger. Tegn og ord, ikke farge alene. */
-.hud.borte{top:calc(env(safe-area-inset-top) + 58px);z-index:79;display:flex;gap:10px;align-items:center;border-color:rgba(255,184,0,.55);
+.hud.borte{top:calc(env(safe-area-inset-top) + 58px);z-index:79;display:flex;gap:10px;align-items:center;background:var(--hev);color:var(--fg);box-shadow:0 8px 28px rgba(0,0,0,.35),inset 3px 0 0 var(--warn);
   left:12px;right:12px;width:auto;max-width:520px;margin:0 auto;border-radius:18px;padding:12px 14px;transform:translateY(-160%)}
 .hud.borte.vis{transform:none}
 /* Trendkurven på punktet som er åpent, og steg-knappene for settpunkt */
@@ -218,15 +215,15 @@ button.celle:active{background:var(--hev)}
 .hud.borte b{color:var(--warn);font-weight:700}
 .hud.borte .borte-t{display:flex;flex-direction:column;gap:2px;text-align:left}
 .hud.borte small{font-size:12px;opacity:.75}
-.hud.borte button{flex:none;font:inherit;font-size:13px;font-weight:600;color:var(--accent,#0a84ff);background:none;border:0;padding:8px 4px 8px 8px;cursor:pointer}
+.hud.borte button{flex:none;font:inherit;font-size:13px;font-weight:600;color:var(--fg);text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:8px 4px 8px 8px;cursor:pointer}
 .hud.borte.vis{pointer-events:auto}
 
 /* ---- test, graf og resultat */
 svg.graf{width:100%;height:130px;display:block;background:var(--gruppe);border-radius:12px}
 .graf-boks{margin:0 16px 14px}
 .test-rad{display:grid;grid-template-columns:1.1fr 1fr 1fr 1fr;padding:11px 16px;font-size:15px;font-variant-numeric:tabular-nums;position:relative}
-.test-rad.hode{font-size:12px;color:var(--fg2);text-transform:uppercase;letter-spacing:.04em;padding-top:12px;padding-bottom:6px}
-.test-rad + .test-rad::before{content:"";position:absolute;top:0;left:16px;right:0;height:.5px;background:var(--sep)}
+.test-rad.hode{font-size:12px;color:var(--fg2);padding-top:12px;padding-bottom:6px}
+.test-rad + .test-rad::before{content:"";position:absolute;top:0;left:16px;right:0;height:1px;background:var(--sep)}
 .dom{padding:14px 16px;font-size:16px;line-height:1.5}
 .fase{margin:0 20px 12px;font-size:13px;color:var(--fg2);text-align:center}
 .feil{color:var(--err);font-size:14px;margin:8px 20px}
@@ -234,9 +231,9 @@ svg.graf{width:100%;height:130px;display:block;background:var(--gruppe);border-r
 /* ---- innlogging */
 .logg{min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:32px 28px calc(32px + env(safe-area-inset-bottom));max-width:430px;margin:0 auto;text-align:center}
 .logg svg.ansikt{width:84px;height:84px;margin:0 auto 18px}
-.logg h1{font-size:34px;font-weight:700;margin:0 0 8px;letter-spacing:.4px}
+.logg h1{font-size:30px;font-weight:600;margin:0 0 8px}
 .logg p{color:var(--fg2);font-size:15px;line-height:1.45;margin:0 0 26px}
-.kode{width:100%;height:68px;border:0;border-radius:16px;background:var(--gruppe);text-align:center;font:600 32px var(--mono);letter-spacing:.35em;padding-left:.35em;color:var(--fg)}
+.kode{width:100%;height:68px;border:0;border-radius:18px;background:var(--gruppe);text-align:center;font:600 30px var(--sans);letter-spacing:.35em;padding-left:.35em;color:var(--fg)}
 .kode::placeholder{color:var(--fg3);letter-spacing:.3em}
 .logg .feil{min-height:22px;margin:10px 0 14px;text-align:center}
 .logg .knapp-stor{width:100%;margin:0}
@@ -244,79 +241,62 @@ svg.graf{width:100%;height:130px;display:block;background:var(--gruppe);border-r
 .skjul-skrift{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
-/* ================================================================ Glass, bevegelse og sveip */
-:root{
-  --glass-kort:rgba(44,44,48,.52);--glass-kant:rgba(255,255,255,.1);--glass-lys:rgba(255,255,255,.07);
-  --glod1:rgba(90,162,255,.34);--glod2:rgba(150,90,255,.22);--glod3:rgba(48,209,88,.13);
-  --glass-filter:blur(26px) saturate(175%);
-}
-@media (prefers-color-scheme:light){:root{
-  --glass-kort:rgba(255,255,255,.62);--glass-kant:rgba(255,255,255,.7);--glass-lys:rgba(255,255,255,.9);
-  --glod1:rgba(31,111,224,.2);--glod2:rgba(180,120,255,.15);--glod3:rgba(52,199,89,.12);
-}}
-html{background:var(--bg)}
-body{background:transparent;touch-action:pan-y}
-/* Glass trenger noe å være gjennomsiktig mot: et mykt, lysende bakteppe som blir stående mens du ruller. */
-body::before,body::after{content:"";position:fixed;left:0;right:0;z-index:-1;pointer-events:none;overflow:hidden}
-body::before{top:0;height:58%;background:radial-gradient(70% 52% at 18% 26%,var(--glod1),transparent 74%),radial-gradient(60% 46% at 90% 36%,var(--glod2),transparent 74%)}
-body::after{bottom:0;height:46%;background:radial-gradient(70% 52% at 56% 84%,var(--glod3),transparent 74%)}
-
-.liste,.widget{background:var(--glass-kort);-webkit-backdrop-filter:var(--glass-filter);backdrop-filter:var(--glass-filter);border:.5px solid var(--glass-kant);box-shadow:inset 0 1px 0 var(--glass-lys)}
-.sok input,.seg{border:.5px solid var(--glass-kant)}
+/* ================================================================ Bevegelse og sveip */
+body{touch-action:pan-y;padding-bottom:calc(118px + env(safe-area-inset-bottom))}
+.liste,.widget{box-shadow:inset 0 1px 0 rgba(255,255,255,.035)}
 .widget{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+/* Gata står nederst der siden ellers er tom, med lys i noen av vinduene. Ett av dem slukkes og tennes. */
+.gate{position:fixed;left:0;right:0;bottom:0;z-index:-1;width:100%;height:auto;pointer-events:none}
+.gate .h1{fill:var(--hus)}.gate .h2{fill:var(--hus2)}.gate .v{fill:var(--vindu)}.gate .l{fill:var(--lys)}
+.gate .bytt{animation:lys 9s steps(1,end) infinite}.gate .bytt.b{animation-duration:14s;animation-delay:-5s}@keyframes lys{0%,62%{fill:var(--lys)}63%,100%{fill:var(--vindu)}}
+@media (max-height:620px){.gate{display:none}}
 
-/* ---- flytende tabellinje med en glidende glasspille */
-body{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
-.tabbar{left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));bottom:calc(10px + env(safe-area-inset-bottom));padding:6px;border-radius:30px;
-  border:.5px solid var(--glass-kant);box-shadow:0 14px 44px rgba(0,0,0,.34),inset 0 1px 0 var(--glass-lys)}
-.tabbar .piller{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px) / 3);border-radius:24px;background:color-mix(in srgb,var(--tint) 20%,transparent);
-  box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--tint) 35%,transparent);transition:transform .42s cubic-bezier(.3,1.35,.4,1)}
-.tabbar button{position:relative;z-index:1;padding:7px 0 5px}
+/* ---- flytende tabellinje med en glidende pille */
+.tabbar{left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));padding:6px;border-radius:26px;box-shadow:0 14px 40px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.05)}
+.tabbar .piller{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px) / 3);border-radius:20px;background:var(--hev);transition:transform .42s cubic-bezier(.3,1.35,.4,1)}
+.tabbar button{position:relative;z-index:1;padding:8px 0 7px}
 
 /* ---- segmentert kontroll med en tommel som glir */
 .seg{position:relative;isolation:isolate}
 .seg button{position:relative;z-index:1;background:none!important;box-shadow:none!important}
-.seg-tommel{position:absolute;top:2px;bottom:2px;left:2px;border-radius:7px;background:var(--seg-valgt);box-shadow:var(--skygge);z-index:0;
+.seg-tommel{position:absolute;top:3px;bottom:3px;left:0;border-radius:11px;background:var(--seg-valgt);box-shadow:var(--skygge);z-index:0;
   transition:transform .34s cubic-bezier(.3,1.25,.4,1),width .34s cubic-bezier(.3,1.25,.4,1)}
 
-/* ---- ark: glass, og et grep som kan dras */
-.ark-kort{background:color-mix(in srgb,var(--ark-bg) 74%,transparent);-webkit-backdrop-filter:blur(44px) saturate(185%);backdrop-filter:blur(44px) saturate(185%);
-  border-top:.5px solid var(--glass-kant);box-shadow:0 -10px 50px rgba(0,0,0,.3)}
-.ark-hode{background:color-mix(in srgb,var(--ark-bg) 55%,transparent);-webkit-backdrop-filter:blur(30px);backdrop-filter:blur(30px);touch-action:none}
+/* ---- ark, og et grep som kan dras */
+.ark-kort{box-shadow:0 -10px 50px rgba(0,0,0,.36)}
+.ark-hode{touch-action:none}
 .grabber{touch-action:none;width:64px;height:21px;margin:0 auto;border-radius:0;background:none;position:relative}
 .grabber::after{content:"";position:absolute;left:14px;right:14px;top:8px;height:5px;border-radius:99px;background:var(--fg3)}
-.ark-kort .liste{background:color-mix(in srgb,var(--ark-gruppe) 62%,transparent)}
-.as-kort,.as-avbryt{border:.5px solid var(--glass-kant)}
 
 /* ---- sveip på rader */
 .sveip{position:relative;overflow:hidden}
-.sveip + .sveip::before{content:"";position:absolute;top:0;left:58px;right:0;height:.5px;background:var(--sep);z-index:2}
+.sveip + .sveip::before{content:"";position:absolute;top:0;left:16px;right:16px;height:1px;background:var(--sep);z-index:2}
 .sveip-inn{position:relative;z-index:1;touch-action:pan-y;transition:transform .34s cubic-bezier(.2,.9,.25,1);will-change:transform}
 .sveip-inn.drar{transition:none}
 .sveip-inn .celle{background:none}
 .sveip-hand{position:absolute;top:0;bottom:0;right:0;display:flex;opacity:0;transition:opacity .15s;z-index:0}
 .sveip.aapen .sveip-hand,.sveip.drar .sveip-hand{opacity:1}
-.sveip-hand button{border:0;min-width:92px;padding:0 18px;color:#fff;font-size:16px;font-weight:600}
-.sveip-hand .slipp{background:#ff9f0a}
+.sveip-hand button{border:0;min-width:92px;padding:0 18px;color:var(--paa-tint);font-size:15px;font-weight:600}
+.sveip-hand .slipp{background:var(--warn)}
 .sveip-hand .fest{background:var(--tint)}
-.sveip-hand .losne{background:#8e8e93}
+.sveip-hand .losne{background:var(--fg3)}
 .sveip-hand button:active{filter:brightness(.88)}
 
 /* ---- trekk for å oppdatere */
 .ptr{position:fixed;top:calc(env(safe-area-inset-top) + 46px);left:50%;width:36px;height:36px;margin-left:-18px;z-index:15;opacity:0;pointer-events:none;
-  display:grid;place-items:center;border-radius:50%;background:var(--glass);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);border:.5px solid var(--glass-kant)}
+  display:grid;place-items:center;border-radius:50%;background:var(--hev)}
 .ptr svg{width:20px;height:20px;color:var(--tint)}
 .ptr.snurr svg{animation:snurr .8s linear infinite}
 @keyframes snurr{to{transform:rotate(360deg)}}
 
 /* ---- meny ved langt trykk */
-.ctx{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.28);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);animation:blek .2s ease both}
+.ctx{position:fixed;inset:0;z-index:70;background:rgba(4,8,20,.62);animation:blek .2s ease both}
 .ctx.ctx-lukker{animation:blekut .15s ease both}
 .ctx-klone{position:fixed;margin:0;z-index:71;animation:loft .26s cubic-bezier(.2,1.3,.4,1) both;box-shadow:0 20px 50px rgba(0,0,0,.4)}
-.ctx-meny{position:fixed;z-index:72;min-width:230px;border-radius:16px;overflow:hidden;background:var(--glass);-webkit-backdrop-filter:blur(40px) saturate(185%);backdrop-filter:blur(40px) saturate(185%);
-  border:.5px solid var(--glass-kant);box-shadow:0 18px 50px rgba(0,0,0,.4);animation:pop .26s cubic-bezier(.2,1.3,.4,1) both}
+.ctx-meny{position:fixed;z-index:72;min-width:230px;border-radius:18px;overflow:hidden;background:var(--hev);
+  box-shadow:0 18px 50px rgba(0,0,0,.4);animation:pop .26s cubic-bezier(.2,1.3,.4,1) both}
 .ctx-meny button{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;padding:13px 16px;border:0;background:none;font-size:17px;text-align:left;color:var(--fg)}
-.ctx-meny button + button{border-top:.5px solid var(--sep)}
+.ctx-meny button + button{border-top:1px solid var(--sep)}
 .ctx-meny button:active{background:var(--hev)}
 .ctx-meny svg{width:18px;height:18px;flex:none;color:var(--fg2)}
 @keyframes loft{from{transform:scale(1)}to{transform:scale(1.045)}}
@@ -325,7 +305,7 @@ body{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
 
 /* ---- innlasting og inngang */
 .skjelett{display:block;height:54px;background:linear-gradient(100deg,transparent 20%,var(--felt) 45%,transparent 70%);background-size:220% 100%;animation:skim 1.25s ease-in-out infinite}
-.skjelett + .skjelett{border-top:.5px solid var(--sep)}
+.skjelett + .skjelett{border-top:1px solid var(--sep)}
 @keyframes skim{from{background-position:130% 0}to{background-position:-90% 0}}
 .liste.ny > *,.widgets.ny > *{animation:rad-inn .46s cubic-bezier(.2,.9,.25,1) both;animation-delay:calc(var(--i,0) * 32ms)}
 @keyframes rad-inn{from{opacity:0;transform:translateY(14px) scale(.985)}to{opacity:1;transform:none}}
@@ -333,6 +313,7 @@ body{padding-bottom:calc(112px + env(safe-area-inset-bottom))}
 </head>
 <body>
 <div id="rot"></div>
+<script src="/m/skrift.js"></script>
 <script src="/m/lev-logo.js"></script>
 <script src="/m/lev.js"></script>
 <script>
@@ -370,10 +351,25 @@ const ANSIKT = '<svg class="ansikt" viewBox="0 0 64 64" aria-hidden="true"><rect
 const TYPE_KORT = {'analog-input': 'AI', 'analog-output': 'AO', 'analog-value': 'AV', 'binary-input': 'BI', 'binary-output': 'BO', 'binary-value': 'BV',
   'multi-state-input': 'MI', 'multi-state-output': 'MO', 'multi-state-value': 'MV'};
 const typeKort = t => TYPE_KORT[t] || String(t || '?').slice(0, 2).toUpperCase();
-const erUt = t => /output|value/.test(String(t || ''));
+/* Koden for alarm og trend foran beskrivelsen er til SD-anlegget, ikke til den som leser. */
+const utenKode = (t) => String(t || '').replace(/^SD\d[0-9A-Z]\s+/, '').trim();
+const BUSS = {mb: 'Modbus', mr: 'Modbus RTU', ms: 'Modbus RTU', kx: 'KNX', mu: 'M-Bus'};
+const adrTekst = (a) => { const m = /^(mb|mr|ms|kx|mu):(.*)$/.exec(String(a || '')); return m ? `${BUSS[m[1]]} ${m[2]}` : String(a || ''); };
+const adrLinje = (d) => { const a = adrTekst(d.address); return /^(mb|mr|ms|kx|mu):/.test(String(d.address)) || d.instans == null ? a : `${a}, ${T('enhet', 'device')} ${d.instans}`; };
+/* Gata nederst på siden: fem hus med noen lys, tegnet likt hver gang. */
+const GATE = ((ned) => (ekstra) => {
+  const g = 150 + (ekstra ? ned : 0); let u = '', x = -6, n = 7; const r = () => (n = (n * 73 + 41) % 101) / 101;
+  for (const [w, h, tak] of [[74, 74, 0], [58, 104, 1], [92, 62, 0], [66, 92, 1], [80, 70, 0], [52, 112, 1]]) {
+    const y = 150 - h; u += `<path class="${tak ? 'h2' : 'h1'}" d="M${x} ${g}V${y}${tak ? `h${w}` : `l${w / 2} -16 ${w / 2} 16`}V${g}z"/>`;
+    const kol = Math.floor((w - 12) / 16), rad = Math.floor((h - 18) / 19);
+    for (let i = 0; i < rad; i++) for (let j = 0; j < kol; j++) { const q = r(); u += `<rect class="${q > .8 ? 'l' : q > .74 ? 'l bytt' : q > .69 ? 'l bytt b' : 'v'}" x="${(x + (w - kol * 16) / 2 + j * 16 + 3).toFixed(1)}" y="${y + 12 + i * 19}" width="10" height="11" rx="2"/>`; }
+    x += w + 3;
+  }
+  return `<svg class="gate" viewBox="0 0 390 ${g}" preserveAspectRatio="xMidYMax slice" aria-hidden="true">${u}</svg>`;
+})(92);
 
 function tom(tittel, tekst, knapp) {
-  return `<div class="tom">${ANSIKT}<h2>${esc(tittel)}</h2><p>${tekst}</p>${knapp ? `<button class="mini" data-gaa="${esc(knapp[0])}">${esc(knapp[1])}</button>` : ''}</div>`;
+  return `${GATE(true)}<div class="tom">${ANSIKT}<h2>${esc(tittel)}</h2><p>${tekst}</p>${knapp ? `<button class="mini" data-gaa="${esc(knapp[0])}">${esc(knapp[1])}</button>` : ''}</div>`;
 }
 
 // En rad du kan sveipe: handlingene ligger bak innholdet og kommer til syne når du drar.
@@ -501,7 +497,7 @@ function segTommel(seg, glid = true) {
   t.style.opacity = '1';
   if (!glid) t.style.transition = 'none';
   t.style.width = b.offsetWidth + 'px';
-  t.style.transform = `translateX(${b.offsetLeft - 2}px)`;
+  t.style.transform = `translateX(${b.offsetLeft}px)`;
   if (!glid) requestAnimationFrame(() => { t.style.transition = ''; });
 }
 
@@ -538,7 +534,7 @@ function visLogin(feil) {
   S.inne = false;
   clearTimeout(S.lop);
   document.body.classList.remove('skrullet');
-  $('rot').innerHTML = `<div class="logg">${ANSIKT}<h1>NABE</h1>
+  $('rot').innerHTML = `${GATE()}<div class="logg">${ANSIKT}<h1>NABE</h1>
     <p>${T('Skriv koden som står i NABE på PC-en, under «Mobil». Eller skann QR-koden, så slipper du.', 'Type the code shown in NABE on the PC, under “Mobile”. Or scan the QR code and skip this.')}</p>
     <input id="kode" class="kode" type="tel" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••" aria-label="${T('Kode', 'Code')}">
     <div class="feil" id="lFeil" role="alert">${esc(feil || '')}</div>
@@ -593,22 +589,26 @@ function pille() {
   if (!p) return;
   p.textContent = S.skriv ? T('Skriving på', 'Writing on') : T('Bare lesing', 'Read only');
   p.className = 'pille' + (S.skriv ? ' skriv' : '');
-  $('banner').innerHTML = S.readonly ? `<div class="merknad"><span aria-hidden="true">!</span>${T('NABE står i lesemodus på PC-en. Ingenting kan skrives.', 'NABE is in read-only mode on the PC. Nothing can be written.')}</div>` : '';
+  $('banner').innerHTML = S.readonly && S.tab === 'verdier' ? `<div class="merknad">${T('NABE står i lesemodus på PC-en. Ingenting kan skrives.', 'NABE is in read-only mode on the PC. Nothing can be written.')}</div>` : '';
 }
 
 function teg() {
   document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === S.tab)));
-  oppdaterPiller();
+  oppdaterPiller(); pille();
   ({verdier: tegVerdier, enheter: tegEnheter, mine: tegMine})[S.tab]();
   animer(S.retning);
   S.retning = null;
 }
 
 /* ------------------------------------------------------------------ verdier */
-function fmt(v) {
+const tallTekst = (t) => (NO ? String(t).replace('.', ',') : String(t)).replace(/^-/, '\u2212');
+/* p er punktet verdien hører til: har det egne ord for tilstandene, er det de som står. */
+function fmt(v, p) {
+  const ord = p && Array.isArray(p.tilstander || p.state_text) ? (p.tilstander || p.state_text) : null, st = ord && /^(binary|multi)/.test(p.type || '') ? ord[v === 'inactive' ? 0 : v === 'active' ? 1 : v - 1] : '';
+  if (st) return st;
   if (v === 'active') return T('På', 'On');
   if (v === 'inactive') return T('Av', 'Off');
-  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1));
+  if (typeof v === 'number') return tallTekst(Number.isInteger(v) ? v : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1));
   if (v == null || v === '') return '–';
   if (typeof v === 'object') return '?';
   return String(v);
@@ -621,15 +621,15 @@ const erFestet = p => S.pins.some(x => pinNokkel(x) === pinNokkel(p));
 function festPunkt(p) {
   const i = S.pins.findIndex(x => pinNokkel(x) === pinNokkel(p));
   if (i >= 0) S.pins.splice(i, 1);
-  else S.pins.push({address: p.address, enhet: p.enhet, instans: p.instans, objid: p.objid, type: p.type, skrivbar: p.skrivbar, name: p.name, sym: p.sym, beskrivelse: p.beskrivelse});
+  else S.pins.push({address: p.address, enhet: p.enhet, instans: p.instans, objid: p.objid, type: p.type, skrivbar: p.skrivbar, name: p.name, sym: p.sym, beskrivelse: p.beskrivelse, tilstander: p.tilstander || null});
   LS.skriv('pins', S.pins);
   return i < 0;
 }
 
 function widget(p, i) {
   const v = (S.vals[p.address] || {})[p.objid];
-  return `<button class="widget" data-k="${i}" style="--i:${Math.min(i, 14)}"><span class="w-navn">${esc(p.name || p.objid)}</span>
-    <span class="w-verdi">${esc(fmt(v))}<small>${esc(p.sym || '')}</small></span><span class="w-enhet">${esc(p.enhet || p.address)}</span></button>`;
+  return `<button class="widget" data-k="${i}" style="--i:${Math.min(i, 14)}"><span class="w-navn">${esc(utenKode(p.beskrivelse) || p.name || p.objid)}</span>
+    <span class="w-verdi">${esc(fmt(v, p))}<small>${esc(p.sym || '')}</small></span><span class="w-enhet">${esc(utenKode(p.beskrivelse) ? p.name || p.objid : p.enhet || p.address)}</span></button>`;
 }
 
 function tegVerdier() {
@@ -641,8 +641,8 @@ function tegVerdier() {
     m.onclick = null;
     return;
   }
-  m.innerHTML = `<h1 class="stor-tittel">${TITLER().verdier}</h1><div class="widgets ny" id="widgets">${S.pins.map(widget).join('')}</div>
-    <div class="liste-fot" style="margin-top:-8px;text-align:center">${T('Hold inne på en widget for flere valg', 'Press and hold a widget for more options')}</div>`;
+  m.innerHTML = `<h1 class="stor-tittel">${TITLER().verdier}</h1>${S.pins.length < 7 ? GATE(true) : ''}<div class="widgets ny" id="widgets">${S.pins.map(widget).join('')}</div>
+    <div class="liste-fot" style="margin-top:-8px;text-align:center">${T('Hold inne på en av dem for flere valg.', 'Press and hold one of them for more options.')}</div>`;
   m.onclick = e => { const b = e.target.closest('[data-k]'); if (b) apneArk(S.pins[+b.dataset.k]); };
 }
 
@@ -656,7 +656,7 @@ function oppdaterVerdier() {
     if (!p) return;
     const v = (S.vals[p.address] || {})[p.objid];
     const el = w.querySelector('.w-verdi');
-    const ny = esc(fmt(v)) + `<small>${esc(p.sym || '')}</small>`;
+    const ny = esc(fmt(v, p)) + `<small>${esc(p.sym || '')}</small>`;
     if (el.innerHTML !== ny) el.innerHTML = ny;
     w.classList.toggle('gammel', !!gammel);
   });
@@ -737,7 +737,7 @@ async function lastEnheter() {
 
 function tegEnheter() {
   const m = $('innhold');
-  if (S.enhet) { tegPunkter(); return; }
+  if (S.enhet) { S.leser === S.enhet ? tegLeser(S.enhet) : tegPunkter(); return; }
   navTilstand(TITLER().enheter, null);
   m.innerHTML = `<h1 class="stor-tittel">${TITLER().enheter}</h1>
     <div class="sok">${SOK_IKON}<input type="search" id="sok" placeholder="${T('Søk', 'Search')}" value="${esc(S.sok)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${T('Søk enhet, IP eller anlegg', 'Search device, IP or site')}"></div>
@@ -757,15 +757,15 @@ function tegEnhetListe(ny) {
   const el = $('enhetListe');
   if (!el) return;
   const celle = d => `<button class="celle med-ikon" data-i="${S.enheter.indexOf(d)}"><span class="ik enhet">${SVG('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>')}</span>
-      <span class="ct"><span class="ct1">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</span><span class="ct2 mono">${esc(d.address)} · ${T('enhet', 'device')} ${esc(d.instans)}${d.vendor ? ' · ' + (typeof levLogo === 'function' ? levLogo(d.vendor) : esc(d.vendor)) : ''}</span>${systemTagger(d.systemer)}</span>${CHEV}</button>`;
+      <span class="ct"><span class="ct1">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</span><span class="ct2">${esc(adrLinje(d))}${d.vendor ? ', ' + (typeof levLogo === 'function' ? levLogo(d.vendor) : esc(d.vendor)) : ''}</span>${systemTagger(d.systemer)}</span>${CHEV}</button>`;
   // Bygg først: en igangkjøring er ett bygg om gangen. Bare ett bygg gir ingen overskrifter.
   const bygg = new Map();
-  for (const d of l) { const k = d.anlegg || '—'; if (!bygg.has(k)) bygg.set(k, []); bygg.get(k).push(d); }
+  for (const d of l) { const k = d.anlegg || '–'; if (!bygg.has(k)) bygg.set(k, []); bygg.get(k).push(d); }
   const medBygg = bygg.size > 1;
   // Snarveiene: det PC-en har åpent akkurat nå, og det du selv åpnet sist
   const snar = [];
   const cellerFor = (liste) => `<div class="liste">${liste.map(d => `<button class="celle med-ikon" data-snar="${esc(d.address)}"><span class="ik enhet">${SVG('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>')}</span>
-      <span class="ct"><span class="ct1">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</span><span class="ct2 mono">${esc(d.address)}</span></span>${CHEV}</button>`).join('')}</div>`;
+      <span class="ct"><span class="ct1">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</span><span class="ct2">${esc(adrLinje(d))}</span></span>${CHEV}</button>`).join('')}</div>`;
   if (!q) {
     const paaPc = S.aktiv && finnEnhet(S.aktiv);
     if (paaPc) snar.push(`<div class="seksjon">${T('Åpent på PC-en', 'Open on the PC')}</div>${cellerFor([paaPc])}`);
@@ -796,28 +796,35 @@ function finnEnhet(s) {
   return d || (s.navn !== undefined ? {address: s.address, instans: s.instans, navn: s.navn || s.address, vendor: '', anlegg: '', systemer: [], suffiks: ''} : null);
 }
 
+/* Mens enheten leses: formen på det som kommer, og hvor langt den er. Står her også når man har vært innom en annen fane. */
+function tegLeser(d) {
+  navTilstand(d.navn, TITLER().enheter);
+  $('innhold').innerHTML = `<h1 class="stor-tittel">${esc(d.navn)}</h1><div class="stor-under">${esc(adrLinje(d))}</div>
+    <div class="liste" aria-busy="true">${'<span class="skjelett"></span>'.repeat(6)}</div>
+    <div style="text-align:center"><div id="lest" class="liste-fot" style="margin:0 0 12px">${T('Leser punkter…', 'Reading points…')}</div><button class="mini" id="lestAvbryt">${T('Avbryt', 'Cancel')}</button></div>`;
+  $('lestAvbryt').onclick = () => S.avbryt();
+}
 async function apneEnhet(d) {
   S.enhet = d; S.punkter = []; S.pFilter = ''; S.typer = 'alle';
   LS.skriv('sist', [{address: d.address, instans: d.instans, navn: d.navn}, ...(LS.les('sist') || []).filter(x => x.address !== d.address)].slice(0, 6));
   window.scrollTo(0, 0);
-  const tilbake = (melding) => { if (melding) toast(melding); if (S.enhet === d) { S.enhet = null; if (S.tab === 'enheter') { tegEnheter(); animer('tilbake'); } } };
-  navTilstand(d.navn, TITLER().enheter);
-  $('innhold').innerHTML = `<h1 class="stor-tittel">${esc(d.navn)}</h1><div class="stor-under">${esc(d.address)}</div>
-    <div class="liste" aria-busy="true">${'<span class="skjelett"></span>'.repeat(6)}</div>
-    <div style="text-align:center"><div id="lest" class="liste-fot" style="margin:0 0 12px">${T('Leser punkter…', 'Reading points…')}</div><button class="mini" id="lestAvbryt">${T('Avbryt', 'Cancel')}</button></div>`;
+  const tilbake = (melding) => { if (S.leser === d) S.leser = null; if (melding) toast(melding); if (S.enhet === d) { S.enhet = null; if (S.tab === 'enheter') { tegEnheter(); animer('tilbake'); } } };
+  S.leser = d;
+  tegLeser(d);
   animer('fram');
   let jobb = null, avbrutt = false;
-  $('lestAvbryt').onclick = async () => { avbrutt = true; if (jobb) api('/api/job/' + jobb + '/cancel', {}).catch(() => {}); tilbake(); };
+  S.avbryt = () => { avbrutt = true; if (jobb) api('/api/job/' + jobb + '/cancel', {}).catch(() => {}); tilbake(); };
   const r = await api('/api/device/points', {address: d.address, device_instance: d.instans});
   if (r.status !== 'started') return tilbake(r.error || T('Klarte ikke lese punkter', 'Could not read points'));
   jobb = r.job_id;
-  const slutt = Date.now() + 75000;
+  // Ofte er lista der nesten med en gang: spør tidlig først, og sjeldnere jo lenger det tar.
+  const slutt = Date.now() + 75000; let pause = 120;
   while (!avbrutt && S.enhet === d) {
     if (Date.now() > slutt) {
       api('/api/job/' + jobb + '/cancel', {}).catch(() => {});
       return tilbake(T('Enheten svarer ikke. Sjekk at PC-en når anlegget, telefonen er bare tilskuer.', 'The device is not answering. Check that the PC reaches the plant, the phone is just a spectator.'));
     }
-    await new Promise(res => setTimeout(res, 700));
+    await new Promise(res => setTimeout(res, pause)); pause = Math.min(700, pause * 1.7);
     if (avbrutt || S.enhet !== d) return;
     const j = await api('/api/job/' + jobb);
     if (j.status === 'done') {
@@ -829,6 +836,7 @@ async function apneEnhet(d) {
     const el = $('lest');
     if (el && j.progress != null && j.progress.done != null) el.textContent = T('Leser punkter… ', 'Reading points… ') + j.progress.done + '/' + j.progress.total;
   }
+  if (S.leser === d) S.leser = null;
   if (S.enhet === d && S.tab === 'enheter') tegPunkter();
 }
 
@@ -840,7 +848,7 @@ function tegPunkter() {
   const d = S.enhet;
   navTilstand(d.navn, TITLER().enheter);
   const detaljSys = [...new Set(S.punkter.map(sysNr).filter(Boolean).map(x => x.slice(0, 3)))].sort();
-  m.innerHTML = `<h1 class="stor-tittel">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</h1><div class="stor-under">${esc(d.address)} · ${T('enhet', 'device')} ${esc(d.instans)}${d.vendor ? ' · ' + (typeof levLogo === 'function' ? levLogo(d.vendor) : esc(d.vendor)) : ''}</div>
+  m.innerHTML = `<h1 class="stor-tittel">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</h1><div class="stor-under">${esc(adrLinje(d))}${d.vendor ? ', ' + (typeof levLogo === 'function' ? levLogo(d.vendor) : esc(d.vendor)) : ''}</div>
     ${systemTagger(detaljSys.length ? detaljSys : d.systemer)}
     <div class="seg" id="seg">${[['alle', T('Alle', 'All')], ['pad', T('Pådrag', 'Outputs')], ['mal', T('Målinger', 'Inputs')]].map(([k, t]) => `<button data-ty="${k}" aria-pressed="${S.typer === k}">${t}</button>`).join('')}</div>
     <div class="sok">${SOK_IKON}<input type="search" id="pq" placeholder="${T('Søk punkt', 'Search point')}" value="${esc(S.pFilter)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${T('Søk punkt', 'Search point')}"></div>
@@ -865,7 +873,7 @@ function sysNr(p) {
   };
   return les(String(p.name || '')) || les(String(p.description || ''));
 }
-const sysTittel = (nr) => { const t = SYSTEMTYPE[nr.slice(0, 3)]; return `<b>${esc(nr)}</b>${t ? ' · ' + esc(T(t[0], t[1])) : ''}`; };
+const sysTittel = (nr) => { const t = SYSTEMTYPE[nr.slice(0, 3)]; return `<b>${esc(nr)}</b>${t ? ', ' + esc(T(t[0], t[1])) : ''}`; };
 const TYPENAVN = (t) => TYPEGRUPPE.pad.includes(t) ? T('Pådrag', 'Outputs') : T('Målinger', 'Inputs');
 
 function tegPunktListe(ny) {
@@ -882,9 +890,9 @@ function tegPunktListe(ny) {
   const vis = sortert.slice(0, nokkelAv ? 250 : 120);
   const rad = p => {
       const festet = erFestet({address: S.enhet.address, objid: p.objid});
-      return sveipRad(`data-o="${esc(p.objid)}"`, `<button class="celle med-ikon" data-o="${esc(p.objid)}"><span class="ik${erUt(p.type) ? ' ut' : ''}">${typeKort(p.type)}</span>
-      <span class="ct"><span class="ct1">${esc(p.name || p.objid)}</span><span class="ct2">${festet ? T('Festet · ', 'Pinned · ') : ''}${esc(p.description || p.objid)}</span></span>
-      <span class="cv">${esc(fmt(p.value))}<small>${esc(sym(p))}</small></span>${CHEV}</button>`, [[festet ? 'losne' : 'fest', festet ? T('Løsne', 'Unpin') : T('Fest', 'Pin'), festet ? 'losne' : 'fest']]);
+      return sveipRad(`data-o="${esc(p.objid)}"`, `<button class="celle med-ikon" data-o="${esc(p.objid)}"><span class="ik">${typeKort(p.type)}</span>
+      <span class="ct"><span class="ct1">${esc(p.name || p.objid)}</span><span class="ct2">${festet ? T('Festet, ', 'Pinned, ') : ''}${esc(utenKode(p.description) || p.objid.replace(',', ' '))}</span></span>
+      <span class="cv">${esc(fmt(p.value, p))}<small>${esc(sym(p))}</small></span>${CHEV}</button>`, [[festet ? 'losne' : 'fest', festet ? T('Løsne', 'Unpin') : T('Fest', 'Pin'), festet ? 'losne' : 'fest']]);
   };
   let liste = '';
   if (vis.length && nokkelAv) {
@@ -897,7 +905,7 @@ function tegPunktListe(ny) {
     }).join('');
   } else if (vis.length) liste = `<div class="liste${ny ? ' ny' : ''}">${vis.map(rad).join('')}</div>`;
   el.innerHTML = vis.length ? `${liste}
-      <div class="liste-fot">${l.length} ${T('punkter', 'points')}${l.length > vis.length ? T(' · viser ' + vis.length + ', søk for å snevre inn', ' · showing ' + vis.length + ', search to narrow') : ''} · ${T('sveip til venstre for å feste', 'swipe left to pin')}</div>`
+      <div class="liste-fot">${l.length} ${T('punkter', 'points')}${l.length > vis.length ? T(', viser ' + vis.length + ', søk for å snevre inn', ', showing ' + vis.length + ', search to narrow') : ''}, ${T('sveip til venstre for å feste', 'swipe left to pin')}</div>`
     : tom(T('Ingen treff', 'No match'), T('Ingen punkter passer. Prøv «Alle», eller et annet ord.', 'No points match. Try “All”, or another word.'));
   if (ny && vis.length) el.querySelectorAll('.liste').forEach(x => stagger(x));
   el.onclick = e => {
@@ -908,7 +916,7 @@ function tegPunktListe(ny) {
 }
 
 const lagPunkt = (p, d) => ({address: d.address, enhet: d.navn, instans: d.instans, objid: p.objid, type: p.type, name: p.name, beskrivelse: p.description,
-  sym: sym(p), skrivbar: !!p.writable, verdi: p.value, enhetPunkter: d === S.enhet ? S.punkter : []});
+  sym: sym(p), skrivbar: !!p.writable, tilstander: p.state_text || null, verdi: p.value, enhetPunkter: d === S.enhet ? S.punkter : []});
 
 /* ---------------------------------------------------------------- overstyrt */
 async function lastMine() {
@@ -935,7 +943,7 @@ function tegMine() {
   }
   m.innerHTML = `<h1 class="stor-tittel">${TITLER().mine}</h1><div class="seksjon" style="margin-top:12px">${T('Står i manuell fra NABE på PC-en', 'In manual from NABE on the PC')}</div>
     <div class="liste ny">${S.mine.map((o, i) => sveipRad(`data-i="${i}"`, `<div class="celle med-ikon"><span class="ik ut">${SVG('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>')}</span>
-      <span class="ct"><span class="ct1">${esc(navnFor(o))}</span><span class="ct2 mono">${esc(o.address)} · ${T('verdi', 'value')} ${esc(fmt(o.value))} · prio ${esc(o.priority)}</span></span>
+      <span class="ct"><span class="ct1">${esc(navnFor(o))}</span><span class="ct2 mono">${esc(o.address)}, ${T('verdi', 'value')} ${esc(fmt(o.value))}, prio ${esc(o.priority)}</span></span>
       <button class="mini" data-slipp="${i}">${T('Slipp', 'Release')}</button></div>`, [['slipp', T('Slipp', 'Release'), 'slipp']])).join('')}</div>
     <div class="liste-fot" style="margin-top:-12px">${T('Sveip en rad til venstre for å slippe den', 'Swipe a row to the left to release it')}</div>
     <button class="knapp-stor" id="slippAlt">${T('Slipp alt (' + S.mine.length + ')', 'Release all (' + S.mine.length + ')')}</button>`;
@@ -1045,7 +1053,7 @@ function oppdaterArkVerdi() {
   const el = $('arkVerdi'), p = S.apent;
   if (!el || !p) return;
   const v = (S.vals[p.address] || {})[p.objid];
-  el.innerHTML = esc(fmt(v === undefined ? p.verdi : v)) + `<small>${esc(p.sym || '')}</small>`;
+  el.innerHTML = esc(fmt(v === undefined ? p.verdi : v, p)) + `<small>${esc(p.sym || '')}</small>`;
   tegSpor(v === undefined ? p.verdi : v);
 }
 
@@ -1062,12 +1070,17 @@ function tegSpor(v) {
   if (spor.punkter.length < 3) return;
   const verdier = spor.punkter.map(x => x[1]), lo = Math.min(...verdier), hi = Math.max(...verdier), t0 = spor.punkter[0][0], dt = Math.max(1, naa - t0), d = Math.max(hi - lo, Math.abs(hi) * 0.002, 0.1);
   const midt = (hi + lo) / 2;
-  const xy = spor.punkter.map(([t, y]) => `${((t - t0) / dt * 300).toFixed(1)},${(23 - (y - midt) / d * 40).toFixed(1)}`).join(' ');
+  // Myk gjennom punktene, og aldri over eller under det som er målt.
+  const q = spor.punkter.map(([t, y]) => [(t - t0) / dt * 300, 23 - (y - midt) / d * 40]), n = q.length, sk = q.slice(1).map((z, i) => (z[1] - q[i][1]) / (z[0] - q[i][0] || 1e-6));
+  const m = q.map((_, i) => (i === 0 ? sk[0] : i === n - 1 ? sk[n - 2] : sk[i - 1] * sk[i] <= 0 ? 0 : 2 / (1 / sk[i - 1] + 1 / sk[i])));
+  const vei = `M${q[0][0].toFixed(1)} ${q[0][1].toFixed(1)}` + q.slice(1).map((z, i) => { const h = (z[0] - q[i][0]) / 3; return `C${(q[i][0] + h).toFixed(1)} ${(q[i][1] + m[i] * h).toFixed(1)} ${(z[0] - h).toFixed(1)} ${(z[1] - m[i + 1] * h).toFixed(1)} ${z[0].toFixed(1)} ${z[1].toFixed(1)}`; }).join('');
   const s = Math.round(dt / 1000);
-  el.innerHTML = `<svg viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true"><polyline points="${xy}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
+  el.innerHTML = `<svg viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true"><path d="${vei}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
     <div><span>${s < 120 ? s + ' s' : Math.round(s / 60) + ' min'}</span><span>${lo === hi ? T('uendret', 'unchanged') : esc(fmt(lo)) + ' – ' + esc(fmt(hi)) + ' ' + esc(p.sym || '')}</span></div>`;
 }
 
+/* 21,5 og 21.5 er det samme tallet. Er det ikke et tall hele veien, er det ikke et tall: parseFloat stoppet ved kommaet og leste 21. */
+const lesTall = (s) => { const t = String(s ?? '').replace(/\s/g, '').replace(/\u2212/g, '-').replace(',', '.'); return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN; };
 const erAnalog = t => t === 'analog-output' || t === 'analog-value';
 const erBinaer = t => t === 'binary-output' || t === 'binary-value';
 const arkHode = (venstre, tittel, under, hoyre) => `<div class="grabber"></div><div class="ark-hode"><div>${venstre}</div><div class="ark-tittel">${esc(tittel)}${under ? `<small>${esc(under)}</small>` : ''}</div><div style="text-align:right">${hoyre}</div></div>`;
@@ -1088,10 +1101,13 @@ function apneArk(p) {
       const prosent = p.sym === '%' || (!p.sym && p.type === 'analog-output');
       inn = `${prosent ? `<div class="seg" id="hurtig" style="margin-top:0">${[0, 25, 50, 75, 100].map(v => `<button data-q="${v}" aria-pressed="false">${v}</button>`).join('')}</div>`
         : `<div class="steg-rad">${[-1, -0.5, 0.5, 1].map(v => `<button type="button" data-steg="${v}">${v > 0 ? '+' : '−'}${String(Math.abs(v)).replace('.', T(',', '.'))}</button>`).join('')}</div>`}
-        <div class="liste"><label class="celle"><span>${T('Verdi', 'Value')}</span><input id="skrivV" type="number" inputmode="decimal" step="any" placeholder="${T('Skriv et tall', 'Enter a number')}"></label></div>
+        <div class="liste"><label class="celle"><span>${T('Verdi', 'Value')}</span><input id="skrivV" type="text" inputmode="decimal" autocomplete="off" placeholder="${T('Skriv et tall', 'Enter a number')}"></label></div>
         <button class="knapp-stor" id="settP">${T('Sett', 'Set')}</button>`;
     } else if (erBinaer(p.type)) {
-      inn = `<div class="seg" style="margin-top:0"><button data-b="inactive" aria-pressed="false">${T('Av', 'Off')}</button><button data-b="active" aria-pressed="false">${T('På', 'On')}</button></div>`;
+      const [av, paa] = p.tilstander && p.tilstander.length === 2 ? p.tilstander : [T('Av', 'Off'), T('På', 'On')];
+      inn = `<div class="seg" style="margin-top:0"><button data-b="inactive" aria-pressed="false">${esc(av)}</button><button data-b="active" aria-pressed="false">${esc(paa)}</button></div>`;
+    } else if (p.tilstander && p.tilstander.length) {
+      inn = `<div class="liste">${p.tilstander.map((t, i) => `<button type="button" class="celle" data-n="${i + 1}"><span class="ct"><span class="ct1">${esc(t || i + 1)}</span></span></button>`).join('')}</div>`;
     } else {
       inn = `<div class="liste"><label class="celle"><span>${T('Verdi', 'Value')}</span><input id="skrivV" type="number" inputmode="numeric" step="1" placeholder="${T('Skriv et tall', 'Enter a number')}"></label></div>
         <button class="knapp-stor" id="settP">${T('Sett', 'Set')}</button>`;
@@ -1112,7 +1128,7 @@ function apneArk(p) {
   }
   $('arkInn').innerHTML = arkHode(`<button class="tekstknapp" id="festP">${festet ? T('Løsne', 'Unpin') : T('Fest', 'Pin')}</button>`, p.name || p.objid, p.enhet || p.address,
       `<button class="tekstknapp fet" id="lukkP">${T('Ferdig', 'Done')}</button>`)
-    + `<div class="ark-kropp"><div class="verdi-stor" id="arkVerdi"></div><div class="spor" id="arkSpor"></div><div class="verdi-under">${esc(p.objid)}</div>${p.beskrivelse ? `<div class="verdi-besk">${esc(p.beskrivelse)}</div>` : ''}${skriv}</div>`;
+    + `<div class="ark-kropp"><div class="verdi-stor" id="arkVerdi"></div><div class="spor" id="arkSpor"></div><div class="verdi-under">${esc(/^(mb|mr|ms|kx|mu):/.test(p.address) ? adrTekst(p.address) : p.objid.replace(',', ' '))}</div>${utenKode(p.beskrivelse) ? `<div class="verdi-besk">${esc(utenKode(p.beskrivelse))}</div>` : ''}${skriv}</div>`;
   $('arkInn').scrollTop = 0;
   $('ark').hidden = false;
   oppdaterArkVerdi();
@@ -1133,11 +1149,12 @@ function apneArk(p) {
   document.querySelectorAll('[data-steg]').forEach(b => b.onclick = () => {
     // Fra det som står i feltet, ellers fra verdien nå. Ingenting sendes før du trykker Sett.
     const naa = (S.vals[p.address] || {})[p.objid];
-    const fra = $('skrivV').value !== '' ? parseFloat($('skrivV').value) : (typeof naa === 'number' ? naa : typeof p.verdi === 'number' ? p.verdi : 0);
-    $('skrivV').value = Math.round((fra + parseFloat(b.dataset.steg)) * 10) / 10;
+    const fra = !isNaN(lesTall($('skrivV').value)) ? lesTall($('skrivV').value) : (typeof naa === 'number' ? naa : typeof p.verdi === 'number' ? p.verdi : 0);
+    $('skrivV').value = tallTekst(Math.round((fra + Number(b.dataset.steg)) * 10) / 10);
   });
   document.querySelectorAll('[data-b]').forEach(b => b.onclick = () => skrivVerdi(p, b.dataset.b));
-  if ($('settP')) $('settP').onclick = () => { const v = $('skrivV').value; if (v === '') return toast(T('Skriv en verdi først', 'Enter a value first')); skrivVerdi(p, erAnalog(p.type) || /^multi/.test(p.type) ? parseFloat(v) : v); };
+  document.querySelectorAll('#arkInn [data-n]').forEach(b => b.onclick = () => skrivVerdi(p, Number(b.dataset.n)));
+  if ($('settP')) $('settP').onclick = () => { const v = lesTall($('skrivV').value); if (isNaN(v)) return toast(T('Skriv et tall først', 'Enter a number first')); skrivVerdi(p, v); };
   if ($('provP')) $('provP').onclick = () => provSvar(p);
 }
 
@@ -1150,7 +1167,7 @@ function likhet(p, q) {
 async function skrivVerdi(p, v) {
   const naa = (S.vals[p.address] || {})[p.objid];
   const vtxt = typeof v === 'string' ? fmt(v) : v;
-  if (!await bekreft('', T('Skriv', 'Write'), {tittel: T('Skriver til anlegget', 'Writing to the plant'), under: (p.name || p.objid) + ' · ' + p.address,
+  if (!await bekreft('', T('Skriv', 'Write'), {tittel: T('Skriver til anlegget', 'Writing to the plant'), under: (p.name || p.objid) + ', ' + p.address,
     naa: fmt(naa) + (p.sym ? ' ' + p.sym : ''), ny: vtxt + (p.sym ? ' ' + p.sym : ''),
     chips: [T('Prioritet 8', 'Priority 8'), T('Slippes automatisk etter ' + S.maks + ' min', 'Released automatically after ' + S.maks + ' min')],
     advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')})) return;
@@ -1168,7 +1185,7 @@ async function provSvar(p) {
   const sek = 6 + trinn.length * pause;
   if (!await bekreft('', T('Start testen', 'Start the test'), {tittel: T('Prøv og se svar', 'Try and see response'),
     under: (p.name || p.objid) + ' → ' + (m.name || maal),
-    broed: `${T('Trinn', 'Steps')}: ${trinn.join(', ')} %   ·   ${T('Tid', 'Time')}: ${Math.ceil(sek / 60 * 10) / 10} min\n\n${T('Pådraget settes i manuell (prioritet 8) og slippes automatisk når testen er ferdig, avbrutt eller feiler. Anlegget kan reagere kraftig.', 'The output is put in manual (priority 8) and released automatically when the test finishes, is cancelled or fails. The plant may react strongly.')}`,
+    broed: `${T('Trinn', 'Steps')}: ${trinn.join(', ')} %, ${T('Tid', 'Time')}: ${Math.ceil(sek / 60 * 10) / 10} min\n\n${T('Pådraget settes i manuell (prioritet 8) og slippes automatisk når testen er ferdig, avbrutt eller feiler. Anlegget kan reagere kraftig.', 'The output is put in manual (priority 8) and released automatically when the test finishes, is cancelled or fails. The plant may react strongly.')}`,
     advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')})) return;
   const r = await api('/api/test/svar', {address: p.address, padrag: p.objid, maaling: maal, trinn, pause_s: pause, prioritet: 8,
     enhet_navn: p.enhet || null, padrag_navn: p.name || null, maaling_navn: m.name || null, via: 'mobil'});
@@ -1202,7 +1219,7 @@ function forEtter(f, n) {
   };
   const a = f.resultat, dato = new Date(f.t * 1000);
   const nar = dato.toDateString() === new Date().toDateString() ? dato.toTimeString().slice(0, 5) : dato.toLocaleDateString();
-  return `<div class="seksjon">${T('Før og etter', 'Before and after')} · ${T('forrige test', 'previous test')} ${esc(nar)}</div><div class="liste">
+  return `<div class="seksjon">${T('Før og etter', 'Before and after')}, ${T('forrige test', 'previous test')} ${esc(nar)}</div><div class="liste">
     <div class="test-rad hode"><span></span><span>${T('Før', 'Before')}</span><span>${T('Nå', 'Now')}</span><span>${T('Endring', 'Change')}</span></div>
     ${rad(T('Per 10 %', 'Per 10 %'), a.per_10, n.per_10, '')}${rad(T('Dødtid', 'Dead time'), a.dode_s, n.dode_s, ' s')}${rad('63 %', a.t63_s, n.t63_s, ' s')}</div>`;
 }
@@ -1480,7 +1497,7 @@ async function start() {
   try { me = await hentMedFrist('/m/me', {}, 10000); }
   catch {
     // Ingen kontakt ved åpning (dårlig dekning, Tailscale av): si hva som kan være galt, og prøv igjen
-    $('rot').innerHTML = `<div class="logg">${ANSIKT}<h1>NABE</h1><p>${T('Får ikke kontakt med PC-en. Prøver igjen.', 'Cannot reach the PC. Retrying.')}</p><p>${kontaktTips(location.hostname)}</p><button type="button" class="knapp-stor" id="startIgjen">${T('Prøv nå', 'Retry')}</button></div>`;
+    $('rot').innerHTML = `${GATE()}<div class="logg">${ANSIKT}<h1>NABE</h1><p>${T('Får ikke kontakt med PC-en. Prøver igjen.', 'Cannot reach the PC. Retrying.')}</p><p>${kontaktTips(location.hostname)}</p><button type="button" class="knapp-stor" id="startIgjen">${T('Prøv nå', 'Retry')}</button></div>`;
     $('startIgjen').onclick = start;
     startTikk = setTimeout(start, 4000);
     return;

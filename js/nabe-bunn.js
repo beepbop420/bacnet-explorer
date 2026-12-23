@@ -65,7 +65,7 @@
     cov.hidden = !n && !navn.length;
     cov.classList.toggle('stille', navn.length > 0);
     cov.textContent = navn.length
-      ? T(`COV ${n} · ${navn.length} stille`, `COV ${n} · ${navn.length} silent`)
+      ? T(`COV ${n}, ${navn.length} stille`, `COV ${n}, ${navn.length} silent`)
       : `COV ${n}`;
     cov.title = navn.length
       ? T('Varslene har sluttet å komme. Punktene leses i stedet, og NABE abonnerer på nytt.\n',

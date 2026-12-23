@@ -1,9 +1,10 @@
-/* NABE - BACnet, Modbus and KNX side by side.
+/* NABE - BACnet, Modbus, KNX and M-Bus side by side.
 
    Three things sit in plain view instead of in a settings page:
 
-   1. Beside the Scan button, a small arrow opens what the scan looks for (BACnet, Modbus on port 502, KNX on UDP 3671)
-      and what can be added by hand. All three are on by default, so a building is scanned once; at least one stays on.
+   1. Under the field stands what a search looks for, one button for each. Three of them are on from the start, so a building
+      is searched once. M-Bus is not: the meters have one master, and it is usually somebody else. Behind «Valg» are the things
+      that are seldom touched, and what can be added by hand.
    2. Above the device list, a filter shows everything or one protocol, with the count of each. It appears when the
       list holds more than one.
    3. On a device row that lacks something, the action stands on the row: a KNX gateway with no ETS list says so and
@@ -19,11 +20,17 @@
       : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kropp)});
     return r.json();
   };
-  const PROT = [['bacnet', 'BACnet'], ['modbus', 'Modbus'], ['knx', 'KNX']];
-  const paa = (p) => S._kunProt ? p === S._kunProt
-    : loadPrefs().protSok !== false && loadPrefs()['prot' + p[0].toUpperCase() + p.slice(1)] !== false;
-  const protAv = (d) => d.protocol === 'modbus' ? 'modbus' : d.protocol === 'knx' ? 'knx' : 'bacnet';
+  const PROT = Object.entries(PROT_NAVN), SIDE = Object.keys(PROT_NAVN).filter((p) => p !== 'bacnet');
+  const nokkel = (p) => 'prot' + p[0].toUpperCase() + p.slice(1);
+  const paa = (p) => {
+    if (S._kunProt) return p === S._kunProt;
+    const v = loadPrefs()[nokkel(p)];
+    return p === 'mbus' ? v === true : loadPrefs().protSok !== false && v !== false;
+  };
+  const annetPaa = () => loadPrefs().protAnnet !== false;
   let stopp = false;
+  // Asking first is for those who want it: the three ticks beside the field say the same without a question in between.
+  const spoer = () => loadPrefs().sporProt === true;
 
   /* ------------------------------------------------ 1. what a scan looks for, beside the Scan button */
   // Regnes ut når menyen tegnes, så den følger språket som står på da
@@ -31,48 +38,66 @@
     bacnet: ['BACnet', T('Enheter som svarer på Who-Is', 'Devices that answer Who-Is')],
     modbus: ['Modbus', T('Modbus TCP på port 502, bare lesing', 'Modbus TCP on port 502, read only')],
     knx: ['KNX', T('KNX-gatewayer på UDP 3671, kobler ikke til', 'KNX gateways on UDP 3671, connects to nothing')],
+    mbus: ['M-Bus', T('Energimålere bak en M-Bus-omformer. Er ikke på fra starten, siden målerbussen bare tåler én som spør om gangen', 'Energy meters behind an M-Bus converter. Not on from the start, since the meter bus takes only one that asks at a time')],
   });
   let pop = null, caret = null;
 
   function byggMeny() {
-    const boks = document.querySelector('.scanbox');
-    if (!boks || caret) return;
+    const boks = document.querySelector('.scanbox'), rad = boks && boks.querySelector('.sk-velg');
+    if (!rad || caret) return;
     boks.classList.add('scanbox-pos');
+    // What it looks for stands in plain sight. Everything that is seldom touched is behind «Valg».
+    valgEl = document.createElement('div');
+    valgEl.id = 'protValg'; valgEl.className = 'prot-valg'; valgEl.setAttribute('role', 'group');
     caret = document.createElement('button');
-    caret.type = 'button'; caret.id = 'scanMeny'; caret.className = 'btn scan-caret';
-    caret.setAttribute('aria-haspopup', 'menu'); caret.setAttribute('aria-expanded', 'false');
-    caret.setAttribute('aria-label', T('Hva skannet leter etter, og legg til manuelt', 'What the scan looks for, and add by hand'));
-    caret.innerHTML = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    $('scanBtn').after(caret);
+    caret.type = 'button'; caret.id = 'scanMeny'; caret.className = 'sk-valgknapp';
+    caret.setAttribute('aria-haspopup', 'dialog'); caret.setAttribute('aria-expanded', 'false');
     pop = document.createElement('div');
-    pop.id = 'scanPop'; pop.className = 'menu-pop scan-pop'; pop.setAttribute('role', 'menu'); pop.hidden = true;
+    pop.id = 'scanPop'; pop.className = 'menu-pop scan-pop'; pop.hidden = true;
+    const kort = $('kortPanel');
+    pop.append(document.createElement('div'));
+    if (kort) pop.append(kort);
+    rad.append(valgEl, caret);
     boks.append(pop);
     tegnMeny();
+  }
+  let valgEl = null;
+
+  /* One button for each. Pressed in, it is looked for. While it is at it, light runs along its foot, and a click stops it. */
+  function tegnProt() {
+    if (!valgEl) return;
+    const BESKR = beskr(), skanner = document.body.classList.contains('skanner');
+    valgEl.setAttribute('aria-label', T('Hva skannet leter etter', 'What the scan looks for'));
+    const html = PROT.map(([p, navn]) => {
+      const gaar = p === 'bacnet' ? skanner && !!S.scanJob : !!loep[p], on = paa(p);
+      const tittel = gaar && p !== 'bacnet' ? T(`Leter etter ${navn}. Trykk for å stoppe, det som er funnet blir stående`, `Looking for ${navn}. Click to stop, what was found stays`) : BESKR[p][1];
+      return `<button type="button" role="checkbox" aria-checked="${on}" class="prot-v p-${p}${gaar ? ' gaar' : ''}" data-prot="${p}" title="${esc(tittel)}">${esc(navn)}<i aria-hidden="true"></i></button>`;
+    }).join('');
+    if (valgEl._html !== html) { valgEl._html = html; morfInn(valgEl, html); }
   }
 
   function tegnMeny() {
     if (!pop) return;
-    const BESKR = beskr();
-    pop.innerHTML = `<div class="scan-pop-t">${T('Skann etter', 'Scan for')}</div>
-      ${PROT.map(([id]) => `<button type="button" class="menu-item scan-val${paa(id) ? ' on' : ''}" role="menuitemcheckbox" aria-checked="${paa(id)}" data-val="${id}">
-        <span class="scan-val-t"><b>${esc(BESKR[id][0])}</b><small>${esc(BESKR[id][1])}</small></span><span class="scan-val-av">${paa(id) ? T('på', 'on') : T('av', 'off')}</span></button>`).join('')}
-      <button type="button" class="menu-item scan-val${loadPrefs().protSpor !== false ? ' on' : ''}" role="menuitemcheckbox" aria-checked="${loadPrefs().protSpor !== false}" data-spor>
-        <span class="scan-val-t"><b>${T('Spør hver gang', 'Ask every time')}</b><small>${T('Velg protokoller når du starter et skann', 'Choose protocols when you start a scan')}</small></span><span class="scan-val-av">${loadPrefs().protSpor !== false ? T('på', 'on') : T('av', 'off')}</span></button>
-      <div class="menu-sep"></div>
-      <div class="scan-pop-t">${T('Legg til selv', 'Add by hand')}</div>
-      <button type="button" class="menu-item" role="menuitem" data-add="mb-ip">${T('Modbus-enhet (IP og port)', 'Modbus device (IP and port)')}</button>
-      <button type="button" class="menu-item" role="menuitem" data-add="mb-ser">${T('Modbus på seriell port', 'Modbus on a serial port')}</button>
-      <button type="button" class="menu-item" role="menuitem" data-add="kx-ip">${T('KNX-gateway (IP)', 'KNX gateway (IP)')}</button>
-      <button type="button" class="menu-item" role="menuitem" data-add="kx-routing">${T('Lytt på KNX-routing', 'Listen to KNX routing')}</button>
-      <div class="menu-sep"></div>
-      <button type="button" class="menu-item" role="menuitem" data-add="kx-ets">${T('Importer ETS-liste …', 'Import ETS list …')}</button>
-      <button type="button" class="menu-item" role="menuitem" data-add="mb-kart">${T('Importer registerkart …', 'Import register map …')}</button>`;
-    // A small dot on the button says that something is switched off, so a scan that leaves one out is never a surprise
-    if (caret) {
-      const av = PROT.filter(([p]) => !paa(p)).map(([p]) => BESKR[p][0]);
-      caret.classList.toggle('delvis', av.length > 0);
-      caret.title = av.length ? T('Skannet hopper over ' + av.join(' og '), 'The scan skips ' + av.join(' and ')) : T('Skannet leter etter BACnet, Modbus og KNX', 'The scan looks for BACnet, Modbus and KNX');
-    }
+    const omr = (S.scanRanges || []).join(', ');
+    pop.setAttribute('aria-label', T('Valg for søket', 'Options for the search'));
+    pop.firstElementChild.innerHTML = `<div class="scan-pop-t">${T('Legg til selv', 'Add by hand')}</div>
+      <button type="button" class="menu-item" data-add="mb-ip">${T('Modbus-enhet, IP og port', 'Modbus device, IP and port')}</button>
+      <button type="button" class="menu-item" data-add="mb-ser">${T('Modbus på seriell port', 'Modbus on a serial port')}</button>
+      <button type="button" class="menu-item" data-add="kx-ip">${T('KNX-gateway, IP', 'KNX gateway, IP')}</button>
+      <button type="button" class="menu-item" data-add="kx-routing">${T('Lytt på KNX-routing', 'Listen to KNX routing')}</button>
+      <button type="button" class="menu-item" data-add="mu-ip">${T('M-Bus-omformer, IP og port', 'M-Bus converter, IP and port')}</button>
+      <button type="button" class="menu-item" data-add="kx-ets">${T('ETS-liste fra fil', 'ETS list from a file')}</button>
+      <button type="button" class="menu-item" data-add="mb-kart">${T('Registerkart fra fil', 'Register map from a file')}</button>
+      ${omr ? `<div class="scan-pop-t">${T('Let bare etter', 'Look only for')}</div>
+      <div class="scan-bare">${PROT.map(([p, navn]) => `<button type="button" class="btn" data-hent="${p}" title="${esc(T(`Søk bare etter ${navn} i ${omr}`, `Look only for ${navn} in ${omr}`))}">${esc(navn)}</button>`).join('')}</div>` : ''}
+      <div class="scan-pop-t">${T('Når jeg trykker Skann', 'When I press Scan')}</div>
+      <button type="button" class="menu-item scan-spor" role="menuitemcheckbox" aria-checked="${annetPaa()}" data-uten title="${esc(T('Spør hver adresse hvem den er på Beckhoff, Niagara og OPC UA sitt eget språk. Ett spørsmål til hver, ingen innlogging', 'Asks each address who it is in the languages of Beckhoff, Niagara and OPC UA. One question to each, no login'))}"><i aria-hidden="true"></i>${T('Se også etter utstyr uten BACnet', 'Also look for equipment without BACnet')}</button>
+      <button type="button" class="menu-item scan-spor" role="menuitemcheckbox" aria-checked="${spoer()}" data-spor><i aria-hidden="true"></i>${T('Spør hva det skal letes etter', 'Ask what to look for')}</button>`;
+    caret.innerHTML = '<svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M2.500 5.500h6M13 5.500h2.500M2.500 12.500H5M9.500 12.500h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="10.700" cy="5.500" r="2.100" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="7.300" cy="12.500" r="2.100" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+    caret.setAttribute('aria-label', T('Valg for søket', 'Options for the search'));
+    const kort = (S.kort || []).filter(k => k.primary || k.enheter).map(k => k.interface || k.ip);
+    caret.title = [T('Valg', 'Options'), kort.length ? T('Går ut via ', 'Goes out through ') + kort.join(', ') : '', T('Nettverkskort, BBMD og det som legges til for hånd', 'Network adapters, BBMD and what is added by hand')].filter(Boolean).join('. ');
+    tegnProt();
   }
   function lukkMeny() {
     if (pop) pop.hidden = true;
@@ -80,21 +105,24 @@
   }
   document.addEventListener('click', (e) => {
     if (e.target.closest('#scanMeny')) {
-      pop.hidden = !pop.hidden;
-      caret.setAttribute('aria-expanded', String(!pop.hidden));
+      const apne = pop.hidden;
+      if (apne) { tegnMeny(); if (typeof settApen === 'function') settApen(true); }
+      pop.hidden = !apne;
+      caret.setAttribute('aria-expanded', String(apne));
       return;
     }
-    const val = e.target.closest('#scanPop [data-val]');
+    const val = e.target.closest('#protValg [data-prot]');
     if (val) {
-      // A switch keeps the menu open: more than one is often changed in a go
-      const id = val.dataset.val;
+      const id = val.dataset.prot;
+      if (loep[id]) { stoppProt(id); return; }
       const naa = PROT.filter(([p]) => paa(p)).map(([p]) => p);
       if (paa(id) && naa.length === 1) { toast(T('Minst én må stå på', 'At least one has to stay on'), true); return; }
-      savePrefs({protSok: true, ['prot' + id[0].toUpperCase() + id.slice(1)]: !paa(id)});
-      tegnMeny();
+      savePrefs({protSok: true, [nokkel(id)]: !paa(id)});
+      tegnProt();
       return;
     }
-    if (e.target.closest('#scanPop [data-spor]')) { savePrefs({protSpor: loadPrefs().protSpor === false}); tegnMeny(); return; }
+    if (e.target.closest('#scanPop [data-uten]')) { savePrefs({protAnnet: !annetPaa()}); tegnMeny(); return; }
+    if (e.target.closest('#scanPop [data-spor]')) { savePrefs({sporProt: !spoer()}); tegnMeny(); return; }
     const tillegg = e.target.closest('#scanPop [data-add]');
     if (tillegg) {
       lukkMeny();
@@ -102,6 +130,7 @@
       if (a === 'mb-ip') window.nabeMbHjelp.aapneSom('tcp');
       else if (a === 'mb-ser') window.nabeMbHjelp.aapneSom('ser');
       else if (a === 'kx-ip') window.aapneKnx();
+      else if (a === 'mu-ip') window.aapneMbus();
       else if (a === 'kx-routing') window.nabeKnxHjelp.routing();
       else if (a === 'kx-ets') window.nabeKnxHjelp.importFil();
       else if (a === 'mb-kart') window.nabeMbHjelp.importFil();
@@ -123,7 +152,8 @@
     if (l.jobb) api2('/api/job/' + l.jobb + '/cancel', {}).catch(() => {});
     tegnHent();
   }
-  const stoppAlle = () => { stoppProt('modbus'); stoppProt('knx'); };
+  const stoppAlle = () => { for (const p of SIDE) stoppProt(p); if (window.nabeAnnet) window.nabeAnnet.stopp(); };
+  window.nabeProtStopp = stoppAlle;
 
   /* One range for one protocol: start the job, follow it, put the devices in the list as they come. */
   async function ett(l, sti, kropp, omr) {
@@ -137,6 +167,7 @@
       const j = await api2('/api/job/' + start.job_id);
       if (l.stopp) break;
       const naa = j.status === 'done' ? (j.result && j.result.devices) || [] : j.devices || [];
+      l.fase = j.phase || '';
       if (naa.length && (naa.length > funnet.length || j.status === 'done')) {
         funnet = naa;
         mergeDevices(naa, omr);
@@ -149,12 +180,13 @@
 
   /* `bare` is one protocol asked for with its own button; without it, the ones switched on. */
   window.skannProtokoller = async function (omraader, melding, bare) {
-    const vil = ['modbus', 'knx'].filter(p => bare ? p === bare : paa(p));
-    const antall = {modbus: 0, knx: 0};
+    const vil = SIDE.filter(p => bare ? p === bare : paa(p));
+    const antall = Object.fromEntries(SIDE.map((p) => [p, 0]));
     let stoppet = false;
-    if (!omraader || !omraader.length || !vil.length) return antall;
+    if (!omraader || !omraader.length) return antall;
+    if (!bare && annetPaa() && window.nabeAnnet) window.nabeAnnet.letEtter(omraader);
+    if (!vil.length) return antall;
     stopp = false;
-    if (melding) melding(T('Søker også etter Modbus og KNX …', 'Also looking for Modbus and KNX …'));
     await Promise.all(vil.map(async (p) => {
       stoppProt(p);
       const l = loep[p] = {stopp: false, jobb: null};
@@ -162,54 +194,32 @@
       try {
         for (const omr of omraader) {
           if (l.stopp) break;
-          const kropp = p === 'modbus' ? {subnet: omr, port: 502} : {subnet: omr, port: 3671, timeout: 2.0};
+          const kropp = {modbus: {subnet: omr, port: 502}, knx: {subnet: omr, port: 3671, timeout: 2.0}, mbus: {subnet: omr}}[p];
           const f = await ett(l, `/api/${p}/scan`, kropp, omr).catch(() => []);
           antall[p] += f.length;
         }
       } finally { stoppet = stoppet || l.stopp; if (loep[p] === l) delete loep[p]; tegnHent(); }
     }));
-    if (antall.modbus || antall.knx) {
+    if (SIDE.some((p) => antall[p])) {
       const deler = [];
       if (antall.modbus) deler.push(T(`${antall.modbus} Modbus-enhet${antall.modbus === 1 ? '' : 'er'}`, `${antall.modbus} Modbus device${antall.modbus === 1 ? '' : 's'}`));
       if (antall.knx) deler.push(T(`${antall.knx} KNX-gateway${antall.knx === 1 ? '' : 'er'}`, `${antall.knx} KNX gateway${antall.knx === 1 ? '' : 's'}`));
-      toast(T('Fant ', 'Found ') + deler.join(T(' og ', ' and ')));
-    } else if (bare && !stoppet) toast(T(`Ingen ${bare === 'knx' ? 'KNX' : 'Modbus'}-enheter svarte`, `No ${bare === 'knx' ? 'KNX' : 'Modbus'} devices answered`), true);
+      if (antall.mbus) deler.push(T(`${antall.mbus} ${antall.mbus === 1 ? 'måler' : 'målere'} på M-Bus`, `${antall.mbus} M-Bus meter${antall.mbus === 1 ? '' : 's'}`));
+      toast(T('Fant ', 'Found ') + (deler.length > 1 ? deler.slice(0, -1).join(', ') + T(' og ', ' and ') : '') + deler[deler.length - 1]);
+    } else if (bare && !stoppet) toast(T(`Ingen ${PROT_NAVN[bare]}-enheter svarte`, `No ${PROT_NAVN[bare]} devices answered`), true);
     avtrykk();
     return antall;
   };
+  window.nabeProtStatus = () => Object.fromEntries(Object.entries(loep).map(([p, l]) => [p, {fase: l.fase || ''}]));
   window.nabeProtKjorer = (p) => p ? !!loep[p] : Object.keys(loep).length > 0;
   window.nabeProtPaa = (p) => paa(p);
 
   /* ------------------------------------------------ fetch one protocol at a time, above the list */
-  let hentEl = null;
-  function tegnHent() {
-    const filter = $('protFilter');
-    if (!filter) return;
-    if (!hentEl) {
-      hentEl = document.createElement('div');
-      hentEl.id = 'protHent'; hentEl.className = 'prot-hent';
-      hentEl.setAttribute('role', 'group');
-      hentEl.setAttribute('aria-label', T('Hent én protokoll', 'Fetch one protocol'));
-      filter.before(hentEl);
-    }
-    const omr = (S.scanRanges || []).join(', ');
-    hentEl.hidden = !omr;
-    if (!omr) return;
-    const skanner = document.body.classList.contains('skanner');
-    const html = `<span>${T('Hent', 'Fetch')}</span>` + PROT.map(([p, navn]) => {
-      const gaar = !!loep[p];
-      const n = S.devices.filter(d => protAv(d) === p).length;
-      const tittel = gaar ? T(`Stopp søket etter ${navn}. Det som er funnet blir stående`, `Stop looking for ${navn}. What was found stays`)
-        : T(`Søk bare etter ${navn} i ${omr}`, `Look only for ${navn} in ${omr}`);
-      return `<button type="button" class="p-${p}${gaar ? ' gaar' : ''}" data-hent="${p}" title="${esc(tittel)}"${p === 'bacnet' && skanner ? ' disabled' : ''}>${
-        gaar ? `<i class="spin-lite" aria-hidden="true"></i>${esc(navn)}<b aria-label="${T('Stopp', 'Stop')}">×</b>` : esc(navn)}</button>`;
-    }).join('');
-    // Bare ved endring: lista tegnes ofte, og en knapp som bygges på nytt under pekeren mister trykket
-    if (hentEl._html !== html) { hentEl._html = html; hentEl.innerHTML = html; }
-  }
+  function tegnHent() { tegnProt(); }
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('#protHent [data-hent]');
+    const b = e.target.closest('#scanPop [data-hent]');
     if (!b) return;
+    lukkMeny();
     const p = b.dataset.hent;
     if (loep[p]) { stoppProt(p); return; }
     const omr = (S.scanRanges || []).slice();
@@ -236,17 +246,18 @@
     bacnet: () => T('Who-Is. Noen sekunder', 'Who-Is. A few seconds'),
     modbus: () => T('Port 502. Bak en gateway fylles lista underveis, hele området tar et par minutter', 'Port 502. Behind a gateway the list fills as it goes, the whole range takes a couple of minutes'),
     knx: () => T('Gatewayer på UDP 3671. Noen sekunder', 'Gateways on UDP 3671. A few seconds'),
+    mbus: () => T('Målere bak en omformer. Et par minutter når det står en der', 'Meters behind a converter. A couple of minutes when there is one'),
   };
   function tegnValg() {
     const noen = PROT.some(([p]) => valg[p]);
     const spor = $('svIkkeSpor')?.checked || false;
     velger.innerHTML = `<div class="gs-modal sv-modal"><div class="gs-head"><span class="gd-tittel" id="svTittel">${T('Hva skal skannet lete etter?', 'What should the scan look for?')}</span>
-        <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Avbryt', 'Cancel')}</span> ✕</button></div>
+        <button class="gs-close"><span class="lbl">${T('Avbryt', 'Cancel')}</span> ✕</button></div>
       <div class="sv-kropp">
         <div class="sp-meta">${esc($('rangeInput').value.trim())}</div>
         ${PROT.map(([p, navn]) => `<button type="button" class="sv-valg p-${p}${valg[p] ? ' paa' : ''}" data-sv="${p}" role="checkbox" aria-checked="${!!valg[p]}">
           <span class="sv-t"><b>${esc(navn)}</b><small>${esc(HVA[p]())}</small></span><span class="sv-av">${valg[p] ? T('Ja', 'Yes') : T('Nei', 'No')}</span></button>`).join('')}
-        <label class="sv-spor"><input type="checkbox" id="svIkkeSpor"${spor ? ' checked' : ''}> ${T('Ikke spør igjen. Du kan endre det ved pila ved siden av Skann', 'Do not ask again. You can change it at the arrow beside Scan')}</label>
+        <label class="sv-spor"><input type="checkbox" id="svIkkeSpor"${spor ? ' checked' : ''}> ${T('Ikke spør igjen. Du kan endre det under Valg', 'Do not ask again. You can change it under Options')}</label>
         <div class="op-knapper"><button type="button" class="btn" data-sv="alle">${T('Skann alle', 'Scan all')}</button>
           <button type="button" class="btn primary" data-sv="skann"${noen ? '' : ' disabled'}>${T('Skann', 'Scan')}</button></div>
       </div></div>`;
@@ -254,7 +265,7 @@
   function velgFerdig(ok) {
     if (!velgSvar) return;
     if (ok) {
-      savePrefs({protSok: true, protBacnet: !!valg.bacnet, protModbus: !!valg.modbus, protKnx: !!valg.knx, protSpor: !$('svIkkeSpor').checked});
+      savePrefs({protSok: true, ...Object.fromEntries(PROT.map(([p]) => [nokkel(p), !!valg[p]])), sporProt: !$('svIkkeSpor').checked});
       tegnMeny();
     }
     const svar = velgSvar;
@@ -278,7 +289,7 @@
     if (!b) return;
     const v = b.dataset.sv;
     if (v === 'skann') velgFerdig(true);
-    else if (v === 'alle') { valg = {bacnet: true, modbus: true, knx: true}; velgFerdig(true); }
+    else if (v === 'alle') { valg = Object.fromEntries(PROT.map(([p]) => [p, true])); velgFerdig(true); }
     else {
       /* Bare knappen som ble trykket endres. Å tegne hele valget på nytt fikk dialogen til å blinke for hvert klikk. */
       valg[v] = !valg[v];
@@ -301,7 +312,7 @@
     const stille = S._autoNeste || S._kunOmraade || S._kunProt;
     if (!stille && !document.body.classList.contains('skanner')) {
       if (velgSvar) return;
-      if (loadPrefs().protSpor !== false && $('rangeInput').value.trim() && !(await velgProtokoller())) return;
+      if (spoer() && $('rangeInput').value.trim() && !(await velgProtokoller())) return;
       stoppAlle();
     }
     try { return await _skannValg.apply(this, arguments); }
@@ -314,10 +325,10 @@
     // Only where it helps: a Modbus device (nothing in its registers says who made it) and a BACnet device whose own
     // answer is blank or only names the platform. A device that already says who made it is not bothered.
     const generisk = (d) => { const v = vendorOf(d.vendor_name, d.vendor_id).label; return LEV_GENERISK.test(v) || LEV_PLATTFORM.has(v); };
-    const ipAv = (d) => d.protocol === 'modbus' ? d.ip : String(d.address).split(':')[0];
+    const ipAv = (d) => !erBacnet(d) ? d.ip : String(d.address).split(':')[0];
     // First what the device says about itself: its model name and description often name the maker where the vendor field is blank
     // ("BACnet/IP for TwinCAT" is Beckhoff). Asked for a few at a time, only for the ones that are still unknown.
-    const ukjente = S.devices.filter(d => (d.protocol === undefined || d.protocol === 'bacnet') && d.device_instance != null && !(d.address in S.identity) && generisk(d));
+    const ukjente = S.devices.filter(d => erBacnet(d) && d.device_instance != null && !(d.address in S.identity) && generisk(d));
     for (let i = 0; i < ukjente.length && !stopp; i += 40) {
       try {
         const r = await api2('/api/identitet-batch', {enheter: ukjente.slice(i, i + 40).map(d => ({address: d.address, device_instance: d.device_instance}))});
@@ -326,7 +337,7 @@
         renderDevices();
       } catch { /* a bonus */ }
     }
-    const sak = S.devices.filter(d => !d.web && d.protocol !== 'knx' && !d.serial && /^\d+\.\d+\.\d+\.\d+$/.test(ipAv(d)) && (d.protocol === 'modbus' || generisk(d)));
+    const sak = S.devices.filter(d => !d.web && d.protocol !== 'knx' && d.protocol !== 'mbus' && !d.serial && /^\d+\.\d+\.\d+\.\d+$/.test(ipAv(d)) && (d.protocol === 'modbus' || generisk(d)));
     const ips = [...new Set(sak.map(ipAv))];
     for (let i = 0; i < ips.length; i += 60) {
       try {
@@ -356,13 +367,14 @@
     tegnHent();
     const el = $('protFilter');
     if (!el) return;
-    const tall = {bacnet: 0, modbus: 0, knx: 0};
+    const tall = Object.fromEntries(PROT.map(([p]) => [p, 0]));
     for (const d of S.devices) tall[protAv(d)]++;
     const flere = PROT.filter(([p]) => tall[p]).length > 1;
     if (!flere) filter = 'alle';
     el.hidden = !flere;
     if (!flere) return;
     if (filter !== 'alle' && !tall[filter]) filter = 'alle';
+    el.classList.toggle('mange', PROT.filter(([p]) => tall[p]).length > 3);
     el.innerHTML = [['alle', T('Alle', 'All'), S.devices.length], ...PROT.filter(([p]) => tall[p]).map(([p, n]) => [p, n, tall[p]])]
       .map(([id, navn, n]) => `<button type="button" data-filter="${id}" class="${filter === id ? 'sel' : ''}" aria-pressed="${filter === id}">${id === 'alle' ? '' : '<i></i>'}${esc(navn)} <em>${n}</em></button>`).join('');
   };
@@ -398,7 +410,8 @@
     return '';
   };
   document.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-prot]');
+    // Only the ones on a device. The buttons beside the field are called the same, and this listener is first in line.
+    const b = e.target.closest('.dev-hint [data-prot]');
     if (!b) return;
     e.preventDefault(); e.stopPropagation();
     const adr = b.dataset.adr;
@@ -416,7 +429,7 @@
     try { await navigator.clipboard.writeText(tekst); toast(T('Kopiert', 'Copied')); } catch { toast(tekst); }
   }
   async function aapneWeb(d) {
-    const r = await api('/api/webside', {address: d.protocol === 'modbus' || d.protocol === 'knx' ? d.ip : d.address});
+    const r = await api('/api/webside', {address: webAdr(d)});
     if (r.status === 'done') toast(T(`Åpner ${r.url}`, `Opening ${r.url}`)); else toast(r.error || T('Fant ingen webside', 'Found no web page'), true);
   }
   function settLev(d, label) {
@@ -436,10 +449,10 @@
     let egne = [];
     if (d.protocol === 'modbus') {
       const m = window.nabeMbHjelp;
-      egne = [rad(T('Finn registre', 'Find registers'), () => m.utforsk(d.address)), rad(T('Velg registerkart …', 'Pick register map …'), () => m.importer(d.address))];
+      egne = [rad(T('Finn registre', 'Find registers'), () => m.utforsk(d.address)), rad(T('Velg registerkart…', 'Pick register map…'), () => m.importer(d.address))];
     } else if (d.protocol === 'knx') {
       const k = window.nabeKnxHjelp;
-      egne = [rad(T('Importer ETS-liste …', 'Import ETS list …'), () => k.importer(d.address)), rad(T('Les alle lesbare …', 'Read all readable …'), () => k.lesAlle(d.address)),
+      egne = [rad(T('Importer ETS-liste…', 'Import ETS list…'), () => k.importer(d.address)), rad(T('Les alle lesbare…', 'Read all readable…'), () => k.lesAlle(d.address)),
         rad(T('Telegrammonitor', 'Telegram monitor'), () => k.monitor(d.address))];
       const tempo = [[5, T('Forsiktig', 'Careful')], [10, T('Vanlig', 'Normal')], [16, T('Raskt', 'Fast')]];
       const st = ctxStatus || {};
@@ -451,22 +464,27 @@
     }
     // Who made it: the guesses, each one a click away, and the way back to automatic. What is chosen is remembered.
     const lev = [];
-    if (d.protocol !== 'knx' && d.protocol !== 'modbus') {
+    if (erBacnet(d)) {
       const over = levOverstyrt(d), naa = gruppeFor(d).label;
       const kand = levKandidater(d).filter(k => k.label !== naa);
       if (kand.length || over) {
         lev.push({sep: true}, {head: T('Leverandør', 'Maker')});
-        for (const k of kand) lev.push(rad(T('Grupper som ', 'Group as ') + k.label + ' · ' + k.grunn, () => settLev(d, k.label)));
+        for (const k of kand) lev.push(rad(T('Grupper som ', 'Group as ') + k.label + ', ' + k.grunn, () => settLev(d, k.label)));
         if (over) lev.push(rad(T('Tilbake til automatisk', 'Back to automatic'), () => settLev(d, '')));
       }
     }
+    // To ting man ellers må lete etter: er den som broren sin, og hvorfor svarer den ikke.
+    const lest = (S.cache[d.address] || []).length && S.devices.some((x) => x !== d && (S.cache[x.address] || []).length);
     const slutt = [
       {sep: true},
-      rad(T('Kopier adresse', 'Copy address'), () => kopier(d.protocol === 'modbus' || d.protocol === 'knx' ? d.ip : d.address)),
+      rad(egetNavn(d) ? T('Endre navn…', 'Rename…') : T('Gi navn…', 'Name it…'), () => giNavn(d)),
+      ...(lest ? [rad(T('Sammenlign…', 'Compare…'), () => openSammenlign(d.address))] : []),
+      ...(/^\d+(\.\d+){3}$/.test(webAdr(d) || '') ? [rad(T('Sjekk forbindelsen', 'Check the connection'), () => diagApne(webAdr(d), true))] : []),
+      rad(T('Kopier adresse', 'Copy address'), () => kopier(webAdr(d))),
       rad(T('Åpne i nettleser', 'Open in browser'), () => aapneWeb(d)),
       rad(T('Fjern fra lista', 'Remove from the list'), () => {
         S.devices = S.devices.filter(x => x.address !== d.address);
-        if (S.activeDev && S.activeDev.address === d.address) S.activeDev = null;
+        if (S.activeDev && S.activeDev.address === d.address) slippEnheten();
         renderDevices();
       }),
     ];
@@ -483,7 +501,7 @@
       visMeny([
         {head: navn || omr},
         rad(T('Skann bygget på nytt', 'Scan this building again'), () => window.skannBygg && window.skannBygg(omr)),
-        rad(T('Gi navn …', 'Name it …'), () => navngiNett(omr, hode)),
+        rad(T('Gi navn…', 'Name it…'), () => navngiNett(omr, hode)),
         {sep: true},
         rad(T('Kopier området', 'Copy the range'), () => kopier(omr)),
       ], e.clientX, e.clientY);
@@ -528,11 +546,10 @@
   // COV is a BACnet thing: the choice is only there while a BACnet device is open
   const _velgBoks = window.selectDevice;
   if (typeof _velgBoks === 'function') {
-    window.selectDevice = async function (adr) {
-      const r = await _velgBoks.apply(this, arguments);
+    window.selectDevice = function (adr) {
       const d = S.devices.find(x => x.address === adr);
       document.body.dataset.aktivProt = d ? protAv(d) : '';
-      return r;
+      return _velgBoks.apply(this, arguments);
     };
   }
   /* ------------------------------------------------ 5. the list or map a device works from */
@@ -552,22 +569,22 @@
     const m = i.meta || {};
     const brukere = (i.brukes_av || []).map(a => a === '*' ? T('alle gatewayer', 'every gateway') : esc(String(a).replace(/^(kx|mb):/, ''))).join(', ');
     infoLag.innerHTML = `<div class="gs-modal op-modal op-bred"><div class="gs-head"><span class="gd-tittel">${knx ? T('ETS-liste', 'ETS list') : T('Registerkart', 'Register map')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="op-kropp">
         <div><div class="sim-h">${esc(i.navn)}</div><div class="sp-meta">${knx ? T('Én ETS-fil dekker hele anlegget', 'One ETS file covers the whole plant') : T('Kartet brukes av enheten du åpnet', 'The map is used by the device you opened')}</div></div>
         <table class="liste-tab"><tbody>
           ${rad(T('Opprinnelig fil', 'Original file'), esc(m.filnavn || ''))}
           ${rad(T('Importert', 'Imported'), dato(m.importert))}
-          ${rad(T('Punkter', 'Points'), i.punkter + (knx ? ` · ${i.lesbare} ${T('kan leses', 'can be read')} · ${i.med_dpt} ${T('med datapunkttype', 'with a datapoint type')}` : ''))}
+          ${rad(T('Punkter', 'Points'), i.punkter + (knx ? `, ${i.lesbare} ${T('kan leses', 'can be read')}, ${i.med_dpt} ${T('med datapunkttype', 'with a datapoint type')}` : ''))}
           ${knx ? rad(T('Linjer i prosjektet', 'Lines in the project'), i.antall_linjer ? `${i.antall_linjer} (${Object.entries(i.linjer).map(([l, n]) => `${l}: ${n}`).join(', ')}${i.antall_linjer > 8 ? ' …' : ''})` : T('ingen. Importer .knxproj-fila på nytt for å få dem, så spør hver gateway sin egen linje først', 'none. Import the .knxproj file again to get them, so each gateway asks its own line first')) : ''}
           ${!knx ? rad(T('Per type', 'By kind'), Object.entries(i.per_funksjon || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ')) : ''}
           ${rad(T('Brukes av', 'Used by'), brukere)}
-          ${rad(T('Lagret som', 'Stored as'), `<code class="liste-sti">${esc(i.sti)}</code> · ${stor(i.stoerrelse)}`)}
+          ${rad(T('Lagret som', 'Stored as'), `<code class="liste-sti">${esc(i.sti)}</code>, ${stor(i.stoerrelse)}`)}
         </tbody></table>
         <div class="op-knapper">
           <button type="button" class="btn" data-li="mappe">${T('Vis i mappen', 'Show in folder')}</button>
           <button type="button" class="btn" data-li="last">${T('Last ned CSV', 'Download CSV')}</button>
-          <button type="button" class="btn primary" data-li="vindu">${T('Bytt eller oppdater …', 'Change or update …')}</button>
+          <button type="button" class="btn primary" data-li="vindu">${T('Bytt eller oppdater…', 'Change or update…')}</button>
         </div></div></div>`;
     infoLag.dataset.type = prot; infoLag.dataset.id = id;
     infoLag.hidden = false;

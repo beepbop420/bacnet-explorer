@@ -63,12 +63,11 @@
   }
 
   const leste = () => S.devices.filter(d => S.cache[d.address] && S.cache[d.address].length && !erSim(d.address));
-  const antallPkt = (e) => (e.punkter || []).length;
 
   function tegn() {
     const kropp = sim.kjorer ? kjorer() : ledig();
     lag.innerHTML = `<div class="gs-modal sim-modal"><div class="gs-head"><span class="gd-tittel">${T('Simulator', 'Simulator')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sim-kropp">${kropp}</div></div>`;
     koble();
   }
@@ -76,7 +75,7 @@
   function kjorer() {
     const rader = (sim.enheter || []).map(e => `<tr><td class="mono">${esc(e.address)}</td><td>${esc(e.navn || '')}</td>
       <td class="sp-meta">${esc(e.original || '')}</td><td class="t">${e.punkter}</td></tr>`).join('');
-    return `<div><div class="sim-h">${T('Simulatoren går', 'The simulator is running')} · ${esc(sim.navn || '')}</div>
+    return `<div><div class="sim-h">${T('Simulatoren går', 'The simulator is running')}, ${esc(sim.navn || '')}</div>
       <div class="sp-meta">${T(`${(sim.enheter || []).length} enheter. Navn, beskrivelser og verdier er fra anlegget som ble lest`,
                               `${(sim.enheter || []).length} devices. Names, descriptions and values are from the site that was read`)}</div></div>
       <div class="sim-omr"><span>${paaNett() ? T('Svarer på nettverket:', 'Answering on the network:') : T('Skann', 'Scan')} <code>${esc(sim.omrade || '')}</code></span>
@@ -101,8 +100,8 @@
     const punkt = (a, o) => (S.cache[(sim.enheter.find(e => e.address === a) || {}).original] || []).find(p => p.objid === o);
     const styrte = Object.entries(s.punkter || {}).map(([k, p]) => {
       const [a, o] = k.split('|');
-      const hva = [p.profil ? (PROFILER().find(x => x[0] === p.profil) || [])[1] : '', p.tilstand === 'alarm' ? T('alarm', 'alarm') : p.tilstand === 'feil' ? T('feil', 'fault') : ''].filter(Boolean).join(' · ');
-      return `<div class="sim-lagret"><span>${esc((punkt(a, o) || {}).name || o)}</span><span class="sp-meta">${esc(a)} · ${esc(hva)}</span>
+      const hva = [p.profil ? (PROFILER().find(x => x[0] === p.profil) || [])[1] : '', p.tilstand === 'alarm' ? T('alarm', 'alarm') : p.tilstand === 'feil' ? T('feil', 'fault') : ''].filter(Boolean).join(', ');
+      return `<div class="sim-lagret"><span>${esc((punkt(a, o) || {}).name || o)}</span><span class="sp-meta">${esc(a)}, ${esc(hva)}</span>
         <button type="button" class="btn" style="margin-left:auto" data-sim="normal" data-k="${esc(k)}">${T('Tilbake til vanlig', 'Back to normal')}</button></div>`;
     }).join('');
     const enheter = (sim.enheter || []).map(e => `<option value="${esc(e.address)}">${esc(e.navn || e.address)}</option>`).join('');
@@ -184,7 +183,7 @@
     const fraLest = l.length
       ? `${l.map(d => `<label class="sim-rad"><input type="checkbox" data-ip="${esc(d.address)}" checked>
           <span>${esc(d.object_name || String(d.device_instance))}</span>
-          <span class="sp-meta">${esc(d.address)} · ${S.cache[d.address].length} ${T('punkter', 'points')}</span></label>`).join('')}
+          <span class="sp-meta">${esc(d.address)}, ${S.cache[d.address].length} ${T('punkter', 'points')}</span></label>`).join('')}
         <label class="sim-felt"><span>${T('Navn', 'Name')}</span><input id="simNavn" class="field" style="width:240px" value="${esc(l[0].object_name || '')}"></label>
         <label class="sim-felt"><span>${T('La sløyfer pendle (RT og SB)', 'Let loops hunt (RT and SB)')}</span><input type="checkbox" id="simPend"></label>
         ${nettFelt()}
@@ -192,7 +191,7 @@
       : `<p class="op-tekst">${T('Les en enhet først, så kan den simuleres. Eller start en lagret simulering under.', 'Read a device first and it can be simulated. Or start a saved one below.')}</p>`;
     const lagret = (sim.filer || []).length
       ? (sim.filer || []).map(f => `<div class="sim-lagret"><span>${esc(f.navn || f.fil)}</span>
-          <span class="sp-meta">${f.enheter} ${T('enheter', 'devices')} · ${f.punkter} ${T('punkter', 'points')} · ${esc(dato(f.t))}</span>
+          <span class="sp-meta">${f.enheter} ${T('enheter', 'devices')}, ${f.punkter} ${T('punkter', 'points')}, ${esc(dato(f.t))}</span>
           <span style="margin-left:auto;display:flex;gap:6px"><button type="button" class="btn" data-sim="fil" data-fil="${esc(f.fil)}">${T('Start', 'Start')}</button>
           <button type="button" class="btn" data-sim="slett" data-fil="${esc(f.fil)}" title="${T('Slett', 'Delete')}">✕</button></span></div>`).join('')
       : `<p class="op-tekst">${T('Ingen lagrede simuleringer ennå. Hver simulering du starter lagres her.', 'No saved simulations yet. Every simulation you start is saved here.')}</p>`;

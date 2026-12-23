@@ -66,7 +66,7 @@
   const navn = (p) => p.name || p.object_name || p.objid;
   const lestAv = () => T(`av ${Object.keys(S.cache || {}).length} leste enheter`, `of ${Object.keys(S.cache || {}).length} devices read`);
   const liste = (treff, maks = 8) => `<div class="sp-liste">${treff.slice(0, maks).map(({ip, p}) =>
-    `<button type="button" class="sp-rad" data-ip="${esc(ip)}" data-objid="${esc(p.objid)}"><b>${esc(navn(p))}</b><span>${esc(enhet(ip))}${p.value === undefined || p.value === null ? '' : ` · ${esc(String(p.value))}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''}`}</span></button>`).join('')}</div>
+    `<button type="button" class="sp-rad" data-ip="${esc(ip)}" data-objid="${esc(p.objid)}"><b>${esc(navn(p))}</b><span>${esc(enhet(ip))}${p.value === undefined || p.value === null ? '' : `, ${esc(String(p.value))}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''}`}</span></button>`).join('')}</div>
     ${treff.length > maks ? `<p>${T(`…og ${treff.length - maks} til.`, `…and ${treff.length - maks} more.`)}</p>` : ''}`;
   const flagg = (f, nb, en) => {
     const t = alle().filter(({p}) => hasFlag(p, f));
@@ -134,7 +134,7 @@
     for (const l of like) tekst.push(T(`Lignende punkt har fått ${l.f}: ${l.b}.`, `A similar point got ${l.f}: ${l.b}.`));
     kiNeste = {q, kilder: [{x: [tekst.join(' '), tekst.join(' ')]}]};
     const merk = r && har ? `<p>${T(`Navnet sier ${esc(har[1])}, men beskrivelsen peker på ${esc(r.kode)}.`, `The name says ${esc(har[1])}, but the description points to ${esc(r.kode)}.`)}</p>` : '';
-    return `<div class="sp-ki"></div>${merk}<div class="sp-tag">${r ? `<b>${esc(r.tag)}</b><span>${esc(r.hvorfor)}${r.usikker ? T(' · usikker', ' · unsure') : ''}</span><button type="button" class="btn" data-kopier="${esc(r.tag)}">${T('Kopier', 'Copy')}</button>` : ''}</div>
+    return `<div class="sp-ki"></div>${merk}<div class="sp-tag">${r ? `<b>${esc(r.tag)}</b><span>${esc(r.hvorfor)}${r.usikker ? T(', usikker', ', unsure') : ''}</span><button type="button" class="btn" data-kopier="${esc(r.tag)}">${T('Kopier', 'Copy')}</button>` : ''}</div>
       ${like.length ? `<div class="sp-liste">${like.map(l => `<div class="sp-rad"><b>${esc(l.f)}</b><span>${esc(l.b)}</span></div>`).join('')}</div>` : ''}
       <p>${T('Nummeret må stemme med komponenten på anlegget. x betyr at jeg ikke vet det.', 'The number has to match the component on site. x means I do not know it.')}</p>`;
   }
@@ -145,12 +145,12 @@
     const tsv = rader.map(({p, r}) => `${p.objid}\t${p.name || ''}\t${r.tag}\t${p.description || ''}`).join('\n');
     return `<p>${T(`${rader.length} av ${S.points.length} punkter har forslag:`, `${rader.length} of ${S.points.length} points have suggestions:`)}</p>
       <button type="button" class="btn" data-kopier="${esc(tsv)}">${T('Kopier alle', 'Copy all')}</button>
-      <div class="sp-liste" style="margin-top:8px">${rader.slice(0, 40).map(({p, r}) => `<button type="button" class="sp-rad" data-ip="${esc(S.activeDev.address)}" data-objid="${esc(p.objid)}"><b>${esc(r.tag)}</b><span>${esc(p.name || p.objid)} · ${esc(r.hvorfor)}</span></button>`).join('')}</div>`;
+      <div class="sp-liste" style="margin-top:8px">${rader.slice(0, 40).map(({p, r}) => `<button type="button" class="sp-rad" data-ip="${esc(S.activeDev.address)}" data-objid="${esc(p.objid)}"><b>${esc(r.tag)}</b><span>${esc(p.name || p.objid)}, ${esc(r.hvorfor)}</span></button>`).join('')}</div>`;
   }
   function punktSvar(p) {
     const fl = (p.status || []).filter(f => FLAGS[f]).map(f => FLAGS[f].label);
     return `<div class="sp-kilde"><small>${esc(S.activeDev?.object_name || '')}</small><b>${esc(p.name || p.objid)}</b>${esc(p.description || T('Ingen beskrivelse.', 'No description.'))}</div>
-      <p>${esc(p.objid)} · ${T('verdi', 'value')} ${esc(String(p.value ?? '–'))}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''} · ${p.writable ? T('skrivbart', 'writable') : T('kun lesing', 'read only')}${fl.length ? ' · ' + esc(fl.join(', ')) : ''}</p>`;
+      <p>${esc(p.objid)}, ${T('verdi', 'value')} ${esc(String(p.value ?? '–'))}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''}, ${p.writable ? T('skrivbart', 'writable') : T('kun lesing', 'read only')}${fl.length ? ', ' + esc(fl.join(', ')) : ''}</p>`;
   }
 
   /* Spørsmål med tall: «hvilke rom er kaldere enn 20 grader», «trykk over 300 Pa», «temperaturer mellom 18 og 24».
@@ -242,7 +242,7 @@
     if (/skrev|skrevet|skrivelogg|write log|wrote/.test(s)) {
       const l = ((await (await fetch('/api/writelog')).json()).entries || []).slice(0, 5);
       if (!l.length) return `<p>${T('Ingenting skrevet ennå.', 'Nothing written yet.')}</p>`;
-      return `<p>${T('Det siste du skrev:', 'The last you wrote:')}</p><div class="sp-liste">${l.map(e => `<div class="sp-rad"><b>${esc(e.objid || '')}</b><span>${esc(String(e.address || ''))} · ${esc(String(e.value))}${e.priority ? ` · pri ${esc(String(e.priority))}` : ''}</span></div>`).join('')}</div>`;
+      return `<p>${T('Det siste du skrev:', 'The last you wrote:')}</p><div class="sp-liste">${l.map(e => `<div class="sp-rad"><b>${esc(e.objid || '')}</b><span>${esc(String(e.address || ''))}, ${esc(String(e.value))}${e.priority ? `, pri ${esc(String(e.priority))}` : ''}</span></div>`).join('')}</div>`;
     }
     if (/opptak|record/.test(s)) { lukk(); aapneOpptak(); return ''; }
     if (/svarer ikke|ikke svar|not respond|no answer|nede\b/.test(s))

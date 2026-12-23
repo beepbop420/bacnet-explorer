@@ -84,7 +84,7 @@
           if (sys ? sysAv(p.name) !== sys : ur.length !== 1) continue;
           sett.add(p.objid);
           const lest = S0().cacheMeta && S0().cacheMeta[d.address] && S0().cacheMeta[d.address].readAt;
-          ut.push({ip: d.address, enhet: d.object_name || d.address, program: s.name || s.objid, programObjid: s.objid, punkt: p.name || p.objid, objid: p.objid,
+          ut.push({ip: d.address, enhet: navnPaaEnhet(d), program: s.name || s.objid, programObjid: s.objid, punkt: p.name || p.objid, objid: p.objid,
             siden, overstyrt: (p.status || []).includes('overridden'), lestMin: lest ? Math.round((nu - lest) / 60000) : null});
         }
       }
@@ -101,7 +101,7 @@
 
   async function kontrollerNu() {
     const devs = (S.devices || []).filter((d) => (!d.protocol || d.protocol === 'bacnet') && S.cache[d.address] && harUr(d)).slice(0, 40);
-    const ko = devs.filter((d) => !(S.urCache[d.address] && S.urCache[d.address].klar));
+    const ko = devs.filter((d) => !urLest(d));
     const arbeid = async () => { for (let d = ko.shift(); d; d = ko.shift()) { try { await urLes(d); } catch { /* the next one */ } } };
     await Promise.all([arbeid(), arbeid(), arbeid()]);
     const drf = (ip) => ((S.identity || {})[ip] || {})['clock-drift'];
@@ -121,7 +121,7 @@
         }
       } catch { /* what was read before has to do */ }
     }
-    SISTE = {liste, urLest: devs.filter((d) => S.urCache[d.address] && S.urCache[d.address].klar).length, urTotalt: devs.length, tid: Date.now()};
+    SISTE = {liste, urLest: devs.filter((d) => { const c = S.urCache[d.address]; return c && c.klar && !c.feil; }).length, urTotalt: devs.length, tid: Date.now()};
     lyttere.forEach((f) => { try { f(SISTE); } catch { /* a listener is not worth stopping for */ } });
     return SISTE;
   }

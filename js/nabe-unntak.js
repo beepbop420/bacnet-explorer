@@ -16,8 +16,10 @@
   const adr = () => (S.urDev || S.activeDev || {}).address;
   const kopi = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
   const lik = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  const urort = (l) => !l || !l.d || (lik(l.unntak, l.d.unntak) && lik(l.periode, l.d.periode)
-    && (l.d.kalendere || []).every((k) => lik(l.kal[k.objid], k.datoer)));
+  // One that is only opened to be looked at has not been changed.
+  const rene = (x) => (Array.isArray(x) ? x.map(({_apen, ...u}) => u) : x);
+  const urort = (l) => !l || !l.d || (lik(rene(l.unntak), l.d.unntak) && lik(l.periode, l.d.periode)
+    && (l.d.kalendere || []).every((k) => lik(rene(l.kal[k.objid]), k.datoer)));
 
   /* En dato eller periode helt bak oss. Mønstre og kalenderreferanser går ut aldri, så de røres ikke. */
   const fullDato = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
@@ -45,7 +47,7 @@
     return T('Ukjent unntak', 'Unknown exception');
   }
   const verdiTekst = (v) => (v === null || v === undefined ? T('slipper', 'released') : String(v));
-  const tiderTekst = (t) => (t && t.length ? t.map((x) => `${x.time} ${verdiTekst(x.value)}`).join('  ·  ') : T('ingen tider', 'no times'));
+  const tiderTekst = (t) => (t && t.length ? t.map((x) => `${x.time} ${verdiTekst(x.value)}`).join(' ,  ') : T('ingen tider', 'no times'));
 
   /* ---------------------------------------------------------- skjelett */
   function skjelett() {
@@ -57,7 +59,7 @@
     v.id = 'urVarsel'; v.className = 'ur-varsel'; v.hidden = true;
     const p = document.createElement('div');
     p.id = 'urPanel'; p.className = 'ur-panel'; p.hidden = true;
-    main.prepend(f, v);
+    main.prepend($('schMeta'), f, v);
     main.appendChild(p);
     f.onclick = (e) => { const b = e.target.closest('button[data-f]'); if (!b) return; fane = b.dataset.f; tegn(); };
     v.onclick = (e) => { if (e.target.closest('button')) { fane = 'dager'; tegn(); } };
@@ -106,7 +108,7 @@
     if (!uke) $('schEdit').hidden = true;
     const p = $('urPanel');
     p.hidden = uke;
-    if (uke) return;
+    if (uke) { if (S.ukeKladd && Math.abs(ukeHoyde() - WK_H) > 2) tegnUke(); return; }
     if (!d) { p.innerHTML = `<div class="gs-empty">${l.feil ? esc(l.feil) : `<span class="spin"></span> ${T('Leser unntak…', 'Reading exceptions…')}`}</div>`; return; }
     p.innerHTML = fane === 'unntak' ? visUnntak(l) : fane === 'dager' ? visDager(l) : visKalendere(l);
   }
@@ -114,11 +116,12 @@
   const datoKort = (iso) => { const d = new Date(iso + 'T12:00'); return `${DAG()[(d.getDay() + 6) % 7].slice(0, 3)} ${d.getDate()}. ${MND()[d.getMonth()]}`; };
 
   function visDager(l) {
-    const d = l.d;
+    const d = l.d, s = ur(), lys = urSkala(s), n = deviceNow(), min = n.getHours() * 60 + n.getMinutes();
     return `<div class="ur-note">${T('Slik går uret med unntak og gyldighetsperiode regnet inn, lest fra enheten.', 'What the schedule does with exceptions and effective period taken into account, as read from the device.')}</div>`
       + d.forlop.map((x, i) => `<div class="ur-dag${x.unntak.length ? ' avvik' : ''}">
         <b>${i === 0 ? T('i dag', 'today') : datoKort(x.dato)}</b>
-        <span>${x.utenfor_periode ? T('utenfor perioden', 'outside the period') : esc(tiderTekst(x.skift))}</span>
+        ${urStripe(s, x.utenfor_periode ? [] : x.skift, i === 0 ? min : null, lys)}
+        <span>${x.utenfor_periode ? T('utenfor perioden', 'outside the period') : esc(urDagTekst(s, x.skift, lys))}</span>
         <i>${x.unntak.length ? esc(hvaTekst(d.unntak[x.unntak[0]], d.kalendere)) : ''}</i></div>`).join('');
   }
 
@@ -147,11 +150,11 @@
     return h;
   }
 
+  // A value is chosen among those the schedule knows, by the word for it. Nothing chosen lets go of the point.
   function verdiValg(v, attr) {
-    const kjente = new Set(typeof ukeVerdier === 'function' && S.ukeKladd ? ukeVerdier() : []);
+    const s = ur(), kjente = new Set(typeof ukeVerdier === 'function' && S.ukeKladd ? ukeVerdier() : []);
     if (v !== null && v !== undefined) kjente.add(String(v));
-    return `<input class="field ur-verdi" list="urVerdier" ${attr} value="${esc(v === null || v === undefined ? '' : v)}" placeholder="${T('tom = slipp', 'empty = release')}">`
-      + `<datalist id="urVerdier">${[...kjente].map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
+    return `<select class="field ur-verdi" ${attr}><option value="">${T('Slipper', 'Releases')}</option>${[...kjente].map((x) => `<option value="${esc(x)}"${v !== null && v !== undefined && String(v) === x ? ' selected' : ''}>${esc(urOrd(s, x))}</option>`).join('')}</select>`;
   }
 
   function visUnntak(l) {
@@ -167,7 +170,7 @@
         <div class="ur-hode"><b>${esc(hvaTekst(u, d.kalendere))}</b><span>${T('prioritet', 'priority')} ${u.prioritet}</span>
           <button type="button" class="btn" data-u="aapne">${u._apen ? T('Ferdig', 'Done') : T('Endre', 'Edit')}</button>
           <button type="button" class="btn" data-u="slett">${T('Fjern', 'Remove')}</button></div>
-        <div class="ur-tider">${esc(tiderTekst(u.tider))}</div>
+        <div class="ur-tider">${esc(urDagTekst(ur(), u.tider))}</div>
         ${u._apen ? `<div class="ur-rad">${oppforingFelter(u, d.kalendere, true)}${valg(T('Prioritet', 'Priority'), 'data-k="prioritet"', Array.from({length: 16}, (_, n) => [n + 1, n + 1]), u.prioritet)}</div>
           ${u.tider.map((t, j) => `<div class="ur-rad" data-j="${j}"><input class="field" type="time" data-t="time" value="${esc(t.time)}">${verdiValg(t.value, 'data-t="value"')}<button type="button" class="btn" data-u="fjern-tid">✕</button></div>`).join('')}
           <button type="button" class="btn" data-u="ny-tid">${T('Legg til tid', 'Add time')}</button>` : ''}</div>`).join('');
@@ -191,7 +194,7 @@
       const liste = l.kal[k.objid];
       if (!liste) return `<div class="ur-blokk"><div class="lk-etikett">${esc(k.navn || k.objid)}</div><div class="ur-note">${T('Datolisten kunne ikke leses.', 'The date list could not be read.')}</div></div>`;
       const gamle = liste.filter((x) => utloept(x, lokalIdag())).length;
-      return `<div class="ur-blokk" data-kal="${esc(k.objid)}"><div class="lk-etikett">${esc(k.navn || k.objid)}${k.aktiv ? ' · ' + T('aktiv i dag', 'active today') : ''}</div>
+      return `<div class="ur-blokk" data-kal="${esc(k.objid)}"><div class="lk-etikett">${esc(k.navn || k.objid)}${k.aktiv ? ', ' + T('aktiv i dag', 'active today') : ''}</div>
         ${liste.map((e, i) => `<div class="ur-unntak" data-i="${i}"><div class="ur-hode"><b>${esc(hvaTekst(e, d.kalendere))}</b>
           <button type="button" class="btn" data-u="k-aapne">${e._apen ? T('Ferdig', 'Done') : T('Endre', 'Edit')}</button><button type="button" class="btn" data-u="k-slett">${T('Fjern', 'Remove')}</button></div>
           ${e._apen ? `<div class="ur-rad">${oppforingFelter(e, [], false)}</div>` : ''}</div>`).join('') || `<div class="ur-note">${T('Tom kalender.', 'Empty calendar.')}</div>`}

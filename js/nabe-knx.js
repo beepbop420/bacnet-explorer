@@ -46,31 +46,31 @@
     const valg = (adr) => `<option value="">${adr !== '*' && heleNavn ? esc(T('Hele anlegget: ' + heleNavn, 'Whole plant: ' + heleNavn)) : T('Ingen (hørt på bussen)', 'None (heard on the bus)')}</option>`
       + lister.map(k => `<option value="${esc(k.id)}"${tilordning[adr] === k.id ? ' selected' : ''}>${esc(k.name)} (${k.points})</option>`).join('');
     lag.innerHTML = `<div class="gs-modal sp-modal mb-modal"><div class="gs-head"><span class="gd-tittel">KNX</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
         <div class="mb-sek"><div class="mb-tittel">${T('Skann etter KNX-gatewayer', 'Scan for KNX gateways')}</div>
           <div class="sp-meta">${T('Finner KNXnet/IP-gatewayer på UDP 3671 med en beskrivelsesforespørsel. Kobler ikke til noe.', 'Finds KNXnet/IP gateways on UDP 3671 with a description request. Connects to nothing.')}</div>
           <div class="mb-rad"><input class="field" id="kxOmraade" placeholder="10.0.0.0/24" value="${esc(localStorage.getItem('nabe.kxOmraade') || ($('rangeInput') ? $('rangeInput').value.split(/[\\s,;]+/)[0] : ''))}" spellcheck="false">
             <input class="field mb-port" id="kxPort" value="${kxPortSist}" inputmode="numeric" aria-label="Port">
-            <button type="button" class="btn primary" data-kx="skann"${opptatt ? ' disabled' : ''}>${opptatt ? T('Skanner …', 'Scanning …') : T('Skann', 'Scan')}</button>
+            <button type="button" class="btn primary" data-kx="skann"${opptatt ? ' disabled' : ''}>${opptatt ? T('Skanner…', 'Scanning…') : T('Skann', 'Scan')}</button>
             <button type="button" class="btn" data-kx="routing"${opptatt ? ' disabled' : ''} title="${esc(T('Lytter på routing-gruppen 224.0.23.12 uten å ta en tunnel fra noen gateway. Krever at PC-en står på samme nett som en KNX-ruter. Virker ikke over VPN.', 'Listens to the routing group 224.0.23.12 without taking a tunnel from any gateway. Needs the PC to be on the same network as a KNX router. Does not work over VPN.'))}">${T('Lytt på routing', 'Listen to routing')}</button></div>
           <div class="sp-meta" id="kxMelding">${esc(melding)}</div></div>
-        <div class="mb-sek"><div class="mb-tittel">${T('Gatewayer', 'Gateways')} <span class="sp-meta">${enheter.length}</span></div>
+        <div class="mb-sek"><div class="mb-tittel">${T('Gatewayer', 'Gateways')} <span class="sp-meta">${enheter.length || ''}</span></div>
           ${enheter.length ? `<table class="sp-tab"><thead><tr><th>${T('Gateway', 'Gateway')}</th><th>${T('Adresse', 'Address')}</th><th>${T('ETS-liste', 'ETS list')}</th><th></th></tr></thead><tbody>
-            ${enheter.map(d => `<tr><td>${esc(d.object_name || '')}<div class="sp-meta">${esc(d.knx_address || '')}${d.secure ? ' · ' + T('KNX Secure: støttes ikke', 'KNX Secure: not supported') : ''}${!d.tunnelling ? ' · ' + T('ingen tunnel', 'no tunnelling') : ''}</div></td>
+            ${enheter.map(d => `<tr><td>${esc(d.object_name || '')}<div class="sp-meta">${esc(d.knx_address || '')}${d.secure ? ', ' + T('KNX Secure: støttes ikke', 'KNX Secure: not supported') : ''}${!d.tunnelling ? ', ' + T('ingen tunnel', 'no tunnelling') : ''}</div></td>
               <td class="tr-mono">${esc(d.ip)}:${d.port}</td>
               <td><select class="field mb-kart" data-adr="${esc(d.address)}">${valg(d.address)}</select></td>
               <td style="white-space:nowrap">${tilordning[d.address] ? `<button type="button" class="btn" data-kx="lesalle" data-adr="${esc(d.address)}"${d.secure || !d.tunnelling || d.ruting_bare ? ' disabled' : ''} title="${esc(T('Spør bussen én gang om hver gruppeadresse som har lesefanen på, fem i sekundet', 'Asks the bus once for each group address with the read flag on, five a second'))}">${T('Les alle lesbare', 'Read all readable')}</button> ` : ''}<button type="button" class="btn" data-kx="monitor" data-adr="${esc(d.address)}"${d.secure || !d.tunnelling ? ' disabled' : ''} title="${esc(T('Viser hvem som sier hva på bussen nå, slik ETS sin gruppemonitor gjør', 'Shows who says what on the bus right now, like the ETS group monitor'))}">${T('Monitor', 'Monitor')}</button>
                 <button type="button" class="btn" data-kx="aapne" data-adr="${esc(d.address)}"${d.secure || !d.tunnelling ? ' disabled' : ''}>${T('Åpne', 'Open')}</button></td></tr>`).join('')}</tbody></table>`
             : `<div class="sp-meta">${T('Ingen KNX-gatewayer ennå. Skann over.', 'No KNX gateways yet. Scan above.')}</div>`}</div>
-        <div class="mb-sek"><div class="mb-tittel">${T('ETS-lister', 'ETS lists')} <span class="sp-meta">${lister.length}</span></div>
+        <div class="mb-sek"><div class="mb-tittel">${T('ETS-lister', 'ETS lists')} <span class="sp-meta">${lister.length || ''}</span></div>
           ${lister.length ? `<div class="mb-rad"><label class="sp-meta" for="kxHele" style="flex:none">${T('Brukes av alle gatewayer', 'Used by every gateway')}</label><select class="field mb-kart" id="kxHele" data-adr="*" title="${esc(T('Én ETS-fil dekker hele anlegget. Gatewayene bruker denne, med mindre en av dem er gitt en egen i lista over', 'One ETS file covers the whole plant. The gateways use this one, unless one of them has been given its own in the table above'))}">${valg('*')}</select></div>` : ''}
           <div class="sp-meta">${T('Gruppeadressene fra ETS gir punktene navn og datapunkttype. Importer prosjektfilen (.knxproj, uten passord) eller CSV-eksporten av gruppeadresser.', 'The group addresses from ETS give the points a name and a datapoint type. Import the project file (.knxproj, no password) or the CSV export of group addresses.')}</div>
           ${lister.length ? `<table class="sp-tab"><tbody>${lister.map(k => `<tr><td>${esc(k.name)}</td><td class="sp-meta">${k.points} ${T('gruppeadresser', 'group addresses')}</td>
             <td class="mb-knapper"><button type="button" class="btn" data-kx="last" data-id="${esc(k.id)}" title="${esc(T('Last ned lista som CSV, med endringene du har gjort i appen', 'Download the list as CSV, with the changes you made in the app'))}">${T('Last ned', 'Download')}</button>
-              <button type="button" class="btn" data-kx="oppdater" data-id="${esc(k.id)}" title="${esc(T('Velg en ny versjon av filen. Navn du har endret selv i appen beholdes, og du får se hva som er nytt.', 'Pick a new version of the file. Names you changed yourself in the app are kept, and you see what is new.'))}">${T('Oppdater …', 'Update …')}</button>
+              <button type="button" class="btn" data-kx="oppdater" data-id="${esc(k.id)}" title="${esc(T('Velg en ny versjon av filen. Navn du har endret selv i appen beholdes, og du får se hva som er nytt.', 'Pick a new version of the file. Names you changed yourself in the app are kept, and you see what is new.'))}">${T('Oppdater…', 'Update…')}</button>
               <button type="button" class="btn" data-kx="slett" data-id="${esc(k.id)}">${T('Slett', 'Delete')}</button></td></tr>`).join('')}</tbody></table>` : ''}
-          <div class="op-knapper"><button type="button" class="btn primary" data-kx="importer">${T('Importer ETS-liste …', 'Import ETS list …')}</button></div>
+          <div class="op-knapper"><button type="button" class="btn" data-kx="importer">${T('Importer ETS-liste', 'Import ETS list')}</button></div>
           <input type="file" id="kxFil" accept=".knxproj,.csv,.txt,.zip" hidden></div>
       </div></div>`;
   }
@@ -90,7 +90,7 @@
       for (;;) {
         await new Promise(r => setTimeout(r, 400));
         const j = await api2('/api/job/' + start.job_id);
-        if (j.status === 'running') { sett(`${j.phase || ''} ${j.done || 0}/${j.total || 0}${j.found ? ' · ' + j.found : ''}`.trim()); continue; }
+        if (j.status === 'running') { sett(`${j.phase || ''} ${j.done || 0}/${j.total || 0}${j.found ? ', ' + j.found : ''}`.trim()); continue; }
         if (j.status === 'error') throw new Error(j.error || T('Skann feilet', 'Scan failed'));
         const funnet = (j.result && j.result.devices) || [];
         mergeDevices(funnet, omr);
@@ -104,7 +104,7 @@
   }
 
   async function lyttRouting() {
-    opptatt = true; sett(T('Lytter på routing-gruppen …', 'Listening to the routing group …')); tegn();
+    opptatt = true; sett(T('Lytter på routing-gruppen…', 'Listening to the routing group…')); tegn();
     try {
       const d = await api2('/api/knx/routing', {});
       if (d.status !== 'done') throw new Error(d.error || T('Kunne ikke lytte', 'Could not listen'));
@@ -122,7 +122,7 @@
     if (!n) { sett(T('Ingen adresser i lista har lesefanen på, så det er ingenting å spørre om.', 'No address in the list has the read flag on, so there is nothing to ask for.')); return; }
     const min = Math.ceil(n / 5 / 60);
     if (!await nabeBekreft(T(`Dette spør bussen om ${n} gruppeadresser, fem i sekundet, og tar omtrent ${min} min. Hver spørring er ett telegram på bussen. Fortsette?`, `This asks the bus for ${n} group addresses, five a second, and takes about ${min} min. Each request is one telegram on the bus. Continue?`), {ok: T('Spør', 'Ask')})) return;
-    sett(T('Spør bussen …', 'Asking the bus …'));
+    sett(T('Spør bussen…', 'Asking the bus…'));
     try {
       const start = await api2('/api/knx/les-alle', {address: adr});
       if (start.status !== 'started') throw new Error(start.error || T('Feilet', 'Failed'));
@@ -209,7 +209,7 @@
   window.aapneMonitor = (adr) => {
     monAdr = adr; monSeq = 0; monRader = []; monPause = false; monFilter = '';
     mon.innerHTML = `<div class="gs-modal sp-modal tr-modal"><div class="gs-head"><span class="gd-tittel">${T('KNX-monitor', 'KNX monitor')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp"><div class="sp-topp"><span id="kxMonAnt"></span><span class="tr-filter"><input class="field" id="kxMonFilter" placeholder="${T('Filter: adresse, navn eller kilde', 'Filter: address, name or source')}" spellcheck="false"></span></div>
         <div class="sp-meta" id="kxMonMelding"></div>
         <div class="sp-rull"><table class="sp-tab"><thead><tr><th>${T('Tid', 'Time')}</th><th>${T('Kilde', 'Source')}</th><th>${T('Adresse', 'Address')}</th><th>${T('Navn', 'Name')}</th><th></th><th>${T('Verdi', 'Value')}</th></tr></thead><tbody id="kxMonRader"></tbody></table></div>
@@ -297,9 +297,9 @@
       if (!j || j.status !== 'done') return;
       if (j.kjorer) {
         const del = (j.linje ? T(`linje ${j.linje}, `, `line ${j.linje}, `) : '') + (j.rate ? T(`${String(j.rate).replace('.', ',')} i sekundet`, `${j.rate} a second`) : '') + (j.tunneler > 1 ? T(', 2 tunneler', ', 2 tunnels') : '') + (j.bremset ? T(', bremset av trafikk', ', slowed by traffic') : '');
-        if (typeof status === 'function') status(T(`KNX: spør bussen, ${j.spurt} av ${j.total} adresser (${del}) · ${j.verdier} har svart`, `KNX: asking the bus, ${j.spurt} of ${j.total} addresses (${del}) · ${j.verdier} have answered`));
+        if (typeof status === 'function') status(T(`KNX: spør bussen, ${j.spurt} av ${j.total} adresser (${del}), ${j.verdier} har svart`, `KNX: asking the bus, ${j.spurt} of ${j.total} addresses (${del}), ${j.verdier} have answered`));
       } else {
-        if (runder > 0 && typeof status === 'function') status(T(`KNX: ferdig med å spørre · ${j.verdier} adresser har en verdi`, `KNX: done asking · ${j.verdier} addresses have a value`));
+        if (runder > 0 && typeof status === 'function') status(T(`KNX: ferdig med å spørre, ${j.verdier} adresser har en verdi`, `KNX: done asking, ${j.verdier} addresses have a value`));
         clearInterval(folgTimer);
       }
       runder++;

@@ -22,13 +22,15 @@
     const d = new Date(t * 1000);
     return d.toLocaleTimeString('no', {hour12: false}) + '.' + String(d.getMilliseconds()).padStart(3, '0');
   };
+  const heltall = (v) => Number(v || 0).toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO');
+  const ms = (v) => (typeof v !== 'number' ? '' : v >= 1000 ? `${visTall(v / 1000, 1)} s` : `${visTall(v, v < 10 ? 1 : 0)} ms`);
   const SVAR = {ok: 'OK', feil: T('feil', 'error'), avvist: T('avvist', 'rejected'),
-                avbrutt: T('avbrutt', 'aborted'), tidsgrense: T('tidsgrense', 'timeout'), sendt: T('sendt', 'sent')};
+                avbrutt: T('avbrutt', 'aborted'), tidsgrense: T('tidsgrense', 'timeout'), sendt: T('sendt', 'sent'), unodig: T('svarte på neste', 'answered the next')};
   const kortFlere = () => new Set(rader.map(r => r.kort).filter(Boolean)).size > 1;
   const kortNavn = (ip) => ((S.kort || []).find(k => k.ip === ip) || {}).interface || ip;
   const filtrert = () => rader.filter(r =>
     (!fEnhet || r.til === fEnhet) && (!fTjeneste || r.tjeneste === fTjeneste)
-    && (!fFeil || !['ok', 'sendt'].includes(r.svar)));
+    && (!fFeil || !['ok', 'sendt', 'unodig'].includes(r.svar)));
 
   async function hent(fra) {
     try {
@@ -43,13 +45,13 @@
 
   function skjelett() {
     lag.innerHTML = `<div class="gs-modal sp-modal tr-modal"><div class="gs-head"><span class="gd-tittel">${T('Trafikklogg', 'Traffic log')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp"><div id="trStorm">${window.nabeStorm ? window.nabeStorm.banner() : ''}</div><div id="trSum" class="tr-sum"></div>
         <div class="sp-topp"><span id="trAnt"></span><span class="tr-filter">
           <select id="trEnhet" class="field"></select><select id="trTjeneste" class="field"></select>
           <label class="tr-feil"><input type="checkbox" id="trFeil"> ${T('Bare feil', 'Errors only')}</label></span></div>
         <div class="sp-rull"><table class="sp-tab"><thead><tr><th>${T('Tid', 'Time')}</th><th>${T('Enhet', 'Device')}</th><th>${T('Tjeneste', 'Service')}</th>
-          <th>${T('Objekt', 'Object')}</th><th class="t">ms</th><th>${T('Svar', 'Reply')}</th><th>${T('Forsøk / kode', 'Tries / code')}</th></tr></thead><tbody id="trRader"></tbody></table></div>
+          <th>${T('Objekt', 'Object')}</th><th class="t">${T('Svartid', 'Time')}</th><th>${T('Svar', 'Reply')}</th><th>${T('Forsøk / kode', 'Tries / code')}</th></tr></thead><tbody id="trRader"></tbody></table></div>
         <div class="op-knapper"><button type="button" class="btn" data-tr="pause"></button><button type="button" class="btn" data-tr="tom">${T('Tøm', 'Clear')}</button>
           <button type="button" class="btn" data-tr="csv">CSV</button><button type="button" class="btn" data-tr="json">JSON</button></div></div></div>`;
   }
@@ -66,23 +68,25 @@
       valg($('trEnhet'), T('Alle enheter', 'All devices'), enheter, fEnhet);
       valg($('trTjeneste'), T('Alle tjenester', 'All services'), tjenester, fTjeneste);
     }
-    const sumRad = (navn, o, klasse = '') => `<div class="tr-sum-rad ${klasse}"><span>${esc(navn)}</span><span>${o.antall}</span>
-        <span class="${o.feil ? 'tr-feil-tall' : ''}">${o.feil} ${T('feil', o.feil === 1 ? 'error' : 'errors')}</span><span>${o.snitt} ms</span><span>p95 ${o.p95} ms</span></div>`;
+    // Who is asked, how often, and how fast the answer comes. The slowest and the ones that fail first.
+    const sumRad = (navn, o, klasse = '') => `<tr class="${klasse}"><td>${esc(navn)}</td><td class="t">${heltall(o.antall)}</td>
+        <td class="t${o.feil ? ' tr-feil-tall' : ''}">${o.feil ? heltall(o.feil) : T('ingen', 'none')}</td><td class="t">${ms(o.svartid)}</td><td class="t">${ms(o.svar95)}</td></tr>`;
     const kortRader = Object.entries(perKort).map(([ip, o]) => sumRad(kortNavn(ip), o, 'tr-sum-kort'));
     const enhetRader = Object.entries(oppsummering)
-      .sort((a, b) => b[1].feil - a[1].feil || b[1].snitt - a[1].snitt).slice(0, 5)
+      .sort((a, b) => b[1].feil - a[1].feil || (b[1].svartid || 0) - (a[1].svartid || 0)).slice(0, 5)
       .map(([ip, o]) => sumRad(ip, o));
-    $('trSum').innerHTML = (kortRader.length > 1 ? kortRader.join('') : '') + enhetRader.join('')
-      || `<div class="sp-meta">${T('Ingen trafikk ennå.', 'No traffic yet.')}</div>`;
+    const sum = (kortRader.length > 1 ? kortRader.join('') : '') + enhetRader.join('');
+    $('trSum').innerHTML = sum ? `<table class="sp-tab tr-sum-tab"><thead><tr><th>${T('Nettkort og enheter', 'Adapters and devices')}</th><th class="t">${T('Spørsmål', 'Requests')}</th><th class="t">${T('Uten svar', 'No answer')}</th><th class="t">${T('Svarer på', 'Answers in')}</th><th class="t">${T('95 av 100 innen', '95 of 100 within')}</th></tr></thead><tbody>${sum}</tbody></table>`
+      : `<div class="sp-meta">${T('Ingen trafikk ennå.', 'No traffic yet.')}</div>`;
     const alle = filtrert();
     $('trAnt').textContent = T(`${alle.length} av ${rader.length}`, `${alle.length} of ${rader.length}`);
     const flere = kortFlere();
     $('trRader').innerHTML = alle.slice(-300).reverse().map(r => `<tr>
       <td class="tr-mono">${esc(tid(r.t))}</td><td>${esc(r.til)}${flere && r.kort ? `<div class="sp-meta">${T('via', 'via')} ${esc(kortNavn(r.kort))}</div>` : ''}</td><td>${esc(r.tjeneste)}</td>
       <td>${esc(r.obj)}${r.prop ? `<span class="sp-meta"> ${esc(r.prop)}</span>` : ''}</td>
-      <td class="t">${r.svar === 'sendt' ? '' : r.ms}</td>
-      <td class="${r.svar === 'ok' || r.svar === 'sendt' ? 'sp-meta' : 'tr-ugreit'}">${esc(SVAR[r.svar] || r.svar)}</td>
-      <td class="sp-meta">${r.forsok > 1 ? esc(T(`forsøk ${r.forsok}`, `try ${r.forsok}`)) + (r.kode ? ' · ' : '') : ''}${esc(r.kode || '')}</td></tr>`).join('');
+      <td class="t">${r.svar === 'sendt' ? '' : ms(r.ms)}</td>
+      <td class="${['ok', 'sendt', 'unodig'].includes(r.svar) ? 'sp-meta' : 'tr-ugreit'}">${esc(SVAR[r.svar] || r.svar)}</td>
+      <td class="sp-meta">${r.forsok > 1 ? esc(T(`forsøk ${r.forsok}`, `try ${r.forsok}`)) + (r.kode ? ', ' : '') : ''}${esc(r.kode || '')}</td></tr>`).join('');
     const p = lag.querySelector('[data-tr="pause"]');
     if (p) p.textContent = pause ? T('Fortsett', 'Resume') : T('Pause', 'Pause');
   }

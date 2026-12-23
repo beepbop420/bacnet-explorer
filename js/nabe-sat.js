@@ -48,7 +48,7 @@
     if (!e) return {alle: true};
     const el = e.toLowerCase();
     let treff = devices.filter((d) => String(d.device_instance) === e);
-    if (!treff.length) treff = devices.filter((d) => d.address === e || String(d.address).startsWith(e + ':') || String(d.address).replace(/^(mb|mr|ms|kx):/, '') === e);
+    if (!treff.length) treff = devices.filter((d) => d.address === e || String(d.address).startsWith(e + ':') || utenPrefiks(d.address) === e);
     if (!treff.length) treff = devices.filter((d) => String(d.object_name || '').toLowerCase() === el);
     if (!treff.length) treff = devices.filter((d) => norm(d.object_name) === norm(e) && norm(e));
     return treff.length === 1 ? {d: treff[0]} : treff.length > 1 ? {flere: treff} : {ingen: true};
@@ -178,6 +178,7 @@
         r.res = {...vurder(r, f.p, verdi), t: nu};
         r.verdi = typeof verdi === 'number' ? Math.round(verdi * 1000) / 1000 : verdi;
         r.enh = f.p.unit_symbol || '';
+        r.ord = typeof verdi === 'number' && !f.p.state_text ? '' : verdiOrd({...f.p, value: verdi});
         r.funnet = {ip: f.d.address, objid: f.p.objid, enhet: f.d.object_name || f.d.address, navn: f.p.name || f.p.objid};
       }
       L.kjort = nu;
@@ -194,19 +195,21 @@
   lag.hidden = true;
   document.body.append(lag);
   let visImport = false, msg = '';
-  const tallTekst = (v) => (v === null || v === undefined ? '' : typeof v === 'number' ? String(v).replace('.', ',') : String(v));
+  const tallTekst = (v) => (v === null || v === undefined ? '' : typeof v === 'number' ? String(v).replace('.', SPRAAK === 'en' ? '.' : ',') : String(v));
+  // Which rows are shown: all of them, or only those that are left to do something about.
+  let filter = '';
   const omrTekst = (r) => (r.lav === null && r.hoy === null ? '' : `${tallTekst(r.lav) || '–'} ${T('til', 'to')} ${tallTekst(r.hoy) || '–'}`);
   const klokke = (t) => new Date(t).toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
 
   function radHtml(r, i) {
     const s = r.res ? r.res.status : '', k = s ? TILSTANDER[s] : '';
-    const verdi = r.res && r.res.status !== 'ingen-enhet' && r.res.status !== 'ingen-punkt' && r.verdi !== null && r.verdi !== undefined ? `${tallTekst(r.verdi)} ${esc(r.enh || '')}` : '';
-    const chip = r.res ? `<span class="sat-chip ${k}${r.godkjent === true && s !== 'ok' ? ' godkjent' : ''}" ${r.res.grunn ? `title="${esc(r.res.grunn)}"` : ''}>${esc(STATUSTEKST()[s] || s)}</span>` : `<span class="sat-chip">–</span>`;
-    return `<tr data-i="${i}"><td><div class="sp-navn">${esc(r.punkt)}</div><div class="sp-meta">${esc(r.enhet || T('alle enheter', 'all devices'))}${r.merknad ? ' · ' + esc(r.merknad) : ''}</div></td>
+    const verdi = r.res && r.res.status !== 'ingen-enhet' && r.res.status !== 'ingen-punkt' && r.verdi !== null && r.verdi !== undefined ? (r.ord || (typeof r.verdi === 'number' ? `${visTall(r.verdi)} ${r.enh || ''}` : String(r.verdi))) : '';
+    const chip = r.res ? `<span class="sat-dom ${r.godkjent === true && s !== 'ok' ? 'ok' : k}">${esc(STATUSTEKST()[s] || s)}${r.res.grunn ? `<small>${esc(r.res.grunn)}</small>` : ''}</span>` : '';
+    return `<tr data-i="${i}"><td><div class="sp-navn">${esc(r.punkt)}</div><div class="sp-meta">${esc(r.enhet || T('alle enheter', 'all devices'))}${r.merknad ? ', ' + esc(r.merknad) : ''}</div></td>
       <td class="t">${esc(verdi)}</td>
       <td class="t sat-omr"><input class="sat-in" data-felt="lav" value="${esc(tallTekst(r.lav))}" inputmode="decimal" aria-label="${esc(T('Nedre grense', 'Lower limit'))}"><span>–</span><input class="sat-in" data-felt="hoy" value="${esc(tallTekst(r.hoy))}" inputmode="decimal" aria-label="${esc(T('Øvre grense', 'Upper limit'))}"></td>
       <td>${chip}</td>
-      <td class="t">${r.res && s !== 'ok' ? `<label class="sat-godkjenn" title="${esc(T('Godkjent for hånd', 'Approved by hand'))}"><input type="checkbox" data-felt="godkjent" ${r.godkjent === true ? 'checked' : ''}></label>` : r.res ? '✓' : ''}</td>
+      <td class="t">${r.res && s !== 'ok' ? `<label class="sat-godkjenn" title="${esc(T('Godkjent for hånd', 'Approved by hand'))}"><input type="checkbox" data-felt="godkjent" ${r.godkjent === true ? 'checked' : ''}></label>` : r.res ? `<span class="sat-hake" role="img" aria-label="${T('godkjent', 'approved')}"></span>` : ''}</td>
       <td><input class="sat-in sat-kom" data-felt="kommentar" value="${esc(r.kommentar || '')}" placeholder="${esc(T('Kommentar', 'Comment'))}" aria-label="${esc(T('Kommentar', 'Comment'))}"></td>
       <td class="t">${r.funnet ? `<button type="button" class="sat-gaa" data-gaa="${i}" title="${esc(T('Gå til punktet', 'Go to the point'))}">›</button>` : ''}<button type="button" class="sat-x" data-fjern="${i}" aria-label="${esc(T('Fjern raden', 'Remove the row'))}">✕</button></td></tr>`;
   }
@@ -215,14 +218,15 @@
     const L = liste(), o = oppsummer(L.rader);
     if (!o.total) return '';
     return `<div class="sat-sum"><span><b>${o.ferdige}</b> ${T('av', 'of')} ${o.total} ${T('godkjent', 'approved')}</span>
-      ${o.avvik ? `<span class="avvik">${o.avvik} ${T('avvik', o.avvik === 1 ? 'deviation' : 'deviations')}</span>` : ''}${o.varsel ? `<span class="varsel">${o.varsel} ${T('å se på', 'to look at')}</span>` : ''}
+      ${o.avvik ? `<button type="button" class="avvik" data-satf="avvik" aria-pressed="${filter === 'avvik'}">${o.avvik} ${T('avvik', o.avvik === 1 ? 'deviation' : 'deviations')}</button>` : ''}${o.varsel ? `<button type="button" class="varsel" data-satf="varsel" aria-pressed="${filter === 'varsel'}">${o.varsel} ${T('å se på', 'to look at')}</button>` : ''}${filter ? `<button type="button" data-satf="">${T('Vis alle', 'Show all')}</button>` : ''}
       ${o.ikkeKjort ? `<span>${o.ikkeKjort} ${T('ikke kontrollert', 'not checked')}</span>` : ''}${L.kjort ? `<span class="sp-meta">${T('kontrollert', 'checked')} ${esc(klokke(L.kjort))}</span>` : ''}</div>`;
   }
   function tegn() {
     const L = liste();
     const tom = !L.rader.length;
-    lag.innerHTML = `<div class="gs-modal sp-modal sat-modal"><div class="gs-head"><span class="gd-tittel">${T('Idriftsettelse', 'Commissioning')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+    if (filter && !L.rader.some((r) => r.res && r.godkjent !== true && TILSTANDER[r.res.status] === filter)) filter = '';
+    lag.innerHTML = `<div class="gs-modal sp-modal sat-modal"><div class="gs-head"><span class="gd-tittel">${T('Punktkontroll', 'Point check')}</span>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
         <div class="sat-topp"><label>${T('Kontroll', 'Check')}<input class="field" id="satNavn" value="${esc(L.navn)}" placeholder="${esc(T('for eksempel SAT, 1. etasje', 'for example SAT, first floor'))}"></label>
           <label>${T('Utført av', 'Done by')}<input class="field" id="satAv" value="${esc(L.av)}"></label></div>
@@ -235,7 +239,7 @@
             <button type="button" class="btn" data-sat="enhet">${T('Fra åpen enhet', 'From the open device')}</button>
             <button type="button" class="btn primary" data-sat="legg">${T('Legg til', 'Add')}</button></div></div>` : ''}
         <div class="sp-rull sat-rull">${tom ? '' : `<table class="sp-tab sat-tab"><thead><tr><th>${T('Punkt', 'Point')}</th><th class="t">${T('Verdi', 'Value')}</th><th class="t">${T('Område', 'Range')}</th><th>${T('Resultat', 'Result')}</th><th class="t">${T('Godkjent', 'Approved')}</th><th>${T('Kommentar', 'Comment')}</th><th></th></tr></thead>
-          <tbody id="satRader">${L.rader.map(radHtml).join('')}</tbody></table>`}</div>
+          <tbody id="satRader">${L.rader.map((r, i) => (!filter || (r.res && r.godkjent !== true && TILSTANDER[r.res.status] === filter) ? radHtml(r, i) : '')).join('')}</tbody></table>`}</div>
         <div class="sp-meta" id="satMsg">${esc(msg)}</div>
         <div class="op-knapper">${tom ? '' : `<button type="button" class="btn" data-sat="importer">${T('Legg til flere…', 'Add more…')}</button><button type="button" class="btn" data-sat="tom">${T('Tøm lista', 'Clear the list')}</button>
           <button type="button" class="btn" data-sat="csv">${T('Lagre som CSV', 'Save as CSV')}</button><button type="button" class="btn" data-sat="rapport">${T('Rapport…', 'Report…')}</button>
@@ -247,18 +251,18 @@
     const L = liste(), o = oppsummer(L.rader), S0 = STATUSTEKST();
     const dato = new Date().toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {day: 'numeric', month: 'long', year: 'numeric'});
     const avvik = L.rader.filter((r) => r.res && r.res.status !== 'ok' && r.godkjent !== true);
-    const rad = (r) => `<tr><td>${esc(r.funnet ? r.funnet.enhet : r.enhet || '')}</td><td>${esc(r.punkt)}</td><td class="t">${esc(r.res && r.verdi !== null && r.verdi !== undefined ? tallTekst(r.verdi) + ' ' + (r.enh || '') : '')}</td>
-      <td class="t">${esc(omrTekst(r))}</td><td>${esc(r.res ? S0[r.res.status] + (r.godkjent === true && r.res.status !== 'ok' ? ' · ' + T('godkjent', 'approved') : '') : T('ikke kontrollert', 'not checked'))}</td><td>${esc([r.merknad, r.kommentar].filter(Boolean).join(' · '))}</td></tr>`;
+    const rad = (r) => `<tr><td>${esc(r.funnet ? r.funnet.enhet : r.enhet || '')}</td><td>${esc(r.punkt)}</td><td class="t">${esc(r.res && r.verdi !== null && r.verdi !== undefined ? r.ord || tallTekst(r.verdi) + ' ' + (r.enh || '') : '')}</td>
+      <td class="t">${esc(omrTekst(r))}</td><td>${esc(r.res ? S0[r.res.status] + (r.godkjent === true && r.res.status !== 'ok' ? ', ' + T('godkjent', 'approved') : '') : T('ikke kontrollert', 'not checked'))}</td><td>${esc([r.merknad, r.kommentar].filter(Boolean).join(', '))}</td></tr>`;
     const tab = (rader) => `<table class="rap-tab sat-rap-tab"><thead><tr><th>${T('Enhet', 'Device')}</th><th>${T('Punkt', 'Point')}</th><th class="t">${T('Verdi', 'Value')}</th><th class="t">${T('Område', 'Range')}</th><th>${T('Resultat', 'Result')}</th><th>${T('Merknad', 'Note')}</th></tr></thead><tbody>${rader.map(rad).join('')}</tbody></table>`;
     return `<div class="gs-modal sp-modal rap-modal sat-rap"><div class="gs-head rap-skjerm"><span class="gd-tittel">${T('Rapport', 'Report')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-      <div class="sp-kropp"><div class="sp-rull rap-ark"><div class="rap-hode"><h1>${esc(L.navn || T('Idriftsettelse', 'Commissioning'))}</h1>
-        <div>${esc(asNavn() || asNokkel())} · ${esc(dato)}${L.av ? ' · ' + esc(L.av) : ''}</div>
-        <div>${T(`${o.ferdige} av ${o.total} punkter godkjent`, `${o.ferdige} of ${o.total} points approved`)}${o.avvik ? ' · ' + T(`${o.avvik} avvik`, `${o.avvik} deviations`) : ''}${o.varsel ? ' · ' + T(`${o.varsel} å se på`, `${o.varsel} to look at`) : ''}${o.ikkeKjort ? ' · ' + T(`${o.ikkeKjort} ikke kontrollert`, `${o.ikkeKjort} not checked`) : ''}${L.kjort ? ' · ' + T('kontrollert ', 'checked ') + esc(klokke(L.kjort)) : ''}</div></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <div class="sp-kropp"><div class="sp-rull rap-ark"><div class="rap-hode"><h1>${esc(L.navn || T('Punktkontroll', 'Point check'))}</h1>
+        <div>${esc(asNavn() || asNokkel())}, ${esc(dato)}${L.av ? ', ' + esc(L.av) : ''}</div>
+        <div>${T(`${o.ferdige} av ${o.total} punkter godkjent`, `${o.ferdige} of ${o.total} points approved`)}${o.avvik ? ', ' + T(`${o.avvik} avvik`, `${o.avvik} deviations`) : ''}${o.varsel ? ', ' + T(`${o.varsel} å se på`, `${o.varsel} to look at`) : ''}${o.ikkeKjort ? ', ' + T(`${o.ikkeKjort} ikke kontrollert`, `${o.ikkeKjort} not checked`) : ''}${L.kjort ? ', ' + T('kontrollert ', 'checked ') + esc(klokke(L.kjort)) : ''}</div></div>
         ${avvik.length ? `<h2>${T('Avvik og det som må sees på', 'Deviations and what needs a look')} <small>${avvik.length}</small></h2>${tab(avvik)}` : ''}
         <h2>${T('Alle punkter', 'All points')} <small>${L.rader.length}</small></h2>${tab(L.rader)}
         <div class="sat-signatur"><span>${T('Dato og signatur', 'Date and signature')}</span></div>
-        <div class="rap-fot">NABE ${esc(typeof NABE_VERSJON !== 'undefined' ? NABE_VERSJON : '')} · ${T('lest fra anlegget, ingenting er endret av kontrollen', 'read from the plant, the check changed nothing')}</div></div>
+        <div class="rap-fot">NABE ${esc(typeof NABE_VERSJON !== 'undefined' ? NABE_VERSJON : '')}, ${T('lest fra anlegget, ingenting er endret av kontrollen', 'read from the plant, the check changed nothing')}</div></div>
       <div class="op-knapper rap-skjerm"><button type="button" class="btn" data-sat="tilbake">${T('Tilbake', 'Back')}</button>
         <button type="button" class="btn primary" data-sat="skriv">${T('Skriv ut eller lagre som PDF', 'Print or save as PDF')}</button></div></div></div>`;
   }
@@ -284,18 +288,10 @@
     visImport = false;
     tegn();
   }
-  async function gaaTil(r) {
+  function gaaTil(r) {
     if (!r.funnet) return;
     lag.hidden = true;
-    const {ip, objid} = r.funnet;
-    if (!S.activeDev || S.activeDev.address !== ip) {
-      document.querySelector(`#devList .dev[data-ip="${CSS.escape(ip)}"]`)?.click();
-      for (let i = 0; i < 80 && !(S.activeDev && S.activeDev.address === ip && S.pointIndex && S.pointIndex.get(objid)); i++) await new Promise((x) => setTimeout(x, 150));
-    }
-    if (typeof selectPoint === 'function' && S.pointIndex && S.pointIndex.get(objid)) {
-      selectPoint(objid);
-      document.querySelector(`#pointsWrap tr[data-o="${CSS.escape(objid)}"]`)?.scrollIntoView({block: 'center'});
-    }
+    gaaTilPunkt(r.funnet.ip, r.funnet.objid);
   }
   const lesFelt = () => { const L = liste(); L.navn = ($('satNavn') || {}).value ?? L.navn; L.av = ($('satAv') || {}).value ?? L.av; };
 
@@ -305,6 +301,8 @@
     const fjern = e.target.closest('[data-fjern]'), gaa = e.target.closest('[data-gaa]');
     if (fjern) { lesFelt(); L.rader.splice(Number(fjern.dataset.fjern), 1); lagre(); tegn(); return; }
     if (gaa) { gaaTil(L.rader[Number(gaa.dataset.gaa)]); return; }
+    const fk = e.target.closest('[data-satf]');
+    if (fk) { lesFelt(); filter = filter === fk.dataset.satf ? '' : fk.dataset.satf; tegn(); return; }
     const k = e.target.closest('[data-sat]')?.dataset.sat;
     if (!k) return;
     lesFelt();
@@ -316,7 +314,8 @@
       leggTil(nye);
     } else if (k === 'enhet') {
       const d = S.activeDev, pts = d ? (S.cache[d.address] || S.points || []) : [];
-      leggTil(pts.filter((p) => p.name).map((p) => ({enhet: d.object_name || d.address, punkt: p.name, lav: null, hoy: null, merknad: ''})));
+      // What has a value to look at. Schedules, logs and the device itself are not on a point list.
+      leggTil(pts.filter((p) => p.name && (p.modbus || p.knx || p.mbus || /^(analog|binary|multi-state|loop|accumulator|integer|positive-integer|large-analog|lighting)/.test(p.type))).map((p) => ({enhet: d.object_name || d.address, punkt: p.name, lav: null, hoy: null, merknad: ''})));
     } else if (k === 'tom') {
       if (!await nabeBekreft(T('Tømme punktlista og resultatene for dette anlegget?', 'Clear the point list and the results for this plant?'))) return;
       LAGER[plant()] = {navn: L.navn, av: L.av, rader: [], kjort: 0}; lagre(); msg = ''; tegn();
@@ -329,10 +328,7 @@
     else if (k === 'rapport') { MOTT = 'rapport'; lag.innerHTML = rapportHtml(); }
     else if (k === 'tilbake') { MOTT = ''; tegn(); }
     else if (k === 'skriv') {
-      document.body.classList.add('skriver-sat');
-      const ferdigPrint = () => { document.body.classList.remove('skriver-sat'); window.removeEventListener('afterprint', ferdigPrint); };
-      window.addEventListener('afterprint', ferdigPrint);
-      window.print();
+      skrivPapir(lag.querySelector('.rap-ark').innerHTML);
     }
   });
   lag.addEventListener('change', async (e) => {

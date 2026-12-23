@@ -22,9 +22,11 @@ import asyncio
 import csv
 import io
 import json
+import math
 import re
 import socket
 import struct
+import threading
 import time
 import zipfile
 from collections import deque
@@ -32,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from xml.etree import ElementTree as ET
 
-from nabe_modbus import UNIT_NAMES
+from nabe_modbus import UNIT_NAMES, en_om_gangen, skriv_hel
 
 KNX_PORT = 3671
 SEARCH_REQ, SEARCH_RES, DESC_REQ, DESC_RES = 0x0201, 0x0202, 0x0203, 0x0204
@@ -116,6 +118,8 @@ def decode(dpt: Tuple[int, int], raw: bytes, small: bool) -> Any:
             return struct.unpack("!h", raw[:2])[0]
         if main == 9:
             v = struct.unpack("!H", raw[:2])[0]
+            if v == 0x7FFF:                              # the standard's own way of saying that there is no value
+                return None
             mant = v & 0x07FF
             if v & 0x8000:
                 mant -= 2048
@@ -132,7 +136,8 @@ def decode(dpt: Tuple[int, int], raw: bytes, small: bool) -> Any:
         if main == 13:
             return struct.unpack("!i", raw[:4])[0]
         if main == 14:
-            return round(struct.unpack("!f", raw[:4])[0], 4)
+            v = struct.unpack("!f", raw[:4])[0]
+            return round(v, 4) if math.isfinite(v) else None
         if main == 16:
             return raw.rstrip(b"\x00").decode("latin-1")
     except (struct.error, IndexError):
@@ -663,6 +668,7 @@ class GroupStore:
     """Group address lists and which gateway uses which, as plain JSON files under the NABE data folder."""
 
     def __init__(self, folder: Path):
+        self.laas = threading.RLock()
         self.folder = Path(folder) / "knx"
         self.lists = self.folder / "lister"
         self.assign_file = self.folder / "tilordning.json"
@@ -670,9 +676,9 @@ class GroupStore:
     def save(self, name: str, parsed: Dict[str, Any]) -> str:
         self.lists.mkdir(parents=True, exist_ok=True)
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", (name or parsed.get("name") or "ets").strip()).strip("_") or "ets"
-        (self.lists / f"{slug}.json").write_text(json.dumps({"name": name or parsed.get("name") or slug, "points": parsed["points"],
+        skriv_hel(self.lists / f"{slug}.json", json.dumps({"name": name or parsed.get("name") or slug, "points": parsed["points"],
                                                             **({"meta": parsed["meta"]} if parsed.get("meta") else {})},
-                                                           ensure_ascii=False), encoding="utf-8")
+                                                           ensure_ascii=False))
         return slug
 
     # --- what the technician changed by hand, kept apart from the list so a new export does not wipe it
@@ -682,12 +688,14 @@ class GroupStore:
         except (OSError, ValueError):
             return {}
 
+    @en_om_gangen
     def _noter_egen(self, lid: str, ga: int, changes: Dict[str, Any]) -> None:
         e = self._egne()
         e.setdefault(lid, {}).setdefault(str(ga), {}).update(changes)
         self.folder.mkdir(parents=True, exist_ok=True)
-        (self.folder / "egne.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        skriv_hel(self.folder / "egne.json", json.dumps(e, ensure_ascii=False))
 
+    @en_om_gangen
     def save_merge(self, name: str, parsed: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
         """Save a list. When a list of that name exists the new one replaces it, the hand-made changes are laid over it again,
         and what differs is returned: new addresses, ones that are gone, ones that were renamed, and how many own names were kept."""
@@ -742,6 +750,7 @@ class GroupStore:
         except (OSError, ValueError):
             return {}
 
+    @en_om_gangen
     def assign(self, address: str, list_id: Optional[str]) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         a = self.assignments()
@@ -749,8 +758,9 @@ class GroupStore:
             a[address] = list_id
         else:
             a.pop(address, None)
-        self.assign_file.write_text(json.dumps(a, ensure_ascii=False), encoding="utf-8")
+        skriv_hel(self.assign_file, json.dumps(a, ensure_ascii=False))
 
+    @en_om_gangen
     def edit_point(self, address: str, ga: int, changes: Dict[str, Any]) -> Tuple[str, int]:
         """Change the name, description or datapoint type of one group address in the ETS list a gateway uses, or add it when the list
         does not have it (an address heard on the bus). A gateway with no list gets one of its own. Returns the list and how many gateways use it."""
@@ -773,8 +783,8 @@ class GroupStore:
             p["dpt"] = f"{t[0]}.{t[1]:03d}" if t[0] else ""
         self._noter_egen(lid, ga, {k: p[k] for k in ("name", "description", "dpt") if k in changes})
         self.lists.mkdir(parents=True, exist_ok=True)
-        (self.lists / f"{lid}.json").write_text(json.dumps({"name": d["name"], "points": sorted(pts, key=lambda x: x["ga"]),
-                                                            **({"meta": d["meta"]} if d.get("meta") else {})}, ensure_ascii=False), encoding="utf-8")
+        skriv_hel(self.lists / f"{lid}.json", json.dumps({"name": d["name"], "points": sorted(pts, key=lambda x: x["ga"]),
+                                                            **({"meta": d["meta"]} if d.get("meta") else {})}, ensure_ascii=False))
         if self.lid_for(address) != lid:
             self.assign(address, lid)
         return lid, sum(1 for v in self.assignments().values() if v == lid)
@@ -785,7 +795,7 @@ class GroupStore:
             return
         self.folder.mkdir(parents=True, exist_ok=True)
         ut = {str(ga): {"t": v["t"], "src": v["src"], "kind": v["kind"], "raw": v["raw"].hex(), "small": v["small"]} for ga, v in values.items()}
-        (self.folder / f"verdier-{re.sub(r'[^A-Za-z0-9_.-]+', '_', noekkel)}.json").write_text(json.dumps(ut), encoding="utf-8")
+        skriv_hel(self.folder / f"verdier-{re.sub(r'[^A-Za-z0-9_.-]+', '_', noekkel)}.json", json.dumps(ut))
 
     def last_verdier(self, noekkel: str) -> Dict[int, Dict[str, Any]]:
         try:

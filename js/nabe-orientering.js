@@ -41,10 +41,7 @@
     const t = Math.round(m / 60);
     return T(`${t} t siden`, `${t} h ago`);
   }
-  const tallTekst = (v) => {
-    const t = Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(2);
-    return T(t.replace('.', ','), t);
-  };
+  const tallTekst = (v) => visTall(v, Math.abs(v) >= 100 ? 1 : 2);
 
   /* The reading before the one on screen, from the reads this session has already made. */
   function forrige(ip, objid) {
@@ -128,7 +125,8 @@
   /* The plant page has nothing to inspect: with no device open and nothing watched, the inspector
      gives its third of the window to the cards, and comes back with the first device or watched point. */
   function inspektorPlass() {
-    document.body.classList.toggle('uten-inspektor', !S.activeDev && !S.watch.length && Object.keys(S.cache).length > 0);
+    // No device, or a drawing where nothing is chosen: then there is nothing for the panel to say, and the room is better used.
+    document.body.classList.toggle('uten-inspektor', !S.watch.length && (!S.activeDev || (document.body.classList.contains('viser-skjema') && !S.selected)));
   }
   for (const navn of ['renderDevices', 'renderInspector', 'renderWatch', 'selectDevice']) etter(navn, inspektorPlass);
   inspektorPlass();

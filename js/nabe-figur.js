@@ -375,14 +375,29 @@ MILEPAELER.dratt = [[10, 'Ti ganger dratt i. Jeg har ringt verneombudet.', 'Drag
    interrupts - that goes straight to nabeSnakk. */
 const SIER_KO = [];
 const _figurSier = nabeSier;
-nabeSier = function (tekst, humor, nokkel) {
+nabeSier = function (tekst, humor, nokkel, nyttig) {
   const snakker = document.getElementById('nabeBoble')?.classList.contains('inne');
-  if (!snakker) return _figurSier(tekst, humor, nokkel);
+  if (!snakker) return _figurSier(tekst, humor, nokkel, nyttig);
   if (nokkel && (NABE_SAGT.has(nokkel) || SIER_KO.some(x => x[2] === nokkel))) return;
-  SIER_KO.push([tekst, humor, nokkel]);
+  SIER_KO.push([tekst, humor, nokkel, nyttig]);
   if (SIER_KO.length > 2) SIER_KO.shift();
 };
 setInterval(() => {
   if (!SIER_KO.length || document.getElementById('nabeBoble')?.classList.contains('inne')) return;
   _figurSier(...SIER_KO.shift());
 }, 900);
+
+/* One and the same. Where he is drawn a second time, in the street and on the first page, he has the same look on his face, the same
+   hat in December, and yawns when the one in the corner does. */
+const SPEIL = new Set();
+function speilNaa() {
+  const m = nabeMerke(); if (!m) return;
+  const k = [...m.classList].filter((c) => !/^(brand-mark|nabe-mark|eget-bilde|dras|fjaer)$/.test(c));
+  for (const e of SPEIL) {
+    if (!e.isConnected) { SPEIL.delete(e); continue; }
+    for (const c of e._speil || []) if (!k.includes(c)) e.classList.remove(c);
+    e.classList.add('nabe-mark', ...k); e._speil = k;
+  }
+}
+function nabeSpeil(e) { if (e) { SPEIL.add(e); speilNaa(); } return e; }
+if (nabeMerke()) new MutationObserver(speilNaa).observe(nabeMerke(), {attributes: true, attributeFilter: ['class']});

@@ -148,7 +148,7 @@
     if (g.paa) d.push(T(`på over ${g.paa} min`, `on over ${g.paa} min`));
     if (g.stille) d.push(T(`ikke lest på ${g.stille} min`, `unread for ${g.stille} min`));
     if (g.fart) d.push(T(`endring over ${g.fart} i minuttet`, `change over ${g.fart} a minute`));
-    return d.join(' · ');
+    return d.join(', ');
   }
   function markerBjeller(ak = aktive(HENDELSER)) {
     const ute = new Set(ak.map((e) => nokkel(e.address, e.objid)));
@@ -192,15 +192,16 @@
     const binar = /^binary-/.test(p.type || '');
     return {tall: !binar && !/^multi-state/.test(p.type || ''), binar};
   }
-  const felt = (id, etikett, verdi, enhet) => `<label><span>${etikett}</span><input type="number" step="any" min="0" id="${id}" value="${verdi == null ? '' : verdi}" placeholder="${esc(T('ingen', 'none'))}"><i class="gr-enhet">${esc(enhet || '')}</i></label>`;
+  const vistTall = (v) => (SPRAAK === 'en' ? String(v) : String(v).replace('.', ','));
+  const felt = (id, etikett, verdi, enhet) => `<label><span>${etikett}</span><input type="text" inputmode="decimal" id="${id}" value="${verdi == null ? '' : vistTall(verdi)}" placeholder="${esc(T('ingen', 'none'))}"><i class="gr-enhet">${esc(enhet || '')}</i></label>`;
   function aapnePop(knapp, w) {
     const g = {...TOM, ...(hent(w.ip, w.objid) || {})}, sl = slag(w);
     const blokkert = 'Notification' in window && Notification.permission === 'denied';
     const mer = [sl.binar ? felt('grPaa', T('På lenger enn', 'On for more than'), g.paa, 'min') : '', felt('grStille', T('Ikke lest på', 'Unread for'), g.stille, 'min'),
       sl.tall ? felt('grFart', T('Endrer seg mer enn', 'Changes more than'), g.fart, (w.unit || '') + T('/min', '/min')) : ''].filter(Boolean).join('');
-    pop.innerHTML = `<div class="gr-tittel">${esc(utenEnhet(w.name))}</div>
-      ${sl.tall ? `<div class="gr-felt"><label>${T('Under', 'Below')}<input type="number" step="any" id="grLav" value="${g.lav == null ? '' : g.lav}" placeholder="${esc(T('ingen', 'none'))}"></label>
-        <label>${T('Over', 'Above')}<input type="number" step="any" id="grHoy" value="${g.hoy == null ? '' : g.hoy}" placeholder="${esc(T('ingen', 'none'))}"></label>
+    pop.innerHTML = `<div class="gr-tittel">${esc(utenEnhet(w.name))}<small>${T('nå ', 'now ')}${watchVerdi(w)}</small></div>
+      ${sl.tall ? `<div class="gr-felt"><label>${T('Under', 'Below')}<input type="text" inputmode="decimal" id="grLav" value="${g.lav == null ? '' : vistTall(g.lav)}" placeholder="${esc(T('ingen', 'none'))}"></label>
+        <label>${T('Over', 'Above')}<input type="text" inputmode="decimal" id="grHoy" value="${g.hoy == null ? '' : vistTall(g.hoy)}" placeholder="${esc(T('ingen', 'none'))}"></label>
         <span class="gr-enhet">${esc(w.unit || '')}</span></div>` : ''}
       <div class="gr-mer"><div class="gr-mer-h">${T('Flere varsler', 'More alerts')}</div>${mer}</div>
       <label class="gr-lyd"><input type="checkbox" id="grLyd" ${lyd() ? 'checked' : ''}> ${T('Kort lyd ved varsel', 'A short tone on an alert')}</label>
@@ -219,7 +220,7 @@
   async function lagrePop(fjern) {
     const w = aapenFor;
     if (!w) return;
-    const les = (id) => { const el = $(id); if (!el) return null; const v = el.value.trim().replace(',', '.'); return v === '' || !isFinite(Number(v)) ? null : Number(v); };
+    const les = (id) => { const el = $(id); if (!el) return null; const v = lesTall(el.value); return Number.isFinite(v) ? v : null; };
     const g = fjern ? {...TOM} : {lav: les('grLav'), hoy: les('grHoy'), paa: les('grPaa'), stille: les('grStille'), fart: les('grFart')};
     if (g.lav !== null && g.hoy !== null && g.lav >= g.hoy) { toast(T('Nedre grense må være lavere enn øvre.', 'The lower limit has to be below the upper.'), true); return; }
     for (const k of ['paa', 'stille', 'fart']) if (g[k] !== null && g[k] <= 0) { toast(T('Tidene og farten må være større enn null.', 'The times and the pace have to be above zero.'), true); return; }
@@ -264,7 +265,7 @@
     const ev = HENDELSER.slice().reverse().slice(0, 60);
     const ute = new Set(aktive(HENDELSER).map((e) => e.address + '|' + e.objid + '|' + (e.regel || 'grense')));
     lag.innerHTML = `<div class="gs-modal sp-modal"><div class="gs-head"><span class="gd-tittel">${T('Grensevarsler', 'Limit alerts')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp"><div class="sp-rull"><table class="sp-tab"><tbody>${ev.length ? ev.map((e) => `<tr data-ip="${esc(e.address)}" data-o="${esc(e.objid)}">
         <td><div class="sp-navn">${esc(utenEnhet(e.navn))}${e.type !== 'tilbake' && ute.has(e.address + '|' + e.objid + '|' + (e.regel || 'grense')) ? ` <span class="ah-m naa">${T('ute nå', 'outside now')}</span>` : ''}</div>
         <div class="sp-meta">${esc(tekst(e))}</div></td><td class="t">${esc(kl(e.t))}</td></tr>`).join('')

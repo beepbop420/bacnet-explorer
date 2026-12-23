@@ -60,14 +60,14 @@
         sidenT ? T(`siden kl. ${klokke(sidenT)}`, `since ${klokke(sidenT)}`) : '',
         (p.dom === 'sloyfe' || p.dom === 'ulik') && Math.abs(f) >= 1
           ? (f > 0 ? T(`målingen følger ${Math.abs(f)} s etter pådraget`, `the measurement follows ${Math.abs(f)} s after the actuator`)
-                   : T(`målingen går ${Math.abs(f)} s foran pådraget`, `the measurement leads the actuator by ${Math.abs(f)} s`)) : ''].filter(Boolean).join(' · ');
+                   : T(`målingen går ${Math.abs(f)} s foran pådraget`, `the measurement leads the actuator by ${Math.abs(f)} s`)) : ''].filter(Boolean).join(', ');
       return `<div class="pe-rad ${p.dom}"><div><b>${esc(utenEnhet(p.maling))}</b> <span class="sp-meta">${T('mot', 'against')}</span> <b>${esc(utenEnhet(p.padrag))}</b></div>
         <div class="pe-dom">${esc(PAR_TEKST[p.dom] ? PAR_TEKST[p.dom]() : p.dom)}</div>${info ? `<div class="sp-meta">${esc(info)}</div>` : ''}</div>`;
     }).join('');
     const funnet = r.serier.filter(x => x.dom !== 'nei');
     // Starting and stopping too often, and an actuator that stands full with nothing to show for it
-    const syk = (r.sykluser || []).length ? `<div class="pe-rad"><div><b>${T('Starter ofte', 'Starts often')}</b></div>${r.sykluser.map(x => `<div class="sp-meta">${esc(utenEnhet(x.navn))} · ${esc(String(x.per_time).replace('.', ','))} ${T('starter i timen', 'starts an hour')} (${x.starter} ${T('på', 'in')} ${esc(periodeTekst(x.vindu_s))})${x.snitt_pa_s ? ` · ${T('i snitt', 'on')} ${esc(periodeTekst(x.snitt_pa_s))} ${T('på om gangen', 'at a time on average')}` : ''}</div>`).join('')}</div>` : '';
-    const virk = (r.virkning || []).length ? `<div class="pe-rad ingen"><div><b>${T('Pådrag uten effekt', 'Actuator with no effect')}</b></div>${r.virkning.map(x => `<div class="sp-meta">${esc(utenEnhet(x.maling))} ${esc(String(x.verdi).replace('.', ','))}${x.settpunkt != null ? ' ' + T('mot settpunkt', 'against setpoint') + ' ' + esc(String(x.settpunkt).replace('.', ',')) : ''} · ${esc(utenEnhet(x.padrag))} ${T('står fullt i', 'is full for')} ${esc(periodeTekst(x.siden_s))}</div>`).join('')}</div>` : '';
+    const syk = (r.sykluser || []).length ? `<div class="pe-rad"><div><b>${T('Starter ofte', 'Starts often')}</b></div>${r.sykluser.map(x => `<div class="sp-meta">${esc(utenEnhet(x.navn))}, ${esc(String(x.per_time).replace('.', ','))} ${T('starter i timen', 'starts an hour')} (${x.starter} ${T('på', 'in')} ${esc(periodeTekst(x.vindu_s))})${x.snitt_pa_s ? `, ${T('i snitt', 'on')} ${esc(periodeTekst(x.snitt_pa_s))} ${T('på om gangen', 'at a time on average')}` : ''}</div>`).join('')}</div>` : '';
+    const virk = (r.virkning || []).length ? `<div class="pe-rad ingen"><div><b>${T('Pådrag uten effekt', 'Actuator with no effect')}</b></div>${r.virkning.map(x => `<div class="sp-meta">${esc(utenEnhet(x.maling))} ${esc(String(x.verdi).replace('.', ','))}${x.settpunkt != null ? ' ' + T('mot settpunkt', 'against setpoint') + ' ' + esc(String(x.settpunkt).replace('.', ',')) : ''}, ${esc(utenEnhet(x.padrag))} ${T('står fullt i', 'is full for')} ${esc(periodeTekst(x.siden_s))}</div>`).join('')}</div>` : '';
     const tab = funnet.length ? `<table class="sp-tab"><thead><tr><th>${T('Punkt', 'Point')}</th><th class="t">${T('Poeng', 'Score')}</th><th class="t">${T('Periode', 'Period')}</th><th class="t">${T('Amplitude', 'Amplitude')}</th></tr></thead><tbody>${
       funnet.map(x => `<tr><td>${esc(utenEnhet(x.navn))}${x.dom === 'mulig' ? ` <span class="sp-meta">${T('mulig', 'possible')}</span>` : ''}${x.siden_t ? ` <span class="sp-meta">${T('siden', 'since')} ${klokke(x.siden_t)}</span>` : ''}</td><td class="t">${x.score}</td>
         <td class="t">${esc(periodeTekst(x.periode_s))}</td><td class="t">${esc(String(x.amplitude).replace('.', ','))} ${esc(x.enhet)}</td></tr>`).join('')}</tbody></table>`
@@ -82,7 +82,7 @@
   function visStatus(o) {
     sb.hidden = !o.aktiv;
     if (o.aktiv) {
-      sb.textContent = T(`Opptak ${o.rader} rader · ${tid(o.varighet)}`, `Recording ${o.rader} rows · ${tid(o.varighet).replace(' t ', ' h ')}`);
+      sb.textContent = T(`Opptak ${o.rader} rader, ${tid(o.varighet)}`, `Recording ${o.rader} rows, ${tid(o.varighet).replace(' t ', ' h ')}`);
       sb.title = T(`${o.punkter} punkter hvert ${o.intervall}. sekund. Klikk for å se`, `${o.punkter} points every ${o.intervall} seconds. Click to see`);
     }
     clearTimeout(puls);
@@ -97,7 +97,7 @@
     const pendKnapp = o.fil && o.rader >= 20
       ? `<div class="op-felt"><span>${T(`Siste opptak: ${o.rader} rader`, `Latest recording: ${o.rader} rows`)}</span><button type="button" class="btn" data-op="pendling">${T('Se etter pendling', 'Look for hunting')}</button></div>` : '';
     const kort = o.aktiv
-      ? `<p class="op-tekst">${T(`Tar opp ${o.punkter} punkter hvert ${o.intervall}. sekund. ${o.rader} rader så langt, ${o.bom} uten svar.`, `Recording ${o.punkter} points every ${o.intervall} seconds. ${o.rader} rows so far, ${o.bom} with no answer.`)}</p>
+      ? `<p class="op-tekst">${T(`Tar opp ${o.punkter} punkter hvert ${o.intervall}. sekund. ${o.rader} rader så langt, ${o.bom} uten svar.${o.venter ? ` Fila er åpen i et annet program, så ${o.venter} av radene venter til den lukkes.` : ''}`, `Recording ${o.punkter} points every ${o.intervall} seconds. ${o.rader} rows so far, ${o.bom} with no answer.${o.venter ? ` The file is open in another program, so ${o.venter} of the rows wait until it is closed.` : ''}`)}</p>
          <div class="op-knapper"><button type="button" class="btn" data-op="vis">${T('Vis fila', 'Show the file')}</button><button type="button" class="btn primary" data-op="stopp">${T('Stopp opptaket', 'Stop recording')}</button></div>${pendKnapp}`
       : !forste
         ? `<p class="op-tekst">${T('Velg punkter i tabellen, eller fest dem i Overvåking, så kan de tas opp.', 'Select points in the table, or pin them in Watch, and they can be recorded.')}</p>`
@@ -108,7 +108,7 @@
            <p class="op-tekst">${T('Opptaket leser bare, og går selv om du bytter enhet. NABE må stå åpen og ha kontakt med anlegget.', 'Recording only reads, and goes on when you change device. NABE has to stay open and in touch with the site.')}</p>
            <div class="op-knapper"><button type="button" class="btn primary" data-op="start">${T('Start opptak', 'Start recording')}</button></div>${pendKnapp}`;
     lag.innerHTML = `<div class="gs-modal op-modal"><div class="gs-head"><span class="gd-tittel">${T('Opptak av punkter', 'Recording points')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div><div class="op-kropp">${kort}</div></div>`;
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div><div class="op-kropp">${kort}</div></div>`;
     lag._kilder = kilder.filter(([l]) => l.length);
     lag._ekstra = kilder.map((k, i) => [k, ekstra[i]]).filter(([k]) => k[0].length).map(([, e]) => e);
     lag.querySelector('.gs-modal').classList.remove('op-bred');

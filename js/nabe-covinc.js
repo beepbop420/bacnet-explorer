@@ -54,7 +54,7 @@
   }
 
   function tegn() {
-    $('ciRader').innerHTML = rader.map((x, i) => `<tr><td>${esc(x.navn)}</td><td class="t">${x.naa === null ? '—' : esc(String(Number(Number(x.naa).toFixed(4))))}</td>
+    $('ciRader').innerHTML = rader.map((x, i) => `<tr><td>${esc(x.navn)}</td><td class="t">${x.naa === null ? '–' : esc(propTall(Number(Number(x.naa).toFixed(4))))}</td>
       <td>${esc(x.enhet)}</td><td class="t"><input class="field ci-ny" data-i="${i}" inputmode="decimal" value="${esc(x.ny)}"${x.naa === null ? ' disabled' : ''}></td>
       <td>${esc(x.svar || (x.naa === null ? T('har ikke egenskapen', 'has no such property') : ''))}</td></tr>`).join('');
     $('ciRader').querySelectorAll('.ci-ny').forEach(f => f.oninput = () => { rader[+f.dataset.i].ny = f.value; });
@@ -123,7 +123,7 @@
     dev = S.activeDev;
     rader = valgt.slice(0, 400).map(p => ({objid: p.objid, navn: p.name || p.objid, enhet: p.unit_symbol || '', naa: null, ny: '', svar: ''}));
     lag.innerHTML = `<div class="gs-modal ci-modal"><div class="gs-head"><span class="gd-tittel">${T('COV-inkrement', 'COV increment')}</span>
-        <button type="button" class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button type="button" class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ek-innhold"><div class="ur-note">${T('Hvor mye verdien må endre seg før enheten sier fra. Tomt felt blir ikke skrevet.',
         'How much the value must move before the device sends a notification. Empty fields are not written.')}</div>
         <div class="ur-rad"><label class="ur-felt">${T('Samme verdi for alle', 'Same value for all')}<input class="field ur-verdi" id="ciAlle" inputmode="decimal"></label>

@@ -23,7 +23,7 @@
   const tre = overlegg('strukturOverlay');
   const skall = (l, tittel, kropp) => {
     l.innerHTML = `<div class="gs-modal li-modal"><div class="gs-head"><span class="gd-tittel">${tittel}</span>
-      <button type="button" class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button type="button" class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ek-innhold">${kropp}</div></div>`;
     l.querySelector('.gs-close').onclick = () => { l.hidden = true; };
     l.hidden = false;
@@ -52,7 +52,7 @@
     };
     const d = await (await fetch('/api/sites', {cache: 'no-store'})).json();
     const steder = Object.entries(d.sites || {}).sort((a, b) => (b[1].sist || 0) - (a[1].sist || 0));
-    $('afListe').innerHTML = steder.length ? steder.map(([k, s]) => `<div class="af-rad"><span><b>${esc(s.navn || k)}</b><small>${(s.enheter || []).length} ${T('regulatorer', 'controllers')}${s.navn ? ' · ' + esc(k) : ''}</small></span>
+    $('afListe').innerHTML = steder.length ? steder.map(([k, s]) => `<div class="af-rad"><span><b>${esc(s.navn || k)}</b><small>${(s.enheter || []).length} ${T('regulatorer', 'controllers')}${s.navn ? ', ' + esc(k) : ''}</small></span>
         <button type="button" class="btn" data-k="${esc(k)}">${T('Lagre fil', 'Save file')}</button></div>`).join('')
       : `<div class="ur-note">${T('Ingen anlegg husket ennå.', 'No sites remembered yet.')}</div>`;
     $('afListe').querySelectorAll('[data-k]').forEach(b => b.onclick = async () => {

@@ -55,7 +55,7 @@
     const tr = trend(s);
     if (tr) deler.push(tr);
     const sid = st.siden && st.siden.n ? '\n' + T(`${st.siden.n} ${st.siden.n === 1 ? 'ting' : 'ting'} var annerledes enn forrige besøk`, `${st.siden.n} ${st.siden.n === 1 ? 'thing was' : 'things were'} different from the previous visit`) : '';
-    return {klasse: st.p1 ? 'p1' : st.p2 ? 'p2' : '', tittel: topp + sid + gammel, html: `${deler.join(' · ')}`};
+    return {klasse: st.p1 ? 'p1' : st.p2 ? 'p2' : '', tittel: topp + sid + gammel, html: `${deler.join(', ')}`};
   }
   /* Better or worse than the last time it was counted on another day: in words, so it reads the same to everyone */
   function trend(s) {

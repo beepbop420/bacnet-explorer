@@ -52,7 +52,7 @@ async function visLukkVakt() {
   const nokkel = (o) => `${o.address}|${o.objid}|${o.priority}`;
   const rad = (o) => `
       <div class="lv-rad${o.naabar === false ? ' utenfor' : ''}" data-k="${esc(nokkel(o))}">
-        <span class="lv-pkt">${esc(navn(o))}<small>${esc(enhet(o))} · ${esc(o.objid)}${o.naabar === false ? ` · <b>${T('ikke innen rekkevidde nå', 'not in reach now')}</b>` : ''}</small></span>
+        <span class="lv-pkt">${esc(navn(o))}<small>${esc(enhet(o))}, ${esc(o.objid)}${o.naabar === false ? `, <b>${T('ikke innen rekkevidde nå', 'not in reach now')}</b>` : ''}</small></span>
         <span class="lv-pri">pri ${esc(String(o.priority))}</span>
         <span class="lv-ver">${esc(String(o.value))}</span>
         <span class="lv-tid">${o.ts ? esc(new Date(o.ts * 1000).toLocaleString(lokal, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})) : ''}</span>
@@ -301,7 +301,7 @@ function visSistePunkter() {
     <div class="ss-tittel">${T('Siste punkter', 'Recent points')} <kbd style="margin-left:6px">Ctrl E</kbd></div>
     <div class="ss-liste">${liste.length ? liste.map((x, i) => `
       <button class="ss-rad" data-i="${i}"><span class="ss-rad-navn">${esc(x.navn)}</span>
-      <span class="ss-rad-meta">${esc(x.enhet)} · ${esc(x.objid)}</span></button>`).join('')
+      <span class="ss-rad-meta">${esc(x.enhet)}, ${esc(x.objid)}</span></button>`).join('')
       : `<div class="alarm-tom">${T('Ingen ennå. Klikk på noen punkter først.', 'None yet. Click a few points first.')}</div>`}</div></div>`;
   document.body.appendChild(lag);
   const lukk = () => lag.remove();
@@ -353,11 +353,12 @@ setInterval(() => {
   const b = $('sysBtn');
   if (!b) return;
   S.grupperSystem = !!loadPrefs().grupperSystem;
-  b.classList.toggle('on', S.grupperSystem);
+  const vis = () => { b.classList.toggle('on', S.grupperSystem); const s = b.querySelector('.menu-state'); if (s) s.textContent = S.grupperSystem ? T('på', 'on') : ''; };
+  vis();
   b.onclick = () => {
     S.grupperSystem = !S.grupperSystem;
     savePrefs({grupperSystem: S.grupperSystem});
-    b.classList.toggle('on', S.grupperSystem);
+    vis();
     if (S.activeDev) renderPoints();
   };
 })();
@@ -407,7 +408,7 @@ setInterval(() => {
       const skjev = Math.max(a, b) > 20 * Math.max(Math.min(a, b), 1);
       return `<tr data-ip="${esc(x.ip)}" data-o="${esc(x.p.objid)}" title="${esc((x.p.name || x.p.objid) + ' / ' + (x.sp.name || ''))}">
         <td><div class="sp-navn">${esc(x.p.name || x.p.objid)}</div>
-            <div class="sp-meta">${esc(enhetNavn(x.ip))}${alder(x.ip) ? ' · ' + esc(alder(x.ip)) : ''}${skjev ? ' · ' + esc(T('verdiene ligger langt fra hverandre, sjekk enhet', 'values far apart, check the unit')) : ''}</div></td>
+            <div class="sp-meta">${esc(enhetNavn(x.ip))}${alder(x.ip) ? ', ' + esc(alder(x.ip)) : ''}${skjev ? ', ' + esc(T('verdiene ligger langt fra hverandre, sjekk enhet', 'values far apart, check the unit')) : ''}</div></td>
         <td class="t">${esc(tall(x.p.value))} ${u}</td>
         <td class="t">${esc(tall(x.sp.value))} ${u}</td>
         <td class="t sp-avvik${x.rel >= 0.1 ? ' stor' : ''}">${x.avvik > 0 ? '+' : ''}${esc(tall(x.avvik))} ${u}</td></tr>`;
@@ -416,7 +417,7 @@ setInterval(() => {
   function tegn() {
     const r = rader();
     lag.innerHTML = `<div class="gs-modal sp-modal"><div class="gs-head"><span class="gd-tittel">${T('Avvik fra settpunkt', 'Deviation from setpoint')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp"><div class="sp-topp"><span id="spAnt"></span>
         <select id="spGrense" class="field">${GRENSER.map(g => `<option value="${g}"${g === grense ? ' selected' : ''}>${g ? '≥ ' + g * 100 + ' %' : T('Alle', 'All')}</option>`).join('')}</select></div>
         <div class="sp-rull"><table class="sp-tab"><thead><tr><th>${T('Punkt', 'Point')}</th><th class="t">${T('Verdi', 'Value')}</th><th class="t">${T('Settpunkt', 'Setpoint')}</th><th class="t">${T('Avvik', 'Deviation')}</th></tr></thead>
@@ -427,20 +428,11 @@ setInterval(() => {
     $('spAnt').textContent = T(`${r.vist.length} av ${r.alle}`, `${r.vist.length} of ${r.alle}`);
     $('spRader').innerHTML = kropp(r);
   }
-  async function gaaTil(ip, objid) {
-    if (!S.activeDev || S.activeDev.address !== ip) {
-      document.querySelector(`#devList .dev[data-ip="${CSS.escape(ip)}"]`)?.click();
-      for (let i = 0; i < 80 && !(S.activeDev && S.activeDev.address === ip && S.pointIndex && S.pointIndex.get(objid)); i++)
-        await new Promise(r => setTimeout(r, 150));
-    }
-    if (typeof selectPoint === 'function') selectPoint(objid);
-    document.querySelector(`#pointsWrap tr[data-o="${CSS.escape(objid)}"]`)?.scrollIntoView({block: 'center'});
-  }
 
   lag.addEventListener('click', (e) => {
     if (e.target === lag || e.target.closest('.gs-close')) { lag.hidden = true; return; }
     const tr = e.target.closest('tr[data-ip]');
-    if (tr) { lag.hidden = true; gaaTil(tr.dataset.ip, tr.dataset.o); }
+    if (tr) { lag.hidden = true; gaaTilPunkt(tr.dataset.ip, tr.dataset.o); }
   });
   lag.addEventListener('change', (e) => {
     if (e.target.id === 'spGrense') { grense = Number(e.target.value); oppdater(); }

@@ -251,10 +251,10 @@ function nkKobl(el) {
 
 /* ------------------------------------------------------------ making all of it, or one page */
 function bogLagMeny() {
-  const gml = document.querySelector('.bog-lagmeny'); if (gml) { gml.remove(); return; }
+  const gml = document.getElementById('bogLagmeny'); if (gml) { gml.remove(); return; }
   const side = BOG.fane === 'bilder' && typeof NN !== 'undefined' && NN.side && BOG.svar && BOG.svar.bilder[NN.side] ? NN.side : '';
   const n = side ? nnSideNavn(side) : null, m = document.createElement('div');
-  m.className = 'bog-lagmeny'; m.setAttribute('role', 'menu');
+  m.id = 'bogLagmeny'; m.className = 'bog-lagmeny'; m.setAttribute('role', 'menu');           // NABO has a menu of the same kind on its own page
   const rad = (k, t, u) => `<button type="button" role="menuitem" data-lag="${k}"><b>${t}</b><small>${u}</small></button>`;
   m.innerHTML = rad('alt', T('Alt', 'Everything'), T('bog-fila og alle bildene', 'the bog file and all pages'))
     + (side ? rad('side', T(`Bare «${esc(n[0])}»`, `Only “${esc(n[0])}”`), T('bildet, filene det bruker og punktene det viser', 'the page, the files it uses and the points it shows'))

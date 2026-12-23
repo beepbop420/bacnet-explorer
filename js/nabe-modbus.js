@@ -46,6 +46,7 @@
     if (klar && window.renderDevices) renderDevices();
   }
   let klar = false;
+  const pentNavn = (n) => { const m = /^Utforsket m[brs]:(.+)\/(\d+)$/.exec(n || ''); return m ? T(`Funnet av NABE, ${m[1]} #${m[2]}`, `Found by NABE, ${m[1]} #${m[2]}`) : n; };
 
   const hjelp = () => transport === 'ser'
     ? T('Spør hver enhets-ID på bussen, én om gangen. Seriell buss har én master og går sakte, så hold området lite. Bare lesing.', 'Asks each unit ID on the bus, one at a time. A serial bus has one master and is slow, so keep the range small. Read only.')
@@ -62,8 +63,8 @@
   function enhetsDel() {
     const enheter = modbusEnheter();
     const kartValg = (adr) => `<option value="">${T('Ingen (rå registre)', 'None (raw registers)')}</option>`
-      + kart.map(k => `<option value="${esc(k.id)}"${tilordning[adr] === k.id ? ' selected' : ''}>${esc(k.name)} (${k.points})</option>`).join('');
-    return `<div class="mb-tittel">${T('Enheter', 'Devices')} <span class="sp-meta">${enheter.length}</span></div>
+      + kart.map(k => `<option value="${esc(k.id)}"${tilordning[adr] === k.id ? ' selected' : ''}>${esc(pentNavn(k.name))} (${k.points})</option>`).join('');
+    return `<div class="mb-tittel">${T('Enheter', 'Devices')} <span class="sp-meta">${enheter.length || ''}</span></div>
           ${enheter.length ? `<table class="sp-tab"><thead><tr><th>${T('Enhet', 'Device')}</th><th>${T('Adresse', 'Address')}</th><th>${T('Registerkart', 'Register map')}</th><th></th></tr></thead><tbody>
             ${enheter.map(d => `<tr><td>${esc(d.object_name || '')}</td><td class="tr-mono">${esc(d.ip)}:${d.port} #${d.unit}</td>
               <td><select class="field mb-kart" data-adr="${esc(d.address)}">${kartValg(d.address)}</select></td>
@@ -75,7 +76,7 @@
   function tegn() {
     const rullet = lag.querySelector('.sp-kropp')?.scrollTop || 0;
     lag.innerHTML = `<div class="gs-modal sp-modal mb-modal"><div class="gs-head"><span class="gd-tittel">Modbus</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
         <div class="mb-sek"><div class="mb-tittel">${T('Skann etter Modbus', 'Scan for Modbus')}</div>
           <div class="sp-meta" id="mbHjelp">${hjelp()}</div>
@@ -93,11 +94,11 @@
               : `<button type="button" class="btn primary" data-mb="skann">${T('Skann', 'Scan')}</button>`}</div>
           <div class="sp-meta" id="mbMelding">${esc(melding)}</div></div>
         <div class="mb-sek" id="mbEnhetSek">${enhetsDel()}</div>
-        <div class="mb-sek"><div class="mb-tittel">${T('Registerkart', 'Register maps')} <span class="sp-meta">${kart.length}</span></div>
+        <div class="mb-sek"><div class="mb-tittel">${T('Registerkart', 'Register maps')} <span class="sp-meta">${kart.length || ''}</span></div>
           <div class="sp-meta">${T('Et registerkart gir registrene navn, type, skalering og enhet. CSV, Excel (.xlsx), JSON, Regin EXOL-lister og Niagara-eksport av Modbus-punkter.', 'A register map gives the registers a name, type, scale and unit. CSV, Excel (.xlsx), JSON, Regin EXOL lists and Niagara exports of Modbus points.')}</div>
-          ${kart.length ? `<table class="sp-tab"><tbody>${kart.map(k => `<tr><td>${esc(k.name)}</td><td class="sp-meta">${k.points} ${T('punkter', 'points')}</td>
+          ${kart.length ? `<table class="sp-tab"><tbody>${kart.map(k => `<tr><td>${esc(pentNavn(k.name))}</td><td class="sp-meta">${k.points} ${T('punkter', 'points')}</td>
             <td class="mb-knapper"><button type="button" class="btn" data-mb="last" data-id="${esc(k.id)}" title="${esc(T('Last ned kartet som CSV, med endringene du har gjort i appen', 'Download the map as CSV, with the changes you made in the app'))}">${T('Last ned', 'Download')}</button>
-              <button type="button" class="btn" data-mb="oppdater" data-id="${esc(k.id)}" title="${esc(T('Velg en ny versjon av filen. Endringer du har gjort selv i appen beholdes, og du får se hva som er nytt.', 'Pick a new version of the file. Changes you made yourself in the app are kept, and you see what is new.'))}">${T('Oppdater …', 'Update …')}</button>
+              <button type="button" class="btn" data-mb="oppdater" data-id="${esc(k.id)}" title="${esc(T('Velg en ny versjon av filen. Endringer du har gjort selv i appen beholdes, og du får se hva som er nytt.', 'Pick a new version of the file. Changes you made yourself in the app are kept, and you see what is new.'))}">${T('Oppdater…', 'Update…')}</button>
               <button type="button" class="btn" data-mb="slett" data-id="${esc(k.id)}">${T('Slett', 'Delete')}</button></td></tr>`).join('')}</tbody></table>` : ''}
           <div class="mb-rad mb-valg"><label>${T('Adresser teller fra', 'Addresses count from')}
               <select class="field" id="mbBase"><option value="">${T('Auto', 'Auto')}</option><option value="0">0</option><option value="1">1</option></select></label>
@@ -105,7 +106,7 @@
               <select class="field" id="mbSkala"><option value="0.1">× ${T('0,1', '0.1')}</option><option value="1">× 1</option><option value="0.01">× ${T('0,01', '0.01')}</option></select></label></div>
           <div class="sp-meta mb-notater" id="mbNotater">${(notater || []).map(n => `<div>${esc(n)}</div>`).join('')}</div>
           <div class="op-knapper"><button type="button" class="btn" data-mb="mal">${T('Last ned mal', 'Download template')}</button>
-            <button type="button" class="btn primary" data-mb="importer">${T('Importer registerkart …', 'Import register map …')}</button></div>
+            <button type="button" class="btn" data-mb="importer">${T('Importer registerkart', 'Import register map')}</button></div>
           <input type="file" id="mbFil" accept=".csv,.xlsx,.json,.txt,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div>
       </div></div>`;
     const kropp = lag.querySelector('.sp-kropp');
@@ -152,7 +153,7 @@
         }
         if (j.status === 'running') {
           const maskiner = (j.total || 0) > 1 ? T(`${j.done || 0} av ${j.total} maskiner ferdig`, `${j.done || 0} of ${j.total} hosts done`) : '';
-          sett([vist ? T(`${vist} funnet`, `${vist} found`) : '', j.phase || '', maskiner].filter(Boolean).join(' · '));
+          sett([vist ? T(`${vist} funnet`, `${vist} found`) : '', j.phase || '', maskiner].filter(Boolean).join(', '));
           continue;
         }
         if (j.status === 'error') throw new Error(j.error || T('Skann feilet', 'Scan failed'));
@@ -178,7 +179,7 @@
   }
   async function stoppSkann() {
     if (!skannId) return;
-    sett(T('Stopper …', 'Stopping …'));
+    sett(T('Stopper…', 'Stopping…'));
     try { await api2('/api/job/' + skannId + '/cancel', {}); } catch { /* det går til ende av seg selv */ }
   }
 
@@ -190,7 +191,7 @@
   async function utforsk(adr) {
     if (utf[adr]) return;
     utf[adr] = {done: 0, total: 0, id: null};
-    sett(T('Finner registre …', 'Finding registers …'));
+    sett(T('Finner registre…', 'Finding registers…'));
     if (window.renderDevices) renderDevices();
     try {
       const start = await api2('/api/modbus/utforsk', {address: adr});
@@ -253,13 +254,13 @@
     if (!e) return [];
     const rader = [];
     const sum = [];
-    if (e.nye.antall) sum.push(T(`${e.nye.antall} nye`, `${e.nye.antall} new`));
+    if (e.nye.antall) sum.push(T(`${e.nye.antall} ${e.nye.antall === 1 ? 'nytt' : 'nye'}`, `${e.nye.antall} new`));
     if (e.omdopt.antall) sum.push(T(`${e.omdopt.antall} omdøpt`, `${e.omdopt.antall} renamed`));
     if (e.borte.antall) sum.push(T(`${e.borte.antall} borte`, `${e.borte.antall} gone`));
     rader.push((sum.length ? T('Lista er oppdatert: ', 'The list is updated: ') + sum.join(', ') + '.' : T('Lista er oppdatert, ingen forskjell.', 'The list is updated, no difference.'))
       + (e.beholdt ? ' ' + T(`${e.beholdt} egne endringer er beholdt.`, `${e.beholdt} of your own changes are kept.`) : ''));
     for (const [k, tittel] of [['nye', T('Nye', 'New')], ['omdopt', T('Omdøpt', 'Renamed')], ['borte', T('Borte', 'Gone')]]) {
-      if (e[k].antall) rader.push(`${tittel}: ${e[k].eksempler.join(' · ')}${e[k].antall > e[k].eksempler.length ? ' …' : ''}`);
+      if (e[k].antall) rader.push(`${tittel}: ${e[k].eksempler.join(', ')}${e[k].antall > e[k].eksempler.length ? ' …' : ''}`);
     }
     return rader;
   };
@@ -340,10 +341,11 @@
     i.onchange = () => importer(i.files[0]);
     i.click();
   }
-  const kartNavn = (adr) => { const k = kart.find(x => x.id === tilordning[adr]); return k ? k.name : ''; };
+  // The map that finding registers makes is named after the address, which is no name for a person.
+  const kartNavn = (adr) => { const k = kart.find(x => x.id === tilordning[adr]); return !k ? '' : /^Utforsket m[brs]:/.test(k.name) ? T('funnet av NABE', 'found by NABE') : k.name; };
   // Maps already stored whose name fits the maker or the model the device or its web page gave
   const forslag = (d) => {
-    const v = String(d.vendor_name || d.web_vendor || '').toLowerCase().split(/[ ·]/)[0], m = String(d.model_name || '').toLowerCase();
+    const v = String(d.vendor_name || d.web_vendor || '').toLowerCase().split(/[ ,]/)[0], m = String(d.model_name || '').toLowerCase();
     return kart.filter(k => { const n = k.name.toLowerCase(); return (v.length >= 3 && n.includes(v)) || (m.length >= 4 && n.includes(m)); }).slice(0, 2);
   };
   async function bruk(adr, id) {

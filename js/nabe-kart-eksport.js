@@ -10,8 +10,8 @@
 (function kartEksport() {
   const FARGE = {bg: '#ffffff', tekst: '#1b1d21', dempet: '#5c5f66', linje: '#c9ccd1', kort: '#f6f7f9', kant: '#d5d8de',
     bacnet: '#0072b2', modbus: '#b86e00', knx: '#00875f', ok: '#077a07', alarm: '#d81400', feil: '#d81400', over: '#8a6400', stille: '#5c5f66', varsel: '#8a6400'};
-  const PROT = ['bacnet', 'modbus', 'knx'];
-  const PROT_NAVN = {bacnet: 'BACnet', modbus: 'Modbus', knx: 'KNX'};
+  const PROT = Object.keys(PROT_NAVN);
+
   const FONT = "font-family=\"Segoe UI, Helvetica, Arial, sans-serif\"";
   const rent = (s) => String(s ?? '').replace(/[\u0000-\u001f]/g, ' ');
   const kort = (s, px, size) => { s = rent(s); const n = Math.max(3, Math.floor(px / (size * 0.56))); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
@@ -46,7 +46,7 @@
     let h = 18, u = '';
     const navn = st.navn || st.key.split(' ').join(', ');
     u += tekst(x + 14, y + 26, kort(navn, w - 120, 14), {size: 14, vekt: 600});
-    u += tekst(x + 14, y + 44, kort(`${st.dev.length} ${st.dev.length === 1 ? T('enhet', 'device') : T('enheter', 'devices')} · ${st.key.split(' ').join(', ')}`, w - 28, 11), {size: 11, farge: FARGE.dempet});
+    u += tekst(x + 14, y + 44, kort(`${st.dev.length} ${st.dev.length === 1 ? T('enhet', 'device') : T('enheter', 'devices')}, ${st.key.split(' ').join(', ')}`, w - 28, 11), {size: 11, farge: FARGE.dempet});
     // The state of the site, as small marks from the right: shape and colour together
     let mx = x + w - 14;
     for (const s of ['stille', 'over', 'feil', 'alarm']) {
@@ -63,11 +63,11 @@
       const lev = new Map();
       for (const d of l) { const v = K.levAv(d) || ''; lev.set(v, (lev.get(v) || 0) + 1); }
       const sek = [...lev].sort((a, b) => b[1] - a[1]);
-      const vtekst = sek.length === 1 && !sek[0][0] ? '' : sek.slice(0, 5).map(([v, n]) => `${v || '–'} ${n}`).join(' · ') + (sek.length > 5 ? ` · +${sek.length - 5}` : '');
+      const vtekst = sek.length === 1 && !sek[0][0] ? '' : sek.slice(0, 5).map(([v, n]) => `${v || '–'} ${n}`).join(', ') + (sek.length > 5 ? `, +${sek.length - 5}` : '');
       u += `<rect x="${x + 14}" y="${y + h - 4}" width="4" height="${vtekst ? 32 : 18}" rx="2" fill="${FARGE[p]}"/>`;
       u += tekst(x + 26, y + h + 9, `${PROT_NAVN[p]}  ${l.length}`, {size: 12, vekt: 600, farge: FARGE[p]});
       const bad = l.filter((d) => d._tp === 'feil').length, alm = l.filter((d) => d._alm).length;
-      if (bad || alm) u += tekst(x + w - 14, y + h + 9, [bad ? `${bad} ${T('feil', 'faulty')}` : '', alm ? `${alm} ${T('alarm', 'alarm')}` : ''].filter(Boolean).join(' · '), {size: 11, farge: FARGE.alarm, anker: 'end'});
+      if (bad || alm) u += tekst(x + w - 14, y + h + 9, [bad ? `${bad} ${T('feil', 'faulty')}` : '', alm ? `${alm} ${T('alarm', 'alarm')}` : ''].filter(Boolean).join(', '), {size: 11, farge: FARGE.alarm, anker: 'end'});
       if (vtekst) u += tekst(x + 26, y + h + 26, kort(vtekst, w - 40, 11), {size: 11, farge: FARGE.dempet});
       h += vtekst ? 42 : 28;
     }
@@ -94,7 +94,7 @@
       y += sum + GAP * 2;
     }
     const ruter = (window.nabeNett && K.ruterData) ? K.ruterData() : {rutere: [], utenRuter: [], maks: 32};
-    const ruterRader = ruter.rutere.map((r) => ({a: r.ruter, b: `${r.nett.length} ${T('nett', r.nett.length === 1 ? 'network' : 'networks')} · ${r.total} ${r.total === 1 ? T('enhet', 'device') : T('enheter', 'devices')}`, niva: r.niva}))
+    const ruterRader = ruter.rutere.map((r) => ({a: r.ruter, b: `${r.nett.length} ${T('nett', r.nett.length === 1 ? 'network' : 'networks')}, ${r.total} ${r.total === 1 ? T('enhet', 'device') : T('enheter', 'devices')}`, niva: r.niva}))
       .concat(ruter.utenRuter.map((n) => ({a: T(`Nett ${n.nett}`, `Network ${n.nett}`), b: `${n.antall} ${T('enheter, ruter ikke funnet', 'devices, router not found')}`, niva: n.niva})));
     const ruterH = ruterRader.length ? 40 + ruterRader.length * 20 : 0;
     const bunn = y - GAP * 2 + 30;
@@ -145,12 +145,12 @@
       u += glyf(s, lx, legY - 4, 12) + tekst(lx + 16, legY + 6, t, {size: 11}); lx += 28 + t.length * 6.5;
     }
     const dato = new Date().toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {day: 'numeric', month: 'long', year: 'numeric'});
-    u += tekst(40, legY + 36, `NABE ${typeof NABE_VERSJON !== 'undefined' ? NABE_VERSJON : ''} · ${dato} · ${T('slik anlegget sto da det ble lest', 'the plant as it stood when it was read')}`, {size: 10, farge: FARGE.dempet});
+    u += tekst(40, legY + 36, `NABE ${typeof NABE_VERSJON !== 'undefined' ? NABE_VERSJON : ''}, ${dato}, ${T('slik anlegget sto da det ble lest', 'the plant as it stood when it was read')}`, {size: 10, farge: FARGE.dempet});
     // A name the plant was given; else just what the picture is, since the controllers' own names would make a poor heading
     let navnet = '';
     try { const a = (SK.anlegg || []).find((x) => x.key === asNokkel()); navnet = (a && a.navn) || ''; } catch { /* none */ }
     const hode = tekst(40, 46, kort(navnet || T('Topologi', 'Topology'), W - 80, 20), {size: 20, vekt: 600})
-      + tekst(40, 68, kort(navnet ? T('Topologi · nettverk, anlegg og enheter', 'Topology · network, sites and devices') : (S.scanRanges || []).join(', ') || T('Nettverk, anlegg og enheter', 'Network, sites and devices'), W - 80, 12), {size: 12, farge: FARGE.dempet});
+      + tekst(40, 68, kort(navnet ? T('Topologi, nettverk, anlegg og enheter', 'Topology, network, sites and devices') : (S.scanRanges || []).join(', ') || T('Nettverk, anlegg og enheter', 'Network, sites and devices'), W - 80, 12), {size: 12, farge: FARGE.dempet});
     return {W, H, svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T('Topologi', 'Topology'))}"><rect width="${W}" height="${H}" fill="${FARGE.bg}"/>${hode}${u}</svg>`};
   }
 

@@ -60,7 +60,7 @@ function tvungetTekst(p) {
   const f = p._tvunget;
   if (!f) return '';
   if (!f.pri) return f.grunn || '';
-  return T('holdt', 'held') + ` @${f.pri}${PRI_NAVN[f.pri] ? ' · ' + T(PRI_NAVN[f.pri][0], PRI_NAVN[f.pri][1]) : ''}`;
+  return T('holdt', 'held') + ` @${f.pri}${PRI_NAVN[f.pri] ? ', ' + T(PRI_NAVN[f.pri][0], PRI_NAVN[f.pri][1]) : ''}`;
 }
 
 async function hentTvungne() {
@@ -154,30 +154,91 @@ function deviceNow() {
 function schedTekst(p) {
   const st = schedNow(p);
   if (!st) return '';
-  if (st.tom) return 'ingen skift i dag';
-  if (!st.til) return 'hele uka';
+  if (st.tom) return T('ingen skift i dag', 'no changes today');
+  if (!st.til) return T('hele uka', 'all week');
   const naar = st.dagerFram === 0 ? st.til
-             : st.dagerFram === 1 ? 'i morgen ' + st.til
+             : st.dagerFram === 1 ? T('i morgen ', 'tomorrow ') + st.til
              : schedDag((deviceNow().getDay() + 6 + st.dagerFram) % 7) + ' ' + st.til;
-  return `til ${naar} \u2192 ${st.nesteVerdi}`;
+  // Two states: that it changes says what it changes to.
+  const to = [st.verdi, st.nesteVerdi].every(v => v === true || v === false || v === 'active' || v === 'inactive');
+  return `${T('til', 'until')} ${naar}${to ? '' : T(', så ', ', then ') + urOrd(p._adr ? p : {...p, _adr: S.activeDev && S.activeDev.address}, st.nesteVerdi).toLowerCase()}`;
 }
 
-/* Colour by meaning where the value says something ("Høy"/"On"/1), otherwise
-   a stable colour per distinct value so the week still reads as a pattern. */
-const SCHED_PALETTE = ['#3f6f8e', '#5b7a8c', '#8e6f3f', '#4f7a6a', '#7a7458'];
-/* The words are Norwegian on these controllers - "På" and "Av" - and neither
-   was recognised, so a schedule that is plainly on and off drew in two
-   arbitrary palette colours instead of green and red. The state texts read
-   off this site supply the rest: Normal/Alarm, Stoppet/Drift, Utløst. */
-function schedColor(v, seen) {
-  const s = String(v ?? '').toLowerCase().trim();
-  if (['1', 'true', 'active', 'on', 'høy', 'hoy', 'high', 'comfort',
-       'på', 'pa', 'drift', 'normal', 'dag', 'komfort'].includes(s)) return '#4a7c59';
-  if (['0', 'false', 'inactive', 'off', 'lav', 'low', 'natt', 'standby',
-       'av', 'stopp', 'stoppet', 'alarm', 'utløst', 'utlost', 'feil',
-       'spar'].includes(s)) return '#8c3b38';
-  if (!seen.has(s)) seen.set(s, SCHED_PALETTE[seen.size % SCHED_PALETTE.length]);
-  return seen.get(s);
+/* ---------------------------------------------------------------- the light of a schedule
+   A schedule is drawn as light, the same light that stands in a window where something runs. Off is dark and draws nothing, the most
+   the schedule ever asks for is full light, and a step between them something between. So on and off are told apart by light and dark,
+   never by green and red, and a week can be read from across the room. */
+function urTall(v) {
+  const o = String(v).toLowerCase();
+  if (o === 'true' || o === 'active') return 1;
+  if (o === 'false' || o === 'inactive') return 0;
+  const n = typeof v === 'number' ? v : lesTall(v);
+  return Number.isFinite(n) ? n : null;
+}
+const UR_AV = /^(av|off|stopp(et)?|stop(ped)?|natt|night|unoccupied|standby|spar|lav|low|inaktiv)$/i;
+/* s -> (value -> 0..1, or null for a schedule that lets go). */
+function urSkala(s) {
+  const alle = [];
+  for (const d of s.weekly || []) for (const e of d.entries || []) if (e.value !== null && e.value !== undefined) alle.push(e.value);
+  if (s.value !== null && s.value !== undefined) alle.push(s.value);
+  const tall = alle.every(v => urTall(v) !== null), av = (v) => (tall ? urTall(v) : UR_AV.test(String(v)) ? '' : String(v));
+  const trinn = [...new Set(alle.map(av))].sort((x, y) => (tall ? x - y : NORSK.compare(x, y)));
+  return (v) => {
+    if (v === null || v === undefined) return null;
+    const x = av(v);
+    if (trinn.length < 2) return x === 0 || x === '' ? 0 : 1;
+    return Math.max(0, trinn.indexOf(x)) / (trinn.length - 1);
+  };
+}
+/* What a value is called: by the point the schedule runs when that has words for its states, else on and off, else as it stands. */
+function urOrd(s, v) {
+  if (v === null || v === undefined) return T('Slipper', 'Releases');
+  const n = urTall(v), pkt = (S.cache || {})[s._adr] || [];
+  const mal = (s.styrer || []).filter(r => r.enhet === null || r.enhet === undefined).map(r => pkt.find(p => p.objid === r.objid)).find(p => p && Array.isArray(p.state_text) && p.state_text.length);
+  const t = mal && n !== null ? mal.state_text[/^binary/.test(mal.type) ? n : n - 1] : '';
+  if (t) return t;
+  if (['true', 'false', 'active', 'inactive'].includes(String(v).toLowerCase())) return n ? T('På', 'On') : T('Av', 'Off');
+  return typeof v === 'number' ? visTall(v) : String(v);
+}
+const klokkeMin = (m) => (m === 1440 ? '24:00' : minToTime(m));
+/* The periods of a day, with two that say the same made into one. */
+function urPerioder(entries) {
+  const ut = [];
+  for (const sp of spansFromEntries(entries)) {
+    const f = ut[ut.length - 1];
+    if (f && String(f.value) === String(sp.value)) f.to = sp.to; else ut.push({...sp});
+  }
+  return ut;
+}
+/* A day as a strip: midnight to midnight, lit where it is on, with a tick where the clock stands now. */
+function urStripe(s, entries, naa, lys = urSkala(s)) {
+  return `<span class="ur-stripe" aria-hidden="true">${urPerioder(entries).map(x => {
+    const l = lys(x.value);
+    return l === 0 ? '' : `<i${l === null ? ' class="slipp"' : ''} style="left:${(x.from / 14.4).toFixed(2)}%;width:${((x.to - x.from) / 14.4).toFixed(2)}%;--l:${(l ?? 0).toFixed(2)}"></i>`;
+  }).join('')}${naa === undefined || naa === null ? '' : `<b style="left:${(naa / 14.4).toFixed(2)}%"></b>`}</span>`;
+}
+/* The same day in words: when it is on, or each change when there is more than on and off. */
+function urDagTekst(s, entries, lys = urSkala(s)) {
+  const p = urPerioder(entries);
+  if (!p.length) return T('ingen skift', 'no changes');
+  const nivaa = new Set(p.map(x => lys(x.value)));
+  if ([...nivaa].every(l => l === 0 || l === 1)) {
+    const paa = p.filter(x => lys(x.value) === 1);
+    return !paa.length ? T('av hele dagen', 'off all day') : paa.length === 1 && paa[0].from === 0 && paa[0].to === 1440 ? T('på hele dagen', 'on all day')
+      : paa.map(x => `${klokkeMin(x.from)}\u2013${klokkeMin(x.to)}`).join(', ');
+  }
+  return p.map(x => `${minToTime(x.from)} ${urOrd(s, x.value)}`).join(', ');
+}
+/* How it stands now: the value read, and when the week changes it. */
+function urNaaTekst(s) {
+  const st = schedNow(s);
+  return {ord: urOrd(s, s.value ?? (st && !st.tom ? st.verdi : null)), til: st && st.til ? schedTekst(s) : st && !st.tom ? T('hele uka', 'all week') : ''};
+}
+/* Seven strips, Monday first: the week in the side pane. */
+function urUkeListe(s) {
+  const n = deviceNow(), idag = (n.getDay() + 6) % 7, min = n.getHours() * 60 + n.getMinutes(), lys = urSkala(s);
+  return `<div class="ur-uke">${(s.weekly || []).map((d, i) => `<div class="ur-uke-d${i === idag ? ' i-dag' : ''}" title="${esc(`${schedDag(i)}: ${urDagTekst(s, d.entries, lys)}`)}"><span>${schedDag(i)}</span>${urStripe(s, d.entries, i === idag ? min : null, lys)}</div>`).join('')}
+    <div class="ur-uke-akse"><span></span><span>${[0, 6, 12, 18, 24].map(h => `<i style="left:${h / .24}%">${String(h).padStart(2, '0')}</i>`).join('')}</span></div></div>`;
 }
 
 /* The week grid, editable the way Niagara's BACnet scheduler is: drag a
@@ -190,62 +251,43 @@ function schedColor(v, seen) {
    {time, value} pairs and a block is simply the gap until the next pair. That
    is why dragging a block's bottom edge moves the NEXT transition. */
 const SNAP_MIN = 15;                    // minutter dragging snapper til
-const WK_H = 620;                       // px for 24 timer
+let WK_H = 520;                         // px for 24 hours, fitted to the window so the whole day is seen at once
 
 function snapMin(m) {
   return Math.max(0, Math.min(1440 - SNAP_MIN,
     Math.round(m / SNAP_MIN) * SNAP_MIN));
 }
 
-function renderWeekGrid(sch) {
-  const seen = new Map();
-  const hours = [];
-  for (let h = 3; h < 24; h += 3) {
-    hours.push(`<div class="wk-h" style="top:${(h * 60 / 1440) * WK_H}px">${String(h).padStart(2, '0')}:00</div>`);
-  }
-
-  const kanRedigere = !S.readOnly;
+function renderWeekGrid(sch, ny) {
+  const lys = urSkala(sch), n = deviceNow(), idag = (n.getDay() + 6) % 7, naa = n.getHours() * 60 + n.getMinutes(), kanRedigere = !S.readOnly;
   const cols = (sch.weekly || []).map((day, i) => {
-    const entries = (day.entries || []).slice()
-      .sort((a, b) => timeToMin(a.time) - timeToMin(b.time));
-    const spans = spansFromEntries(entries);
-    const blocks = spans.map(sp => {
-      const top = (sp.from / 1440) * WK_H;
-      const hgt = ((sp.to - sp.from) / 1440) * WK_H;
-      const label = sp.value === null ? 'null'
-                  : sp.value === undefined ? '—' : String(sp.value);
-      // What the schedule means, not what the wire says: null gives the priority back,
-      // true and false are on and off.
-      const vis = label === 'null' ? T('Frigir', 'Releases') : label === 'true' ? T('På', 'On')
-                : label === 'false' ? T('Av', 'Off') : label;
-      // Which transition does this block start from? A carried block belongs
-      // to the previous day and has no entry of its own to drag.
-      const idx = sp.carried ? -1 : entries.findLastIndex(e => timeToMin(e.time) === sp.from);
+    const entries = (day.entries || []).slice().sort((a, b) => timeToMin(a.time) - timeToMin(b.time));
+    const blocks = spansFromEntries(entries).map(sp => {
+      const top = (sp.from / 1440) * WK_H, hgt = ((sp.to - sp.from) / 1440) * WK_H, l = lys(sp.value), ord = urOrd(sch, sp.value), tid = `${minToTime(sp.from)}\u2013${klokkeMin(sp.to)}`;
+      // Which transition does this block start from? A carried block belongs to the previous day and has no entry of its own to drag.
+      const idx = sp.carried ? -1 : entries.findLastIndex(e => timeToMin(e.time) === sp.from), kan = kanRedigere && idx >= 0;
       const valgt = S.ukeValgt && S.ukeValgt.dag === i && S.ukeValgt.idx === idx;
-      return `<div class="wk-blk${sp.carried ? ' carried' : ''}${
-                     kanRedigere && idx >= 0 ? ' redigerbar' : ''}${valgt ? ' valgt' : ''}"
-                   data-dag="${i}" data-idx="${idx}" data-til="${sp.to}"
-                   style="top:${top}px;height:${Math.max(hgt, 2)}px;background:${schedColor(sp.value, seen)}"
-                   title="${esc(label)} ${minToTime(sp.from)}–${(sp.to === 1440 ? '24:00' : minToTime(sp.to))}${
-                     kanRedigere && idx >= 0 ? T(', klikk for å endre nedenfor, dra for å flytte', ', click to change below, drag to move') : ''}">
-        ${kanRedigere && idx >= 0 ? '<span class="wk-grep topp"></span>' : ''}
-        <b>${esc(vis)}</b>
-        <i>${minToTime(sp.from)} - ${(sp.to === 1440 ? '24:00' : minToTime(sp.to))}</i>
-        ${kanRedigere && idx >= 0 ? '<span class="wk-grep bunn"></span>' : ''}
+      return `<div class="wk-blk${l === null ? ' slipp' : l === 0 ? ' av' : ''}${l > .45 ? ' lyst' : ''}${sp.carried ? ' carried' : ''}${kan ? ' redigerbar' : ''}${valgt ? ' valgt' : ''}${hgt < 40 ? ' lav' : ''}${hgt < 19 ? ' smal' : ''}"
+                   data-dag="${i}" data-idx="${idx}" data-til="${sp.to}" style="top:${top}px;height:${Math.max(hgt, 2)}px;--l:${(l ?? 0).toFixed(2)}"
+                   title="${esc(`${ord} ${tid}`)}${kan ? T(', klikk for å endre nedenfor, dra for å flytte', ', click to change below, drag to move') : ''}">
+        ${kan ? '<span class="wk-grep topp"></span>' : ''}<b>${esc(ord)}</b><i>${tid}</i>${kan ? '<span class="wk-grep bunn"></span>' : ''}
       </div>`;
     }).join('');
-    return `<div class="wk-col">
-      <div class="wk-day">${schedDag(i) || day.day}</div>
-      <div class="wk-body" data-dag="${i}" style="height:${WK_H}px">${
-        blocks || '<div class="wk-empty">tomt</div>'}</div>
+    return `<div class="wk-col${i === idag ? ' i-dag' : ''}">
+      <div class="wk-day">${schedDag(i) || day.day}${i === idag ? `<small>${T('i dag', 'today')}</small>` : ''}</div>
+      <div class="wk-body" data-dag="${i}">${blocks || `<div class="wk-empty">${T('ingen skift', 'no changes')}</div>`}${i === idag ? `<div class="wk-naa" style="top:${(naa / 1440 * 100).toFixed(2)}%"><b>${minToTime(naa)}</b></div>` : ''}</div>
     </div>`;
   }).join('');
-
-  return `<div class="wk-wrap">
-    <div class="wk-axis" style="height:${WK_H}px">${hours.join('')}</div>
+  return `<div class="wk-wrap${ny ? ' ny' : ''}" style="--wh:${WK_H}px">
+    <div class="wk-axis">${[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => `<span style="top:${h / 24 * 100}%">${String(h).padStart(2, '0')}</span>`).join('')}</div>
     <div class="wk-grid">${cols}</div>
   </div>`;
 }
+// The line for now moves with the clock of the device while the week is open.
+setInterval(() => {
+  const b = !document.hidden && document.querySelector('#schOverlay:not([hidden]) .wk-naa'); if (!b) return;
+  const n = deviceNow(), m = n.getHours() * 60 + n.getMinutes(); b.style.top = (m / 14.4).toFixed(2) + '%'; b.firstElementChild.textContent = minToTime(m);
+}, 15000);
 
 /* ------------------------------------------------------- redigering */
 /* S.ukeKladd holds the working copy; S.ukeRort says whether it differs from
@@ -254,9 +296,16 @@ function ukeKladd() {
   return S.ukeKladd;
 }
 
-function tegnUke() {
+/* The head, the names of the days and the foot take their part. What is left is for the 24 hours, so the whole day is seen at once. */
+function ukeHoyde() {
+  const kropp = $('schBody'), main = kropp.parentElement, r = kropp.getBoundingClientRect(), topp = r.top - main.getBoundingClientRect().top + main.scrollTop;
+  return r.width ? Math.round(Math.max(300, Math.min(660, main.clientHeight - topp - 34 - 22 - (S.readOnly ? 46 : 74) - ($('schEdit').hidden ? 0 : 76)))) : WK_H;
+}
+window.addEventListener('resize', () => { if (!$('schOverlay').hidden && !$('schBody').hidden && S.ukeKladd && Math.abs(ukeHoyde() - WK_H) > 2) tegnUke(); });
+function tegnUke(ny) {
   const sch = S.ukeKladd;
   if (!sch) return;
+  WK_H = ukeHoyde();
   const note = (sch.weekly || []).every(d => !(d.entries || []).length)
     ? `<div class="wk-note">${T('Dette skjemaet har ingen tidspunkt lagt inn i kontrolleren. '
       + 'Dra i en tom dag for å legge inn den første perioden.', 'This schedule has no times in the controller. '
@@ -268,7 +317,7 @@ function tegnUke() {
   const aktiv = document.activeElement;
   const fokusId = (aktiv && $('schEdit') && $('schEdit').contains(aktiv)) ? aktiv.id : null;
 
-  $('schBody').innerHTML = note + renderWeekGrid(sch) + ukeFot();
+  $('schBody').innerHTML = note + renderWeekGrid(sch, ny === true) + ukeFot();
   tegnRedigering();
   koblUke();
 
@@ -280,14 +329,14 @@ function tegnUke() {
 
 function ukeFot() {
   if (S.readOnly) {
-    return `<div class="wk-foot"><span class="wk-hint">Lesemodus er på, ukeprogrammet kan ikke endres.</span></div>`;
+    return `<div class="wk-foot"><span class="wk-hint">${T('Lesemodus er på, så ukeprogrammet kan ses og ikke endres.', 'Read-only is on, so the schedule can be seen and not changed.')}</span></div>`;
   }
   return `<div class="wk-foot">
-    <span class="wk-hint">${T('Klikk en blokk og endre tidene nederst · «Del i to» lager en ny periode · dra blokken for å flytte · dra kanten for å endre lengden · dra i en tom dag for å tegne en periode',
-      'Click a block and change the times below · "Split in two" makes a new period · drag the block to move it · drag the edge to change the length · drag in an empty day to draw a period')}</span>
+    <span class="wk-hint">${T('Klikk en blokk og endre tidene nederst. Dra blokken for å flytte den, dra kanten for å endre lengden, og dra i en tom dag for å tegne en ny. «Del i to» lager to av én.',
+      'Click a block and change the times below. Drag the block to move it, drag the edge to change the length, and drag in an empty day to draw a new one. “Split in two” makes two of one.')}</span>
     <span>
-      <button class="btn" id="ukeAngre"${S.ukeRort ? '' : ' disabled'}>Forkast</button>
-      <button class="btn primary" id="ukeLagre"${S.ukeRort ? '' : ' disabled'}>Lagre til kontroller</button>
+      <button class="btn" id="ukeAngre"${S.ukeRort ? '' : ' disabled'}>${T('Forkast', 'Discard')}</button>
+      <button class="btn primary" id="ukeLagre"${S.ukeRort ? '' : ' disabled'}>${T('Lagre til kontroller', 'Save to the controller')}</button>
     </span>
   </div>`;
 }
@@ -311,7 +360,7 @@ function koblUke() {
     S.ukeKladd = JSON.parse(JSON.stringify(S.ukeOrig));
     S.ukeRort = false;
     tegnUke();
-    toast('Endringene er forkastet');
+    toast(T('Endringene er forkastet', 'The changes are discarded'));
   };
   const l = $('ukeLagre');
   if (l) l.onclick = () => lagreUke();
@@ -374,9 +423,9 @@ function startDra(ev, el) {
   const slipp = () => {
     document.removeEventListener('mousemove', flytt);
     document.removeEventListener('mouseup', slipp);
-    document.body.classList.remove('drar');
+    document.querySelectorAll('.gs-overlay.drar').forEach((x) => x.classList.remove('drar'));
   };
-  document.body.classList.add('drar');
+  el.closest('.gs-overlay')?.classList.add('drar');
   document.addEventListener('mousemove', flytt);
   document.addEventListener('mouseup', slipp);
 }
@@ -414,8 +463,7 @@ function tegnRedigering() {
   const erNull = e.value === null;
   const valg = ukeVerdier();
   const opts = valg.map(x =>
-    `<option value="${esc(x)}"${!erNull && String(e.value) === x ? ' selected' : ''}>${esc(x)}</option>`).join('');
-  const farge = erNull ? 'var(--fg-3)' : schedColor(e.value, new Map());
+    `<option value="${esc(x)}"${!erNull && String(e.value) === x ? ' selected' : ''}>${esc(urOrd(S.ukeKladd, x))}</option>`).join('');
 
   const lengde = Math.max(0, til - fra);
   const varighet = lengde >= 60
@@ -423,27 +471,23 @@ function tegnRedigering() {
     : `${lengde} min`;
 
   const tid = (id, m) => `<span class="tid-boks">
-      <input id="${id}T" class="tf" inputmode="numeric" maxlength="2" data-maks="23"
+      <input id="${id}T" class="tid-f" inputmode="numeric" maxlength="2" data-maks="23"
              value="${String(Math.floor(m / 60)).padStart(2, '0')}" aria-label="time">
       <span class="kolon">:</span>
-      <input id="${id}M" class="tf" inputmode="numeric" maxlength="2" data-maks="59"
+      <input id="${id}M" class="tid-f" inputmode="numeric" maxlength="2" data-maks="59"
              data-steg="5" value="${String(m % 60).padStart(2, '0')}" aria-label="minutt">
     </span>`;
 
   bar.innerHTML = `
     <span class="wk-dag">${schedDag(v.dag)}</span>
-    <label class="wk-felt"><span>Hendelsesstart</span>${tid('hs', fra)}</label>
-    <label class="wk-felt"><span>Hendelsesslutt</span>${tid('he', til === 1440 ? 0 : til)}</label>
-    <label class="wk-felt"><span>Hendelsesverdi</span>
-      <span class="sel-boks">
-        <span class="prikk" style="background:${farge}"></span>
-        <select id="hvVal"${erNull ? ' disabled' : ''}>${opts}</select>
-      </span></label>
-    <label class="wk-null"><input type="checkbox" id="hvNull"${erNull ? ' checked' : ''}> null</label>
-    <span class="wk-varighet">${esc(varighet)}${til === 1440 ? ' · til midnatt' : ''}</span>
+    <label class="wk-felt"><span>${T('Fra', 'From')}</span>${tid('hs', fra)}</label>
+    <label class="wk-felt"><span>${T('til', 'to')}</span>${tid('he', til === 1440 ? 0 : til)}</label>
+    <label class="wk-felt"><span>${T('Verdi', 'Value')}</span><select id="hvVal" class="field"${erNull ? ' disabled' : ''}>${opts}</select></label>
+    <label class="wk-null" title="${T('Uret gir fra seg punktet i stedet for å styre det (null)', 'The schedule lets go of the point instead of running it (null)')}"><input type="checkbox" id="hvNull"${erNull ? ' checked' : ''}> ${T('Slipper', 'Releases')}</label>
+    <span class="wk-varighet">${esc(varighet)}${til === 1440 ? T(', til midnatt', ', to midnight') : ''}</span>
     <span class="wk-handling">
-      <button class="btn" id="hvDel">Del i to</button>
-      <button class="btn fare" id="hvFjern">Fjern perioden</button>
+      <button class="btn" id="hvDel">${T('Del i to', 'Split in two')}</button>
+      <button class="btn fare" id="hvFjern">${T('Fjern', 'Remove')}</button>
     </span>`;
 
   const tall = (id) => {
@@ -460,7 +504,7 @@ function tegnRedigering() {
      step, and the value is applied when the field is left or Enter is
      pressed - not on every keystroke, or typing "1" on the way to "11" would
      move the block to 01:00 first. */
-  bar.querySelectorAll('.tf').forEach(inp => {
+  bar.querySelectorAll('.tid-f').forEach(inp => {
     const maks = +inp.dataset.maks;
     const steg = +(inp.dataset.steg || 1);
     const bruk = () => {
@@ -519,7 +563,7 @@ function tegnRedigering() {
      typed in above, which is how an exact 11:30 gets entered anyway. */
   $('hvDel').onclick = () => {
     const midt = snapMin(fra + (Math.min(til, 1440) - fra) / 2);
-    if (midt <= fra || midt >= til) { toast('Perioden er for kort til å deles', true); return; }
+    if (midt <= fra || midt >= til) { toast(T('Perioden er for kort til å deles', 'The period is too short to split'), true); return; }
     nyPeriode(v.dag, midt, Math.min(til, 1440));
   };
 }
@@ -587,14 +631,14 @@ function startNyPeriode(ev, kropp) {
   const slipp = () => {
     document.removeEventListener('mousemove', flytt);
     document.removeEventListener('mouseup', slipp);
-    document.body.classList.remove('drar');
+    document.querySelectorAll('.gs-overlay.drar').forEach((x) => x.classList.remove('drar'));
     spok.remove();
     const a = Math.min(fra, til), b = Math.max(fra, til);
     // A click without a drag should not silently create anything.
     if (b - a < SNAP_MIN) { velgBlokk(-1, -1); return; }
     nyPeriode(dag, a, b);
   };
-  document.body.classList.add('drar');
+  kropp.closest('.gs-overlay')?.classList.add('drar');
   document.addEventListener('mousemove', flytt);
   document.addEventListener('mouseup', slipp);
 }
@@ -733,17 +777,19 @@ const cmpAdr = (x, y) => {
 function urEnheter(bare) {
   const rekke = S.scanRanges || [];
   const plass = d => { const i = rekke.indexOf(d._range); return i < 0 ? 1e6 : i; };
-  let ut = S.devices.slice();
+  let ut = S.devices.filter(d => erBacnet(d) && d.device_instance != null);      // ukeprogram er BACnet: en Modbus-måler har ingen å spørre om
   if (bare && S.activeDev) ut = ut.filter(d => d.address === S.activeDev.address);
   return ut.sort((a, b) => plass(a) - plass(b) || NORSK.compare(a.object_name || '', b.object_name || '') || cmpAdr(a.address, b.address));
 }
+/* Read, and still worth something: a device that did not answer is asked again after two minutes. */
+const urLest = (d) => { const c = S.urCache[d.address]; return !!(c && c.klar && !(c.feil && Date.now() - c.tid > 120000)); };
 async function urLes(d, tvang) {
   const c = S.urCache[d.address];
   if (c && c.henter) return c.henter;
-  if (c && c.klar && !tvang) return c;
+  if (urLest(d) && !tvang) return c;
   const lopende = api('/api/device/schedules', {address: d.address, device_instance: d.device_instance})
-    .then(r => { S.urCache[d.address] = {klar: true, schedules: r.status === 'done' ? (r.schedules || []) : [], feil: r.status === 'done' ? '' : (r.error || 'Feil'), trend: r.trend_logs || [], calendars: r.calendars || []}; })
-    .catch(e => { S.urCache[d.address] = {klar: true, schedules: [], feil: e.message, trend: []}; });
+    .then(r => { S.urCache[d.address] = {klar: true, tid: Date.now(), schedules: r.status === 'done' ? (r.schedules || []) : [], feil: r.status === 'done' ? '' : (r.error || 'Feil'), trend: r.trend_logs || [], calendars: r.calendars || []}; })
+    .catch(e => { S.urCache[d.address] = {klar: true, schedules: [], feil: e.message || 'x', trend: [], tid: Date.now()}; });
   S.urCache[d.address] = {henter: lopende};
   await lopende;
   return S.urCache[d.address];
@@ -763,7 +809,7 @@ function urBygg(bare) {
     const c = S.urCache[d.address];
     if (!c || !c.klar) { leser++; continue; }
     const rekke = (c.schedules || []).slice().sort((x, y) => NORSK.compare(x.name || x.objid, y.name || y.objid));
-    for (const s of rekke) { s._adr = d.address; s._dev = d.object_name || d.address; s._omr = d._range || ''; flat.push(s); }
+    for (const s of rekke) { s._adr = d.address; s._dev = navnPaaEnhet(d); s._omr = d._range || ''; flat.push(s); }
   }
   S.schedules = flat;
   return leser;
@@ -783,13 +829,15 @@ function tegnUrListe(filter) {
     || (s.name || '').toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q)
     || s.objid.toLowerCase().includes(q) || s._dev.toLowerCase().includes(q) || s._adr.includes(q));
   const enheter = urEnheter(bare);
-  const utenUr = enheter.filter(d => { const c = S.urCache[d.address]; return c && c.klar && !(c.schedules || []).length; }).length;
+  const lest = enheter.map(d => S.urCache[d.address]).filter(c => c && c.klar);
+  const utenUr = lest.filter(c => !c.feil && !(c.schedules || []).length).length, stumme = lest.filter(c => c.feil).length;      // no answer is not the same as no schedule
   const antEnh = new Set(S.schedules.map(s => s._adr)).size;
   $('schCount').textContent = T(`${S.schedules.length} ur på ${antEnh} ${antEnh === 1 ? 'enhet' : 'enheter'}`,
                                 `${S.schedules.length} ${S.schedules.length === 1 ? 'schedule' : 'schedules'} on ${antEnh} ${antEnh === 1 ? 'device' : 'devices'}`);
   if (!treff.length) {
-    boks.innerHTML = `<div class="gs-empty" style="padding:10px">${leser ? T('Leser enhetene…', 'Reading the devices…')
-      : T('Ingen ur matcher', 'No schedules match')}</div>`;
+    // Nothing to list, and the pane beside says why: only a filter that hides everything needs a word here.
+    boks.innerHTML = leser ? `<div class="gs-empty" style="padding:10px">${T('Leser enhetene…', 'Reading the devices…')}</div>`
+      : S.schedules.length ? `<div class="gs-empty" style="padding:10px">${T('Ingen ur matcher', 'No schedules match')}</div>` : '';
     return;
   }
   const flereSteder = new Set(treff.map(({s}) => s._omr).filter(Boolean)).size > 1;
@@ -807,11 +855,12 @@ function tegnUrListe(filter) {
     }
     const delt = s._dev && (s.name || '').startsWith(s._dev) ? (s.name || '').slice(s._dev.length).replace(/^[._\-\s]+/, '') : '';
     const navn = delt || s.name || s.objid;
-    const st = s.entry_count === 0 ? T('tomt', 'empty') : T(`${s.entry_count} skift`, `${s.entry_count} changes`);
-    html += `<button class="sch-tab${i === S.urValgt ? ' sel' : ''}" data-i="${i}" title="${esc((s.name || s.objid) + ' · ' + s._dev)}">${esc(navn)}<span class="st-sub">${esc(s.objid)} · ${st}</span></button>`;
+    const n = deviceNow(), idag = (n.getDay() + 6) % 7, dag = ((s.weekly || [])[idag] || {}).entries || [];
+    html += `<button class="sch-tab${i === S.urValgt ? ' sel' : ''}" data-i="${i}" title="${esc(`${s.name || s.objid}, ${s._dev}, ${s.objid}. ${T('I dag', 'Today')}: ${urDagTekst(s, dag)}`)}"><span class="st-navn">${esc(navn)}</span><em>${s.entry_count === 0 ? T('tomt', 'empty') : esc(urOrd(s, s.value).toLowerCase())}</em>${urStripe(s, dag, n.getHours() * 60 + n.getMinutes())}</button>`;
   }
   html += `<div class="sch-fot">${leser ? T(`Leser ${leser} enheter til…`, `Reading ${leser} more devices…`)
-    : utenUr ? T(`${utenUr} enheter uten ukeprogram`, `${utenUr} devices without a schedule`) : ''}</div>`;
+    : [utenUr ? T(`${utenUr} ${utenUr === 1 ? 'enhet' : 'enheter'} uten ukeprogram`, `${utenUr} ${utenUr === 1 ? 'device' : 'devices'} without a schedule`) : '',
+       stumme ? T(`${stumme} svarte ikke`, `${stumme} did not answer`) : ''].filter(Boolean).join(', ')}</div>`;
   boks.innerHTML = html;
   boks.querySelectorAll('.sch-tab').forEach(b => b.onclick = () => showSchedule(+b.dataset.i));
 }
@@ -839,9 +888,10 @@ async function openSchedules(velgObjid, velgAdr, tvang) {
   }
   urSynkModus();
   $('schTabs').innerHTML = `<div class="gs-empty" style="padding:10px"><span class="spin"></span> ${T('Leser skjema…', 'Reading schedules…')}</div>`;
+  for (const [a, c] of Object.entries(S.urCache)) if (c.feil) delete S.urCache[a];      // the ones that did not answer last time are asked again
   const f = $('schFilter');
   if (f) { f.value = ''; S.urFilter = ''; f.oninput = () => tegnUrListe(f.value); }
-  const forst = (velgAdr && S.devices.find(d => d.address === velgAdr)) || S.activeDev || urEnheter(false)[0];
+  const forst = [velgAdr && S.devices.find(d => d.address === velgAdr), S.activeDev].find(d => d && erBacnet(d)) || urEnheter(false)[0];
   if (forst) await urLes(forst, tvang);
   S.trendLogs = (S.urCache[(S.activeDev || forst || {}).address] || {}).trend || [];
   S.urValgtNokkel = '';
@@ -851,11 +901,18 @@ async function openSchedules(velgObjid, velgAdr, tvang) {
   if (i < 0 && forst) i = S.schedules.findIndex(x => x._adr === forst.address);
   if (i < 0) i = 0;
   if (S.schedules.length) { showSchedule(i); $('schTabs').querySelector('.sch-tab.sel')?.scrollIntoView({block: 'center'}); }
-  else $('schBody').innerHTML = `<div class="gs-empty">${esc(T('Enheten har ingen skjema-objekter. Resten leses fortsatt.', 'The device has no schedule objects. The rest is still being read.'))}</div>`;
+  else $('schBody').innerHTML = `<div class="gs-empty">${esc(forst && (S.urCache[forst.address] || {}).feil ? T('Enheten svarte ikke. Resten leses fortsatt.', 'The device did not answer. The rest is still being read.')
+    : T('Enheten har ingen skjema-objekter. Resten leses fortsatt.', 'The device has no schedule objects. The rest is still being read.'))}</div>`;
   await urLesAlle(urEnheter(S.urModus === 'en'), () => { if (!$('schOverlay').hidden) tegnUrListe(); });
   if (!$('schOverlay').hidden) {
     tegnUrListe();
-    if (!S.schedules.length) $('schBody').innerHTML = `<div class="gs-empty">${esc(T('Ingen av enhetene har skjema-objekter.', 'None of the devices has schedule objects.'))}</div>`;
+    if (!S.schedules.length) {
+      const e = urEnheter(S.urModus === 'en'), n = e.filter(d => (S.urCache[d.address] || {}).feil).length;
+      $('schBody').innerHTML = `<div class="gs-empty">${esc(!e.length ? T('Ukeprogram finnes bare i BACnet, og her er det ingen BACnet-enheter.', 'Schedules are a BACnet thing, and there are no BACnet devices here.')
+        : n === e.length ? T('Ingen av enhetene svarte. Sjekk at anlegget er på nett, og åpne vinduet på nytt.', 'None of the devices answered. Check that the plant is online, and open the window again.')
+        : n ? T(`Fant ingen ukeprogram. ${n} av ${e.length} enheter svarte ikke.`, `Found no schedules. ${n} of ${e.length} devices did not answer.`)
+        : T('Ingen av enhetene har skjema-objekter.', 'None of the devices has schedule objects.'))}</div>`;
+    }
     else if (!S.ukeKladd) showSchedule(0);
   }
 }
@@ -895,8 +952,18 @@ function showSchedule(i) {
   S.ukeKladd = JSON.parse(JSON.stringify(s));
   S.ukeRort = false;
   S.ukeValgt = null;
-  $('schMeta').textContent = (s._dev ? `${s._dev} · ${s._adr} · ` : '') +
-    T(`${s.objid} · ${s.entry_count} tidspunkt · skriver på prioritet ${s.priority ?? '?'}`, `${s.objid} · ${s.entry_count} times · writes at priority ${s.priority ?? '?'}`)
-    + (s.description ? ' · ' + s.description : '');
-  tegnUke();
+  const na = urNaaTekst(s), pkt = (S.cache || {})[s._adr] || [];
+  const styrer = (s.styrer || []).map(r => { const p = (r.enhet === null || r.enhet === undefined) && pkt.find(q => q.objid === r.objid); return p ? `<button type="button" class="ur-styrer" data-adr="${esc(s._adr)}" data-o="${esc(p.objid)}" title="${esc(T('Vis punktet', 'Show the point'))}">${esc(p.name || p.objid)}</button>` : ''; }).filter(Boolean);
+  $('schMeta').innerHTML = `<div class="ur-tittel"><b>${esc(s.name || s.objid)}</b><span>${esc(s.description || '')}</span></div>
+    <div class="ur-na"><b>${esc(na.ord)}</b><span>${esc(na.til)}</span></div>
+    <div class="ur-mer">${esc([s._dev, utenPrefiks(s._adr || ''), s.objid.replace(',', ' ')].filter(Boolean).join(', '))}${s.priority ? `, ${T('prioritet', 'priority')} ${esc(String(s.priority))}` : ''}${styrer.length ? `. ${T('Styrer', 'Runs')} ${styrer.join(' ')}` : ''}</div>`;
+  tegnUke(true);
 }
+
+// From the schedule to the point it runs.
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest && e.target.closest('.ur-styrer'); if (!b) return;
+  closeSchedules(); if (!$('schOverlay').hidden) return;
+  if (!S.activeDev || S.activeDev.address !== b.dataset.adr) await selectDevice(b.dataset.adr);
+  selectPoint(b.dataset.o);
+});

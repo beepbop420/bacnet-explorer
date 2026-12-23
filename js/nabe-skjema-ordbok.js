@@ -59,7 +59,8 @@ const SKJEMA_ORDBOK = {
     [/luftmengde|mengde|gjennomstrømning|air\s*flow|airflow|\bflow\b/, 'mengde'],
     [/fukt|humidity/, 'fukt'],
     [/temperaturføler|tempgiver|temperatur|temp\b|temp\.|temperature/, 'temp'],
-    [/bevegelse|tilstedeværelse|motion|presence|occupancy/, 'bevegelse'],
+    [/bevegelse|tilstedeværelse|tilstede|motion|presence|occupancy|\bpir\b/, 'bevegelse'],
+    [/\blys\b|lysstyring|belysning|dimming|\blight/, 'lys'],
   ],
 
   /* Which coil or exchanger a point is about. Recovery first: "heat exchanger" is not a heating coil. */
@@ -91,20 +92,40 @@ const SKJEMA_ORDBOK = {
     [/^BVFlExc/i, {art: 'ventil', hvor: 'gjenvinner'}],
   ],
   /* The tail of an ETS group name in the pattern "563.9-303-RT601 HtrGn SDw" (the part after the code). */
+  // The points of a room controller (SX601.Nr.Temperatur): one unit that carries the whole room, so the tail says what it is.
+  ROMKONTROLL: [
+    [/man$|_?am$|auto|feil|gruppe|alarm|natt|lav$|h[øo]y$|min$|max$|maks$/, {art: 'rompunkt', rolle: 'annet'}],
+    [/^akt_?sp|^sp_?akt|^spk/, {art: 'temp', rolle: 'sp'}],
+    [/^sp_?co2/, {art: 'co2', rolle: 'sp'}],
+    [/^sp/, {art: 'rompunkt', rolle: 'annet'}],
+    [/^temp|^rt\b|^romtemp/, {art: 'temp', rolle: 'pv'}],
+    [/^varme|^heat/, {art: 'radiator', rolle: 'paadrag'}],
+    [/^kj[øo]l|^cool/, {art: 'kjolebatteri', rolle: 'paadrag'}],
+    [/^vav|^spj/, {art: 'vav', rolle: 'paadrag'}],
+    [/^co2|^luftkval/, {art: 'co2', rolle: 'pv'}],
+    [/^pir|^beveg|^tilst|^rb\b/, {art: 'bevegelse', rolle: 'pv'}],
+    [/^lys|^light/, {art: 'lys', rolle: 'pv'}],
+    [/^pers|^solskj|^blind/, {art: 'persienne', rolle: 'pv'}],
+  ],
   KNXHALE: [
-    [/^er-temperatur/, {art: 'temp', rolle: 'pv'}],
-    [/nattsenk|^natt\b/, {art: 'rompunkt', rolle: 'annet'}],
-    [/^(akt\s+)?sp\s+temperatur/, {art: 'temp', rolle: 'sp'}],
-    [/^(htrgn|htr\s*gn)\b/, {art: 'radiator', rolle: 'paadrag'}],
-    [/^vavgn\b/, {art: 'vav', rolle: 'paadrag'}],
-    [/^er-verdi\s*co/, {art: 'co2', rolle: 'pv'}],
+    // Settings and faults of the room first, so that they are not taken for the reading they are about.
+    [/nattsenk|^natt\b|nytt\s+setpunkt|min\s+spjeld|maks\s+spjeld|serviceinfo|frakoblet|1=feil|opp\s*ned|^step\b|master|^scene/, {art: 'rompunkt', rolle: 'annet'}],
+    [/^er-temperatur|^temp\w*\s+er-?verdi|^romtemp|^temperatur$/, {art: 'temp', rolle: 'pv'}],
+    [/^(akt\w*\s+)?sp\s+temperatur|^varme\s+aktuelt\s+setpunkt|^aktuelt\s+set?tpunkt/, {art: 'temp', rolle: 'sp'}],
+    // What the actuator on the radiator is told, or where it stands.
+    [/^(htrgn|htr\s*gn)\b|^varme\s+(ventilposisjon|p[åa]drag)/, {art: 'radiator', rolle: 'paadrag'}],
+    [/^kj[øo]ling\s+p[åa]drag|^clgn\b|^cool\w*gn\b/, {art: 'kjolebatteri', rolle: 'paadrag'}],
+    [/persienne|solskjerm|jalousi|rullegardin|blind|sunblind/, {art: 'persienne', rolle: 'pv'}],
+    [/^vavgn\b|^vav\s+p[åa]drag|vav.*luftmengde\s*%|vav\s+status\s*%/, {art: 'vav', rolle: 'paadrag'}],
+    [/vav.*luftmengde.*m3\/[sh]/, {art: 'mengde', rolle: 'pv'}],
+    [/^er-verdi\s*co|^co2\s+er-?verdi/, {art: 'co2', rolle: 'pv'}],
+    [/^co2\s+set?tpunkt|^sp\s+co/, {art: 'co2', rolle: 'sp'}],
+    [/^co2\s+p[åa]drag/, {art: 'vav', rolle: 'paadrag'}],
     [/^er-lux/, {art: 'lux', rolle: 'pv'}],
-    // the other naming: building-room-what, e.g. "lys bevegelse SD", "VAV målt luftmengde m3/s Tilluft", "CO2 pådrag"
-    [/bevegelse(?!.*(lavt|høyt))/, {art: 'bevegelse', rolle: 'pv'}],
-    [/^lys.*(status|dim)/, {art: 'lys', rolle: 'pv'}],
-    [/vav.*luftmengde\s*%|vav\s+status\s*%|co2\s+p[åa]drag/, {art: 'vav', rolle: 'paadrag'}],
-    [/vav.*luftmengde.*m3\/s/, {art: 'mengde', rolle: 'pv'}],
     [/^sp\s+lux/, {art: 'lux', rolle: 'sp'}],
+    // building-room-what: "lys bevegelse SD" is the sensor, "lys status sone 1 SD" and "lys sone 1 SW status SD" is the light itself
+    [/bevegelse(?!.*(lavt|høyt))|^gn\s+tilstd|tilstede/, {art: 'bevegelse', rolle: 'pv'}],
+    [/^lys.*(status|dim)/, {art: 'lys', rolle: 'pv'}],
   ],
   NAVNROLLE: [[/RelPos$/i, 'paadrag'], [/(SetPrc|SetPos)$/i, 'manuell']],
 
@@ -118,11 +139,12 @@ const SKJEMA_ORDBOK = {
     [/avkast|fortluft|utkast|avblås|avblas|exhaust|\bexh\b|\bexhst\b/, 'avkast'],
     [/avtrekk|extract|\beaf\b|\bext\b|\bea\b|return\s*air|retur\s*luft|returluft|romluft|room\s*air\s*(return|extract)|\bra\b/, 'avtrekk'],
     [/inntak|uteluft|ute\s*luft|friskluft|frisk\s*luft|fresh\s*air|outdoor\s*air|outside\s*air|intake|\boat\b|\boa\b|\bfresh\b|\boutdoor\b|out\s*door|\bout\s*temp/, 'inntak'],
-    [/\btur\b|turtemp|turtrykk|turvann|flow\s*temp|supply\s*water|\bftemp/, 'tur'],
+    // "Returtemperatur" has "turtemp" in it, and is not the flow.
+    [/\btur\b|(?<!re)tur(temp|trykk|vann|ledning)|flow\s*temp|supply\s*water|\bftemp/, 'tur'],
     [/tilluft|innblåsing|innblasing|supply\s*air|supply\s*(temp|setp|pid|controller|fan|pressure|flow)|\bsat\b|\bsaf\b|\bsupply|\bsup\b|\bsupp\b|\bsa\b/, 'tilluft'],
     [/utetemp|ute\b|utendørs|outdoor|outside/, 'ute'],
     [/romtemp|\brom\b|room|sone|zone/, 'rom'],
-    [/\bretur\b|returtemp|returtrykk|return|\brtemp/, 'retur'],
+    [/\bretur\b|retur(temp|trykk|vann|ledning)|return|\brtemp/, 'retur'],
   ],
 
   /* What the point is to its component, read from the tail of the name.
@@ -132,7 +154,7 @@ const SKJEMA_ORDBOK = {
     [/^(pv|mv\d?|verdi|value|ai|kv|tmp|temp)$/, 'pv'],
     [/^(sp|spk|spakt|aktsp\w*|wsp\d?|sp_?akt|setp|setpoint|sp_?arb|b_dag)$/, 'sp'],
     [/^(sp\w+|.*_sp|.*setpoint.*|.*_hyst|hyst\w*)$/, 'innstilling'],
-    [/^(ao|au|c|gn|y\d?|out|output|paadrag|\w{2}_a[ou]|cv\d?|pos|position|flow)$/, 'paadrag'],
+    [/^(ao|au|c|gn|y\d?|out|output|paadrag|padrag|p[åa]drag|spjldpos|spjeldpos|dmppos|\w{2}_a[ou]|cv\d?|pos|position|flow)$/, 'paadrag'],
     [/^(man|manuell|manual|\w{2}_manuell|\w+manual)$/, 'manuell'],
     [/^(am|auto|kmd|sw|vender|\w{2}_auto|tw|mode|modus)$/, 'vender'],
     [/^(drift|d|run|running|status|ds|kv_drift|\w{2}_drift)$/, 'drift'],

@@ -135,13 +135,14 @@
 
   let tilst = {io: [], sjekk: {}, prot: null}, prot = null, filter = 'alle', puls = 0;
   const lokal = () => (SPRAAK === 'en' ? 'en-GB' : 'nb-NO');
-  const klokke = (t) => new Date(t * 1000).toLocaleTimeString(lokal(), {hour: '2-digit', minute: '2-digit', second: '2-digit'});
-  const verdiTekst = (p) => (p ? (fmtVal(p.value).t + (p.unit_symbol || '')).trim() : '');
+  const klokke = (t) => new Date(t * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {hour: '2-digit', minute: '2-digit'});
+  const verdiTekst = (p) => (p ? verdiOrd(p) : '');
   const arkNaa = () => (prot ? prot.ark.find(a => a.navn === tilst.prot.ark) || prot.ark[0] : null);
   const nokkelFor = (r) => r.prot ? `p|${(arkNaa() || {}).navn}|${r.prot.rad}` : NORM(r.p ? (r.p.name || r.p.objid) : r.io.navn);
 
   function rader() {
-    const pts = S.points || [];
+    // Only what has a value can be checked. The device itself, its logs and its alarm classes have none.
+    const pts = (S.points || []).filter((p) => p.modbus || p.knx || p.mbus || /^(analog|binary|multi-state|loop|accumulator|integer|positive-integer|large-analog|lighting|schedule)/.test(p.type));
     const a = arkNaa();
     if (a) return kobl(a.rader, pts).filter(r => r.art !== 'ledig');
     if (tilst.io.length) return sammenlign(tilst.io, pts);
@@ -153,7 +154,7 @@
     flere: (r) => T(`${r.kand} mulige punkter, velg selv`, `${r.kand} possible points, pick one yourself`),
     ekstra: () => T('Ikke i lista', 'Not in the list'),
     avvik: (r) => r.feil.map(f => f === 'enhet' ? T(`Enhet: lista ${r.io.enhet}, enheten ${r.p.unit_symbol || r.p.units || 'ingen'}`, `Unit: list ${r.io.enhet}, device ${r.p.unit_symbol || r.p.units || 'none'}`)
-      : T(`Type: lista ${r.io.type}, enheten ${r.p.type}`, `Type: list ${r.io.type}, device ${r.p.type}`)).join(' · '),
+      : T(`Type: lista ${r.io.type}, enheten ${r.p.type}`, `Type: list ${r.io.type}, device ${r.p.type}`)).join(', '),
   };
   const FILTRE = [['alle', () => T('Alle', 'All')], ['mangler', () => T('Mangler', 'Missing')], ['flere', () => T('Flere treff', 'Several')], ['ekstra', () => T('Ekstra', 'Extra')],
                   ['avvik', () => T('Avviker', 'Differs')], ['ikke', () => T('Ikke sjekket', 'Not checked')], ['sjekket', () => T('Sjekket', 'Checked')]];
@@ -217,9 +218,9 @@
   function tegn() {
     const lag = $('igangOverlay');
     const dev = S.activeDev;
-    const topp = (inn) => `<div class="gs-modal ig-modal"><div class="gs-head"><span class="gd-tittel">${T('Igangkjøring', 'Commissioning')}</span>${inn}`;
+    const topp = (inn) => `<div class="gs-modal ig-modal"><div class="gs-head"><span class="gd-tittel">${T('Igangkjøringsprotokoll', 'Commissioning protocol')}</span>${inn}`;
     if (!dev) {
-      lag.innerHTML = `${topp('')}<button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      lag.innerHTML = `${topp('')}<button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
         <div class="op-kropp"><p class="op-tekst">${T('Åpne en enhet først.', 'Open a device first.')}</p></div></div>`;
       return;
     }
@@ -234,7 +235,7 @@
       const k = nokkelFor(r), s = tilst.sjekk[k], p = r.p;
       const pr = r.prot;
       const navn = pr ? (pr.system || pr.komp) : (p ? (p.name || p.objid) : r.io.navn);
-      const besk = pr ? [pr.komp, pr.plass, pr.funk].filter(Boolean).join(' · ') : ((r.io && r.io.besk) || (p && p.description) || '');
+      const besk = pr ? [pr.komp, pr.plass, pr.funk].filter(Boolean).join(', ') : ((r.io && r.io.besk) || (p && p.description) || '');
       const merk = r.art === 'mangler' ? ART.mangler(r) : r.art === 'flere' ? ART.flere(r) : r.art === 'ekstra' ? ART.ekstra() : r.art === 'avvik' ? ART.avvik(r) : '';
       const koblet = pr && p ? `<small class="sp-meta">→ ${esc(p.name || p.objid)}</small>` : '';
       const flagg = pr && p ? flaggTekst(p) : '';
@@ -242,7 +243,7 @@
         ? `<button type="button" class="ig-k${s && s.s === 'ok' ? ' ok' : ''}" data-ig="sjekk" data-s="ok" data-k="${esc(k)}">OK</button>
            <button type="button" class="ig-k${s && s.s === 'avvik' ? ' avvik' : ''}" data-ig="sjekk" data-s="avvik" data-k="${esc(k)}">${T('Avvik', 'Differs')}</button>`
         : '';
-      const spor = s ? `<small class="sp-meta" title="${esc(s.n || '')}">${esc(s.v)} · ${esc(klokke(s.t))}${s.n ? ' · ' + esc(s.n) : ''}</small>` : '';
+      const spor = s ? `<small class="sp-meta" title="${esc(s.n || '')}">${esc(s.v)}, ${esc(klokke(s.t))}${s.n ? ', ' + esc(s.n) : ''}</small>` : '';
       return `<tr data-k="${esc(k)}"${p ? ` data-o="${esc(p.objid)}"` : ''}>
         <td class="ig-navn">${p && !pr ? `<a data-ig="gaa" data-o="${esc(p.objid)}">${esc(navn)}</a>` : esc(navn)}${besk ? `<small class="sp-meta">${esc(besk)}</small>` : ''}${koblet}</td>
         <td class="ig-art${r.art === 'ok' || r.art === 'punkt' ? (flagg ? ' funn' : '') : ' funn'}">${esc(merk || flagg)}${r.omtrent ? `<small class="sp-meta">${esc(T('koblet til ' + (p.name || ''), 'matched to ' + (p.name || '')))}</small>` : ''}</td>
@@ -274,15 +275,16 @@
         <div class="op-knapper"><button type="button" class="btn primary" data-ig="kopi">${T('Lag kopi', 'Make copy')}</button></div>
       </details>` : '';
     lag.innerHTML = `${topp(`<span class="gs-meta" style="border:0;padding:0 0 0 8px">${esc(dev.object_name || dev.address)}</span>`)}
-        <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ig-kropp">
         ${protLinje}
-        ${a ? '' : `<details class="ig-lista"${medListe ? '' : ''}><summary>${T('IO-liste', 'IO list')}${medListe ? ` · ${tilst.io.length}` : ''}</summary>
+        ${a ? '' : `<details class="ig-lista"${medListe ? '' : ''}><summary>${T('IO-liste', 'IO list')}${medListe ? ` <em>${tilst.io.length}</em>` : ''}</summary>
           <textarea id="igTekst" class="field" rows="5" spellcheck="false" placeholder="${esc(T('Marker cellene i Excel, kopier og lim inn her. Kolonner: Navn, Beskrivelse, Enhet, Type (AI, AO, AV, BI, BO, BV, MSI, MSO, MSV). Første rad kan være overskrifter.', 'Select the cells in Excel, copy and paste here. Columns: Name, Description, Unit, Type (AI, AO, AV, BI, BO, BV, MSI, MSO, MSV). The first row may be headings.'))}"></textarea>
           <div class="op-knapper"><label class="btn ig-fil">${T('Les CSV-fil…', 'Read CSV file…')}<input type="file" id="igFil" accept=".csv,.tsv,.txt" hidden></label>
             ${medListe ? `<button type="button" class="btn" data-ig="tom">${T('Fjern lista', 'Remove the list')}</button>` : ''}
             <button type="button" class="btn primary" data-ig="les">${T('Les inn', 'Read in')}</button></div>
         </details>`}
+        <div class="ig-frem"><div><b>${tall.sjekket}</b> ${T('av', 'of')} ${alle.length} ${T('sjekket', 'checked')}</div><span class="ig-strek"><i style="width:${alle.length ? (tall.sjekket / alle.length * 100).toFixed(1) : 0}%"></i></span></div>
         <p class="op-tekst">${esc(oppsummering)}</p>
         <div class="ig-filtre">${filtre}</div>
         <div class="ig-tabell"><table class="sp-tab"><thead><tr><th>${T('Punkt', 'Point')}</th><th>${T('Funn', 'Finding')}</th><th class="t">${T('Verdi nå', 'Value now')}</th><th>${T('Sjekk', 'Check')}</th></tr></thead>
@@ -308,7 +310,7 @@
     const linjer = [['Navn', 'Beskrivelse', 'Objekt', 'Enhet i lista', 'Enhet i enheten', 'Funn', 'Verdi ved sjekk', 'Status', 'Tidspunkt', 'Notat'].map(q).join(';')];
     for (const r of alle) {
       const s = tilst.sjekk[nokkelFor(r)], p = r.p, pr = r.prot;
-      linjer.push([pr ? (pr.system || pr.komp) : (p ? (p.name || p.objid) : r.io.navn), pr ? [pr.komp, pr.plass, pr.funk].filter(Boolean).join(' · ') : ((r.io && r.io.besk) || (p && p.description) || ''),
+      linjer.push([pr ? (pr.system || pr.komp) : (p ? (p.name || p.objid) : r.io.navn), pr ? [pr.komp, pr.plass, pr.funk].filter(Boolean).join(', ') : ((r.io && r.io.besk) || (p && p.description) || ''),
         p ? p.objid : '', r.io ? r.io.enhet : '', p ? (p.unit_symbol || '') : '',
         funn(r), s ? s.v : '', s ? (s.s === 'ok' ? 'OK' : 'Avvik') : '', s ? new Date(s.t * 1000).toLocaleString(lokal()) : '', s ? (s.n || '') : ''].map(q).join(';'));
     }

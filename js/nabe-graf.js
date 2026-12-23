@@ -14,13 +14,13 @@
   document.body.appendChild(lapp);
 
   const lokal = () => (SPRAAK === 'en' ? 'en-GB' : 'nb-NO');
-  const tall = (v) => { const n = Number(v); return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3))); };
+  const tall = (v) => { const n = Number(v); return Number.isFinite(n) ? visTall(n) : String(v); };
 
   // The samples behind a curve: [time text, value] for each point drawn.
   function punkter(svg) {
     if (svg.dataset.kilde === 'logg') {
       const enhet = (S.tlData && S.tlData.unit) || '';
-      return (S.tlPunkter || []).map(r => [String(r.ts || ''), `${tall(r.value)} ${enhet}`.trim()]);
+      return (S.tlPunkter || []).map(r => { const t = new Date(String(r.ts || '').replace(' ', 'T')); return [isFinite(t) ? t.toLocaleString(lokal(), {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : String(r.ts || ''), `${tall(r.value)} ${enhet}`.trim()]; });
     }
     const p = S.pointIndex && S.pointIndex.get(S.selected);
     const enhet = (p && p.unit_symbol) || '';

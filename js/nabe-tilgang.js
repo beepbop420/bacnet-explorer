@@ -15,8 +15,6 @@
   function valg(pop) {
     return [...pop.querySelectorAll('input.mt-sok, .menu-gruppe[role="button"], .menu-item, input[type="checkbox"], select')].filter((e) => {
       if (e.disabled || e.hidden || e.closest('[hidden]')) return false;
-      const g = e.closest('.mt-g');
-      if (g && !g.classList.contains('open') && !e.classList.contains('menu-gruppe') && !(pop.querySelector('.mt-rot.soker'))) return false;
       return !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
     });
   }
@@ -53,7 +51,7 @@
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); pop.hidden = true; knapp.focus(); return; }
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
       // Verktøymenyen har sin egen pilnavigasjon (nabe-meny.js). To som flytter fokus ville hoppet over valg.
-      if (pop.dataset.meny && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) return;
+      if (pop.dataset.meny) return;
       const a = e.target;
       // Piltaster er tekstmarkør i et felt og endrer en liste: de to flytter ikke fokus.
       if (a.matches && a.matches('select') ) return;

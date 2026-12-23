@@ -79,6 +79,9 @@ COMM_ERRORS = (Exception, ErrorRejectAbortNack)
 # the table appears at once and fills in.
 BULK_PROPS = ["object-name", "present-value", "units"]
 EXTRA_PROPS = ["description", "status-flags"]
+# A value and its flags are some thirty bytes an object: this many fill one answer of the usual size. A device that can
+# not send that much refuses once, and what it can send is remembered.
+VERDI_BUNT = 36
 
 # Richer set fetched lazily for a single object when the user inspects it.
 DETAIL_PROPS_COMMON = [
@@ -163,10 +166,22 @@ def serialize(value: Any) -> Any:
         except Exception:
             pass
 
+    # A choice (OptionalUnsigned in current-command-priority, a calendar entry)
+    # holds one of several, and says nothing about which by itself.
+    valg = getattr(value, "_choice", None)
+    if isinstance(valg, str):
+        tekst = str(value)
+        return serialize(getattr(value, valg, None)) if " object at 0x" in tekst else tekst
+
     # Enumerations, bit strings, object identifiers and friends all render
     # usefully via str(); this keeps units as "degrees-celsius" rather than
     # an opaque <EngineeringUnits: ...> repr.
-    return str(value)
+    tekst = str(value)
+    if " object at 0x" in tekst:
+        # A record with no text of its own: its fields, and never its address in memory.
+        return {k: serialize(getattr(value, k, None)) for k in (getattr(value, "_elements", None) or {})
+                if getattr(value, k, None) is not None} or None
+    return tekst
 
 
 # Short display symbols for the units that actually turn up in building
@@ -315,11 +330,58 @@ def objid_str(objid: Any) -> str:
 # Which attempt a read is on, so the traffic log can show retries. A task's
 # own copy: set around each attempt and put back after.
 FORSOK: contextvars.ContextVar = contextvars.ContextVar("nabe_forsok", default=1)
+# Set while a question may be out twice: when one of them is answered the other is called off, and that is not a missing answer.
+RUNDE: contextvars.ContextVar = contextvars.ContextVar("nabe_runde", default=None)
+
+
+# How long each device usually takes, in seconds. A packet that is lost is not found out about before the protocol's own
+# three seconds are over, and that was most of the wait on a link that loses one in fifty.
+SVARTID: Dict[str, float] = {}
+
+
+async def spor(lag, addr, timeout: float) -> Any:
+    """Ask, and when the answer takes far longer than this device usually takes, ask once more without waiting for the first
+    question to be given up. The first answer counts. Only for reading: a question can be asked twice, an order can not."""
+    key = str(addr)
+    vanlig = SVARTID.get(key)
+    taal = max(.45, min(2.5, 6 * vanlig)) if vanlig else 1.2
+    t0 = time.perf_counter()
+    runde = {"ferdig": False}
+    merke = RUNDE.set(runde)
+    oppgaver = {asyncio.ensure_future(lag())}
+    try:
+        ferdig, _ = await asyncio.wait(oppgaver, timeout=min(taal, timeout))
+        if not ferdig and timeout > taal:
+            oppgaver.add(asyncio.ensure_future(lag()))
+        feil: Optional[BaseException] = None
+        venter = set(oppgaver)
+        while venter:
+            igjen = timeout - (time.perf_counter() - t0)
+            if igjen <= 0:
+                break
+            ferdig, venter = await asyncio.wait(venter, timeout=igjen, return_when=asyncio.FIRST_COMPLETED)
+            for o in ferdig:
+                if o.exception() is None:
+                    runde["ferdig"] = True
+                    brukt = time.perf_counter() - t0
+                    SVARTID[key] = brukt if vanlig is None else .8 * vanlig + .2 * brukt
+                    return o.result()
+                feil = o.exception()
+            if feil is not None and not venter:
+                raise feil
+        raise asyncio.TimeoutError()
+    finally:
+        RUNDE.reset(merke)
+        for o in oppgaver:
+            if not o.done():
+                o.cancel()
+            else:
+                o.exception() if not o.cancelled() else None
 
 
 async def read_retry(app, addr: Address, objid: str, prop: str,
                      array_index: Optional[int] = None,
-                     attempts: int = 3, timeout: float = 5.0,
+                     attempts: int = 3, timeout: Any = 5.0,
                      backoff: float = 0.25) -> Any:
     """
     A single read, retried.
@@ -328,17 +390,19 @@ async def read_retry(app, addr: Address, objid: str, prop: str,
     retransmission of its own. Anything read exactly once is therefore a
     coin flip on a lossy link - which is why a device could report an empty
     object list on one attempt and 1400 objects on the next.
+
+    `timeout` may be a list, one wait per attempt: short first, since a lost
+    answer never comes, and longer for the device that is only slow.
     """
     last = None
+    vent = list(timeout) if isinstance(timeout, (list, tuple)) else [timeout] * attempts
+    attempts = len(vent)
     for i in range(attempts):
         tok = FORSOK.set(i + 1)
         try:
             if array_index is None:
-                return await asyncio.wait_for(
-                    app.read_property(addr, objid, prop), timeout=timeout)
-            return await asyncio.wait_for(
-                app.read_property(addr, objid, prop, array_index=array_index),
-                timeout=timeout)
+                return await spor(lambda: app.read_property(addr, objid, prop), addr, vent[i])
+            return await spor(lambda: app.read_property(addr, objid, prop, array_index=array_index), addr, vent[i])
         except COMM_ERRORS as e:
             last = e
             if i + 1 < attempts:
@@ -360,8 +424,7 @@ async def _objlist_batch(app, addr: Address, device_objid: str,
     """
     props = [f"object-list[{i}]" for i in indices]
     try:
-        raw = await asyncio.wait_for(
-            app.read_property_multiple(addr, [device_objid, props]), timeout=timeout)
+        raw = await spor(lambda: app.read_property_multiple(addr, [device_objid, props]), addr, timeout)
     except COMM_ERRORS:
         return None
     out: Dict[int, Any] = {}
@@ -373,7 +436,7 @@ async def _objlist_batch(app, addr: Address, device_objid: str,
 
 async def read_object_list(app, addr: Address, device_objid: str, concurrency: int = 8,
                            per_request_timeout: float = 5.0,
-                           batch: int = 80, progress=None, gate=None) -> List[str]:
+                           batch: int = 80, progress=None, gate=None, krev_svar: bool = False) -> List[str]:
     """
     Return the device's object-list as ["analog-input,10000", ...].
 
@@ -388,12 +451,16 @@ async def read_object_list(app, addr: Address, device_objid: str, concurrency: i
     Tridium), and 120 and up were worse again on all of them. This is the
     first thing that happens on every device, so it is most of the wait
     before the table can show anything.
+
+    `krev_svar`: a device that does not answer is an error, and not a device
+    without objects. Whoever is to say "it has no schedules" needs to know.
     """
     try:
-        length = await read_retry(app, addr, device_objid, "object-list",
-                                  array_index=0, attempts=4,
-                                  timeout=per_request_timeout + 3)
+        length = await read_retry(app, addr, device_objid, "object-list", array_index=0,
+                                  timeout=[4.0, 6.0] if krev_svar else [4.0, 6.0, per_request_timeout + 3])
     except COMM_ERRORS:
+        if krev_svar:
+            raise
         return []
     length = int(length or 0)
     if length <= 0:
@@ -456,7 +523,7 @@ async def _rpm_chunk(app, addr: Address, objids: Sequence[str], props: Sequence[
     for oid in objids:
         params.extend([oid, list(props)])
     try:
-        raw = await asyncio.wait_for(app.read_property_multiple(addr, params), timeout=timeout)
+        raw = await spor(lambda: app.read_property_multiple(addr, params), addr, timeout)
     except COMM_ERRORS as e:
         # Remembered so a caller can tell "this device cannot segment the answer" from
         # a timeout, and stop asking it for answers that size.
@@ -595,7 +662,7 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
                             timeout: float = 8.0,
                             progress=None, use_caps: bool = True,
                             out: Optional[Dict[str, Dict[str, Any]]] = None,
-                            gate=None) -> Dict[str, Dict[str, Any]]:
+                            gate=None, laert_som: str = "batch_props") -> Dict[str, Dict[str, Any]]:
     """
     Read `props` for many objects, batching via ReadPropertyMultiple.
 
@@ -603,6 +670,9 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
     response exceeded one APDU) it is split in half and retried, down to
     single objects, and finally falls back to individual ReadProperty calls
     for devices that do not implement RPM at all.
+
+    `laert_som` is where the size that turned out to be too large is kept: small answers (values) and large ones (names)
+    are learned each for itself.
     """
     # `out` lets the caller watch the results accumulate rather than waiting
     # for the return value, so a long read can be shown while it is running.
@@ -637,8 +707,8 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
     # segment an answer of twelve objects is not asked for twelve again by the next read
     # (status flags, fault reasons), whichever properties it is after.
     c0 = caps_for(str(addr))
-    laert = c0.get("batch_props")
-    if not use_caps and c0.get("batch") and c0.get("rpm"):
+    laert = c0.get(laert_som)
+    if laert_som == "batch_props" and not use_caps and c0.get("batch") and c0.get("rpm"):
         # The status and reason passes ask with use_caps off, but a device that was
         # measured to need small batches for names needs them here too.
         laert = min(laert or c0["batch"], c0["batch"])
@@ -649,7 +719,7 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
         # Chunks are cut before the first answer is in. Once one has been refused for want
         # of segmentation, the ones still waiting are cut down to what was learned, instead
         # of each being refused in turn.
-        lp = caps_for(str(addr)).get("batch_props")
+        lp = caps_for(str(addr)).get(laert_som)
         if rpm_ok is not False and lp and len(chunk) > lp:
             await asyncio.gather(*[handle(chunk[i:i + lp]) for i in range(0, len(chunk), lp)])
             return
@@ -664,7 +734,7 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
                     await gate()
                 # Checked here, at the moment it is this chunk's turn: by now an earlier
                 # one may have been refused, and this one need not be.
-                lp2 = caps_for(str(addr)).get("batch_props")
+                lp2 = caps_for(str(addr)).get(laert_som)
                 skjaer = bool(lp2) and len(chunk) > lp2
                 data = None if skjaer else await _rpm_chunk(app, addr, chunk, props, timeout)
             if skjaer:
@@ -677,7 +747,7 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
             if len(chunk) > 1:
                 if _kan_ikke_segmentere():
                     c = caps_for(str(addr))
-                    c["batch_props"] = min(c.get("batch_props") or len(chunk), max(1, len(chunk) // 2))
+                    c[laert_som] = min(c.get(laert_som) or len(chunk), max(1, len(chunk) // 2))
                 mid = len(chunk) // 2
                 await asyncio.gather(handle(chunk[:mid]), handle(chunk[mid:]))
                 return
@@ -1020,27 +1090,53 @@ def decode_weekly_schedule(ws: Any) -> List[Dict[str, Any]]:
     return out
 
 
+def ur_styrer(refs: Any) -> List[Dict[str, Any]]:
+    """list-of-object-property-references: the points a schedule runs, here or in another device."""
+    ut = []
+    for r in (refs if isinstance(refs, (list, tuple)) else []):
+        dev = getattr(r, "deviceIdentifier", None)
+        if getattr(r, "objectIdentifier", None) is not None:
+            ut.append({"objid": objid_str(r.objectIdentifier), "enhet": int(dev[1]) if dev else None})
+    return ut
+
+
 async def read_schedules(app, addr: Address, objids: Sequence[str],
                          timeout: float = 8.0) -> List[Dict[str, Any]]:
-    out: List[Dict[str, Any]] = []
-    for objid in objids:
+    """Every schedule of a device: its week, what it says now, and what it runs.
+
+    What is short is read for all of them together. The week is long, so it is
+    read one schedule at a time, three side by side.
+    """
+    kort = {"object-name": "name", "description": "description", "present-value": "value",
+            "priority-for-writing": "priority", "list-of-object-property-references": "styrer"}
+    try:
+        felles = await read_objects_bulk(app, addr, list(objids), props=list(kort), use_caps=False)
+    except COMM_ERRORS:
+        felles = {}
+    sem = asyncio.Semaphore(3)
+
+    async def ett(objid: str) -> Dict[str, Any]:
         item: Dict[str, Any] = {"objid": objid}
-        for prop, key in (("object-name", "name"), ("description", "description"),
-                          ("present-value", "value"), ("priority-for-writing", "priority")):
+        har = felles.get(objid) or {}
+        async with sem:
+            for prop, key in kort.items():
+                v = har.get(prop)
+                if v is None:
+                    try:
+                        v = await asyncio.wait_for(app.read_property(addr, objid, prop), timeout=timeout)
+                    except COMM_ERRORS:
+                        v = None
+                item[key] = ur_styrer(v) if key == "styrer" else serialize(v)
             try:
-                item[key] = serialize(await asyncio.wait_for(
-                    app.read_property(addr, objid, prop), timeout=timeout))
+                ws = await asyncio.wait_for(
+                    app.read_property(addr, objid, "weekly-schedule"), timeout=timeout)
+                item["weekly"] = decode_weekly_schedule(ws)
             except COMM_ERRORS:
-                item[key] = None
-        try:
-            ws = await asyncio.wait_for(
-                app.read_property(addr, objid, "weekly-schedule"), timeout=timeout)
-            item["weekly"] = decode_weekly_schedule(ws)
-        except COMM_ERRORS:
-            item["weekly"] = []
+                item["weekly"] = []
         item["entry_count"] = sum(len(d["entries"]) for d in item["weekly"])
-        out.append(item)
-    return out
+        return item
+
+    return list(await asyncio.gather(*(ett(o) for o in objids)))
 
 
 # Where an alarm goes. Everything here is read, nothing is written. A notification class is the list of who gets told;
@@ -1159,7 +1255,7 @@ async def write_weekly_schedule(app, addr: Address, objid: str,
     from bacpypes3.primitivedata import Time
 
     if len(dager) != 7:
-        return {"status": "error", "error": "Ukeprogram ma ha sju dager"}
+        return {"status": "error", "error": "Ukeprogrammet må ha sju dager"}
 
     klasse, lag_verdi = await schedule_value_maker(app, addr, objid, timeout)
 

@@ -14,7 +14,7 @@
 (function alarmvei() {
   const CACHE = new Map();
   let kjorer = null, ferdig = 0, totalt = 0, feilet = 0, lyttere = [];
-  const erBacnet = (d) => d && d.device_instance != null && !/^(mb|mr|ms|kx):/.test(String(d.address || ''));
+  const erBacnet = (d) => d && d.device_instance != null && protAv(d) === 'bacnet';
   const nokkelFor = (ip) => (typeof asNokkel === 'function' ? asNokkel() : '') + '|' + ip;
   const klasseNr = (k) => (typeof k.nummer === 'number' ? k.nummer : Number(String(k.objid || '').split(',')[1]));
   /* A recipient that listens for no transition is a recipient in name only */
@@ -119,20 +119,24 @@
   }
 
   const nokkelNaa = () => (typeof asNokkel === 'function' ? asNokkel() : '');
-  /* Asks the BACnet devices that have been read, two at a time. Done again only for the ones not asked this visit. */
+  /* Asks the BACnet devices that have been read, two at a time. Done again only for the ones not asked this visit, and after
+     a while for the ones that did not answer. */
+  const spurt = (d) => { const c = CACHE.get(nokkelFor(d.address)); return !!c && !(c.feil && Date.now() - (c.tid || 0) > 170000); };
   function kontroller() {
     if (kjorer) return kjorer;
-    const kandidater = (S.devices || []).filter((d) => erBacnet(d) && !CACHE.has(nokkelFor(d.address)));
+    if (BACKEND_NEDE || !S.connected) return Promise.resolve();          // nobody to ask through: that says nothing about the devices
+    const kandidater = (S.devices || []).filter((d) => erBacnet(d) && !spurt(d));
     if (!kandidater.length) return Promise.resolve();
     totalt = (S.devices || []).filter(erBacnet).length;
-    ferdig = totalt - kandidater.length; feilet = 0;
+    ferdig = totalt - kandidater.length;
+    feilet = (S.devices || []).filter((d) => erBacnet(d) && spurt(d) && CACHE.get(nokkelFor(d.address)).feil).length;
     const kopi = [...kandidater];
     const en = async () => {
       while (kopi.length) {
         const d = kopi.shift(), nok = nokkelFor(d.address);
         let svar;
         try { svar = await Promise.race([api('/api/device/alarmvei', {address: d.address, device_instance: d.device_instance}), new Promise((ok) => setTimeout(() => ok({status: 'error', error: 'timeout'}), 120000))]); } catch (e) { svar = {status: 'error', error: String(e)}; }
-        if (svar && svar.status === 'done') CACHE.set(nok, svar); else { CACHE.set(nok, {feil: true}); feilet++; }
+        if (svar && svar.status === 'done') CACHE.set(nok, svar); else if (BACKEND_NEDE) { kopi.length = 0; break; } else { CACHE.set(nok, {feil: true, tid: Date.now()}); feilet++; }
         ferdig++;
         for (const f of lyttere) try { f(); } catch { /* a listener may not break the check */ }
       }
@@ -165,8 +169,10 @@
     chip.hidden = false;
     chip.classList.toggle('dod', dod > 0);
     if (kjorer) { chip.textContent = T(`Alarmveier ${ferdig}/${totalt}`, `Alarm routes ${ferdig}/${totalt}`); chip.title = T('NABE leser hvor alarmene går, en enhet av gangen', 'NABE is reading where the alarms go, one device at a time'); return; }
-    chip.textContent = dod ? T(`Alarmveier · ${dod} uten vei`, `Alarm routes · ${dod} with no way out`) : T('Alarmveier ok', 'Alarm routes ok');
+    chip.textContent = dod ? T(`Alarmveier, ${dod} uten vei`, `Alarm routes, ${dod} with no way out`)
+      : feilet ? T(`Alarmveier, ${feilet} svarte ikke`, `Alarm routes, ${feilet} did not answer`) : T('Alarmveier ok', 'Alarm routes ok');
     chip.title = dod ? T('Alarmer som blir reist, men ikke sendt til noen. Åpner forslagene.', 'Alarms that are raised but sent to no one. Opens the suggestions.')
+      : feilet ? T(`Sjekket på ${totalt - feilet} av ${totalt} enheter. Der er alt i orden, resten svarte ikke.`, `Checked on ${totalt - feilet} of ${totalt} devices. Those are fine, the rest did not answer.`)
       : T('Alle alarmkilder melder til en klasse med mottaker', 'Every alarm source reports to a class with a recipient');
   }
   lyttere.push(tegnChip);
@@ -181,4 +187,5 @@
   window.nabeAlarmvei = {analyserEnhet, poster, kontroller, fremdrift, grunnlag, pa: (f) => { lyttere.push(f); },
     tilbakestill: () => { CACHE.clear(); kjorer = null; ferdig = totalt = feilet = 0; tegnChip(); }, settInn: (ip, svar) => { CACHE.set(nokkelFor(ip), svar); tegnChip(); }};
   if (typeof etter === 'function') etter('anSammenlign', () => { setTimeout(() => { kontroller(); }, 4000); });
+  setInterval(() => { if (!document.hidden && totalt && (feilet || ferdig < totalt)) kontroller(); }, 60000);
 })();

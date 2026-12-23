@@ -314,7 +314,7 @@ function tegnGarderobe() {
     <div class="gs-head">
       <span class="gd-tittel">${T('Garderoben', 'The wardrobe')}</span>
       <span class="gs-meta gd-meta">${T(`${antall} av ${alle.length} låst opp`, `${antall} of ${alle.length} unlocked`)}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button>
     </div>
     <div class="gd-topp">
       <div class="gd-faner" role="tablist">

@@ -6,7 +6,7 @@
 
 const NN = {
   side: '', base: '', hist: [], fram: [], zoom: 'bredde', rediger: false, valgt: [], angre: [], gjenta: [], verdier: true,
-  doks: new Map(), popup: [], sok: '', aapne: new Set(['oversikt', 'varme', 'vent']), rute: 10,
+  doks: new Map(), popup: [], sok: '', sted: '', tre: 'bilder', aapne: new Set(['oversikt', 'varme', 'vent']), rute: 10,
 };
 const nnPaa = () => BOG.fane === 'bilder' && bogOppe();
 
@@ -42,7 +42,9 @@ function nnPlante() {
   nnPl = {
     punkt, mapper: new Set(d.plante.mapper), visninger: d.plante.visninger || {}, steder: d.plante.steder || {}, merke: d.plante.merke || {},
     kilde: (abs) => { const p = punkt[abs]; return p ? finn(p.e, p.o) : null; },
+    hvor: (abs) => { const p = punkt[abs], k = p && finn(p.e, p.o); return k ? {adr: adr.get(p.e), objid: k.objid} : null; },
     verdi: (abs) => {
+      const pr = nsProv(abs); if (pr) return pr;
       if (!NN.verdier) return null;
       if (!punkt[abs]) return omEnhet(abs);
       const p = nnPl.kilde(abs);
@@ -94,7 +96,7 @@ function nnRamme() {
   const el = document.createElement('div');
   el.className = 'nn'; el.id = 'nn';
   el.innerHTML = `
-    <aside class="nn-nav"><div class="nn-sok">${nnIk('lupe')}<input type="search" placeholder="${T('Finn bilde', 'Find a page')}" aria-label="${T('Finn bilde', 'Find a page')}"></div>
+    <aside class="nn-nav"><div class="nn-tretopp"><span class="seg" role="tablist"><button type="button" role="tab" data-nntre="bilder">${T('Bilder', 'Pages')}</button><button type="button" role="tab" data-nntre="stasjon">${T('Stasjonen', 'The station')}</button></span></div><div class="nn-sok">${nnIk('lupe')}<input type="search" placeholder="${T('Finn bilde', 'Find a page')}" aria-label="${T('Finn bilde', 'Find a page')}"></div>
       <div class="nn-tre" role="tree" aria-label="${T('Bildene i stasjonen', 'The pages in the station')}"></div></aside>
     <section class="nn-midt">
       <div class="nn-linje">
@@ -102,6 +104,7 @@ function nnRamme() {
         <span class="nn-sti"></span>
         <span class="nn-gr nn-red-gr"><button type="button" data-nn="angre" title="${T('Angre', 'Undo')}  Ctrl+Z">${nnIk('angre')}</button><button type="button" data-nn="gjenta" title="${T('Gjør om igjen', 'Redo')}  Ctrl+Y">${nnIk('gjenta')}</button></span>
         <span class="nn-gr"><button type="button" data-nn="minus" title="${T('Mindre', 'Smaller')}">−</button><button type="button" class="nn-zoom" data-nn="tilpass" title="${T('Tilpass bredden', 'Fit the width')}">100 %</button><button type="button" data-nn="pluss" title="${T('Større', 'Larger')}">+</button></span>
+        <button type="button" class="nn-fullknapp" data-nn="full" aria-pressed="false" title="${T('Bare bildet', 'Only the page')}  F">${nnIk('full')}</button>
         <span class="nn-modus" role="radiogroup" aria-label="${T('Modus', 'Mode')}"><button type="button" role="radio" data-nn="se">${T('Se', 'View')}</button><button type="button" role="radio" data-nn="bygg" hidden>${T('Bygg opp', 'Build')}</button><button type="button" role="radio" data-nn="rediger">${T('Rediger', 'Edit')}</button><i aria-hidden="true"></i></span>
       </div>
       <div class="nn-scene" tabindex="0" aria-label="${T('Bildet', 'The page')}"><div class="nn-ark"></div></div>
@@ -109,12 +112,15 @@ function nnRamme() {
     </section>
     <aside class="nn-insp"></aside>`;
   el.addEventListener('click', nnKlikk);
+  el.addEventListener('contextmenu', nsMeny);
+  // The two buttons on the side of the mouse go back and forward here, as in any window that has a way back.
+  for (const h of ['mousedown', 'mouseup', 'auxclick']) el.addEventListener(h, (e) => { if (e.button !== 3 && e.button !== 4) return; e.preventDefault(); e.stopPropagation(); if (h === 'mouseup') nnKnapp(e.button === 3 ? 'tilbake' : 'fram'); });
+  el.addEventListener('keydown', (e) => { if (e.target.matches('.ns-tab tr') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } });
   el.querySelector('.nn-sok input').addEventListener('input', (e) => { NN.sok = e.target.value.trim().toLowerCase(); nnTre(); });
   const sc = el.querySelector('.nn-scene');
   sc.addEventListener('pointerdown', nnNed);
   sc.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); nnZoomTil(nnSkala() * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e); } }, {passive: false});
-  sc.addEventListener('dblclick', (e) => { if (NN.rediger) { const f = el.querySelector('[data-felt="text"]'); if (f) { f.focus(); f.select(); } } });
-  sc.addEventListener('keydown', nnTast);
+  sc.addEventListener('dblclick', (e) => { if (NN.rediger && !nsSkrivHer(nnTreff(e.target))) { const f = el.querySelector('[data-felt="text"]'); if (f) { f.focus(); f.select(); } } });
   new ResizeObserver(() => { if (NN.zoom === 'bredde') nnMaal(); }).observe(sc);
   nnKoblInsp(el.querySelector('.nn-insp'));
   return el;
@@ -148,6 +154,9 @@ function nnFlate() {
   return best;
 }
 function nnTre() {
+  for (const k of NN.el.querySelectorAll('[data-nntre]')) { const paa = k.dataset.nntre === NN.tre; k.setAttribute('aria-selected', String(paa)); k.classList.toggle('sel', paa); }
+  const felt = NN.el.querySelector('.nn-sok input'); felt.placeholder = NN.tre === 'stasjon' ? T('Finn punkt eller mappe', 'Find a point or folder') : T('Finn bilde', 'Find a page');
+  if (NN.tre === 'stasjon') { nsTre(); return; }
   const tre = NN.el.querySelector('.nn-tre'), gr = new Map();
   for (const n of Object.keys(BOG.svar.bilder)) {
     const [h, u] = nnSideNavn(n);
@@ -167,8 +176,10 @@ function nnTre() {
 
 function nnGaa(side, base, husk = true) {
   if (!BOG.svar.bilder[side]) return;
-  if (husk && NN.side) { NN.hist.push([NN.side, NN.base]); NN.fram = []; if (NN.hist.length > 60) NN.hist.shift(); }
-  const ny = side !== NN.side;
+  if (husk && NN.side) { NN.hist.push([NN.side, NN.base, NN.sted]); NN.fram = []; if (NN.hist.length > 60) NN.hist.shift(); }
+  const ny = side !== NN.side || !!NN.sted;
+  if (NN.sted) NN.sisteSted = NN.sted;
+  NN.sted = ''; NN.tre = 'bilder'; NN.el.classList.remove('nn-stasjon'); nsLukkSett();
   NN.side = side; NN.base = base || ''; NN.valgt = []; nnLukkPopup(0);
   if (ny) { NN.angre = []; NN.gjenta = []; }
   nnTre(); nnSide(ny);
@@ -180,6 +191,11 @@ async function nnSide(ny) {
   const ark = NN.el.querySelector('.nn-ark'), b = BOG.svar.bilder[NN.side], c = nnDok(NN.side), sc = NN.el.querySelector('.nn-scene');
   const min = ++nnRunde;
   nnLinje();
+  if (NN.sted) {
+    const st = nsArk(); NN.px = null; ark.style.width = ark.style.height = ''; ark.replaceChildren(st);
+    if (ny) { sc.scrollTo(0, 0); if (window.nabeGlatt) nabeGlatt.bygg([...st.querySelectorAll('header>*,.ns-mapper>*,.ns-tab tr')].slice(0, 40), 0, 12); const m = st.querySelector('tr.merk'); if (m) m.scrollIntoView({block: 'center'}); }
+    nnInsp(); nnFot(); return;
+  }
   if (!c || !c.doc) { ark.textContent = T('Bildet kan ikke leses.', 'The page cannot be read.'); return; }
   const pl = nnPlante();
   await PX.forbered(c.doc, BOG.svar.filer, nnHent);
@@ -190,12 +206,20 @@ async function nnSide(ny) {
   ark.replaceChildren(d);
   NN.px = d;
   nnMaal();
-  if (ny) { sc.scrollTo(0, 0); if (!bevegelseAv()) d.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 220, easing: 'cubic-bezier(.2,.7,.2,1)'}); }
+  for (const abs of NS.prov.keys()) d.querySelectorAll(`[data-ord="${CSS.escape(abs)}"]`).forEach(x => x.classList.add('ns-proves'));
+  if (ny) { sc.scrollTo(0, 0); nnByggOpp(d); }
   else sc.scrollTo(...rull);
   nnVisValg();
   byTegn();
   nnInsp();
   nnFot();
+}
+/* A page is drawn up the way it is read: what the water and the air run in first, and what sits on it from left to right. */
+function nnByggOpp(d) {
+  if (bevegelseAv() || document.hidden) return;
+  const flater = [...d.querySelectorAll('.nx-topp > .nx-flate, .nx-topp .nx-flate')].filter(f => f.parentElement.closest('.nx-del') === null), ut = 'cubic-bezier(.22,1,.36,1)';
+  let n = 0;
+  for (const f of flater) { const w = f.offsetWidth || 1; for (const e of f.children) { if (n > 420) return; if (!e.classList.contains('nx-del')) continue; n++; const strek = e.tagName === 'svg'; e.animate([{opacity: 0}, {opacity: 1}], {duration: strek ? 260 : 220, delay: (strek ? 0 : 90) + Math.round(nnBoks(e)[0] / w * 260), easing: ut, fill: 'backwards'}); } }
 }
 /* Every canvas and everything lying on it gets the key the server knows it by, in document order. */
 function nnMerkNokler(rot, c) {
@@ -214,7 +238,7 @@ function nnSkala() {
   return NN.zoom === 'bredde' ? Math.max(.12, Math.min(1.25, (sc.clientWidth - 2) / nnBredde())) : NN.zoom;
 }
 function nnMaal() {
-  if (!NN.px) return;
+  if (!NN.px || !BOG.svar) return;
   const ark = NN.el.querySelector('.nn-ark'), s = nnSkala(), w = nnBredde();
   NN.px.style.width = w + 'px';
   NN.px.style.transform = `scale(${s})`;
@@ -222,6 +246,13 @@ function nnMaal() {
   ark.style.height = NN.px.offsetHeight * s + 'px';
   NN.el.querySelector('.nn-zoom').textContent = Math.round(s * 100) + ' %';
   NN.el.style.setProperty('--nn-skala', s);
+}
+/* The buttons take the page over to its new size, and it does not jump there. The wheel is under the hand and follows it at once. */
+function nnMykZoom(gjor) {
+  const d = NN.px, f = d && d.getBoundingClientRect(); gjor();
+  if (!d || bevegelseAv()) return;
+  const n = d.getBoundingClientRect(), s = nnSkala(), q = f.width / (n.width || 1);
+  d.animate([{transform: `translate(${f.left - n.left}px,${f.top - n.top}px) scale(${s * q})`}, {transform: `scale(${s})`}], {duration: 260, easing: 'cubic-bezier(.22,1,.36,1)'});
 }
 function nnZoomTil(z, e) {
   const sc = NN.el.querySelector('.nn-scene'), r = sc.getBoundingClientRect(), gml = nnSkala();
@@ -234,8 +265,9 @@ function nnZoomTil(z, e) {
 
 function nnLinje() {
   const el = NN.el, b = BOG.svar.bilder[NN.side], [h, u] = nnSideNavn(NN.side);
+  el.querySelector('.nn-modus').hidden = !!NN.sted;
   el.classList.toggle('nn-rediger', NN.rediger);
-  el.querySelector('.nn-sti').innerHTML = `<b>${esc(h)}</b>${u ? `<span>${esc(u)}</span>` : ''}<code title="${T('Fila i stasjonen', 'The file in the station')}">^${esc(BOG.svar.mappe)}/${esc(NN.side)}</code>`;
+  el.querySelector('.nn-sti').innerHTML = NN.sted ? nsSti() : `<b>${esc(h)}</b>${u ? `<span>${esc(u)}</span>` : ''}<code title="${T('Fila i stasjonen', 'The file in the station')}">^${esc(BOG.svar.mappe)}/${esc(NN.side)}</code>`;
   const av = (n, x) => { const k = el.querySelector(`[data-nn="${n}"]`); if (k) k.disabled = x; };
   av('tilbake', !NN.hist.length); av('fram', !NN.fram.length); av('hjem', !BOG.svar.bilder['Hjemside.px']);
   av('angre', !NN.angre.length); av('gjenta', !NN.gjenta.length);
@@ -248,11 +280,12 @@ function nnLinje() {
   return b;
 }
 function nnFot() {
+  if (NN.sted) { NN.el.querySelector('.nn-merk').textContent = T('Slik ligger det i stasjonen.', 'This is how it lies in the station.'); NN.el.querySelector('.nn-hjelp').textContent = nsProvTekst() || T('Verdiene er lest av NABE. Ingenting skrives til anlegget.', 'The values are read by NABE. Nothing is written to the plant.'); return; }
   const b = BOG.svar.bilder[NN.side], n = nnEndr(NN.side).length;
   NN.el.querySelector('.nn-merk').innerHTML = bogKilde({kilde: b.kilde, mangler: (b.mangler || []).length, utenPlass: b.mangler}) + (n ? ` <span>${T(`${n} egne endringer`, `${n} changes of your own`)}</span>` : '');
   NN.el.querySelector('.nn-hjelp').textContent = NN.rediger
-    ? T('Dra for å flytte · piltaster 10 px, Shift 1 px · Ctrl+D kopierer · Delete tar bort', 'Drag to move · arrow keys 10 px, Shift 1 px · Ctrl+D copies · Delete removes')
-    : nnHarVerdier() ? T('Verdiene er lest av NABE. Ingenting skrives til anlegget.', 'The values are read by NABE. Nothing is written to the plant.')
+    ? T('Dra for å flytte, piltastene flytter 10 px. Høyreklikk for resten.', 'Drag to move, the arrow keys move 10 px. Right-click for the rest.')
+    : nsProvTekst() ? nsProvTekst() : nnHarVerdier() ? T('Verdiene er lest av NABE. Ingenting skrives til anlegget.', 'The values are read by NABE. Nothing is written to the plant.')
       : T('Verdiene kommer når NABE har lest anlegget. Klikk på en komponent for popup.', 'Values come when NABE has read the plant. Click a component for its popup.');
 }
 
@@ -262,44 +295,46 @@ function nnAapne(k, fra) {
   const r = k.r || {}, raa = String(k.raa || '');
   const fil = /file:\^px\/Bygg\/[^/]+\/(.+?\.px)/.exec(PX.dek(raa));
   if (fil && BOG.svar.bilder[fil[1]]) { nnGaa(fil[1]); return true; }
+  if (k.art === 'sett' && r.abs && nnPlante().punkt[r.abs]) return nsSett(r.abs, fra);
   if (k.art === 'sett') {
     const p = r.punkt || {};
     toast(T(`${PX.dek((r.abs || '').split('/').pop())}: settes i stasjonen. NABU skriver aldri til anlegget.`, `${PX.dek((r.abs || '').split('/').pop())}: set in the station. NABU never writes to the plant.`) + (p.b ? ` (${p.b})` : ''));
     return true;
   }
   if (!r.abs) return false;
-  return nnVisStasjon(r.abs, r.view, k.art === 'lenke');
+  return nnVisStasjon(r.abs, r.view, k.art === 'lenke', fra);
 }
 /* What the station would open for a path: the page set on it, the view of a component, or the view of a point. */
-function nnVisStasjon(abs, view, helside) {
+function nnVisStasjon(abs, view, helside, fra) {
   const pl = nnPlante(), v = pl.visninger[abs] || [];
   const s = v.find(([n]) => n === (view || 'Systembilde')) || (!view && v[0]);
   if (s) {
     const m = /^file:\^px\/Bygg\/[^/]+\/(.+)$/.exec(s[1]);
     if (m && BOG.svar.bilder[m[1]] && helside) { nnGaa(m[1], abs); return true; }
-    nnPopup(abs, s[1], s[0], v); return true;
+    nnPopup(abs, s[1], s[0], v, fra); return true;
   }
   const p = pl.punkt[abs];
   if (p) {
     const g = nnModul() + `/px/beckhoff/TC2/view/point/${p.t === 'num' ? 'analog' : 'digital'}`;
     const vis = [['Punktbilde', g + '.px'], ['PunktbildeTrendTabell', g + 'TrendTable.px'], ['PunktbildeAlarm', g + 'Alarm.px'], ['PunktbildeSettings', g + 'Settings.px']];
     const valg = vis.find(([n]) => n === view) || vis[0];
-    nnPopup(abs, valg[1], valg[0], vis); return true;
+    nnPopup(abs, valg[1], valg[0], vis, fra); return true;
   }
-  if (pl.mapper.has(abs)) { nnPopup(abs, '', '', []); return true; }
+  if (pl.mapper.has(abs)) { nnPopup(abs, '', '', [], fra); return true; }
   return false;
 }
 const nnModul = () => { for (const o of [...PX.lager.xml.keys()]) { const m = /^(module:\/\/[^/]+)\/px\/beckhoff\//.exec(o); if (m) return m[1]; } return 'module://modul'; };
 
-async function nnPopup(abs, ord, navn, visninger) {
+async function nnPopup(abs, ord, navn, visninger, fra) {
   const nr = NN.popup.length, sc = NN.el.querySelector('.nn-midt');
   const p = document.createElement('div');
   p.className = 'nn-popup'; p.setAttribute('role', 'dialog');
   const deler = abs.split('/').filter(Boolean).map(PX.dek), pl = nnPlante();
   const tegn = async (o, n) => {
-    p.innerHTML = `<header><span><b>${esc(deler.slice(-2).join(' · '))}</b>${visninger.length > 1 ? '' : `<small>${esc(n || T('Mappe', 'Folder'))}</small>`}</span>
-      ${visninger.length > 1 ? `<span class="nn-popvis">${visninger.map(([x], i) => `<button type="button" data-vis="${i}" class="${x === n ? 'sel' : ''}">${esc(x.replace(/^(Punktbilde|Komponentbilde)(?=.)/, ''))}</button>`).join('')}</span>` : ''}
-      <button type="button" class="nn-poplukk" title="${T('Lukk', 'Close')}">✕</button></header><div class="nn-popinn"></div>`;
+    p.nnTegn = () => tegn(o, n);
+    p.innerHTML = `<header><span><b>${esc(deler.slice(-2).join(' '))}</b>${visninger.length > 1 ? '' : `<small>${esc(n || T('Mappe', 'Folder'))}</small>`}</span>
+      ${visninger.length > 1 ? `<span class="nn-popvis seg">${visninger.map(([x], i) => `<button type="button" data-vis="${i}" class="${x === n ? 'sel' : ''}">${esc({Punktbilde: T('Verdi', 'Value'), PunktbildeTrendTabell: T('Trend', 'Trend'), PunktbildeAlarm: T('Alarm', 'Alarm'), PunktbildeSettings: T('Oppsett', 'Setup')}[x] || x.replace(/^(Punktbilde|Komponentbilde)(?=.)/, ''))}</button>`).join('')}</span>` : ''}
+      <button type="button" class="nn-poplukk gs-close" title="${T('Lukk', 'Close')}" aria-label="${T('Lukk', 'Close')}"></button></header><div class="nn-popinn"></div>`;
     const inn = p.querySelector('.nn-popinn');
     if (o) {
       const res = await PX.forbered(PX.parse(`<x><PxInclude ord="${esc(o)}"/></x>`), BOG.svar.filer, nnHent).then(() => PX.lager.xml.get(o));
@@ -307,7 +342,7 @@ async function nnPopup(abs, ord, navn, visninger) {
         const x = PX.vis({doc: res, base: abs, filer: BOG.svar.filer}, pl);
         inn.replaceChildren(x);
         let w = 0; for (const c of res.getElementsByTagName('CanvasPane')) w = Math.max(w, PX.tall(c.getAttribute('viewSize'))[0] || 0);
-        inn.style.width = Math.min(sc.clientWidth - 80, Math.max(440, w + 60)) + 'px';
+        inn.style.minWidth = Math.min(sc.clientWidth - 80, Math.max(440, w + 60)) + 'px';
         return;
       }
     }
@@ -332,12 +367,25 @@ async function nnPopup(abs, ord, navn, visninger) {
   p.style.left = 40 + nr * 26 + 'px'; p.style.top = 70 + nr * 26 + 'px';
   sc.appendChild(p); NN.popup.push(p);
   await tegn(ord, navn);
-  if (!bevegelseAv()) p.animate([{opacity: 0, transform: 'scale(.97) translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 190, easing: 'cubic-bezier(.2,.7,.2,1)'});
+  const o = sc.getBoundingClientRect(), r = p.getBoundingClientRect(), k = fra && fra.getBoundingClientRect && fra.isConnected ? fra.getBoundingClientRect() : null;
+  // beside what was clicked when there is room, so that both are seen
+  if (k && !nr) { const h = k.right + 24 + r.width < o.right - 12, v = k.left - 24 - r.width > o.left + 12; if (h || v) { p.style.left = (h ? k.right + 24 : k.left - 24 - r.width) - o.left + 'px'; p.style.top = Math.max(66, Math.min(o.height - r.height - 46, k.top - o.top - 60)) + 'px'; } }
+  if (bevegelseAv()) return;
+  const n = p.getBoundingClientRect(); if (k) p.nnOpp = `${k.left + k.width / 2 - n.left}px ${k.top + k.height / 2 - n.top}px`;
+  p.style.transformOrigin = p.nnOpp || '50% 0';
+  p.animate([{opacity: 0, transform: 'scale(.72)'}, {opacity: 1, offset: .45}, {opacity: 1, transform: 'none'}], {duration: 300, easing: 'cubic-bezier(.22,1,.36,1)'});
 }
-function nnLukkPopup(fra) { for (const p of NN.popup.splice(fra)) p.remove(); }
+function nnLukkPopup(fra) {
+  for (const p of NN.popup.splice(fra)) {
+    if (bevegelseAv() || document.hidden) { p.remove(); continue; }
+    p.style.pointerEvents = 'none'; p.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'scale(.9)'}], {duration: 140, easing: 'cubic-bezier(.4,0,.7,.2)', fill: 'forwards'}).onfinish = () => p.remove(); setTimeout(() => p.remove(), 260);
+  }
+}
+const nsProvTekst = () => (NS.prov.size ? T(`${NS.prov.size} ${NS.prov.size === 1 ? 'verdi prøves' : 'verdier prøves'} bare her. Høyreklikk for å slippe.`, `${NS.prov.size} ${NS.prov.size === 1 ? 'value is' : 'values are'} only tried here. Right-click to let go.`) : '');
 
 function nnKlikk(e) {
   const gr = e.target.closest('[data-gr]');
+  if (nsKlikk(e)) return;
   if (gr) { const k = gr.dataset.gr; NN.aapne.has(k) ? NN.aapne.delete(k) : NN.aapne.add(k); gr.parentNode.classList.toggle('oppe'); return; }
   const g = e.target.closest('[data-gaa]'); if (g) { nnGaa(g.dataset.gaa); return; }
   const n = e.target.closest('[data-nn]');
@@ -346,12 +394,13 @@ function nnKlikk(e) {
   if (!NN.rediger && e.target.closest('.nn-ark')) { const k = nnFinnKlikk(e.target); if (k) nnAapne(k.nxKlikk, k); else nnLukkPopup(0); }
 }
 function nnKnapp(k) {
-  if (k === 'tilbake' && NN.hist.length) { const [s, b] = NN.hist.pop(); NN.fram.push([NN.side, NN.base]); nnGaa(s, b, false); }
-  else if (k === 'fram' && NN.fram.length) { const [s, b] = NN.fram.pop(); NN.hist.push([NN.side, NN.base]); nnGaa(s, b, false); }
+  if (k === 'tilbake' && NN.hist.length) { const [s, b, st] = NN.hist.pop(); NN.fram.push([NN.side, NN.base, NN.sted]); st ? nsGaa(st, false) : nnGaa(s, b, false); }
+  else if (k === 'fram' && NN.fram.length) { const [s, b, st] = NN.fram.pop(); NN.hist.push([NN.side, NN.base, NN.sted]); st ? nsGaa(st, false) : nnGaa(s, b, false); }
   else if (k === 'hjem') nnGaa('Hjemside.px');
-  else if (k === 'minus') nnZoomTil(nnSkala() / 1.2);
-  else if (k === 'pluss') nnZoomTil(nnSkala() * 1.2);
-  else if (k === 'tilpass') { NN.zoom = NN.zoom === 'bredde' ? 1 : 'bredde'; nnMaal(); }
+  else if (k === 'minus') nnMykZoom(() => nnZoomTil(nnSkala() / 1.2));
+  else if (k === 'pluss') nnMykZoom(() => nnZoomTil(nnSkala() * 1.2));
+  else if (k === 'tilpass') nnMykZoom(() => { NN.zoom = NN.zoom === 'bredde' ? 1 : 'bredde'; nnMaal(); });
+  else if (k === 'full') { const paa = NN.el.classList.toggle('nn-full'); NN.el.querySelector('[data-nn="full"]').setAttribute('aria-pressed', String(paa)); }
   else if (k === 'bygg') byModus(true);
   else if (k === 'se' || k === 'rediger') { byModus(false); nnModusTil(k === 'rediger'); }
   else if (k === 'angre') nnAngre();
@@ -409,8 +458,9 @@ const nnBoks = (d) => d.tagName === 'svg' ? (d.dataset.boks || '0,0,0,0').split(
 const nnRund = (v, fri) => fri ? Math.round(v) : Math.round(v / NN.rute) * NN.rute;
 
 function nnNed(e) {
-  if (!NN.rediger) {                                      // looking: drag the paper, as the zoom script does
-    if (e.button !== 0 || nnFinnKlikk(e.target) || e.target.closest('.nn-popup')) return;
+  if (!NN.rediger || e.button === 1) {                    // looking, or the wheel pressed down: drag the paper, as the zoom script does
+    if ((e.button !== 0 && e.button !== 1) || (e.button === 0 && nnFinnKlikk(e.target)) || e.target.closest('.nn-popup') || NN.sted) return;
+    if (e.button === 1) e.preventDefault();
     const sc = e.currentTarget, x = e.clientX, y = e.clientY, l = sc.scrollLeft, t = sc.scrollTop;
     const f = (v) => { sc.scrollTo(l - v.clientX + x, t - v.clientY + y); sc.classList.add('nn-drar'); };
     const s = () => { window.removeEventListener('pointermove', f); window.removeEventListener('pointerup', s); sc.classList.remove('nn-drar'); };
@@ -554,15 +604,19 @@ function nnRamme2(e) {
 
 function nnTast(e) {
   if (e.target.closest('input, textarea, select')) return;
-  if (e.key === 'Escape') { if (NN.popup.length) { nnLukkPopup(NN.popup.length - 1); e.stopPropagation(); return; } if (NN.valgt.length) { NN.valgt = []; nnVisValg(); nnInsp(); e.stopPropagation(); } return; }
+  if (e.key === 'Escape') { if (NS.sett) { nsLukkSett(); e.preventDefault(); return; } if (NN.popup.length) { nnLukkPopup(NN.popup.length - 1); e.preventDefault(); return; } if (NN.valgt.length) { NN.valgt = []; nnVisValg(); nnInsp(); e.preventDefault(); return; } if (NN.el.classList.contains('nn-full')) { nnKnapp('full'); e.preventDefault(); } return; }
+  if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); nnKnapp(e.key === 'ArrowLeft' ? 'tilbake' : 'fram'); return; }
   if ((e.ctrlKey || e.metaKey) && !e.altKey) {
     const k = e.key.toLowerCase();
+    if (NN.rediger && (k === 'c' || k === 'x') && NN.valgt.length) { e.preventDefault(); nsKopierDeler(); if (k === 'x') nnTaBort(); return; }
+    if (NN.rediger && k === 'v' && NS.utklipp.length) { e.preventDefault(); nsLimInn(); return; }
     if (k === 'z') { e.preventDefault(); e.shiftKey ? nnGjenta() : nnAngre(); return; }
     if (k === 'y') { e.preventDefault(); nnGjenta(); return; }
     if (k === 'a' && NN.rediger) { e.preventDefault(); const f = nnFlate(); NN.valgt = [...(f ? f.children : [])].filter(d => d.classList.contains('nx-del')); nnVisValg(); nnInsp(); return; }
     if (k === 'd' && NN.rediger) { e.preventDefault(); nnKopier(); return; }
     if (k === '0') { e.preventDefault(); NN.zoom = 'bredde'; nnMaal(); return; }
   }
+  if (e.key.toLowerCase() === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); e.stopPropagation(); nnKnapp('full'); return; }
   if (!NN.rediger || !NN.valgt.length) return;
   const p = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
   if (p) { e.preventDefault(); e.stopPropagation(); const s = e.shiftKey ? 1 : NN.rute; nnFlyttValgte(p[0] * s, p[1] * s); }

@@ -129,16 +129,19 @@
     return dagAv(ms) === dagAv(i.getTime()) ? T(`i dag ${tid}`, `today ${tid}`)
       : d.toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {day: 'numeric', month: 'short'}) + ' ' + tid;
   };
-  function raadHtml(p) {
-    const merke = [p.naa ? `<span class="ah-m naa">${T('i alarm nå', 'in alarm now')}</span>` : '',
-      p.kronisk ? `<span class="ah-m">${T('roper ofte', 'shouts often')}</span>` : p.ny ? `<span class="ah-m ny">${T('ny', 'new')}</span>` : '',
-      p.type === 'feil' ? `<span class="ah-m">${T('feil', 'fault')}</span>` : ''].join('');
-    const dager = T(`${p.dager.length} av ${p.obs} ${p.obs === 1 ? 'dag' : 'dager'}`, `${p.dager.length} of ${p.obs} ${p.obs === 1 ? 'day' : 'days'}`);
-    return `<tr data-ip="${esc(p.ip)}" data-o="${esc(p.objid)}"><td><div class="sp-navn">${esc(p.navn)} ${merke}</div>
-      <div class="sp-meta">${esc(p.enhet)} · ${esc(dager)} · ${T('sett ' + p.n + (p.n === 1 ? ' gang' : ' ganger'), 'seen ' + p.n + (p.n === 1 ? ' time' : ' times'))} · ${esc(T('sist ', 'last ') + kl(p.sist))}</div></td>
-      <td class="t"><button type="button" class="btn ah-kjent" data-kjent="${p.kjent ? '0' : '1'}">${p.kjent ? T('Angre', 'Undo') : T('Kjent', 'Known')}</button></td></tr>`;
+  /* The last fourteen days as fourteen windows: lit where it was in alarm, dark where NABE looked and it was quiet, only a frame where nobody looked. */
+  function vinduer(p, obs) {
+    const l = []; for (let i = 13; i >= 0; i--) { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i); const k = dagAv(d.getTime()); l.push([k, d, p.dager.includes(k) ? 'paa' : obs.includes(k) ? 'av' : 'ukjent']); }
+    return `<span class="ah-dager" role="img" aria-label="${esc(T(`I alarm ${p.dager.length} av ${Math.max(obs.length, p.dager.length)} dager`, `In alarm on ${p.dager.length} of ${Math.max(obs.length, p.dager.length)} days`))}">${l.map(([, d, k]) => `<i class="${k}" title="${esc(d.toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {weekday: 'short', day: 'numeric', month: 'short'}))}${k === 'paa' ? T(', i alarm', ', in alarm') : k === 'av' ? T(', stille', ', quiet') : T(', ikke lest', ', not read')}"></i>`).join('')}</span>`;
   }
-  const tabell = (rader) => `<table class="sp-tab ah-tab"><tbody>${rader.map(raadHtml).join('')}</tbody></table>`;
+  function raadHtml(p) {
+    const n = LAGER.anlegg[typeof asNokkel === 'function' ? asNokkel() : ''], obs = n ? dagerObs(n, p) : [];
+    const ord = [p.naa ? `<b class="naa">${p.type === 'feil' ? T('Feil nå', 'Faulty now') : T('I alarm nå', 'In alarm now')}</b>` : '', p.kronisk ? T('Roper ofte', 'Shouts often') : p.ny ? T('Ny', 'New') : ''].filter(Boolean).join(', ');
+    return `<div class="ah-rad" data-ip="${esc(p.ip)}" data-o="${esc(p.objid)}" tabindex="0" role="button"><div class="ah-navn"><b>${esc(p.navn)}</b><span>${esc(p.enhet)}, ${T('sett ' + p.n + (p.n === 1 ? ' gang' : ' ganger'), 'seen ' + p.n + (p.n === 1 ? ' time' : ' times'))}, ${esc(T('sist ', 'last ') + kl(p.sist))}</span></div>
+      <span class="ah-ord">${ord}</span>${vinduer(p, obs)}
+      <button type="button" class="btn ah-kjent" data-kjent="${p.kjent ? '0' : '1'}" title="${p.kjent ? '' : T('Skjul den herfra: den er kjent', 'Hide it from here: it is known')}">${p.kjent ? T('Angre', 'Undo') : T('Kjent', 'Known')}</button></div>`;
+  }
+  const tabell = (rader) => `<div class="ah-liste">${rader.map(raadHtml).join('')}</div>`;
 
   function tegn() {
     const alle = liste();
@@ -146,31 +149,20 @@
     const nye = synlige.filter((p) => !p.kronisk).sort((a, b) => (b.ny - a.ny) || (b.naa - a.naa) || b.sist - a.sist);
     const ofte = synlige.filter((p) => p.kronisk).sort((a, b) => b.dager.length - a.dager.length || b.n - a.n);
     const kjente = alle.filter((p) => p.kjent).sort((a, b) => b.sist - a.sist);
-    const del = (tittel, rader, maks) => (rader.length ? `<div class="fo-gruppe">${esc(tittel)} · ${rader.length}</div>${tabell(rader.slice(0, maks))}${rader.length > maks ? `<div class="sp-meta ah-flere">${T(`og ${rader.length - maks} til`, `and ${rader.length - maks} more`)}</div>` : ''}` : '');
+    const del = (tittel, rader, maks) => (rader.length ? `<div class="ah-gruppe">${esc(tittel)} <em>${rader.length}</em></div>${tabell(rader.slice(0, maks))}${rader.length > maks ? `<div class="sp-meta ah-flere">${T(`og ${rader.length - maks} til`, `and ${rader.length - maks} more`)}</div>` : ''}` : '');
     const tom = !alle.length;
     lag.innerHTML = `<div class="gs-modal sp-modal ah-modal"><div class="gs-head"><span class="gd-tittel">${T('Mest alarmerende', 'Most alarming')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp"><div class="sp-meta">${T('De nye og sjeldne først. De som alltid roper skjuler dem ellers.', 'The new and the rare first. The ones that always shout would hide them otherwise.')}</div>
         <div class="sp-rull">${tom ? `<div class="fo-tom">${T('Ingen alarmer eller feil er sett i dette anlegget ennå. Det telles når en enhet leses.', 'No alarms or faults have been seen in this plant yet. They are counted when a device is read.')}</div>`
           : del(T('Nye og sjeldne', 'New and rare'), nye, 40) + del(T('Roper ofte', 'Shouts often'), ofte, 40) + del(T('Kjente', 'Known'), kjente, 20)}</div>
         <div class="sp-meta">${T('Telles når enheten leses på nytt. Mellom to lesninger ser NABE ingenting.', 'Counted when the device is read again. Between two reads NABE sees nothing.')}</div>
         ${tom ? '' : `<div class="op-knapper"><button type="button" class="btn" data-ah="tom">${T('Tøm historikken', 'Clear the history')}</button></div>`}</div></div>`;
   }
-  async function gaaTil(ip, objid) {
-    if (!S.activeDev || S.activeDev.address !== ip) {
-      document.querySelector(`#devList .dev[data-ip="${CSS.escape(ip)}"]`)?.click();
-      for (let i = 0; i < 80 && !(S.activeDev && S.activeDev.address === ip && S.pointIndex && S.pointIndex.get(objid)); i++)
-        await new Promise((r) => setTimeout(r, 150));
-    }
-    if (typeof selectPoint === 'function' && S.pointIndex && S.pointIndex.get(objid)) {
-      selectPoint(objid);
-      document.querySelector(`#pointsWrap tr[data-o="${CSS.escape(objid)}"]`)?.scrollIntoView({block: 'center'});
-    }
-  }
   lag.addEventListener('click', async (e) => {
     if (e.target === lag || e.target.closest('.gs-close')) { lag.hidden = true; return; }
     const kj = e.target.closest('[data-kjent]');
-    if (kj) { const tr = kj.closest('tr'); sett(tr.dataset.ip, tr.dataset.o, 'kjent', kj.dataset.kjent === '1'); tegn(); return; }
+    if (kj) { const tr = kj.closest('[data-ip]'); sett(tr.dataset.ip, tr.dataset.o, 'kjent', kj.dataset.kjent === '1'); tegn(); return; }
     if (e.target.closest('[data-ah="tom"]')) {
       if (!await nabeBekreft(T('Tømme alarmhistorikken for dette anlegget?', 'Clear the alarm history for this plant?'))) return;
       const nokkel = typeof asNokkel === 'function' ? asNokkel() : '';
@@ -179,8 +171,8 @@
       lagre(); tegn();
       return;
     }
-    const tr = e.target.closest('tr[data-ip]');
-    if (tr) { lag.hidden = true; gaaTil(tr.dataset.ip, tr.dataset.o); }
+    const tr = e.target.closest('.ah-rad[data-ip]');
+    if (tr) { lag.hidden = true; gaaTilPunkt(tr.dataset.ip, tr.dataset.o); }
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; e.stopPropagation(); } }, true);
 

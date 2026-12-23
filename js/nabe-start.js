@@ -29,7 +29,7 @@ async function fyllAlarmer() {
   const d = S.activeDev;
   if (!boks || !d) return;
   // KNX and Modbus have no alarm list to ask for, and their points carry no status flags: the box would only say nothing was found.
-  if (d.protocol === 'knx' || d.protocol === 'modbus') { boks.hidden = true; return; }
+  if (!erBacnet(d)) { boks.hidden = true; return; }
   let data = ALARM_CACHE[d.address];
   if (!data || Date.now() - data.t > 60000) {
     try {
@@ -206,6 +206,25 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.69': [
+    ['Ny drakt: anlegget er et hus. Hvert vindu er et rom, viftene på taket går når de går i anlegget, og rørene under bakken har fargen til vannet i dem', 'A new look: the plant is a house. Every window is a room, the fans on the roof turn when they run in the plant, and the pipes under the ground have the colour of the water in them'],
+    ['Topologi er en gate: hvert hus er et anlegg, hvert vindu en enhet. Faller en ut, slukker vinduet, og tidslinja viser når det skjedde', 'Topology is a street: every house is a site, every window a device. When one drops out its window goes dark, and the time line shows when it happened'],
+    ['Det du trykker på åpner seg, og siden går samme vei tilbake. NABE hopper med dit du går, og sier hvordan det står til når du trykker på ham i gata', 'What you press opens up, and the page goes back the same way. NABE comes along where you go, and tells you how things are when you press him in the street'],
+    ['Skannet spør alle adressene samtidig i stedet for én og én, så et helt nett går mye raskere', 'The scan asks all the addresses at once instead of one by one, so a whole network goes much faster'],
+    ['Punktlista på en enhet du har åpnet før kommer med en gang. Bare verdiene leses på nytt', 'The point list of a device you have opened before is there at once. Only the values are read again'],
+    ['Svarer en enhet ikke, sier NABE hva adressen fortsatt svarer på, og hvor du bør se', 'When a device does not answer, NABE says what the address still answers to, and where to look'],
+    ['M-Bus: les energimålere bak en omformer på nettet', 'M-Bus: read energy meters behind a converter on the network'],
+    ['Finner også utstyr som ikke snakker BACnet: TwinCAT, Niagara og OPC UA', 'Also finds equipment that does not speak BACnet: TwinCAT, Niagara and OPC UA'],
+    ['Ett søkefelt for anlegg: navn, deler av navnet, IP, leverandør eller instans, også med en bokstav feil', 'One search field for sites: name, part of the name, IP, maker or instance, also with a letter wrong'],
+    ['Gi enhetene dine egne navn. De vises overalt i NABE', 'Give the devices names of your own. They are shown everywhere in NABE'],
+    ['Sammenligningen av to enheter er ny: det som er stilt ulikt står øverst', 'Comparing two devices is new: what is set differently comes first'],
+    ['Rettet: varsler og opptak på Modbus og KNX ble satt, men aldri lest. Nå virker de', 'Fixed: alerts and recordings on Modbus and KNX were set, but never read. Now they work'],
+    ['Rettet: opptaket stopper ikke lenger når du åpner fila i Excel, og mister ingen rader', 'Fixed: a recording no longer stops when you open the file in Excel, and loses no rows'],
+    ['Rettet: en skrivefeil i skannfeltet tømmer ikke lenger anlegget, og en enhet som ikke svarer vises ikke lenger som en uten ukeprogram', 'Fixed: a typing error in the scan field no longer clears the site, and a device that does not answer no longer shows as one without schedules'],
+    ['Rettet: siden du deler med andre manglet i installasjonen', 'Fixed: the page you share with others was missing from the installation'],
+    ['Mer plass til tabellen på små skjermer, og utskrift på hvitt papir også fra mørk modus', 'More room for the table on small screens, and printing on white paper from dark mode too'],
+    ['Er det under null på uteføleren, ligger det snø på taket', 'When the outdoor sensor is below zero, there is snow on the roof'],
+  ],
   '2.68': [
     ['Svarene kommer med en gang, også rett etter et skann over adresser der ingen er. Windows la tusenvis av feilmeldinger i køen foran dem', 'Answers arrive at once, also right after a scan over addresses where nobody is. Windows put thousands of error reports in line before them'],
     ['Anleggssiden viser enhetene så snart skannet finner dem', 'The site page shows the devices as soon as the scan finds them'],
@@ -399,7 +418,7 @@ const NYTT = {
     ['Roligere popups: animasjonene bak en åpen popup står stille og tabellen tegner ikke nye verdier før popupen lukkes. Færre rader blinker per oppdatering, og tallet synker av seg selv på en treg maskin', 'Calmer popups: the animations behind an open popup stand still and the table does not redraw values until the popup closes. Fewer rows flash per update, and the number drops by itself on a slow machine'],
     ['Topologi: du kan zoome med hjulet midt i et drag, og zoomen glir lettere. Områder i helt ulike deler av adresserommet vises som egne bygg, også når de ligger bak samme VPN', 'Topology: you can zoom with the wheel in the middle of a drag, and the zoom glides more easily. Ranges in quite different parts of the address space show as separate buildings, even behind the same VPN'],
     ['Høyreklikk på et bygg i enhetslista: Skann bygget på nytt, Gi navn, Kopier området. Skann av flere områder stopper ikke lenger ved første feil, og BACnet prøves én gang til der Modbus eller KNX svarte men BACnet ikke', 'Right-click a building in the device list: Scan this building again, Name it, Copy the range. A scan of several ranges no longer stops at the first error, and BACnet is tried once more where Modbus or KNX answered but BACnet did not'],
-    ['Leverandører har en liten merkeplate i NABE-stil (BECKHOFF, WAGO og videre) i enhetslista og i enhetsoverskriften. Mobilsiden er sortert i bygg og system (320.012 · Varme), med valg for type eller ingen gruppering', 'Vendors have a small badge in the NABE style (BECKHOFF, WAGO and so on) in the device list and the device header. The mobile page is sorted into buildings and systems (320.012 · Heating), with a choice for type or no grouping'],
+    ['Leverandører har en liten merkeplate i NABE-stil (BECKHOFF, WAGO og videre) i enhetslista og i enhetsoverskriften. Mobilsiden er sortert i bygg og system (320.012, Varme), med valg for type eller ingen gruppering', 'Vendors have a small badge in the NABE style (BECKHOFF, WAGO and so on) in the device list and the device header. The mobile page is sorted into buildings and systems (320.012, Heating), with a choice for type or no grouping'],
   ],
   '2.36': [
     ['Mobil: et offentlig Wi-Fi uten brannmurregel er nå en feil med Åpne som hovedknapp, gjeste- og IoT-nett får en egen advarsel, og et hotspot sperret av IT forklares med to veier videre (telefonens hotspot eller USB-deling). Mobil-ikon i toppen', 'Mobile: a public Wi-Fi without a firewall rule is now an error with Open as the main button, guest and IoT networks get their own warning, and a hotspot blocked by IT is explained with two ways on (the phone hotspot or USB tethering). Mobile icon in the top bar'],
@@ -1040,11 +1059,9 @@ let FAKTA_NR = null;
 
 /* igjen: drawn again after a language switch - same fact, no count, no entrance.
 
-   Laid out like a welcome window on a Mac: on the left who this is and what
-   you can do, on the right the places you have been. One list, not two -
-   the sites you were on and the networks the PC sits on now used to be
-   shown separately, mostly saying the same thing twice. Arrow keys move
-   through the list and Enter scans; typing goes to the field. */
+   One field, and the plants under it. What you write is a name, an address or a range, and the list is what NABE makes of it:
+   the best answer is marked, Enter goes there. Under the sheet is the street with the same plants as houses. There is light in
+   the windows of the ones that answer right now, so before anything is chosen you can see who is home. */
 async function visStartskjerm(igjen = false) {
   if (!igjen) tell('aapnet');
   const lag = document.createElement('div');
@@ -1056,47 +1073,51 @@ async function visStartskjerm(igjen = false) {
   const fakta = FAKTA[FAKTA_NR];
   const sistSett = (() => { try { return localStorage.getItem('nabe_sett_versjon'); } catch { return null; } })();
   lag.innerHTML = `
+    <div class="ss-gate"></div>
+    <div class="ss-logo">${NABE_SVG.replace('width="26" height="26"', 'width="84" height="84"')}</div>
+    <p class="ss-fakta">${esc(T(fakta[0], fakta[1]))}</p>
     <div class="ss-kort">
-      <section class="ss-venstre">
-        <div class="ss-logo">${NABE_SVG.replace('width="26" height="26"', 'width="84" height="84"')}</div>
-        <h1 class="ss-navn">NABE</h1>
-        <div class="ss-under">Not Another BACnet Explorer<span class="ss-ver"></span></div>
-        <div class="ss-hilsen">${esc(hilsen())}</div>
-        <form class="ss-nytt">
-          <label class="ss-felt-etikett" for="ssOmr">${T('Skann et område', 'Scan a range')}</label>
-          <div class="ss-felt">
-            <input class="field" id="ssOmr" placeholder="10.75.1.0/24" autocomplete="off" spellcheck="false">
-            <button class="btn primary" type="submit">${T('Skann', 'Scan')}</button>
-          </div>
-          <div class="ss-felt-hint">${T('Én IP, et område som 10.75.1.10-40, eller flere med komma', 'One IP, a range like 10.75.1.10-40, or several with commas')}</div>
-        </form>
-        <div class="ss-handlinger">
-          <button class="ss-videre" type="button"><span>${T('Bare åpne', 'Just open it')}</span><kbd>Esc</kbd></button>
-          <div class="ss-nytt-i" hidden></div>
+      <header class="ss-topp"><h1 class="ss-navn">NABE<span class="ss-ver"></span></h1><p class="ss-hilsen">${esc(hilsen())}</p></header>
+      <form class="ss-nytt">
+        <div class="ss-felt">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6"/><path d="m10.500 10.500 3.500 3.500"/></svg>
+          <input id="ssOmr" role="combobox" aria-expanded="true" aria-controls="ssListe" aria-label="${T('Finn anlegg eller skann et område', 'Find a site or scan a range')}" placeholder="${T('Navn, IP-adresse eller område', 'Name, IP address or range')}" autocomplete="off" spellcheck="false">
+          <button class="btn primary" type="submit">${T('Skann', 'Scan')}</button>
         </div>
-        <div class="ss-bunn">
-          <span class="ss-fakta">${esc(T(fakta[0], fakta[1]))}</span>
-          <button class="ss-sprak" type="button" lang="${T('en', 'no')}">${T('English', 'Norsk')}</button>
-        </div>
-      </section>
-      <section class="ss-hoyre">
-        <div class="ss-liste-hode"><span>${T('Anlegg', 'Sites')}</span><button type="button" class="ss-alle" hidden>${T('Velg alle i rekkevidde', 'Select all in reach')}</button></div>
-        <div class="ss-liste" role="listbox" aria-multiselectable="true" aria-label="${T('Anlegg', 'Sites')}">
-          <div class="ss-tom">${T('Ser etter anlegg og nett…', 'Looking for sites and networks…')}</div>
-        </div>
-        <div class="ss-valgt" hidden>
-          <span class="ss-valgt-n"></span>
-          <button type="button" class="btn" data-fjern>${T('Fjern valg', 'Clear')}</button>
-          <button type="button" class="btn primary" data-skannvalgte></button>
-        </div>
-        <div class="ss-tast" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> ${T('velg', 'choose')} <kbd>↵</kbd> ${T('skann', 'scan')} <kbd style="margin-left:8px">${T('mellomrom', 'space')}</kbd> ${T('velg flere', 'select more')}</div>
-      </section>
-    </div>`;
+      </form>
+      <div class="ss-liste" id="ssListe" role="listbox" aria-multiselectable="true" aria-label="${T('Anlegg', 'Sites')}">
+        <div class="ss-tom">${T('Ser etter anlegg og nett', 'Looking for sites and networks')}</div>
+      </div>
+      <div class="ss-nytt-i" hidden></div>
+      <div class="ss-valgt" hidden>
+        <span class="ss-valgt-n"></span>
+        <button type="button" class="btn" data-fjern>${T('Fjern valg', 'Clear')}</button>
+        <button type="button" class="btn primary" data-skannvalgte></button>
+      </div>
+      <footer class="ss-handlinger">
+        <button class="ss-videre" type="button">${T('Bare åpne', 'Just open it')}<kbd>Esc</kbd></button>
+        <span class="ss-midt"></span>
+        <button class="ss-nyttknapp" type="button" aria-expanded="false" hidden></button>
+        <button class="ss-sprak" type="button" lang="${T('en', 'no')}">${T('English', 'Norsk')}</button>
+      </footer>
+    </div>`.replace('m10.500 10.500 3.500 3.500', 'm10.5 10.5 3.5 3.5');
   document.body.appendChild(lag);
+  const gata = lag.querySelector('.ss-gate'), bygg = window.nabeBygget, sok = window.nabeStedsok, felt = $('ssOmr'), liste = lag.querySelector('.ss-liste');
+  if (bygg) bygg.gate(gata, []);
+  (function speil() { if (window.nabeSpeil) nabeSpeil(lag.querySelector('.ss-logo')); else setTimeout(speil, 40); })();          // his face is in a file that may come after this one
 
-  const lukk = () => {
+  let klokke = 0;
+  const lukk = (mot) => {
+    clearInterval(klokke);
+    // Up to the line at the top, where the three of them are to be found from now on.
+    [['.ss-logo > svg', 'brandMark'], ['.ss-nabo', 'naboHus'], ['.ss-nabu', 'bogHus']].forEach(([v, id], i) => { const f = lag.querySelector(v), t = $(id); if (f && t) window.nabeVei.hopp(window.nabeVei.nabe(f), t, 640 + i * 40, i * 60); });
     lag.classList.add('ut');
-    setTimeout(() => lag.remove(), 260);
+    if (window.nabeLete) window.nabeLete.hvile(typeof mot === 'string' ? mot : '');
+    // In towards the house that was chosen, and the street goes on in the middle of the page (nabe-lete.js).
+    const p = typeof mot === 'string' && bygg && !bevegelseAv() ? bygg.gatePlass(mot) : null;
+    if (p) { gata.style.transformOrigin = `${p.x}px ${p.y}px`; gata.animate([{transform: 'none'}, {transform: 'scale(2.3)'}], {duration: 520, easing: 'cubic-bezier(.5,0,.75,.3)', fill: 'forwards'}); }
+    lag.animate([{opacity: 1}, {opacity: 1, offset: p ? .45 : .1}, {opacity: 0}], {duration: p ? 520 : 260, easing: 'ease', fill: 'forwards'});
+    setTimeout(() => lag.remove(), p ? 530 : 260);
     document.removeEventListener('keydown', tast, true);
     try { localStorage.setItem('nabe_sett_versjon', NABE_VERSJON); } catch {}
   };
@@ -1106,7 +1127,7 @@ async function visStartskjerm(igjen = false) {
     $('rangeInput').value = omr;
     if (modus && [...$('modeSel').options].some(o => o.value === modus)) $('modeSel').value = modus;
     savePrefs({range: omr, mode: $('modeSel').value});
-    lukk();
+    lukk(omr.split(/[,\s]+/).filter(Boolean).sort().join(' '));
     // A site chosen here is the start: the search on start stands down, and
     // the scan waits for the connection if NABE is still making it.
     if (typeof AN !== 'undefined') AN.avlyst = true;
@@ -1116,65 +1137,173 @@ async function visStartskjerm(igjen = false) {
       if (S.connected && !document.body.classList.contains('skanner')) runScan();
     })();
   };
-  // A network row: bind that adapter first, so the scan goes out where the
-  // route is rather than wherever Windows last sent it.
-  // The server sends the scan out of the adapter the range is routed through.
-  const skannVia = async (omr) => { skann(omr); };
-  const rader = () => [...lag.querySelectorAll('.ss-rad')];
-  const marker = (i) => {
+  // One controller out of a plant: the plant is scanned as always, and the one you asked for is opened when it answers.
+  const aapneEnhet = (sted, adr) => {
+    skann(sted.key.split(' ').join(', '), sted.modus);
+    let n = 0;
+    const t = setInterval(() => {
+      if (S.devices.some(d => d.address === adr)) { clearInterval(t); selectDevice(adr); } else if (++n > 150) clearInterval(t);
+    }, 200);
+  };
+
+  /* ------------------------------------------------------ what is known */
+  let steder = [], nett = [], treff = [];
+  const naar = (t) => {
+    if (!t) return '';
+    const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t * 1000).setHours(0, 0, 0, 0)) / 864e5);
+    return d < 1 ? T('i dag', 'today') : d < 2 ? T('i går', 'yesterday') : d < 30 ? T(`for ${d} dager siden`, `${d} days ago`)
+      : new Date(t * 1000).toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {day: 'numeric', month: 'long', ...(d > 300 ? {year: 'numeric'} : {})});
+  };
+  // In words, never by the light alone: it answers, it is being asked, there is a way there, or when you were there last.
+  const kontakt = (s) => (s.svarer ? T('svarer nå', 'answers now') : s.svarer === null ? T('spør anlegget', 'asking the site') : s.naabar ? T('vei dit, men ingen svar', 'a way there, but no answer') : s.sist ? T(`sist ${naar(s.sist)}`, `last ${naar(s.sist)}`) : '');
+  const bygd = (key, s) => {
+    const a = (typeof SK !== 'undefined' && SK.anlegg || []).find(x => x.key === key) || {};
+    return {key, navn: s.navn || enhetsnavn(s) || key, ekte: s.navn || '', enheter: s.enheter || [], sist: s.sist, modus: s.modus, minne: s, naabar: a.naabar || null, svarer: a.key ? a.svarer : undefined, overstyrt: a.overstyrt || 0};
+  };
+  const hentSteder = () => {
+    // A scan that found nothing is not a place you left off.
+    steder = Object.entries(MINNE || {}).filter(([, s]) => (s.enheter || []).length).map(([k, s]) => bygd(k, s)).sort((a, b) => (b.sist || 0) - (a.sist || 0)).slice(0, 80);
+  };
+
+  /* ---------------------------------------------------------- the list */
+  const valg = {set: new Set()};
+  const rader = () => [...liste.querySelectorAll('.ss-rad')];
+  const markert = () => rader().findIndex(x => x.getAttribute('aria-selected') === 'true');
+  const marker = (i, rull = true) => {
     const r = rader();
-    if (!r.length) return;
+    if (!r.length) { if (bygg) bygg.gateMerk(''); return; }
     i = Math.max(0, Math.min(r.length - 1, i));
     r.forEach((x, j) => x.setAttribute('aria-selected', String(j === i)));
-    r[i].scrollIntoView({block: 'nearest'});
+    if (rull) r[i].scrollIntoView({block: 'nearest'});
+    if (bygg) bygg.gateMerk(r[i].dataset.k || r[i].dataset.sted || '');
   };
-  const markert = () => rader().findIndex(x => x.getAttribute('aria-selected') === 'true');
-  // Sites ticked for one scan. The functions are filled in once the list is built.
-  const valg = {set: new Set(), veksle: null, skann: null};
+  const radHtml = (t, q) => {
+    if (t.type === 'skann') return `<button type="button" class="ss-rad ss-nyskann" role="option" aria-selected="false" data-v="${esc(t.omr)}"><i class="ss-tegn sok"></i>
+        <span class="ss-rad-tekst"><span class="ss-rad-navn">${T('Skann', 'Scan')} ${esc(t.omr)}</span><span class="ss-rad-meta">${t.n} ${t.n === 1 ? T('adresse', 'address') : T('adresser', 'addresses')}<span class="ss-via"></span></span></span></button>`;
+    if (t.type === 'nett') return `<button type="button" class="ss-rad" role="option" aria-selected="false" data-v="${esc(t.v)}" title="${esc(t.tittel)}"><i class="ss-tegn nett"></i>
+        <span class="ss-rad-tekst"><span class="ss-rad-navn">${esc(t.v)}</span><span class="ss-rad-meta">${esc(t.merke)}, ${esc(t.kort)}</span></span></button>`;
+    const s = t.sted;
+    if (t.type === 'enhet') return `<button type="button" class="ss-rad" role="option" aria-selected="false" data-sted="${esc(s.key)}" data-enhet="${esc(t.enhet.address)}"><i class="ss-tegn enhet"></i>
+        <span class="ss-rad-tekst"><span class="ss-rad-navn">${sok.merk(t.enhet.object_name || t.enhet.address, q)}</span><span class="ss-rad-meta">${T('enhet i', 'device in')} ${esc(s.navn)}, ${sok.merk(t.enhet.address, q)}</span></span></button>`;
+    const n = s.enheter.length, b = sisteBesok(s.key), over = s.overstyrt || (b && b.over) || 0, fl = window.nabeStatus ? window.nabeStatus.linje(s.minne) : null;
+    return `<button type="button" class="ss-rad${valg.set.has(s.key) ? ' valgt' : ''}${s.svarer ? ' hjemme' : ''}" role="option" aria-selected="false" data-k="${esc(s.key)}" title="${esc(enhetsliste(s.minne))}">
+        <span class="ss-hake" role="checkbox" aria-checked="${valg.set.has(s.key)}" aria-label="${esc(T('Velg for felles skann', 'Select for a joint scan'))}"></span>
+        <span class="ss-rad-tekst">
+          <span class="ss-rad-navn">${sok.merk(s.navn, q)}</span>
+          <span class="ss-rad-meta">${[`<span class="ss-ip">${sok.merk(s.key.split(' ').join(', '), q)}</span>`, `${n} ${n === 1 ? T('enhet', 'device') : T('enheter', 'devices')}${leverandorer(s.minne)}`, s.modus === 'bbmd' ? 'BBMD' : '', t.hvorfor ? esc(t.hvorfor) : ''].filter(Boolean).join(', ')}</span>
+          ${over ? `<span class="ss-over">${over} ${T('overstyrt da du gikk', 'overridden when you left')}</span>` : fl && fl.klasse !== 'ro' ? `<span class="ss-funn ${fl.klasse}" title="${esc(fl.tittel)}">${fl.html}</span>` : ''}
+        </span>
+        <span class="ss-naar">${esc(kontakt(s))}</span>
+        <span class="ss-handling" aria-hidden="true">
+          <span class="ss-h" data-navngi="${esc(s.key)}">${T('Gi navn', 'Rename')}</span>
+          <span class="ss-h fare" data-glem="${esc(s.key)}">${T('Glem', 'Forget')}</span>
+        </span>
+      </button>`;
+  };
+  function tegn() {
+    const q = felt.value.trim(), valgt = rader()[markert()], fast = valgt && (valgt.dataset.k || valgt.dataset.v || valgt.dataset.enhet);
+    treff = sok.finn(q, steder);
+    const andre = nett.filter(b => !q || b.v.startsWith(q) || sok.rens(`${b.merke} ${b.kort}`).includes(sok.rens(q)));
+    let html = '';
+    if (treff.length && treff[0].type === 'ingen') html = `<div class="ss-tom">${T(`Ingen anlegg heter «${esc(q)}». Skriv en IP-adresse eller et område, så finner jeg det.`, `No site is called "${esc(q)}". Type an IP address or a range and I will find it.`)}</div>`;
+    else if (!treff.length && !andre.length) html = `<div class="ss-tom">${q ? T('Skriv hele adressen, eller et område som 10.75.1.0/24.', 'Type the whole address, or a range like 10.75.1.0/24.') : T('Ingen anlegg ennå. Skriv en IP-adresse eller et område.', 'No sites yet. Type an IP address or a range.')}</div>`;
+    else html = treff.map(t => radHtml(t, q)).join('');
+    if (andre.length) html += `<div class="ss-under-hode">${T('Nett denne PC-en står på', 'Networks this PC is on')}</div>` + andre.slice(0, 4).map(b => radHtml({type: 'nett', ...b}, q)).join('');
+    morfInn(liste, html);
+    const r = rader(), i = q ? 0 : Math.max(0, r.findIndex(x => fast && (x.dataset.k || x.dataset.v || x.dataset.enhet) === fast));
+    marker(i, !!q);
+    if (bygg) bygg.gateVis(q ? new Set(treff.map(t => t.sted && t.sted.key).filter(Boolean)) : null);
+    if (treff[0] && treff[0].type === 'skann') viaTekst(treff[0].omr);
+  }
+  // Which way a new range goes, so a tunnel that is down is seen before the scan and not after.
+  let viaFor = '';
+  async function viaTekst(omr) {
+    const forste = omr.split(', ')[0]; viaFor = forste;
+    let r = null; try { r = await (await fetch('/api/route?target=' + encodeURIComponent(forste))).json(); } catch {}
+    const el = liste.querySelector('.ss-via');
+    if (el && viaFor === forste && r && r.status === 'done') el.textContent = `, ${T('går ut via', 'goes out through')} ${r.interface || r.ip}`;
+  }
+
+  /* ----------------------------------------------------------- choosing */
+  const oppdaterValg = () => {
+    liste.classList.toggle('valg', valg.set.size > 0);
+    for (const r of liste.querySelectorAll('.ss-rad[data-k]')) { const paa = valg.set.has(r.dataset.k); r.classList.toggle('valgt', paa); r.querySelector('.ss-hake')?.setAttribute('aria-checked', String(paa)); }
+    const bar = lag.querySelector('.ss-valgt'), n = valg.set.size;
+    bar.hidden = !n;
+    if (!n) return;
+    const enheter = [...valg.set].reduce((t, k) => t + ((MINNE[k] || {}).enheter || []).length, 0);
+    bar.querySelector('.ss-valgt-n').textContent = T(`${n} anlegg valgt, ${enheter} enheter fra før`, `${n} sites chosen, ${enheter} devices from before`);
+    bar.querySelector('[data-skannvalgte]').textContent = T(`Skann ${n} anlegg`, `Scan ${n} sites`);
+  };
+  const veksle = (k) => { if (valg.set.has(k)) valg.set.delete(k); else valg.set.add(k); oppdaterValg(); };
+  const skannValgte = () => {
+    const nokler = [...valg.set];
+    if (!nokler.length) return;
+    // Every range once, each in the way the site was last scanned (or the default when they differ)
+    const omr = [...new Set(nokler.flatMap(k => k.split(' ')))], modi = new Set(nokler.map(k => (MINNE[k] || {}).modus));
+    skann(omr.join(', '), modi.size === 1 ? [...modi][0] : undefined);
+  };
+  async function velg(b, e) {
+    if (b.dataset.v) { skann(b.dataset.v); return; }
+    if (b.dataset.enhet) { const s = steder.find(x => x.key === b.dataset.sted); if (s) aapneEnhet(s, b.dataset.enhet); return; }
+    const k = b.dataset.k, paa = (x) => e && e.target.closest && e.target.closest(x);
+    // Naming and forgetting live on the row: shown when you point at it, and never a scan.
+    const navngi = paa('[data-navngi]'), glem = paa('[data-glem]');
+    if (navngi || glem) {
+      if (navngi) {
+        const navn = await nabeSpor(T('Hva heter dette anlegget?', 'What is this site called?'), (MINNE[k] || {}).navn || '');
+        if (navn === null) return;
+        const d = await api('/api/sites/name', {key: k, name: navn});
+        if (d.status === 'done') MINNE[k] = d.site;
+      } else {
+        if (!await nabeBekreft(T(`Glemme ${k}? Enhetene og navnet NABE husker for det, forsvinner.`, `Forget ${k}? The devices and name NABE remembers for it go.`))) return;
+        const d = await api('/api/sites/delete', {key: k});
+        if (d.status === 'done') { delete MINNE[k]; valg.set.delete(k); }
+      }
+      if (typeof fyllOmradeliste === 'function') fyllOmradeliste();
+      hentSteder(); tegn(); visGate(); oppdaterValg();
+      return;
+    }
+    if (paa('.ss-hake') || (e && (e.ctrlKey || e.metaKey || e.shiftKey)) || valg.set.size) { veksle(k); return; }
+    skann(k.split(' ').join(', '), (MINNE[k] || {}).modus);
+  }
+  liste.addEventListener('click', (e) => { const b = e.target.closest('.ss-rad'); if (b) { e.stopPropagation(); velg(b, e); } });
+  liste.addEventListener('pointermove', (e) => { const r = e.target.closest('.ss-rad'); if (r) marker(rader().indexOf(r), false); });
+  lag.querySelector('[data-skannvalgte]').onclick = skannValgte;
+  lag.querySelector('[data-fjern]').onclick = () => { valg.set.clear(); oppdaterValg(); };
+
   const tast = (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); if (typeof stoppAutoSkann === 'function') stoppAutoSkann(); lukk(); return; }
-    const felt = $('ssOmr');
-    // Up and down belong to the list; Enter scans the marked site unless
-    // something has been typed in the field.
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      if (!rader().length) return;
+    if (document.querySelector('.gs-overlay:not([hidden])')) return;
+    if (e.key === 'Escape') {
       e.preventDefault();
-      const i = markert();
-      marker(i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1));
+      if (felt.value) { felt.value = ''; tegn(); return; }
+      if (typeof stoppAutoSkann === 'function') stoppAutoSkann();
+      lukk();
       return;
     }
-    if (e.key === ' ' && document.activeElement !== felt && markert() >= 0 && rader()[markert()].dataset.k && valg.veksle) {
+    // Up and down belong to the list, whatever is written in the field.
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); marker(markert() + (e.key === 'ArrowDown' ? 1 : -1)); return; }
+    const r = rader()[markert()];
+    if (e.key === ' ' && !felt.value && r && r.dataset.k) { e.preventDefault(); veksle(r.dataset.k); return; }
+    if (e.key === 'Enter' && !e.target.closest('button:not(.ss-rad)')) {
       e.preventDefault();
-      valg.veksle(rader()[markert()].dataset.k);
-      return;
-    }
-    if (e.key === 'Enter' && !felt.value.trim() && valg.set.size && valg.skann) {
-      e.preventDefault();
-      valg.skann();
-      return;
-    }
-    if (e.key === 'Enter' && !felt.value.trim() && markert() >= 0) {
-      e.preventDefault();
-      rader()[markert()].click();
+      if (valg.set.size) skannValgte(); else if (r) velg(r); else if (!felt.value.trim()) lukk();
     }
   };
   document.addEventListener('keydown', tast, true);
+  felt.addEventListener('input', tegn);
+  lag.querySelector('.ss-nytt').onsubmit = (e) => { e.preventDefault(); if (valg.set.size) { skannValgte(); return; } const r = rader()[markert()]; if (r) velg(r); else felt.focus(); };
   lag.querySelector('.ss-videre').onclick = () => { if (typeof stoppAutoSkann === 'function') stoppAutoSkann(); lukk(); };
   lag.querySelector('.ss-sprak').onclick = () => {
-    const omr = $('ssOmr').value;
+    const omr = felt.value;
     settSprak(SPRAAK === 'en' ? 'nb' : 'en', true);
-    document.removeEventListener('keydown', tast, true);
+    document.removeEventListener('keydown', tast, true); clearInterval(klokke);
     lag.remove();
-    visStartskjerm(true);  // the card is in place before its first await
-    if (omr) $('ssOmr').value = omr;
+    visStartskjerm(true);  // the sheet is in place before its first await
+    if (omr) { $('ssOmr').value = omr; $('ssOmr').dispatchEvent(new Event('input')); }
   };
-  lag.addEventListener('click', (e) => { if (e.target === lag) lukk(); });
-  lag.querySelector('.ss-nytt').onsubmit = (e) => {
-    e.preventDefault();
-    const v = $('ssOmr').value.trim();
-    if (v) skann(v); else lukk();
-  };
-  setTimeout(() => $('ssOmr')?.focus(), 50);
+  lag.addEventListener('click', (e) => { if (e.target === lag || e.target === gata) lukk(); });
+  setTimeout(() => felt.focus(), 50);
 
   // The big NABE watches the pointer too.
   const g = lag.querySelector('.nabe-pupiller');
@@ -1185,152 +1314,56 @@ async function visStartskjerm(igjen = false) {
     if (g) g.style.transform = `translate(${(vx / len * mag).toFixed(2)}px, ${(vy / len * mag).toFixed(2)}px)`;
   });
 
-  // Version, and what is new as a line you can open - with a dot until seen.
-  setTimeout(() => {
-    if (NABE_VERSJON) lag.querySelector('.ss-ver').textContent = ' · ' + NABE_VERSJON;
+  // The version, and what is new behind a word in the foot of the sheet. It says «ny» until it has been read.
+  let versjonForsok = 0;
+  const visVersjon = () => {
+    if (!NABE_VERSJON) { if (++versjonForsok < 40 && lag.isConnected) setTimeout(visVersjon, 200); return; }
+    lag.querySelector('.ss-ver').textContent = NABE_VERSJON;
     const nytt = NYTT[NABE_VERSJON];
     if (!nytt) return;
-    const boks = lag.querySelector('.ss-nytt-i');
-    const ulest = sistSett !== NABE_VERSJON;
-    boks.hidden = false;
-    boks.classList.toggle('ulest', ulest);
-    boks.innerHTML = `<details${ulest ? ' open' : ''}>
-        <summary><span>${T('Nytt i', 'New in')} ${esc(NABE_VERSJON)}</span>${ulest ? `<span class="ss-ny">${T('ny', 'new')}</span>` : ''}</summary>
-        <ul>${nytt.map(x => `<li>${esc(T(x[0], x[1]))}</li>`).join('')}</ul>
-      </details>`;
-  }, 400);
+    const boks = lag.querySelector('.ss-nytt-i'), knapp = lag.querySelector('.ss-nyttknapp'), ulest = sistSett !== NABE_VERSJON;
+    boks.innerHTML = `<h2>${T('Nytt i', 'New in')} ${esc(NABE_VERSJON)}</h2><ul>${nytt.map(x => `<li>${esc(T(x[0], x[1]))}</li>`).join('')}</ul>`;
+    const navn = (apen) => { knapp.innerHTML = apen ? T('Tilbake til anleggene', 'Back to the sites') : `${T('Nytt i', 'New in')} ${esc(NABE_VERSJON)}${ulest && !knapp.dataset.lest ? `<span class="ss-ny">${T('ny', 'new')}</span>` : ''}`; };
+    knapp.hidden = false; navn(false);
+    knapp.onclick = () => { const apen = boks.hidden; knapp.dataset.lest = '1'; boks.hidden = !apen; liste.hidden = apen; knapp.setAttribute('aria-expanded', String(apen)); navn(apen); };
+  };
+  visVersjon();
+
+  /* ---------------------------------------------------------- the street */
+  const visGate = () => { if (bygg) bygg.gate(gata, sok.finn('', steder).map(({sted: s}) => ({key: s.key, navn: s.navn.split(',')[0], n: s.enheter.length, svarer: !!s.svarer, under: kontakt(s), haand: s.overstyrt}))); };
+  if (bygg) {
+    const paa = (e) => { const r = gata.getBoundingClientRect(); return bygg.gateTreff(e.clientX - r.left, e.clientY - r.top); };
+    const radFor = (k) => rader().findIndex(x => x.dataset.k === k);
+    gata.addEventListener('pointermove', (e) => { const k = paa(e), i = k ? radFor(k) : -1; gata.style.cursor = k ? 'pointer' : ''; if (i >= 0) marker(i); });
+    gata.addEventListener('click', (e) => { const k = paa(e); if (k) { e.stopPropagation(); skann(k.split(' ').join(', '), (MINNE[k] || {}).modus); } });
+  }
 
   // The last plants, newest first, and the adapters as they are right now.
   try { if (typeof hentMinne === 'function') await hentMinne(); } catch {}
-  const nett = await hentNettNaa();
   if (!document.body.contains(lag)) return;
-  const via = {};
-  for (const k of nett) for (const a of k.anlegg) if (!via[a.key]) via[a.key] = k.interface;
-
-  // A scan that found nothing is not a place you left off.
-  const steder = Object.entries(MINNE || {}).filter(([, s]) => (s.enheter || []).length)
-    .sort((a, b) => (b[1].sist || 0) - (a[1].sist || 0)).slice(0, 60);
-  const kjent = new Set(steder.map(([k]) => k));
+  hentSteder(); tegn(); visGate();
+  // Who is home: asked while you look, and the lights come on as they answer.
+  const spoer = async () => {
+    if (document.hidden) return;
+    try { const d = await (await fetch('/api/anlegg', {cache: 'no-store'})).json(); if (d.status === 'done') SK.anlegg = d.anlegg; } catch { return; }
+    if (!document.body.contains(lag)) { clearInterval(klokke); return; }
+    const for_ = JSON.stringify(steder.map(s => [s.key, s.svarer, !!s.naabar])); hentSteder();
+    if (JSON.stringify(steder.map(s => [s.key, s.svarer, !!s.naabar])) !== for_) { tegn(); visGate(); }
+  };
+  spoer(); klokke = setInterval(spoer, 2000);
+  const kortene = await hentNettNaa();
+  if (!document.body.contains(lag)) return;
   // Networks the PC is on that are not already a site above.
-  const andre = [];
-  for (const k of nett) for (const b of k.brikker) {
+  const kjent = new Set(steder.map(s => s.key)), andre = [];
+  for (const k of kortene) for (const b of k.brikker) {
     // The PC's own virtual switches (Hyper-V, WSL) are never a plant.
     if (/vEthernet|Default Switch|Hyper-V|\bWSL\b/i.test(k.interface || '')) continue;
     const k2 = b.v.split(', ').join(' ');
     // A site that was scanned and found empty is neither a site nor news.
     if (kjent.has(k2) || ((MINNE || {})[k2] && !((MINNE || {})[k2].enheter || []).length) || andre.some(x => x.v === b.v)) continue;
-    andre.push({...b, kort: k.interface, cidr: k.cidr});
+    andre.push({...b, kort: k.interface});
   }
-
-  const naar = (t) => {
-    if (!t) return '';
-    const d = Math.floor((Date.now() / 1000 - t) / 86400);
-    return d < 1 ? T('i dag', 'today') : d < 2 ? T('i går', 'yesterday') : d < 30 ? T(`${d} d`, `${d} d`)
-      : new Date(t * 1000).toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {day: 'numeric', month: 'short'});
-  };
-  const liste = lag.querySelector('.ss-liste');
-  const sum = window.nabeStatus ? window.nabeStatus.oppsummer(steder) : '';
-  let html = (steder.length ? `<div class="ss-liste-hode ss-mine"><span>${T('Mine anlegg', 'My sites')}</span>${sum ? `<small>${esc(sum)}</small>` : ''}</div>` : '') + steder.map(([key, s], i) => {
-    const n = (s.enheter || []).length;
-    const tittel = s.navn || enhetsnavn(s) || key;
-    const b = sisteBesok(key);
-    const naabar = !!via[key];
-    const fl = window.nabeStatus ? window.nabeStatus.linje(s) : null;
-    return `<button type="button" class="ss-rad" role="option" aria-selected="false" data-k="${esc(key)}" style="--i:${i}" title="${esc(enhetsliste(s))}">
-        <span class="ss-hake" role="checkbox" aria-checked="false" aria-label="${esc(T('Velg for felles skann', 'Select for a joint scan'))}"><i class="ss-dot${naabar ? ' paa' : ''}" title="${naabar ? T('Nåbar nå', 'In reach now') : T('Ingen vei dit nå', 'No route there now')}"></i></span>
-        <span class="ss-rad-tekst">
-          <span class="ss-rad-navn">${esc(tittel)}</span>
-          <span class="ss-rad-meta"><span class="ss-ip">${esc(key)}</span> · ${n} ${n === 1 ? T('enhet', 'device') : T('enheter', 'devices')}${leverandorer(s)}${s.modus === 'bbmd' ? ' · BBMD' : ''}${naabar ? ` · <b class="ss-na">${T('innen rekkevidde', 'in reach')}</b> via ${esc(via[key])}` : ''}</span>
-          ${fl ? `<span class="ss-funn ${fl.klasse}" title="${esc(fl.tittel)}">${fl.html}</span>` : ''}
-          ${b && b.over ? `<span class="ss-over">${b.over} ${T('overstyrt da du gikk', 'overridden when you left')}</span>` : ''}
-        </span>
-        <span class="ss-naar">${esc(naar(s.sist))}</span>
-        <span class="ss-handling" aria-hidden="true">
-          <span class="ss-h" data-navngi="${esc(key)}" title="${esc(T('Gi anlegget et navn', 'Name the site'))}">${T('Gi navn', 'Rename')}</span>
-          <span class="ss-h fare" data-glem="${esc(key)}" title="${esc(T('Glem anlegget', 'Forget the site'))}">${T('Glem', 'Forget')}</span>
-        </span>
-      </button>`;
-  }).join('');
-  if (andre.length) {
-    html += `<div class="ss-liste-hode ss-under-hode">${T('Nett denne PC-en ser', 'Networks this PC sees')}</div>`
-      + andre.slice(0, 5).map((b, j) => `<button type="button" class="ss-rad ss-rad-nett" role="option" aria-selected="false" data-v="${esc(b.v)}" data-c="${esc(b.cidr)}" style="--i:${steder.length + j}" title="${esc(b.tittel)}">
-          <i class="ss-dot nett"></i>
-          <span class="ss-rad-tekst">
-            <span class="ss-rad-navn ss-ip">${esc(b.v)}</span>
-            <span class="ss-rad-meta">${esc(b.merke)} · ${esc(b.kort)}</span>
-          </span>
-        </button>`).join('');
-  }
-  liste.innerHTML = html || `<div class="ss-tom">${T('Ingen anlegg ennå. Skriv et område til venstre.', 'No sites yet. Type a range on the left.')}</div>`;
-  const oppdaterValg = () => {
-    liste.classList.toggle('valg', valg.set.size > 0);
-    for (const r of liste.querySelectorAll('.ss-rad[data-k]')) {
-      const paa = valg.set.has(r.dataset.k);
-      r.classList.toggle('valgt', paa);
-      r.querySelector('.ss-hake')?.setAttribute('aria-checked', String(paa));
-    }
-    const bar = lag.querySelector('.ss-valgt'), n = valg.set.size;
-    bar.hidden = !n;
-    if (!n) return;
-    const enheter = [...valg.set].reduce((t, k) => t + ((MINNE[k] || {}).enheter || []).length, 0);
-    bar.querySelector('.ss-valgt-n').textContent = T(`${n} anlegg valgt · ${enheter} enheter fra før`, `${n} sites chosen · ${enheter} devices from before`);
-    bar.querySelector('[data-skannvalgte]').textContent = T(`Skann ${n} anlegg`, `Scan ${n} sites`);
-  };
-  valg.veksle = (k) => { if (valg.set.has(k)) valg.set.delete(k); else valg.set.add(k); oppdaterValg(); };
-  valg.skann = () => {
-    const nokler = [...valg.set];
-    if (!nokler.length) return;
-    // Every range once, each in the way the site was last scanned (or the default when they differ)
-    const omr = [...new Set(nokler.flatMap(k => k.split(' ')))];
-    const modi = new Set(nokler.map(k => (MINNE[k] || {}).modus));
-    skann(omr.join(', '), modi.size === 1 ? [...modi][0] : undefined);
-  };
-  lag.querySelector('[data-skannvalgte]').onclick = () => valg.skann();
-  lag.querySelector('[data-fjern]').onclick = () => { valg.set.clear(); oppdaterValg(); };
-  const iRekkevidde = steder.map(([k]) => k).filter(k => via[k]);
-  const alle = lag.querySelector('.ss-alle');
-  if (iRekkevidde.length > 1) {
-    alle.hidden = false;
-    alle.onclick = () => { iRekkevidde.forEach(k => valg.set.add(k)); oppdaterValg(); };
-  }
-  liste.querySelectorAll('.ss-rad[data-k]').forEach(b => b.onclick = async (e) => {
-    if (e.target.closest('.ss-hake') || e.ctrlKey || e.metaKey || e.shiftKey || (valg.set.size && !e.target.closest('[data-navngi],[data-glem]'))) {
-      e.stopPropagation();
-      valg.veksle(b.dataset.k);
-      return;
-    }
-    // Naming and forgetting live on the row, as they did in the old list of
-    // sites: shown when you point at it, and never a scan.
-    const navngi = e.target.closest('[data-navngi]'), glem = e.target.closest('[data-glem]');
-    if (navngi || glem) {
-      e.stopPropagation();
-      const key = (navngi || glem).dataset[navngi ? 'navngi' : 'glem'];
-      if (navngi) {
-        const navn = await nabeSpor(T('Hva heter dette anlegget?', 'What is this site called?'), (MINNE[key] || {}).navn || '');
-        if (navn === null) return;
-        const d = await api('/api/sites/name', {key, name: navn});
-        if (d.status === 'done') MINNE[key] = d.site;
-      } else {
-        if (!await nabeBekreft(T(`Glemme ${key}? Enhetene og navnet NABE husker for det, forsvinner.`, `Forget ${key}? The devices and name NABE remembers for it go.`))) return;
-        const d = await api('/api/sites/delete', {key});
-        if (d.status === 'done') delete MINNE[key];
-      }
-      if (typeof fyllOmradeliste === 'function') fyllOmradeliste();
-      document.removeEventListener('keydown', tast, true);
-      lag.remove();
-      visStartskjerm(true);
-      return;
-    }
-    skann(b.dataset.k.split(' ').join(', '), (MINNE[b.dataset.k] || {}).modus);
-  });
-  liste.querySelectorAll('.ss-rad[data-v]').forEach(b => b.onclick = () => skannVia(b.dataset.v, b.dataset.c));
-  liste.addEventListener('pointermove', (e) => {
-    const r = e.target.closest('.ss-rad');
-    if (r) marker(rader().indexOf(r));
-  });
-  // The site most likely wanted is marked: the newest one in reach.
-  const forste = rader().findIndex(r => r.querySelector('.ss-dot.paa'));
-  if (forste >= 0) marker(forste);
+  nett = andre; tegn();
   merkAutoRad();
 }
 
@@ -1338,20 +1371,16 @@ async function visStartskjerm(igjen = false) {
    controllers that have answered, until the scan is done. */
 function merkAutoRad() {
   const lag = $('startskjerm');
-  const r = lag && window.SS_AUTO && [...lag.querySelectorAll('.ss-rad[data-k]')].find(x => x.dataset.k === window.SS_AUTO);
-  if (!r || r.classList.contains('auto')) return;
-  r.classList.add('auto');
-  const naar = r.querySelector('.ss-naar');
+  const finn = () => lag && window.SS_AUTO && [...lag.querySelectorAll('.ss-rad[data-k]')].find(x => x.dataset.k === window.SS_AUTO);
+  if (!finn() || lag.dataset.auto) return;
+  lag.dataset.auto = '1';
   const t = setInterval(() => {
-    if (!document.body.contains(r)) { clearInterval(t); return; }
-    const n = S.devices.length;
-    if (document.body.classList.contains('skanner')) {
-      naar.textContent = n ? T(`${n} svar`, `${n} replies`) : T('skanner…', 'scanning…');
-    } else if (n) {
-      naar.textContent = T(`${n} ${n === 1 ? 'klar' : 'klare'}`, `${n} ready`);
-      r.classList.add('klar');
-      clearInterval(t);
-    }
+    const r = finn();
+    if (!document.body.contains(lag)) { clearInterval(t); return; }
+    if (!r) return;
+    const naar = r.querySelector('.ss-naar'), n = S.devices.length;
+    if (document.body.classList.contains('skanner')) naar.textContent = n ? T(`${n} svar`, `${n} replies`) : T('skanner nå', 'scanning now');
+    else if (n) naar.textContent = T(`${n} ${n === 1 ? 'klar' : 'klare'}`, `${n} ready`);
   }, 300);
 }
 
@@ -1366,8 +1395,8 @@ function enhetsliste(s) {
   return (s.enheter || []).map(d => `${d.object_name || '-'}  ${d.address}  #${d.device_instance ?? '?'}`).join('\n');
 }
 function leverandorer(s) {
-  const v = [...new Set((s.enheter || []).map(d => d.vendor).filter(Boolean))];
-  return v.length ? ' · ' + esc(v.slice(0, 2).join(', ') + (v.length > 2 ? ' …' : '')) : '';
+  const v = [...new Set((s.enheter || []).map(d => d.vendor && vendorOf(d.vendor).label).filter(Boolean))];
+  return v.length ? ', ' + esc(v.slice(0, 2).join(', ') + (v.length > 2 ? ' …' : '')) : '';
 }
 
 /* Every adapter with a link, what it sits on and what lies behind it. An

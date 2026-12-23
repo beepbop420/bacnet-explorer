@@ -53,7 +53,7 @@
 
   /* Same MAC on different hosts. The same host on two ports is one machine, and is left alone. */
   const normMac = (m) => String(m || '').toLowerCase().replace(/[^0-9a-f]/g, '');
-  const vert = (adr) => String(adr || '').replace(/^(mb|mr|ms|kx):/, '').replace(/:\d+$/, '').replace(/\/\d+$/, '');
+  const vert = (adr) => utenPrefiks(adr).replace(/:\d+$/, '').replace(/\/\d+$/, '');
   function sammeMac(devices) {
     const per = new Map();
     for (const d of devices || []) {

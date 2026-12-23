@@ -6,7 +6,7 @@
    Loaded after nabo.js and nabo-fasit.js and shares their globals. */
 'use strict';
 
-const RAAD = {angre: [], skjult: new Set(), for: null, liste: [], kolonner: false};
+const RAAD = {angre: [], skjult: new Set(), for: null, liste: [], kolonner: false, oppe: null};
 const naboSideOppe = () => document.body.classList.contains('side-nabo');
 
 /* ------------------------------------------------------------ the two tabs */
@@ -26,14 +26,11 @@ const naboSideOppe = () => document.body.classList.contains('side-nabo');
 })();
 
 function naboTilbake() {
-  const ov = $('naboOverlay');
-  const avansert = ov.querySelector('.nabo-des[open]');
   if (NABO.erstatt) lukkErstatt();
   else if (NABO.valgt.size) { NABO.valgt.clear(); tegnValg(); }
   else if (NABO.bare) { NABO.bare = null; tegnNabo(); }
   else if (NABO.visning !== 'var') { NABO.visning = 'var'; tegnNabo(); }
   else if (NABO.sok) { NABO.sok = ''; $('naboSok').value = ''; tegnNabo(); }
-  else if (avansert) avansert.open = false;
 }
 
 /* On the window and first in line, so NABE's one-letter keys never reach a page that is not there. */
@@ -57,7 +54,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (felt) return;
   if (e.key === '/') { stopp(); $('naboSok')?.focus(); return; }
-  if (e.key.toLowerCase() === 'n' && !e.altKey) { stopp(); lukkNabo(); return; }
+  if (e.key.toLowerCase() === 'n' && !e.altKey) { stopp(); sideBytte(() => lukkNabo()); return; }
   const egen = e.target.closest?.('#naboOverlay button, #naboOverlay label, #naboOverlay summary');
   if (egen && (e.key === ' ' || e.key === 'Enter')) return;
   if (e.key.length === 1 || /^Arrow|^(Home|End)$/.test(e.key)) e.stopPropagation();
@@ -100,7 +97,7 @@ function tegnValg() {
 const SIST_FELT = [2, 3, 4, 5, 7, 8, 9, 10, 11, 12];
 const sistNokkel = () => 'nabe_nabo_sist:' + anleggNokkel();
 function naboHuskFil() {
-  const rader = naboResultat().rader.map(x => { const f = x.linje.split(';'); return SIST_FELT.map(i => f[i] || ''); });
+  const rader = naboResultat().rader.map(x => { const f = utLinje(x).split(';'); return SIST_FELT.map(i => f[i] || ''); });
   try { localStorage.setItem(sistNokkel(), JSON.stringify({tid: Date.now(), rader})); }
   catch { toast(T('Fila er laget, men for stor til å huskes til neste gang', 'The file is made, but too large to remember for next time')); }
   RAAD.for = null;
@@ -144,7 +141,7 @@ function naboHusk() {
 function naboAngre() {
   if (!RAAD.angre.length) return;
   savePrefs({nabo: JSON.parse(RAAD.angre.pop())});
-  tegnNabo();
+  naboNaa();
   toast(T('Angret', 'Undone'));
 }
 
@@ -229,7 +226,7 @@ function finnRaad(r) {
   if (sikre.length) legg('forslag', 'bor', T(`${sikre.length} punkter kan få tagg fra beskrivelsen`, `${sikre.length} points can be tagged from their description`),
     T('Lært av Variabel-filene dine.', 'Learnt from your Variabel files.'), T('Bruk de sikre', 'Use the certain ones'),
     () => brukForslag(sikre), [sikre[0].sti, sikre[0].forslag.tag], sikre, x => x.forslag ? x.forslag.tag : x.sti);
-  if (mulige.length) legg('mulige', 'bor', T(`${mulige.length} mulige forslag til`, `${mulige.length} more possible suggestions`),
+  if (mulige.length) legg('mulige', 'bor', T(mulige.length === 1 ? '1 tagg NABO er usikker på' : `${mulige.length} tagger NABO er usikker på`, mulige.length === 1 ? '1 tag NABO is not sure about' : `${mulige.length} tags NABO is not sure about`),
     T('Se over dem ett for ett.', 'Look through them one by one.'), T('Vis dem', 'Show them'), () => { NABO.filter = 'forslag'; NABO.visning = 'var'; });
 
   const alarm = rader.filter(x => x.type >= 3 && x.type <= 5 && !x.klasse && x.rett.klasse === undefined && /\b(feil|alarm|fault)|(feil|alarm)\b/i.test(`${x.beskr} ${x.navn}`));
@@ -249,28 +246,38 @@ function tegnRaad(r) {
   if (RAAD.for !== r) { RAAD.for = r; RAAD.liste = r.rader.length ? finnRaad(r) : []; RAAD.siden = siden(r); }
   tegnBare();
   const liste = RAAD.liste.filter(x => !RAAD.skjult.has(x.id));
-  const ma = liste.filter(x => x.art === 'ma'), bor = liste.filter(x => x.art === 'bor');
-  const kort = (x) => `<div class="nr-kort ${x.art}"><b>${x.art === 'ma' ? '<i aria-hidden="true">▲</i> ' : ''}${esc(x.tittel)}</b><p>${esc(x.tekst)}</p>${
-    x.eks ? `<div class="nr-eks"><s>${esc(x.eks[0])}</s><code>${esc(x.eks[1])}</code></div>` : ''}
-    
-    <div class="nr-valg"><button type="button" class="btn${x.art === 'ma' ? ' primary' : ''}" data-gjor="${x.id}">${esc(x.knapp)}</button>${x.treff ? `<button type="button" class="nr-lenke nr-vis" data-vis="${x.id}" aria-pressed="${NABO.bareId === x.id && !!NABO.bare}" title="${T('Vis radene forslaget gjelder, med før og etter', 'Show the rows the proposal is about, before and after')}">${T('Vis radene', 'Show rows')}</button>` : ''}<button type="button" class="nr-nei" data-nei="${x.id}">${T('Ikke nå', 'Not now')}</button></div></div>`;
+  const ma = liste.filter(x => x.art === 'ma'), bor = liste.filter(x => x.art === 'bor'), s = RAAD.siden, antall = s ? s.nye + s.endret + s.borte : 0;
+  // One is open at a time, and the first that waits opens by itself: done with one, the next is there.
+  if (RAAD.oppe !== '' && !liste.some(x => x.id === RAAD.oppe)) RAAD.oppe = (ma[0] || bor[0] || {}).id;
+  const punkt = (x) => { const oppe = x.id === RAAD.oppe, ser = NABO.bareId === x.id && !!NABO.bare; return `<section class="nr-p${oppe ? ' oppe' : ''}" data-nokkel="${x.id}">
+    <button type="button" class="nr-h" data-nrh="${x.id}" aria-expanded="${oppe}"><span>${esc(x.tittel)}</span><i aria-hidden="true"></i></button>
+    <div class="nr-inn"><div><p>${esc(x.tekst)}</p>${x.eks ? `<div class="nr-eks">${nfForskjell(x.eks[0], x.eks[1])}</div>` : ''}
+      <div class="nr-valg"><button type="button" class="btn${x.art === 'ma' ? ' primary' : ''}" data-gjor="${x.id}">${esc(x.knapp)}</button>${x.treff ? `<button type="button" class="nr-lenke" data-vis="${x.id}" aria-pressed="${ser}">${ser ? T('Vis alle igjen', 'Show all again') : T('Vis radene', 'Show the rows')}</button>` : ''}
+        <button type="button" class="nr-lenke nr-nei" data-nei="${x.id}">${T('Ikke nå', 'Not now')}</button></div></div></div></section>`; };
+  const gruppe = (navn, l) => l.length ? `<h4 class="nr-gr">${navn}</h4>${l.map(punkt).join('')}` : '';
   const hode = !r.rader.length
     ? `<div class="nr-hode"><h3>${T('Kom i gang', 'Get started')}</h3><p>${T('Åpne en enhet under NABE, eller slipp EDE-filer her. Så går NABO gjennom navnene og foreslår hva som bør gjøres.', 'Open a device under NABE, or drop EDE files here. NABO then goes through the names and proposes what to do.')}</p></div>`
     : `<div class="nr-hode"><h3>${ma.length ? T(`${ma.length} ting må rettes`, ma.length === 1 ? '1 thing to fix' : `${ma.length} things to fix`) : T('Klar til fil', 'Ready for the file')}</h3><p>${
-      ma.length ? T('Rett disse før du lager fila.', 'Fix these before you make the file.')
+      ma.length ? T('Rett det før du lager fila. NABO gjør jobben når du sier ja.', 'Fix it before you make the file. NABO does the work when you say yes.')
         : bor.length ? T('Ingenting stopper deg. Under står det som kan bli bedre.', 'Nothing stops you. Below is what could be better.')
           : T('Ingenting mer å foreslå.', 'Nothing more to propose.')}</p>${
       ma.length ? '' : `<button type="button" class="btn primary" data-fil>${T('Lag Variabel-fil', 'Make Variabel file')}</button>`}</div>`;
-  const s = RAAD.siden;
-  const antall = s ? s.nye + s.endret + s.borte : 0;
-  const siste = !s ? '' : `<div class="nr-kort nr-siden"><b>${antall ? T('Endret siden forrige fil', 'Changed since the last file') : T('Fila er oppdatert', 'The file is up to date')}</b><p>${
-    antall ? T(`${s.nye} nye, ${s.endret} endret, ${s.borte} borte siden ${s.s.naar}.`, `${s.nye} new, ${s.endret} changed, ${s.borte} gone since ${s.s.naar}.`)
-      : T(`Ingenting er endret siden ${s.s.naar}.`, `Nothing has changed since ${s.s.naar}.`)}</p>${
-    antall ? `<div class="nr-valg"><button type="button" class="btn" data-fasit>${T('Se endringene', 'See the changes')}</button></div>` : ''}</div>`;
-  settRolig(el, hode + siste + ma.map(kort).join('') + bor.map(kort).join('')
-    + (r.rader.length ? `<div class="nr-bunn"><button type="button" class="nr-lenke" data-fasit>${s ? T('Sammenlign med en annen fil', 'Compare with another file') : T('Sammenlign med forrige fil', 'Compare with the last file')}</button>${
-      RAAD.angre.length ? `<button type="button" class="nr-lenke" data-angre>${T('Angre siste (Ctrl+Z)', 'Undo last (Ctrl+Z)')}</button>` : ''}${
+  const siste = !s ? '' : `<div class="nr-siden"><p>${antall ? T(`Siden fila ${s.s.naar}: ${s.nye} nye, ${s.endret} endret, ${s.borte} borte.`, `Since the file ${s.s.naar}: ${s.nye} new, ${s.endret} changed, ${s.borte} gone.`)
+      : T(`Ingenting er endret siden fila ${s.s.naar}.`, `Nothing has changed since the file ${s.s.naar}.`)}</p>${antall ? `<button type="button" class="nr-lenke" data-fasit>${T('Se endringene', 'See the changes')}</button>` : ''}</div>`;
+  settRolig(el, hode + gruppe(T('Må rettes', 'Must be fixed'), ma) + gruppe(ma.length ? T('Kan bli bedre', 'Could be better') : T('Forslag', 'Proposals'), bor) + siste
+    + (r.rader.length && (RAAD.angre.length || RAAD.skjult.size) ? `<div class="nr-bunn">${
+      RAAD.angre.length ? `<button type="button" class="nr-lenke" data-angre>${T('Angre siste', 'Undo last')} <kbd>Ctrl+Z</kbd></button>` : ''}${
       RAAD.skjult.size ? `<button type="button" class="nr-lenke" data-igjen>${T('Vis skjulte forslag', 'Show hidden proposals')}</button>` : ''}</div>` : ''));
+}
+/* What was agreed to is ticked off and folds away before the next one opens. */
+function raadGjort(id) {
+  const p = $('naboRaad') && $('naboRaad').querySelector(`.nr-p[data-nokkel="${CSS.escape(id)}"]`);
+  if (!p || bevegelseAv()) return null;
+  const r = p.getBoundingClientRect(), hele = $('naboRaad').getBoundingClientRect();
+  const s = document.createElement('div'); s.className = 'nr-ferdig'; s.setAttribute('aria-hidden', 'true');
+  s.style.top = `${r.top - hele.top + $('naboRaad').scrollTop}px`;
+  s.innerHTML = `<svg viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg><span>${esc(p.querySelector('.nr-h span').textContent)}</span>`;
+  return () => { $('naboRaad').append(s); setTimeout(() => s.remove(), 900); };
 }
 
 document.addEventListener('click', (e) => {
@@ -285,18 +292,23 @@ document.addEventListener('click', (e) => {
   }
   const b = e.target.closest('button');
   if (!b) return;
+  if (b.dataset.nrh) { RAAD.oppe = RAAD.oppe === b.dataset.nrh ? '' : b.dataset.nrh; tegnRaad(naboResultatVist()); return; }
   if (b.dataset.gjor) {
     const x = RAAD.liste.find(y => y.id === b.dataset.gjor);
     if (!x) return;
-    if (!['usikre', 'mulige'].includes(x.id)) naboHusk();
-    b.disabled = true;
-    x.gjor();
-    if (x.id !== 'usikre') tegnNabo();
+    const gjoer = !['usikre', 'mulige'].includes(x.id);
+    const ferdig = gjoer && raadGjort(x.id);
+    if (gjoer) naboHusk();
+    // What was shown as a proposal is now how it is: the rows stay, with their new tags.
+    if (gjoer && NABO.bareId === x.id) NABO.nyTag = null;
+    NABO.lys = true;
+    try { x.gjor(); if (x.id !== 'usikre') tegnNabo(); } finally { NABO.lys = false; }
+    if (ferdig) ferdig();
   } else if (b.dataset.nei) { RAAD.skjult.add(b.dataset.nei); tegnNabo(); }
   else if (b.hasAttribute('data-igjen')) { RAAD.skjult.clear(); tegnNabo(); }
   else if (b.hasAttribute('data-angre')) naboAngre();
   else if (b.hasAttribute('data-fil')) eksporterVariabel();
-  else if (b.hasAttribute('data-fasit')) { if (b.classList.contains('nr-lenke') && RAAD.siden) velgFasit(); else sammenlignForrige(); }
+  else if (b.hasAttribute('data-fasit')) sideBytte(() => { sammenlignForrige(); nfByggInn(); });
   else if (b.dataset.vis) {
     const x = RAAD.liste.find(y => y.id === b.dataset.vis);
     if (!x) return;
@@ -317,8 +329,9 @@ function tegnBare() {
   }
   if (!el) return;
   el.hidden = !NABO.bare || NABO.visning !== 'var';
-  if (NABO.bare) settRolig(el, `<span>${T(`Viser bare ${NABO.bare.size === 1 ? 'raden' : 'de ' + NABO.bare.size + ' radene'} forslaget gjelder`,
-    NABO.bare.size === 1 ? 'Showing only the row the proposal is about' : `Showing only the ${NABO.bare.size} rows the proposal is about`)}</span><button type="button" class="btn">${T('Vis alle', 'Show all')}</button>`);
+  const n = NABO.bare ? NABO.bare.size : 0;
+  if (n) settRolig(el, `<span>${RAAD.liste.some(x => x.id === NABO.bareId) ? T(`Viser bare ${n === 1 ? 'raden' : `de ${n} radene`} forslaget gjelder`, n === 1 ? 'Showing only the row the proposal is about' : `Showing only the ${n} rows the proposal is about`)
+    : T(`Viser bare ${n === 1 ? 'raden' : `de ${n} radene`} som ble endret`, n === 1 ? 'Showing only the row that was changed' : `Showing only the ${n} rows that were changed`)}</span><button type="button" class="btn">${T('Vis alle', 'Show all')}</button>`);
 }
 
 RAAD.kolonner = !!loadPrefs().naboKolonner;

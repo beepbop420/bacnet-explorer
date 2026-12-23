@@ -80,7 +80,7 @@
 
   function skjelett() {
     lag.innerHTML = `<div class="gs-modal li-modal"><div class="gs-head"><span class="gd-tittel">${T('Legg inn enhet', 'Add device')}</span>
-        <button type="button" class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button type="button" class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ur-faner"><button type="button" data-f="en">${T('Én enhet', 'One device')}</button><button type="button" data-f="niagara">${T('Fra Niagara', 'From Niagara')}</button></div>
       <div class="ek-innhold" id="liKropp"></div></div>`;
     lag.querySelector('.gs-close').onclick = lukk;
@@ -158,7 +158,7 @@
       leggTil(nye);
       if (boks()) {
         boks().innerHTML = `<b>${nye.length} ${T('lagt inn', 'added')}</b>` + (stille.length
-          ? ` · ${stille.length} ${T('svarte ikke:', 'did not answer:')} ` + stille.slice(0, 12).map(d => esc(d.object_name || d.address)).join(', ')
+          ? `, ${stille.length} ${T('svarte ikke:', 'did not answer:')} ` + stille.slice(0, 12).map(d => esc(d.object_name || d.address)).join(', ')
             + (stille.length > 12 ? '…' : '') : '');
       }
     } catch (e) {

@@ -167,6 +167,7 @@ function nnRettInn(k) {
 /* ------------------------------------------------------------ the page's own choices */
 const NN_ROLLER = [['', 'Kurs', 'Circuit'], ['hoved', 'Hovedstokk', 'Main line'], ['primar', 'Før veksler', 'Before the exchanger'], ['bereder', 'Beredere', 'Tap water tanks']];
 function nnInspSide() {
+  if (NN.sted) return nsInspHtml();
   const b = BOG.svar.bilder[NN.side], s = b.styring || {}, [h, u] = nnSideNavn(NN.side), n = nnEndr(NN.side).length;
   if (BY.paa) return byPanel();
   let ut = nnSporsmalHtml() + `<div class="nn-hode"><small>${T('Bildet', 'The page')}</small><b>${esc(h)}</b>${u ? `<p>${esc(u)}</p>` : ''}</div>`;
@@ -175,7 +176,7 @@ function nnInspSide() {
   else if (s.type === 'luft') ut += nnLuftValg(s);
   else if (s.type === 'topologi') ut += nnTopoValg(s);
   else if (s.type === 'rom' || s.type === 'maaler') ut += nnRomValg(s);
-  if (NN.rediger) ut += nnPalettHtml();
+  if (NN.rediger) ut += nsDeler() + nnPalettHtml();
   if (NN.rediger) ut += `<section><h4>${T('Legg til', 'Add')}</h4><div class="nn-leggtil">${[['tekst', T('Tekst', 'Text')], ['ror', T('Rør', 'Pipe')], ['ramme', T('Ramme', 'Frame')], ['punkt', T('Fra anlegget', 'From the plant')]].map(([k, t]) => `<button type="button" data-leggtil="${k}">${t}</button>`).join('')}</div></section>`;
   if (n) ut += `<section class="nn-knapper"><button type="button" data-nullstill="1">${T('Fjern mine endringer på dette bildet', 'Drop my changes on this page')}</button></section>`;
   if (!s.type && !NN.rediger) ut += `<p class="nn-tips">${T('Slå på Rediger for å flytte, skrive om og legge til. Det du gjør her, blir gjort i fila.', 'Turn on Edit to move, rewrite and add. What you do here is done in the file.')}</p>`;
@@ -212,9 +213,9 @@ function nnKursRad(k, node) {
       <button type="button" class="nn-drag" title="${T('Dra for å endre rekkefølgen', 'Drag to change the order')}" aria-label="${T('Flytt', 'Move')} ${esc(k.nr)}"${k.rolle && k.rolle !== 'bereder' ? ' disabled' : ''}><i></i><i></i><i></i></button>
       <span class="nn-kursnr">${esc(k.nr)}</span><input data-sysnavn="${esc(k.id)}" value="${esc(k.navn)}" placeholder="${esc(k.auto || T('Navn', 'Name'))}" aria-label="${T('Navn på', 'Name of')} ${esc(k.nr)}">
       <button type="button" class="nn-vis" data-visk="${esc(k.id)}" aria-pressed="${k.rolle !== 'skjult'}" title="${k.rolle === 'skjult' ? T('Vis i bildet', 'Show on the page') : T('Ta ut av bildet', 'Leave out of the page')}">${k.rolle === 'skjult' ? '+' : '−'}</button>
-      <div class="nn-kursmer"><select data-rolle-for="${esc(k.id)}"${node ? ' hidden' : ''} aria-label="${T('Rolle', 'Part')}">${NN_ROLLER.map(r => `<option value="${r[0] || 'kurs'}"${(k.rolle || 'kurs') === (r[0] || 'kurs') ? ' selected' : ''}>${nnT(r, 1)}</option>`).join('')}</select>
+      <div class="nn-kursmer"><select class="field" data-rolle-for="${esc(k.id)}"${node ? ' hidden' : ''} aria-label="${T('Rolle', 'Part')}">${NN_ROLLER.map(r => `<option value="${r[0] || 'kurs'}"${(k.rolle || 'kurs') === (r[0] || 'kurs') ? ' selected' : ''}>${nnT(r, 1)}</option>`).join('')}</select>
       ${k.ventil && !k.rolle ? (o => `<div class="ko-ipanel">${koTegn(o, koTekst(o))}<div class="ko-valg">${koValg(o)}</div></div>`)({id: k.id, slag: 'kurs', ventil: k.ventil, side: k.side, pumpe: k.pumpested, kald: node ? node.kald : /^3[357]/.test(k.nr)}) : ''}
-      ${node && !k.pumpe ? `<select data-til-for="${esc(k.id)}" aria-label="${T('Hører til', 'Belongs to')}"><option value="">${T('Hører til', 'Belongs to')} ${esc(node.nr)}</option>${node.kan.map(m => `<option value="${esc(m)}">${T('Flytt til', 'Move to')} ${esc(m)}</option>`).join('')}</select>` : ''}
+      ${node && !k.pumpe ? `<select class="field" data-til-for="${esc(k.id)}" aria-label="${T('Hører til', 'Belongs to')}"><option value="">${T('Hører til', 'Belongs to')} ${esc(node.nr)}</option>${node.kan.map(m => `<option value="${esc(m)}">${T('Flytt til', 'Move to')} ${esc(m)}</option>`).join('')}</select>` : ''}
       ${k.rom ? `<label><input type="checkbox" data-boks-for="${esc(k.id)}"${k.boks ? ' checked' : ''}> ${T('Vis rommet', 'Show the room')}</label>` : ''}</div></li>`;
 }
 function nnLuftValg(s) {
@@ -229,7 +230,7 @@ function nnLuftValg(s) {
     + `<section><h4>${T('Navn og sted', 'Name and place')}</h4>${[['navn', T('Navn', 'Name'), T('Ventilasjonsaggregat', 'Ventilation unit')], ['betjener', T('Betjener', 'Serves'), T('Plan 1 og 2', 'Floors 1 and 2')], ...(s.kapasitet ? [['kapasitet', T('Kapasitet', 'Capacity'), '25 000 m³/h']] : [])].map(([k, t, p]) => `<label class="nn-f"><span>${t}</span><input data-sysfelt="${k}" data-sysid="${esc(s.id)}" value="${esc(nnSys(s.id)[k] || '')}" placeholder="${p}"></label>`).join('')}${[['plassering', T('Plassering', 'Place'), T('Teknisk rom, plan 3', 'Plant room, floor 3')], ['tavle', T('Tavle', 'Panel'), '434.001']].map(([k, t, p]) => s.enhet ? `<label class="nn-f"><span>${t}</span><input data-enhetfelt="${k}" data-enhet="${esc(s.enhet)}" value="${esc(((BOG.valg.enhet || {})[s.enhet] || {})[k] || '')}" placeholder="${p}"></label>` : '').join('')}</section>`;
 }
 function nnTopoValg(s) {
-  return `<section class="nn-enheter"><h4>${T('Enhetene', 'The devices')}</h4>${s.enheter.map(e => `<label class="nn-f"><span title="${esc(e.navn)}">${esc(e.navn)}</span><select data-enhetslag="${esc(e.navn)}">${[['cx', 'Beckhoff CX'], ['cp', 'Beckhoff CP'], ['hawk', 'Honeywell'], ['bacnet', T('Annen BACnet', 'Other BACnet')]].map(([v, t]) => `<option value="${v}"${v === e.slag ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}</section>`;
+  return `<section class="nn-enheter"><h4>${T('Enhetene', 'The devices')}</h4>${s.enheter.map(e => `<label class="nn-f"><span title="${esc(e.navn)}">${esc(e.navn)}</span><select class="field" data-enhetslag="${esc(e.navn)}">${[['cx', 'Beckhoff CX'], ['cp', 'Beckhoff CP'], ['hawk', 'Honeywell'], ['bacnet', T('Annen BACnet', 'Other BACnet')]].map(([v, t]) => `<option value="${v}"${v === e.slag ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`).join('')}</section>`;
 }
 /* What the rooms are used for: the column Beskrivelse in the room list. A list from Excel can be pasted in any of the
    fields: names alone go downwards from there, room number and name find their own room. */
@@ -336,7 +337,7 @@ function nnVelgPunkt(slag) {
   const naer = (k) => { const a = k.split('/'), c = base.split('/'); let i = 0; while (i < c.length && a[i] === c[i]) i++; return i; };
   const tegn = (sok) => {
     const l = [...komp].filter(([k, t]) => !sok || (PX.dek(k) + ' ' + t).toLowerCase().includes(sok)).sort((x, y) => (paa.has(x[0]) - paa.has(y[0])) || naer(y[0]) - naer(x[0]) || x[0].localeCompare(y[0])).slice(0, 80);
-    el.querySelector('.nn-punkter').innerHTML = l.map(([k, t]) => `<button type="button" data-nyttpunkt="${esc(k)}"${paa.has(k) ? ' class="paa"' : ''}><b>${esc(PX.dek(k).split('/').slice(-3).join(' · '))}</b><small>${esc(t)}</small></button>`).join('');
+    el.querySelector('.nn-punkter').innerHTML = l.map(([k, t]) => `<button type="button" data-nyttpunkt="${esc(k)}"${paa.has(k) ? ' class="paa"' : ''}><b>${esc(PX.dek(k).split('/').slice(-3).join(', '))}</b><small>${esc(t)}</small></button>`).join('');
   };
   el.innerHTML = `<div class="nn-hode"><small>${T('Fra anlegget', 'From the plant')}</small><b>${T('Velg det som skal inn', 'Choose what to add')}</b></div><div class="nn-sok nn-sok2">${nnIk('lupe')}<input type="search" placeholder="${T('Navn eller beskrivelse', 'Name or description')}"></div><div class="nn-punkter"></div>`;
   tegn(''); const f = el.querySelector('input'); f.focus(); f.addEventListener('input', () => tegn(f.value.trim().toLowerCase()));

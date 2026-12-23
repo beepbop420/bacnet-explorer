@@ -18,7 +18,7 @@ MAPPE = "Maalere"
 
 # slot names first, in the order they win, then words in the description
 _ROLLER = {
-    "termisk": (("Err", r"ERR|FEIL|A|AL|ALARM|ERROR|FAULT|STATUS", r"\bfeil|\bfault|\berror"), ("RT4", r"RT4\w*|TURTEMP|TUR|FT|T1|TFORWARD|SUPPLYTEMP", r"turtemp|\btur\b|supply temp"),
+    "termisk": (("Err", r"ERR|FEIL|A|AL|ALARM|ERROR|FAULT|STATUS", r"\bfeil|\bfault|\berror"), ("RT4", r"RT4\w*|TURTEMP|TUR|FT|T1|TFORWARD|SUPPLYTEMP", r"(?<!re)turtemp|\btur\b|supply temp"),
                 ("RT5", r"RT5\w*|RETURTEMP|RETUR|RT|T2|TRETURN|RETURNTEMP", r"returtemp|\bretur\b|return temp"), ("kWh", r"[KM]?WH\w*|ENERGY\w*|ENERGI\w*", r"(?:total|akk\w*|sum)\w* energi|energiforbruk|m[åa]lerstand|\b[km]wh\b"),
                 ("kW", r"[KM]?W|POWER|EFFEKT", r"\beffekt|\bpower\b"), ("m3", r"M3|M3H|FLOW\w*|QV|VOLUMSTR\w*", r"gjennomstr|volumstr|vannmengde|\bflow\b"), ("Volume", r"VOLUME?|VOL|M3TOT|V1", r"\bvolum\b|vannvolum")),
     "el": (("Err", r"ERR|FEIL|A|AL|ALARM|ERROR|FAULT", r"\bfeil|\bfault|\berror"), ("KWhTot", r"KWHTOT|[KM]?WH|ENERGY\w*|ENERGI\w*", r"(?:total|akk\w*|sum)\w* energi|energiforbruk|m[åa]lerstand"),

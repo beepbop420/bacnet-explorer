@@ -17,7 +17,7 @@
     SAGT.add(nokkel);
     nabeSier(T(nb, en), humor || null, nokkel, true);
   };
-  const navnPaa = (d) => d.object_name || d.address;
+  const navnPaa = (d) => navnPaaEnhet(d);
 
   /* The same name on several devices: Beckhoff ships every controller as «Beckhoff_0». */
   function dupNavn() {
@@ -128,7 +128,7 @@
       sier('raad:over:' + key,
         `${over} overstyringer. Noen har hatt en travel dag i hånd.`,
         `${over} overrides. Somebody has had a busy day in hand.`, 'nervos');
-    } else if (!alarm && !feil && t.total >= 5) {
+    } else if (!alarm && !feil && t.total >= 5 && !(window.nabeSkjema ? window.nabeSkjema.oversiktKort() : []).some((k) => k.alarm)) {
       sier('raad:rolig:' + key,
         `${t.total} enheter og ingen alarmer. Jeg tar et skjermbilde, ingen kommer til å tro oss.`,
         `${t.total} devices and no alarms. I am taking a screenshot, nobody will believe us.`, 'fornoyd');

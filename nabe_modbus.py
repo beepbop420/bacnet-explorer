@@ -18,11 +18,14 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import functools
 import io
 import json
+import math
 import os
 import re
 import struct
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -1055,7 +1058,9 @@ def decode_value(point: Dict[str, Any], words: List[int]) -> Any:
     if point.get("scale", 1.0) == 1.0 and point.get("offset", 0.0) == 0.0 and typ != "f32":
         return int(value)
     value = value * point.get("scale", 1.0) + point.get("offset", 0.0)
-    return round(value, 4)
+    # Energy meters answer "not a number" in the registers they have no use for. It is no value, and it is not JSON either: one such
+    # register used to take the reading of the whole device with it.
+    return round(value, 4) if math.isfinite(value) else None
 
 
 def _reorder(raw: bytes, order: str, n: int) -> bytes:
@@ -1214,10 +1219,36 @@ def raw_points(count: int = 50) -> List[Dict[str, Any]]:
 
 
 # ------------------------------------------------------------- map storage
+def skriv_hel(fil: Path, tekst: str) -> None:
+    """Written beside the file and then moved into its place. A file that was cut short when the PC was switched off read as
+    empty the next time, and the first change after that wrote it without all the names given by hand before."""
+    ny = fil.with_name(f"{fil.name}.{os.getpid()}-{threading.get_ident()}.ny")
+    ny.write_text(tekst, encoding="utf-8")
+    for forsok in range(6):
+        try:
+            os.replace(ny, fil)
+            return
+        except PermissionError:                     # a virus scanner has it open for a moment
+            if forsok == 5:
+                ny.unlink(missing_ok=True)
+                raise
+            time.sleep(.05 * (forsok + 1))
+
+
+def en_om_gangen(f):
+    """Read, changed and written by one at a time: two devices given a map at once left only the last of them."""
+    @functools.wraps(f)
+    def inni(self, *a, **k):
+        with self.laas:
+            return f(self, *a, **k)
+    return inni
+
+
 class MapStore:
     """Register maps and which device uses which, as plain JSON files under the NABE data folder."""
 
     def __init__(self, folder: Path):
+        self.laas = threading.RLock()
         self.folder = Path(folder) / "modbus"
         self.maps = self.folder / "kart"
         self.assign_file = self.folder / "tilordning.json"
@@ -1229,8 +1260,8 @@ class MapStore:
     def save_map(self, name: str, parsed: Dict[str, Any]) -> str:
         self._ensure()
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", name.strip() or parsed.get("name") or "kart").strip("_") or "kart"
-        (self.maps / f"{slug}.json").write_text(json.dumps({"name": name or slug, "points": parsed["points"],
-                                                            **({"meta": parsed["meta"]} if parsed.get("meta") else {})}, ensure_ascii=False, indent=1), encoding="utf-8")
+        skriv_hel(self.maps / f"{slug}.json", json.dumps({"name": name or slug, "points": parsed["points"],
+                                                            **({"meta": parsed["meta"]} if parsed.get("meta") else {})}, ensure_ascii=False, indent=1))
         return slug
 
     # --- what the technician changed by hand, kept apart from the map so a new export does not wipe it
@@ -1240,12 +1271,14 @@ class MapStore:
         except (OSError, ValueError):
             return {}
 
+    @en_om_gangen
     def _noter_egen(self, mid: str, objid: str, changes: Dict[str, Any]) -> None:
         e = self._egne()
         e.setdefault(mid, {}).setdefault(objid, {}).update(changes)
         self._ensure()
-        (self.maps.parent / "egne.json").write_text(json.dumps(e, ensure_ascii=False), encoding="utf-8")
+        skriv_hel(self.maps.parent / "egne.json", json.dumps(e, ensure_ascii=False))
 
+    @en_om_gangen
     def save_merge(self, name: str, parsed: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
         """Save a map. When a map of that name exists the new one replaces it, the changes made by hand in the app are laid over it
         again, and what differs is returned: new registers, ones that are gone, ones that were renamed, and how many own changes were kept."""
@@ -1316,13 +1349,14 @@ class MapStore:
         except (OSError, ValueError):
             return {}
 
+    @en_om_gangen
     def learn(self, vendor: str, model: str, map_id: Optional[str]) -> None:
         if not (vendor or model) or not map_id:
             return
         self._ensure()
         p = self._profiler()
         p[self._profilnokkel(vendor, model)] = map_id
-        self.profil_fil.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
+        skriv_hel(self.profil_fil, json.dumps(p, ensure_ascii=False, indent=1))
 
     def profile_for(self, vendor: str, model: str) -> Optional[str]:
         """The map used before for exactly this vendor and model, and only if it still exists. A device of another model of the same
@@ -1330,6 +1364,7 @@ class MapStore:
         mid = self._profiler().get(self._profilnokkel(vendor, model))
         return mid if mid and self.load_map(mid) else None
 
+    @en_om_gangen
     def edit_point(self, address: str, objid: str, changes: Dict[str, Any]) -> Tuple[str, int]:
         """Change the name, description, unit, scale, type, offset or word order of one point in the map a device uses. A device with
         no map gets one of its own, made from the registers shown, and keeps it. Returns the map and how many devices use it."""
@@ -1347,8 +1382,8 @@ class MapStore:
             raise MapError("the point is not in the register map")
         self._noter_egen(re.sub(r"[^A-Za-z0-9_.-]+", "_", mid), objid, allowed)
         self._ensure()
-        (self.maps / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', mid)}.json").write_text(
-            json.dumps({"name": m["name"], "points": m["points"], **({"meta": m["meta"]} if m.get("meta") else {})}, ensure_ascii=False, indent=1), encoding="utf-8")
+        skriv_hel(self.maps / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', mid)}.json",
+                  json.dumps({"name": m["name"], "points": m["points"], **({"meta": m["meta"]} if m.get("meta") else {})}, ensure_ascii=False, indent=1))
         self.assign(address, mid)
         return mid, sum(1 for v in self.assignments().values() if v == mid)
 
@@ -1358,6 +1393,7 @@ class MapStore:
         except (OSError, ValueError):
             return {}
 
+    @en_om_gangen
     def assign(self, address: str, map_id: Optional[str]) -> None:
         self._ensure()
         a = self.assignments()
@@ -1365,7 +1401,7 @@ class MapStore:
             a[address] = map_id
         else:
             a.pop(address, None)
-        self.assign_file.write_text(json.dumps(a, ensure_ascii=False, indent=1), encoding="utf-8")
+        skriv_hel(self.assign_file, json.dumps(a, ensure_ascii=False, indent=1))
 
     def points_for(self, address: str) -> Tuple[List[Dict[str, Any]], bool]:
         """The points to read for a device, and whether they come from a map (False: the unnamed first registers).

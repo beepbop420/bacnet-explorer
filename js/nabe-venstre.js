@@ -19,7 +19,7 @@
   /* ------------------------------------------------------------ treffene */
   function enhetTreff(ord) {
     return S.devices.filter(d => {
-      const t = `${d.object_name || ''} ${d.address} ${d.device_instance ?? ''} ${d.vendor_name || ''}`.toLowerCase();
+      const t = `${egetNavn(d)} ${d.object_name || ''} ${d.address} ${d.device_instance ?? ''} ${d.vendor_name || ''}`.toLowerCase();
       return ord.every(o => t.includes(o));
     }).slice(0, 4);
   }
@@ -27,7 +27,7 @@
     const ut = [];
     let alle = 0;
     for (const d of S.devices) {
-      const navn = (d.object_name || '').toLowerCase();
+      const navn = `${egetNavn(d)} ${d.object_name || ''}`.toLowerCase();
       for (const p of S.cache[d.address] || []) {
         const hay = hayFor(p);
         // Minst ett ord må treffe selve punktet, ellers gir enhetsnavnet alene hundrevis av treff.
@@ -68,11 +68,10 @@
     const valgt = i === SK.valgt ? ' valgt' : '';
     const rad = (tittel, under, hoyre = '') => `${g}<button type="button" class="an-rad sok-rad${valgt}" data-i="${i}" data-k="${esc(nokkel(r))}" role="option">
       <span class="an-navn"><span class="an-tittel">${tittel}</span><span class="an-under">${under}</span></span>${hoyre}</button>`;
-    if (r.type === 'enhet') return rad(esc(r.d.object_name || r.d.address), esc(r.d.address) + ' · ' + esc(String(r.d.device_instance ?? '')));
+    if (r.type === 'enhet') return rad(esc(navnPaaEnhet(r.d)), esc(erBacnet(r.d) ? `${r.d.address}, ${r.d.device_instance ?? ''}` : `${utenPrefiks(r.d.address).split('/')[0]}, ${PROT_NAVN[protAv(r.d)]}`));
     if (r.type === 'punkt') {
-      const v = fmtVal(r.p.value);
-      return rad(esc(r.p.name || r.p.objid), esc((r.d.object_name || r.d.address) + (r.p.description ? ' · ' + r.p.description : '')),
-        `<span class="an-ip">${esc((v.t + ' ' + (r.p.unit_symbol || '')).trim())}</span>`);
+      return rad(esc(r.p.name || r.p.objid), esc(navnPaaEnhet(r.d) + (r.p.description ? ', ' + r.p.description : '')),
+        `<span class="an-ip">${esc(verdiOrd(r.p))}</span>`);
     }
     if (r.type === 'alle') return `<button type="button" class="an-rad sok-alle${valgt}" data-i="${i}" data-k="alle" role="option">${T(`Se alle ${r.n} punkter`, `See all ${r.n} points`)}</button>`;
     if (r.type === 'ingen-treff') return `<div class="an-tips">${T(
@@ -88,7 +87,7 @@
     _tegnListe();
     const sok = erSok(ri.value.trim()) && SK.rader.some(r => r.type === 'enhet' || r.type === 'punkt');
     boks.classList.toggle('soker', sok);
-    if (sok) { liste.hidden = false; $('scanBtn').dataset.sok = T('Åpne', 'Open'); }
+    if (sok) { liste.hidden = ferdigSkrevet(); $('scanBtn').dataset.sok = T('Åpne', 'Open'); }
     const naa = new Set([...liste.querySelectorAll('[data-k]')].map(e => e.dataset.k));
     if (!rolig()) {
       let n = 0;
@@ -194,7 +193,7 @@
     }
     velger.classList.toggle('kan', !!SK.anlegg.length);
     velger.disabled = !SK.anlegg.length;
-    velger.title = SK.anlegg.length ? T('Bytt anlegg', 'Switch site') + (k ? ' · ' + k : '') : '';
+    velger.title = SK.anlegg.length ? T('Bytt anlegg', 'Switch site') + (k ? ', ' + k : '') : '';
   }
 
   function lukkMeny() {
@@ -211,7 +210,7 @@
       const deler = [`${a.enheter} ${a.enheter === 1 ? T('enhet', 'device') : T('enheter', 'devices')}`,
         erHer(a) ? T('du er her', 'you are here') : a.naabar ? T('nåbar', 'in reach') : a.svarer === null ? T('spør anlegget', 'asking the site') : T('ingen rute nå', 'no route now')];
       return `<button type="button" role="menuitem" class="am-rad${erHer(a) ? ' her' : ''}${a.naabar || erHer(a) ? '' : ' av'}" data-i="${i}">
-        <span class="an-tittel">${esc(navnPaa(a) || a.key)}</span><span class="an-under">${esc(deler.join(' · '))}</span></button>`;
+        <span class="an-tittel">${esc(navnPaa(a) || a.key)}</span><span class="an-under">${esc(deler.join(', '))}</span></button>`;
     }).join('') + `<button type="button" role="menuitem" class="am-rad am-ny">${T('Skann et nytt område', 'Scan a new range')}</button>`;
     meny.querySelectorAll('.am-rad').forEach(b => b.onclick = () => {
       lukkMeny();

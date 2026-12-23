@@ -155,16 +155,19 @@ function sisteBesok(k) {
    og når popupen lukkes tegnes de nye verdiene på en gang. */
 (function popupRo() {
   let siste = false, t = 0;
-  const aapen = () => !!document.querySelector('.gs-overlay:not([hidden]), #naboOverlay:not([hidden]), .menu-pop:not([hidden]), .dlg-lag');
+  const popup = () => !!document.querySelector('.gs-overlay:not([hidden]), .menu-pop:not([hidden]), .dlg-lag');
+  // NABO og NABU er egne sider: NABEs flate er ikke framme da heller, men det som rører seg hos dem skal gå.
+  const aapen = () => popup() || document.body.classList.contains('side-nabo') || document.body.classList.contains('side-bog');
   function sjekk() {
     t = 0;
+    const p = popup(); document.body.classList.toggle('har-popup', p); if (window.nabeLiv) window.nabeLiv.stille(p);
     const na = aapen();
     if (na === siste) return;
     siste = na;
-    document.body.classList.toggle('har-popup', na);
     if (!na) {
       // Listen og anleggslinja ble ikke tegnet mens popupen sto; de tegnes én gang nå.
       if (window.__devStale) { window.__devStale = false; try { renderDevices(); } catch { /* neste svar tegner dem */ } }
+      if (window.__hjemStale) { window.__hjemStale = false; try { window.nabeHjem.oppdater(); } catch { /* neste runde tegner den */ } }
       if (window.__anStale) { window.__anStale = false; try { tegnAnleggNu(); } catch { /* neste svar tegner dem */ } }
       if (window.__verdiStale) {
         window.__verdiStale = false;

@@ -45,9 +45,9 @@
   function aapne(kilde, d) {
     const mal = (S.schedules || []).filter((s) => !(s._adr === kilde._adr && s.objid === kilde.objid));
     if (!mal.length) return toast(T('Ingen andre ur å kopiere til. Les flere enheter først.', 'No other schedules to copy to. Read more devices first.'), 'err');
-    const lagMal = (s, i) => `<label class="ko-mal"><input type="checkbox" data-i="${i}"><span>${esc(s.name || s.objid)}<small>${esc(s._dev || s._adr)} · ${esc(s.objid)}</small></span></label>`;
+    const lagMal = (s, i) => `<label class="ko-mal"><input type="checkbox" data-i="${i}"><span>${esc(s.name || s.objid)}<small>${esc(s._dev || s._adr)}, ${esc(s.objid)}</small></span></label>`;
     lag.innerHTML = `<div class="gs-modal ko-modal"><div class="gs-head"><span class="gd-tittel">${T('Kopier fra', 'Copy from')} ${esc(kilde.name || kilde.objid)}</span>
-        <button type="button" class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button type="button" class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ek-innhold">
         <div class="ur-note">${T('Velg hva som kopieres og hvilke ur det skal til. Du ser hva som erstattes før noe skrives.', 'Choose what is copied and which schedules it goes to. You see what is replaced before anything is written.')}</div>
         <label class="ek-valg"><input type="checkbox" id="koUnntak" checked><span>${T('Unntak', 'Exceptions')} <small>${(d.unntak || []).length} ${T('i dette uret. Listen i målet erstattes', 'in this schedule. The list in the target is replaced')}</small></span></label>
@@ -77,7 +77,7 @@
         planer.push({m, r, p: r.status === 'done' ? klargjor(d, r, valg) : null});
       }
       const linje = ({m, r, p}) => {
-        const navn = `${m._dev || m._adr} · ${m.name || m.objid}`;
+        const navn = `${m._dev || m._adr}, ${m.name || m.objid}`;
         if (!p) return `${navn}: ${T('kunne ikke leses', 'could not be read')}`;
         const biter = [];
         if (valg.unntak) biter.push(p.unntakSkip ? T('har ikke unntak', 'has no exceptions') : T(`unntak ${(r.unntak || []).length} → ${p.unntak.length}`, `exceptions ${(r.unntak || []).length} → ${p.unntak.length}`));
@@ -100,7 +100,7 @@
         if (p.unntak) await skriv('/api/schedule/exceptions/write', {address: m._adr, objid: m.objid, unntak: p.unntak});
         if (p.periode) await skriv('/api/schedule/period/write', {address: m._adr, objid: m.objid, fra: p.periode.fra, til: p.periode.til});
         if (dager) await skriv('/api/schedule/write', {address: m._adr, objid: m.objid, dager});
-        res.push(`${m._dev || m._adr} · ${m.name || m.objid}: ${feil.length ? T('feilet, ', 'failed, ') + feil[0] : T('ferdig', 'done')}`);
+        res.push(`${m._dev || m._adr}, ${m.name || m.objid}: ${feil.length ? T('feilet, ', 'failed, ') + feil[0] : T('ferdig', 'done')}`);
       }
       $('koRes').innerHTML = res.map(esc).join('<br>');
       toast(`${res.filter((x) => !/feilet|failed/.test(x)).length} / ${res.length} ${T('ur oppdatert', 'schedules updated')}`);

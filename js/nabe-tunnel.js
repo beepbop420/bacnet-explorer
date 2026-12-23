@@ -33,12 +33,14 @@ function tunnelTid() {
   // A route is not an answer: a dead WireGuard tunnel keeps its routes. Only a
   // site whose devices answer counts as in reach; while the first knock is
   // still out it counts as in reach, so the game never flashes up wrongly.
+  // While it is being searched there is something better to look at.
+  if (document.body.classList.contains('skanner') || document.body.classList.contains('leter')) return false;
   return anlegg.length > 0 && !anlegg.some(a => a.naabar && a.svarer !== false) && !S.devices.length && !S.activeDev;
 }
 
 function tunnelVakt() {
-  const wrap = $('pointsWrap');
-  if (!wrap) return;
+  const wrap = window.nabeLete ? window.nabeLete.spillplass() : $('pointsWrap');
+  if (!wrap) { if (TUN.el) avmonter(); return; }
   const tid = tunnelTid();
   if (tid && !document.getElementById('tunnel')) monter(wrap);
   if (!tid && TUN.el) {
@@ -54,8 +56,7 @@ function monter(wrap) {
   el.id = 'tunnel';
   el.className = 'tunnel';
   el.innerHTML = `<div class="tunnel-topp">
-      <span class="tunnel-tittel">${T('Ingen vei ut', 'No way out')}</span>
-      <span class="tunnel-tekst">${T('Ingen anlegg kan nås herfra nå. Mens du venter på VPN-en:', 'No site can be reached from here right now. While you wait for the VPN:')}</span>
+      <span class="tunnel-tekst">${T('Mens du venter på VPN-en', 'While you wait for the VPN')}</span>
     </div>
     <canvas class="tunnel-lerret" tabindex="0" aria-label="${T('Tunnelen, et lite spill', 'The tunnel, a small game')}"></canvas>
     <div class="tunnel-hint">${T('Trykk <kbd>mellomrom</kbd> for å kjøre gjennom tunnelen. Hold for å stige.', 'Press <kbd>space</kbd> to run the tunnel. Hold to rise.')}<span class="tunnel-rekord"></span></div>`;
@@ -91,7 +92,7 @@ window.addEventListener('resize', () => { if (TUN.el) { storrelse(); if (!TUN.sp
 
 function tegnRekord() {
   const el = TUN.el?.querySelector('.tunnel-rekord');
-  if (el) el.textContent = TUN.rekord ? T(` · rekord ${TUN.rekord}`, ` · best ${TUN.rekord}`) : '';
+  if (el) el.textContent = TUN.rekord ? T(`, rekord ${TUN.rekord}`, `, best ${TUN.rekord}`) : '';
 }
 
 /* ------------------------------------------------------------- input */

@@ -67,7 +67,7 @@
         ? tekst(T('Gjøres én gang på hver PC. Windows spør om administrator. Har du ikke det, kopier teksten og send den til IT.', 'Done once on each PC. Windows asks for an administrator. Without one, copy the text and send it to IT.')
           + (offentlig ? ' ' + T('Nettet er satt som offentlig, så uten regelen kommer ingen inn.', 'The network is set as public, so without the rule nobody gets in.') : ''))
           + knapper(knapp('data-mb="brannmur"', T('Åpne i brannmuren', 'Open in the firewall'), true), knapp('data-mb="it-tekst"', T('Kopier til IT', 'Copy for IT')))
-        : tekst(T('Sjekker brannmuren …', 'Checking the firewall …'))};
+        : tekst(T('Sjekker brannmuren…', 'Checking the firewall…'))};
   }
   function kodeBlokk(d) {
     return `<div class="mb-kodelinje"><span class="lk-dempet">${T('Får du ikke skannet? Skriv koden', 'Cannot scan? Type the code')}</span>
@@ -108,7 +108,7 @@
         inn: tekst(T('iPhone: Innstillinger, «Delt internett» (Personal Hotspot), slå på «Tillat andre å koble til». La skjermen stå til PC-en er koblet til.', 'iPhone: Settings, Personal Hotspot, turn on “Allow Others to Join”. Leave that screen open until the PC has joined.'))
           + tekst(T('Android: Innstillinger, Nettverk, «Wi-Fi-sone» eller «Internettdeling».', 'Android: Settings, Network, “Hotspot & tethering”.'))},
       {ferdig: !!koblet, alltid: !koblet, tittel: T('Koble PC-en til telefonen', 'Join the PC to the phone'),
-        kort: koblet ? tekst(`${T('Koblet til med', 'Joined with')} ${VEINAVN()[koblet.vei] || ''} · <span class="lk-mono">${esc(koblet.ip)}</span>`) : '',
+        kort: koblet ? tekst(`${T('Koblet til med', 'Joined with')} ${VEINAVN()[koblet.vei] || ''}, <span class="lk-mono">${esc(koblet.ip)}</span>`) : '',
         inn: velg + tekst(HJELP[hvordan]) + knapper(
           hvordan === 'wifi' ? knapp('data-mb="apne" data-hva="wifi"', T('Vis Wi-Fi-nettene', 'Show the Wi-Fi networks'), true)
             : hvordan === 'bluetooth' ? knapp('data-mb="apne" data-hva="bluetooth"', T('Åpne Bluetooth', 'Open Bluetooth'), true) + knapp('data-mb="apne" data-hva="pan"', T('Enheter og skrivere', 'Devices and Printers')) : '')
@@ -128,7 +128,7 @@
 
   function tailscaleVei(d) {
     const ts = d.tailscale;
-    if (!ts) return tekst(T('Sjekker Tailscale …', 'Checking Tailscale …'));
+    if (!ts) return tekst(T('Sjekker Tailscale…', 'Checking Tailscale…'));
     const tlf = ts.telefoner || [], paa = tlf.find(x => x.paa);
     const liste = [
       {ferdig: !!ts.installert, tittel: T('Installer Tailscale på PC-en', 'Install Tailscale on the PC'),
@@ -140,7 +140,7 @@
         kort: tlf.length ? tekst(tlf.map(x => esc(x.navn)).join(', ')) : '',
         inn: tekst(T('Hent «Tailscale» i App Store eller Google Play og logg inn med nøyaktig samme konto som på PC-en.', 'Get “Tailscale” from the App Store or Google Play and sign in with exactly the same account as on the PC.'))},
       {ferdig: !!paa, tittel: T('Slå på Tailscale på telefonen', 'Turn on Tailscale on the phone'),
-        kort: paa ? tekst(`${esc(paa.navn)} ${T('er på', 'is on')} · ${paa.direkte ? T('direkte', 'direct') : T('via relé, litt tregere', 'via a relay, a little slower')}`) : '',
+        kort: paa ? tekst(`${esc(paa.navn)} ${T('er på', 'is on')}, ${paa.direkte ? T('direkte', 'direct') : T('via relé, litt tregere', 'via a relay, a little slower')}`) : '',
         inn: tekst(T('Åpne appen og slå på bryteren. iPhone kan bare ha én VPN på om gangen, så jobbens VPN må være av imens.', 'Open the app and flip the switch. An iPhone can only run one VPN at a time, so the work VPN has to be off meanwhile.'))},
       brannmurSteg(d), ...skannOgHusk(d, 'tailscale', !!(ts.paa && (d.adresser || []).some(a => a.type === 'tailscale'))),
     ];
@@ -234,7 +234,7 @@
     const alle = MB.loggFull || (MB.data && MB.data.logg) || [];
     if (!alle.length) return '';
     return `<div class="lk-blokk"><div class="lk-etikett">${T('Logg', 'Log')}</div>
-      ${loggLinjer().map(l => `<div class="lk-dempet">${loggTid(l.t)} · ${l.navn ? esc(l.navn) + ' · ' : ''}${esc(l.tekst)}</div>`).join('')}
+      ${loggLinjer().map(l => `<div class="lk-dempet">${loggTid(l.t)}, ${l.navn ? esc(l.navn) + ', ' : ''}${esc(l.tekst)}</div>`).join('')}
       <div class="lk-handling"><button class="btn" data-mb="logg-mer">${MB.loggAapen ? T('Færre', 'Fewer') : T('Vis alt', 'Show all')}</button>
         <button class="btn" data-mb="logg-kopier">${T('Kopier', 'Copy')}</button><button class="btn" data-mb="logg-csv">${T('Last ned', 'Download')}</button>
         <button class="btn" data-mb="logg-tom">${T('Tøm', 'Clear')}</button></div></div>`;
@@ -310,7 +310,7 @@
           <span class="lk-hale">${o.par ? `<span class="lk-dempet">${T('husket', 'remembered')}</span>` : (o.kan_pare ? `<button class="btn" data-mb="par" data-id="${esc(o.id)}" title="${o.tailscale ? T('Gjenkjennes over Tailscale neste gang, uten kode', 'Recognised over Tailscale next time, without a code') : T('Gjenkjennes neste gang, uten kode', 'Recognised next time, without a code')}">${T('Husk', 'Remember')}</button>` : '')}
           <button class="btn" data-mb="kast" data-id="${esc(o.id)}">${T('Kast ut', 'Disconnect')}</button></span></div>`).join('')}</div>` : ''}
         ${(d.par && d.par.liste.length) || (d.okter || []).some(o => o.kan_pare) ? `<div class="lk-blokk"><div class="lk-etikett">${T('Husket', 'Remembered')}</div>
-          ${(d.par.liste || []).map(e => `<div class="lk-rad"><span>${esc(e.navn)} <span class="lk-dempet lk-mono">${esc(e.mac)}</span>${e.tilkoblet ? ' <span class="lk-dempet">· ' + T('tilkoblet', 'connected') + '</span>' : ''}</span>
+          ${(d.par.liste || []).map(e => `<div class="lk-rad"><span>${esc(e.navn)} <span class="lk-dempet lk-mono">${esc(e.mac)}</span>${e.tilkoblet ? ' <span class="lk-dempet">, ' + T('tilkoblet', 'connected') + '</span>' : ''}</span>
             <button class="btn" data-mb="par-glem" data-id="${esc(e.id)}">${T('Glem', 'Forget')}</button></div>`).join('') || `<div class="lk-dempet">${T('Ingen ennå. Trykk Husk ved en tilkoblet telefon.', 'None yet. Press Remember next to a connected phone.')}</div>`}
           <div class="lk-liten">${T('En husket telefon logges inn av seg selv på telefonens delte nett, PC-ens hotspot og Tailscale. Ingen kode og ingen QR. Skriving styres fortsatt herfra.', 'A remembered phone is signed in by itself on the phone’s shared network, the PC hotspot and Tailscale. No code and no QR. Writing is still controlled from here.')}</div>
           <label class="mb-valg"><input type="checkbox" data-mb="par-lan" ${d.par.lan ? 'checked' : ''}> <span>${T('Også på vanlig Wi-Fi (mindre trygt)', 'Also on regular Wi-Fi (less safe)')}</span></label></div>` : ''}
@@ -330,7 +330,7 @@
     const rullet = lag.querySelector('.lk-innhold')?.scrollTop || 0;
     lag.innerHTML = `<div class="gs-modal lk-modal">
       <div class="gs-head"><span class="lk-tittel">${T('Mobil', 'Mobile')}</span>
-        <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="lk-innhold">${inn}</div></div>`;
     const ru = lag.querySelector('.lk-innhold');
     if (ru) ru.scrollTop = rullet;

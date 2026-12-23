@@ -43,7 +43,7 @@
     if (type === 'u32') return String(v.getUint32(0));
     if (type === 's32') return String(v.getInt32(0));
     const f = v.getFloat32(0);
-    if (!Number.isFinite(f)) return '—';
+    if (!Number.isFinite(f)) return '–';
     const t = Math.abs(f) >= 1e9 || (f !== 0 && Math.abs(f) < 1e-4) ? f.toExponential(3) : String(+f.toFixed(4));
     return t.replace('.', T(',', '.'));
   }
@@ -67,7 +67,7 @@
     return `<div class="sp-tab"><table class="mt-tab"><thead><tr><th>${T('Adresse', 'Address')}</th><th>${T('Register', 'Register')}</th>${kol.map((o) => `<th>${kolNavn(o)}</th>`).join('')}<th>${T('Navn', 'Name')}</th></tr></thead><tbody>${rader}</tbody></table></div>`;
   }
   function tellere() {
-    return `<span>${T('Sendt', 'Sent')} <b>${tell.sendt}</b></span><span>${T('Svar', 'Replies')} <b>${tell.svar}</b></span><span>${T('Feil', 'Errors')} <b>${tell.feil}</b></span><span>${T('Svartid', 'Reply time')} <b>${tell.ms === null ? '—' : tell.ms + ' ms'}</b></span>`;
+    return `<span>${T('Sendt', 'Sent')} <b>${tell.sendt}</b></span><span>${T('Svar', 'Replies')} <b>${tell.svar}</b></span><span>${T('Feil', 'Errors')} <b>${tell.feil}</b></span><span>${T('Svartid', 'Reply time')} <b>${tell.ms === null ? '–' : tell.ms + ' ms'}</b></span>`;
   }
   function oppdater() {
     $$('.mt-tellere').innerHTML = tellere();
@@ -85,7 +85,7 @@
   const valg = (k, l) => `<select class="field" data-felt="${k}">${l.map(([v, n]) => `<option value="${v}"${String(V[k]) === String(v) ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
   function tegn() {
     lag.innerHTML = `<div class="gs-modal sp-modal mt-modal"><div class="gs-head"><span class="gd-tittel">${T('Modbus-tester', 'Modbus tester')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
         <div class="mt-skjema">
           ${felt(T('IP-adresse', 'IP address'), `<input class="field" data-felt="host" value="${esc(V.host)}" placeholder="192.168.1.50" spellcheck="false">`, 'mt-bred')}
@@ -96,10 +96,9 @@
           ${felt(T('Startadresse', 'Start address'), tall('start', 0, 65535))}
           ${felt(T('Antall', 'Count'), tall('antall', 1, 125))}
           ${felt(T('Tolk som', 'Read as'), valg('tolk', TOLK.map(([v, n]) => [v, Array.isArray(n) ? T(...n) : n])))}
-          ${felt(T('Sekunder mellom', 'Seconds between'), tall('hvert', 0.2, 60))}
         </div>
         <div class="mt-rad"><button type="button" class="btn primary" data-mt="les">${T('Les én gang', 'Read once')}</button>
-          <button type="button" class="btn" data-mt="poll"></button>
+          <button type="button" class="btn" data-mt="poll"></button><label class="mt-hvert">${T('hvert', 'every')} ${tall('hvert', 0.2, 60)} ${T('sekund', 'seconds')}</label>
           <button type="button" class="btn" data-mt="kopier">${T('Kopier tabellen', 'Copy table')}</button>
           <div class="mt-tellere"></div></div>
         <p class="mt-melding" role="status"></p>

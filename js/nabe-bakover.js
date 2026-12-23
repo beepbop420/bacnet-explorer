@@ -103,8 +103,8 @@
     if (!chip.hidden) {
       chip.textContent = [varsler.length ? T(`${varsler.length} pendler`, `${varsler.length} hunting`) : '',
         sykluser.length ? T(`${sykluser.length} starter ofte`, `${sykluser.length} starting often`) : '',
-        virkning.length ? T(`${virkning.length} uten effekt`, `${virkning.length} with no effect`) : ''].filter(Boolean).join(' · ');
-      chip.title = varsler.map(v => `${utenEnhet(v.navn)}${v.siden_t ? ' · ' + T('siden ', 'since ') + kl(v.siden_t) : ''} · ${per(v.periode_s)}`)
+        virkning.length ? T(`${virkning.length} uten effekt`, `${virkning.length} with no effect`) : ''].filter(Boolean).join(', ');
+      chip.title = varsler.map(v => `${utenEnhet(v.navn)}${v.siden_t ? ', ' + T('siden ', 'since ') + kl(v.siden_t) : ''}, ${per(v.periode_s)}`)
         .concat(sykluser.map(sykTekst), virkning.map(virkTekst)).join('\n');
     }
     const s = sagt();
@@ -134,46 +134,84 @@
   setInterval(sjekk, 30000);
   setTimeout(sjekk, 5000);
 
-  /* ----------------------------------------------- the chart rows */
-  function radHtml(s) {
-    const t = s.t, v = s.v, nu = data.nu, fra = data.fra;
-    const nums = v.map(numerisk).filter(x => x !== null);
-    const key = s.address + '|' + s.objid;
-    rader.set(key, {t, v, enhet: s.enhet, fra, nu});
-    if (!nums.length) {
-      return `<div class="bk-rad" data-k="${esc(key)}"><div class="bk-hode"><span class="bk-navn">${esc(utenEnhet(s.navn))}</span>
-        <span class="bk-verdi bk-ingen">${T('ingen målinger ennå', 'no readings yet')}</span></div></div>`;
+  /* ----------------------------------------------- the rows
+     Every point on the same time from left to right, and one hand that is moved over all of them. A measured value is a curve in its
+     own colour, and what goes on and off is a light, the same as in the schedules. The rows stay while new readings come in. */
+  const punktFor = (s) => ((S.cache || {})[s.address] || []).find(p => p.objid === s.objid);
+  const ord = (s, v) => { const p = punktFor(s); return p ? verdiOrd({...p, value: v, unread: false}) : `${tall(v)}${typeof v === 'number' && s.enhet ? ' ' + s.enhet : ''}`; };
+  const trinnvis = (s, nums) => /^(binary|multi)/.test(s.objid) || nums.every(v => v === 0 || v === 1);
+  /* The stretches a light was on, broken where nothing was read. */
+  function lys(t, v, fra, til) {
+    const ut = []; let start = null, sist = null, maks = Math.max(1, ...v.map(numerisk).filter(x => x !== null));
+    const lukk = (x) => { if (start !== null && x > start[0]) ut.push([start[0], x, start[1]]); start = null; };
+    for (let i = 0; i < t.length; i++) {
+      const y = numerisk(v[i]); if (y === null) continue;
+      if (sist !== null && t[i] - sist > 45) lukk(sist);
+      if (start !== null && start[1] !== y) lukk(t[i]);
+      if (y && start === null) start = [t[i], y];
+      sist = t[i];
     }
-    let lo = Math.min(...nums), hi = Math.max(...nums);
-    if (hi - lo < 1e-9) { lo -= 0.5; hi += 0.5; }
-    const pad = (hi - lo) * 0.08;
-    lo -= pad; hi += pad;
-    const vars = varsler.find(x => utenEnhet(x.navn) === utenEnhet(s.navn) || x.navn === s.navn);
-    const syk = sykluser.find(x => x.address === s.address && x.objid === s.objid);
-    const virk = virkning.find(x => (x.address === s.address && x.objid === s.objid) || utenEnhet(x.padrag) === utenEnhet(s.navn));
-    const sist = v[v.length - 1];
-    return `<div class="bk-rad" data-k="${esc(key)}">
-      <div class="bk-hode"><span class="bk-navn" title="${esc(s.navn)} · ${esc(s.address)}">${esc(utenEnhet(s.navn))}</span>
-        <span class="bk-verdi">${esc(tall(sist))} ${esc(s.enhet || '')}</span></div>
-      <svg class="bk-graf" viewBox="0 0 400 44" preserveAspectRatio="none" aria-hidden="true">
-        <path d="${bane(t, v, fra, nu, 400, 44, lo, hi)}"/>
-        <line class="bk-kors" x1="0" y1="0" x2="0" y2="44"/></svg>
-      <div class="bk-meta"><span>${esc(tall(Math.min(...nums)))}, ${esc(tall(Math.max(...nums)))} ${esc(s.enhet || '')}</span>
-        ${vars ? `<span class="bk-pend">${T('pendler', 'hunting')}${vars.siden_t ? ' ' + T('siden ', 'since ') + kl(vars.siden_t) : ''} · ${esc(per(vars.periode_s))}</span>` : ''}
-        ${syk ? `<span class="bk-pend" title="${esc(sykTekst(syk))}">${T('starter', 'starts')} ${esc(String(syk.per_time).replace('.', ','))} ${T('i timen', 'an hour')}</span>` : ''}
-        ${virk ? `<span class="bk-pend" title="${esc(virkTekst(virk))}">${T('uten effekt', 'no effect')}</span>` : ''}</div></div>`;
+    lukk(sist);
+    return ut.map(([a, c, y]) => `<i style="left:${((Math.max(a, fra) - fra) / (til - fra) * 100).toFixed(2)}%;width:${((c - Math.max(a, fra)) / (til - fra) * 100).toFixed(2)}%;--l:${(y / maks).toFixed(2)}"></i>`).join('');
   }
-
+  function sagtOm(s) {
+    const vars = varsler.find(x => utenEnhet(x.navn) === utenEnhet(s.navn) || x.navn === s.navn), syk = sykluser.find(x => x.address === s.address && x.objid === s.objid);
+    const virk = virkning.find(x => (x.address === s.address && x.objid === s.objid) || utenEnhet(x.padrag) === utenEnhet(s.navn));
+    return [vars && `<em>${T('Pendler', 'Hunting')}${vars.siden_t ? ' ' + T('siden ', 'since ') + kl(vars.siden_t) : ''}, ${T('periode', 'period')} ${esc(per(vars.periode_s))}</em>`,
+      syk && `<em title="${esc(sykTekst(syk))}">${T('Starter', 'Starts')} ${esc(String(syk.per_time).replace('.', ','))} ${T('ganger i timen', 'times an hour')}</em>`, virk && `<em title="${esc(virkTekst(virk))}">${T('Uten effekt', 'No effect')}</em>`].filter(Boolean).join('');
+  }
+  function radHtml(s) {
+    const p = punktFor(s);
+    return `<div class="bak-rad" data-k="${esc(s.address + '|' + s.objid)}"><div class="bak-navn" title="${esc(s.navn)}, ${esc(utenPrefiks(s.address))}"><b>${esc(utenEnhet(s.navn))}</b><span>${esc((p && p.description) || utenPrefiks(s.address))}</span><div class="bak-om"></div></div>
+      <div class="bak-graf"></div><div class="bak-verdi"><b></b><small></small></div></div>`;
+  }
+  function oppdaterRad(el, s) {
+    const key = s.address + '|' + s.objid, t = s.t, v = s.v, nums = v.map(numerisk).filter(x => x !== null), graf = el.querySelector('.bak-graf'), sm = el.querySelector('small');
+    rader.set(key, {t, v, s, fra: data.fra, nu: data.nu});
+    el.querySelector('.bak-om').innerHTML = sagtOm(s);
+    if (!nums.length) { el.querySelector('.bak-verdi b').textContent = ''; sm.textContent = T('ingen målinger ennå', 'no readings yet'); graf.innerHTML = ''; return; }
+    if (trinnvis(s, nums)) {
+      const h = lys(t, v, data.fra, data.nu), st = graf.querySelector('.ur-stripe');
+      if (!st) graf.innerHTML = `<span class="ur-stripe">${h}</span>`; else st.innerHTML = h;
+      sm.textContent = '';
+    } else {
+      let [lo, hi] = minMaks(nums); const f = kurveFarger({unit: s.enhet}, hi, lo), lo0 = lo, hi0 = hi;
+      if (hi - lo < 1e-9) { lo -= .5; hi += .5; } else { const pad = (hi - lo) * .1; lo -= pad; hi += pad; }
+      const d = bane(t, v, data.fra, data.nu, 1000, 60, lo, hi); let p = graf.querySelector('path');
+      if (!p) { graf.innerHTML = '<svg viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path/></svg>'; p = graf.querySelector('path'); }
+      p.setAttribute('d', d); p.style.stroke = f[1];
+      sm.textContent = hi0 - lo0 < 1e-9 ? T('uendret', 'unchanged') : T(`${visTall(lo0)} til ${visTall(hi0)}`, `${visTall(lo0)} to ${visTall(hi0)}`);
+    }
+  }
+  /* What each row says at the time the hand points to, or now when it points nowhere. */
+  let hand = null;
+  function visTid() {
+    const liste = $('bkListe'); if (!liste || !data) return;
+    liste.style.setProperty('--h', hand === null ? 1 : hand); liste.classList.toggle('hand', hand !== null);
+    const tid = hand === null ? data.nu : data.fra + hand * (data.nu - data.fra), min = Math.round((data.nu - tid) / 60);
+    const lapp = $('bkTid'); if (lapp) lapp.textContent = hand === null ? '' : `${kl(tid)}${min ? T(`, for ${min} min siden`, `, ${min} min ago`) : ''}`;
+    liste.querySelectorAll('.bak-rad').forEach(el => {
+      const r = rader.get(el.dataset.k); if (!r || !r.t.length) return;
+      let i = r.t.length - 1; if (hand !== null) { i = 0; while (i < r.t.length - 1 && r.t[i + 1] <= tid) i++; }
+      el.querySelector('.bak-verdi b').textContent = hand !== null && r.t[0] > tid + 20 ? '–' : ord(r.s, r.v[i]);
+    });
+  }
   function tegnRader() {
-    rader.clear();
     const el = $('bkListe');
     if (!el || !data) return;
-    el.innerHTML = data.serier.length
-      ? data.serier.map(radHtml).join('')
-      : `<p class="op-tekst">${T('Ingen punkter følges ennå. Fest punkter med ☆ eller mellomrom, så begynner NABE å ta dem opp av seg selv.',
+    if (!data.serier.length) {
+      el.innerHTML = `<p class="op-tekst">${T('Ingen punkter følges ennå. Fest punkter med ☆ eller mellomrom, så begynner NABE å ta dem opp av seg selv.',
                                 'No points are followed yet. Pin points with ☆ or space and NABE starts recording them by itself.')}</p>`;
-    const fra = data.fra;
-    $('bkAkse').innerHTML = `<span>${esc(kl(fra))}</span><span>${esc(kl(data.nu))}</span>`;
+      return;
+    }
+    const n = data.serier.map(s => s.address + '|' + s.objid).join(';');
+    if (el.dataset.n !== n) { el.dataset.n = n; rader.clear(); el.innerHTML = data.serier.map(radHtml).join('') + '<div class="bak-hand" aria-hidden="true"><b id="bkTid"></b></div>'; }
+    data.serier.forEach((s, i) => oppdaterRad(el.children[i], s));
+    // Whole minutes and hours a clock would choose.
+    const spenn = data.nu - data.fra, steg = [60, 300, 600, 900, 1800, 3600].find(x => spenn / x <= 6) || 7200, l = [];
+    for (let t = Math.ceil(data.fra / steg) * steg; t < data.nu - spenn * .04; t += steg) if (t > data.fra + spenn * .03) l.push(t);
+    $('bkAkse').innerHTML = l.map(t => `<span style="left:${((t - data.fra) / spenn * 100).toFixed(2)}%">${esc(kl(t))}</span>`).join('') + `<span class="naa">${T('nå', 'now')}</span>`;
+    visTid();
   }
 
   async function hent() {
@@ -190,44 +228,28 @@
   }
 
   function tegn() {
-    lag.innerHTML = `<div class="gs-modal bk-modal"><div class="gs-head"><span class="gd-tittel">${T('Se bakover', 'Look back')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-      <div class="bk-kropp">
-        <div class="bk-topp"><span class="sp-meta">${T('Festede punkter leses i bakgrunnen og de siste to timene lagres', 'Pinned points are read in the background and the last two hours are kept')}</span>
-          <select id="bkMin" class="field">${MIN.map(m => `<option value="${m}"${m === minutter ? ' selected' : ''}>${m < 60 ? T(`${m} min`, `${m} min`) : T(`${m / 60} t`, `${m / 60} h`)}</option>`).join('')}</select></div>
-        <div class="bk-akse" id="bkAkse"></div>
-        <div id="bkListe" class="bk-liste"></div>
-        <div id="bkRes"></div>
-        <div class="op-knapper"><button type="button" class="btn" data-bk="eksport">${T('Åpne som CSV', 'Open as CSV')}</button>
-          <button type="button" class="btn primary" data-bk="pendling">${T('Se etter pendling', 'Look for hunting')}</button></div>
-      </div></div>`;
+    lag.innerHTML = `<div class="gs-modal bak-modal"><div class="gs-head"><span class="gd-tittel">${T('Se bakover', 'Look back')}</span>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <div class="bak-topp"><div class="seg" role="radiogroup">${MIN.map(m => `<button type="button" role="radio" aria-checked="${m === minutter}" data-bkmin="${m}">${m < 60 ? `${m} min` : T(`${m / 60} t`, `${m / 60} h`)}</button>`).join('')}</div>
+        <span>${T('Festede punkter leses i bakgrunnen, og de siste to timene er alltid her.', 'Pinned points are read in the background, and the last two hours are always here.')}</span></div>
+      <div class="bak-kropp"><div id="bkListe" class="bak-liste ny"></div><div class="bak-rad bak-fot"><span></span><div class="bak-akse" id="bkAkse"></div><span></span></div><div id="bkRes"></div></div>
+      <div class="bak-knapper"><button type="button" class="btn" data-bk="eksport">${T('Åpne som CSV', 'Open as CSV')}</button>
+          <button type="button" class="btn primary" data-bk="pendling">${T('Se etter pendling', 'Look for hunting')}</button></div></div>`;
+    hand = null;
   }
 
-  /* The pointer on a chart says what the value was at that moment. */
+  /* One hand over all the rows: where the pointer is, is the time they all show. */
   lag.addEventListener('pointermove', (e) => {
-    const svg = e.target.closest?.('.bk-graf');
-    if (!svg) return;
-    const rad = svg.closest('.bk-rad'), r = rader.get(rad.dataset.k);
-    if (!r || !r.t.length) return;
-    const b = svg.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - b.left) / b.width));
-    const tid = r.fra + f * (r.nu - r.fra);
-    let i = 0;
-    while (i < r.t.length - 1 && r.t[i + 1] <= tid) i++;
-    const kors = svg.querySelector('.bk-kors');
-    kors.style.visibility = 'visible';
-    kors.setAttribute('x1', f * 400); kors.setAttribute('x2', f * 400);
-    rad.querySelector('.bk-verdi').textContent = `${kl(r.t[i])}  ${tall(r.v[i])} ${r.enhet || ''}`;
+    const g = lag.querySelector('.bak-graf'), inne = g && e.target.closest?.('#bkListe'); if (!g) return;
+    const b = g.getBoundingClientRect(), f = (e.clientX - b.left) / b.width, ny = inne && f >= 0 && f <= 1 ? f : null;
+    if (ny !== hand) { hand = ny; visTid(); }
   });
-  lag.addEventListener('pointerout', (e) => {
-    const svg = e.target.closest?.('.bk-graf');
-    if (!svg || svg.contains(e.relatedTarget)) return;
-    svg.querySelector('.bk-kors').style.visibility = 'hidden';
-    const rad = svg.closest('.bk-rad'), r = rader.get(rad.dataset.k);
-    if (r && r.v.length) rad.querySelector('.bk-verdi').textContent = `${tall(r.v[r.v.length - 1])} ${r.enhet || ''}`;
-  });
+  lag.addEventListener('pointerleave', () => { if (hand !== null) { hand = null; visTid(); } });
 
   lag.addEventListener('click', async (e) => {
     if (e.target === lag || e.target.closest('.gs-close')) { lag.hidden = true; clearInterval(timer); return; }
+    const m = e.target.closest('[data-bkmin]');
+    if (m) { minutter = Number(m.dataset.bkmin); lag.querySelectorAll('[data-bkmin]').forEach(x => x.setAttribute('aria-checked', x === m)); hent(); return; }
     const k = e.target.closest('[data-bk]')?.dataset.bk;
     if (k === 'pendling') {
       const r = await api('/api/vakt/pendling', {minutter});
@@ -238,9 +260,6 @@
       if (r.status !== 'done') { toast(r.error || T('Fikk ikke eksportert', 'Could not export'), true); return; }
       api('/api/vis-fil', {sti: r.fil});
     }
-  });
-  lag.addEventListener('change', (e) => {
-    if (e.target.id === 'bkMin') { minutter = Number(e.target.value); hent(); }
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; clearInterval(timer); e.stopPropagation(); }
@@ -266,7 +285,7 @@
     b.type = 'button';
     b.className = 'btn btn-icon';
     b.id = 'watchBakover';
-    b.textContent = '⟲';
+    b.innerHTML = strek('tilbake');
     b.title = T('Se bakover: de siste to timene', 'Look back: the last two hours');
     b.onclick = () => window.aapneBakover();
     verktoy.prepend(b);

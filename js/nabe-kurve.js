@@ -106,7 +106,7 @@
   }
 
   const tallAv = (p) => (p && typeof p.value === 'number' ? p.value : null);
-  const grader = (v) => v.toFixed(1).replace('.', typeof SPRAAK !== 'undefined' && SPRAAK === 'en' ? '.' : ',');
+  const grader = (v) => visTall(v, 1);
 
   /* Runde steg på aksen: 1, 2, 5, 10, 20 ... så det blir høyst `flest` mellomrom */
   function skala(min, max, flest) {
@@ -135,7 +135,7 @@
     const merker = X.merker.map((v) => `<text x="${px(v)}" y="${N + 12}" text-anchor="middle">${v}</text>`).join('')
       + Y.merker.map((v) => `<text x="${V - 5}" y="${py(v) + 3}" text-anchor="end">${v}</text>`).join('');
     const prikker = l.map((p) => {
-      const tekst = `X${p.i} ${grader(p.x)} °C · Y${p.i} ${grader(p.y)} °C`;
+      const tekst = `X${p.i} ${grader(p.x)} °C, Y${p.i} ${grader(p.y)} °C`;
       return `<g class="ku-pkt${valgt === p.objid || valgt === p.xid ? ' valgt' : ''}" data-kupkt="${esc(p.objid)}"><title>${esc(tekst)}</title>`
         + `<circle class="ku-treff" cx="${px(p.x)}" cy="${py(p.y)}" r="10"/><circle class="ku-prikk" cx="${px(p.x)}" cy="${py(p.y)}" r="3"/></g>`;
     }).join('');
@@ -191,7 +191,7 @@
     return T('innstilling i kurven', 'a setting of the curve');
   }
   const kortNavn = (q) => (typeof shortName === 'function' && shortName(q)) || q.name || q.objid;
-  const gaaTil = (q, merkelapp) => `<button type="button" class="ku-gaa" data-kugaa="${esc(q.objid)}" title="${esc(`${q.name || q.objid}${q.description ? ` · ${q.description}` : ''}`)}">${esc(merkelapp || kortNavn(q))}</button>`;
+  const gaaTil = (q, merkelapp) => `<button type="button" class="ku-gaa" data-kugaa="${esc(q.objid)}" title="${esc(`${q.name || q.objid}${q.description ? `, ${q.description}` : ''}`)}">${esc(merkelapp || kortNavn(q))}</button>`;
   function hva(k, p) {
     const brukere = [...k.maal].filter((o) => o !== p.objid).map((o) => S.pointIndex.get(o)).filter(Boolean);
     let ut = '';
@@ -280,7 +280,7 @@
     const felt = (merkelapp, attr, verdi) => `<label class="ku-felt"><span>${merkelapp}</span><input class="field" list="kuPunkter" ${attr} value="${esc(verdi)}" autocomplete="off" spellcheck="false"></label>`;
     ark.felt = felt;
     lag.innerHTML = `<div class="gs-modal sp-modal ku-modal"><div class="gs-head"><span class="gd-tittel">${T('Utekompensering', 'Weather compensation')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp"><datalist id="kuPunkter">${tall.map((q) => `<option value="${esc(navnAv(q))}">`).join('')}</datalist>
         <div class="sp-meta">${T('Velg punktene for utetemperatur og settpunkt. Følger navnene en nummerserie, fylles resten ut av seg selv.', 'Choose the points for outdoor temperature and setpoint. If the names are numbered, the rest is filled in.')}</div>
         <div class="ku-to"><div class="ku-valg"><div class="ku-rader"></div>
@@ -295,8 +295,8 @@
     lag.hidden = false;
   }
   function tegnRader() {
-    lag.querySelector('.ku-rader').innerHTML = ark.rader.map(([x, y], n) => `<div class="ku-rad">${ark.felt(`X${n + 1} · ${T('ute', 'outdoor')}`, `data-rad="${n}" data-akse="0"`, x)}
-      ${ark.felt(`Y${n + 1} · ${T('settpunkt', 'setpoint')}`, `data-rad="${n}" data-akse="1"`, y)}
+    lag.querySelector('.ku-rader').innerHTML = ark.rader.map(([x, y], n) => `<div class="ku-rad">${ark.felt(`X${n + 1}, ${T('ute', 'outdoor')}`, `data-rad="${n}" data-akse="0"`, x)}
+      ${ark.felt(`Y${n + 1}, ${T('settpunkt', 'setpoint')}`, `data-rad="${n}" data-akse="1"`, y)}
       <button type="button" class="ku-bort" data-bort="${n}" aria-label="${T('Fjern punkt', 'Remove point')} ${n + 1}">✕</button></div>`).join('');
   }
   function tegnBrikker() {

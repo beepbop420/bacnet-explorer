@@ -124,7 +124,9 @@ function startskjermViker(cidr) {
 
 /* ------------------------------------------------- the plant in one line */
 function asNokkel() {
-  return (S.scanRanges || []).map(r => r.trim()).filter(Boolean).sort().join(' ');
+  const k = (S.scanRanges || []).map(r => r.trim()).filter(Boolean).sort().join(' ');
+  // Added by hand, through the Modbus, KNX or M-Bus window: nothing was scanned, and the devices say where they are.
+  return k || [...new Set(S.devices.map(d => d._range).filter(Boolean))].sort().join(' ');
 }
 /* Several sites can be open side by side, while the key above is only the range scanned last. The name then has to
    come from the devices that are in the list. Empty when they are all from one range. */
@@ -144,9 +146,9 @@ function asNavn() {
   const a = SK.anlegg.find(x => x.key === k);
   const n = (a && a.navn) || (typeof MINNE !== 'undefined' && MINNE[k] && MINNE[k].navn) || '';
   if (/\p{L}/u.test(n)) return n;
-  // No name given: the controllers' own, as on the start card.
+  // No name given: where it is. What the controllers are called says less (Beckhoff_0, Beckhoff_0 and eleven more).
   const e = typeof enhetsnavn === 'function' ? enhetsnavn({enheter: S.devices}) : '';
-  return e ? (k ? `${e} (${k})` : e) : (k || T('Anlegget', 'The plant'));
+  return k || e || T('Anlegget', 'The plant');
 }
 
 function anleggTall() {
@@ -176,8 +178,7 @@ const anFlaggNavn = (f, n) => T(
   {'in-alarm': 'in alarm', 'fault': 'faulty', 'overridden': 'overridden', 'out-of-service': 'out of service'}[f]);
 
 function anVerdi(p) {
-  const v = fmtVal(p.value).t;
-  return p.unit && v !== '—' ? `${v} ${p.unit}` : v;
+  return verdiOrd(p);
 }
 
 /* The plant status is redrawn after every list render, and a scan renders the list many times a second. It is worked out
@@ -211,9 +212,9 @@ function tegnAnleggNu() {
   // An alarm is red; a fault is a point the device cannot trust, a quieter red; the rest are warnings.
   const alvor = f => f === 'in-alarm' ? 'bad' : f === 'fault' ? 'feil' : 'warn';
   const fram = t.ferdig
-    ? (t.feilet ? T(`${t.lest} av ${t.total} lest · ${t.feilet} svarte ikke`, `${t.lest} of ${t.total} read · ${t.feilet} did not answer`)
+    ? (t.feilet ? T(`${t.lest} av ${t.total} lest, ${t.feilet} svarte ikke`, `${t.lest} of ${t.total} read, ${t.feilet} did not answer`)
                 : t.total === 1 ? T('lest', 'read') : T(`alle ${t.total} lest`, `all ${t.total} read`))
-    : T(`så langt · ${t.lest} av ${t.total} lest`, `so far · ${t.lest} of ${t.total} read`);
+    : T(`så langt, ${t.lest} av ${t.total} lest`, `so far, ${t.lest} of ${t.total} read`);
   let hoved;
   if (tall.length) {
     hoved = tall.map(f => `<button type="button" class="as-tall ${alvor(f)}${AN.apen === f ? ' apen' : ''}" data-f="${f}"
@@ -251,7 +252,7 @@ function tegnAnleggNu() {
         ${g.enkle.slice(0, vis).map(rad).join('')}
         ${skjult > 0 ? `<button type="button" class="as-mer" data-apne="${esc(g.d.address)}">${g.klynger.length && !vis
             ? T(`åpne alle ${g.rader.length}`, `open all ${g.rader.length}`)
-            : T(`og ${skjult} til · åpne`, `and ${skjult} more · open`)}</button>` : ''}
+            : T(`og ${skjult} til, åpne`, `and ${skjult} more, open`)}</button>` : ''}
       </div>`;
     }).join('')}</div>`;
   }
@@ -269,7 +270,7 @@ function tegnAnleggNu() {
   const sted = flere ? `<div class="as-siter">${[...perSted].map(([r, e]) => {
     const navn = (typeof nettNavn === 'function' && nettNavn(r)) || r;
     const deler = [e.alarm ? `<span class="a">${e.alarm} ${T('i alarm', 'in alarm')}</span>` : '', e.feil ? `${e.feil} ${T('med feil', 'faulty')}` : ''].filter(Boolean);
-    return `<span><b>${esc(navn)}</b> ${deler.join(' · ') || T('rolig', 'quiet')}</span>`;
+    return `<span><b>${esc(navn)}</b> ${deler.join(', ') || T('rolig', 'quiet')}</span>`;
   }).join('')}</div>` : '';
   const tittel = flere ? T('Anleggene', 'The plants') : T('Anlegget', 'The plant');
   const apen = !!loadPrefs().anApen || !!AN.apen;
@@ -306,7 +307,7 @@ function tegnAnleggNu() {
       <span class="as-tallene">${hoved}</span>${skjulKnapp}
     </div>${sted}
     <div class="as-linje2">
-      <span class="as-fram">${fram}${sist ? ` · <span class="as-sist">${sist}</span>` : ''}</span>
+      <span class="as-fram">${fram}${sist ? `, <span class="as-sist">${sist}</span>` : ''}</span>
       <button type="button" class="as-kopier" data-kopier title="${T('Kopier status som tekst, til servicerapporten', 'Copy the status as text, for the service report')}">${T('Kopier', 'Copy')}</button>
     </div>${liste}`;
   // Compared with what was written last, not with innerHTML: the browser writes it back differently, so it never matched
@@ -447,7 +448,7 @@ function anKort(d, p) {
 /* ------------------------------------------------- copying, comparing */
 function anTekst(t) {
   const n = new Date();
-  const linjer = [`${asNavn()} · ${n.toLocaleDateString('nb-NO')} ${n.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'})}`];
+  const linjer = [`${asNavn()}, ${n.toLocaleDateString('nb-NO')} ${n.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'})}`];
   linjer.push(t.ferdig
     ? T(`${t.total} ${t.total === 1 ? 'enhet' : 'enheter'}, ${t.lest} lest${t.feilet ? `, ${t.feilet} svarte ikke` : ''}, ${t.punkter} punkter`,
         `${t.total} ${t.total === 1 ? 'device' : 'devices'}, ${t.lest} read${t.feilet ? `, ${t.feilet} did not answer` : ''}, ${t.punkter} points`)

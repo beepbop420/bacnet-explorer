@@ -15,11 +15,8 @@
   const FANT = new Map();   // ip -> {tid, liste} of the trend logs found on a device
 
   const nk = (ip, o) => `${ip}|${o}`;
-  const enhetsNavn = (ip) => (S.devices.find((d) => d.address === ip) || {}).object_name || ip;
-  const desimal = (v) => {
-    const s = String(Number(Number(v).toFixed(Math.abs(v) >= 100 ? 0 : 2)));
-    return SPRAAK === 'en' ? s : s.replace('.', ',');
-  };
+  const enhetsNavn = (ip) => navnPaaEnhet(ip);
+  const desimal = (v) => visTall(Math.round(v * 100) / 100);
 
   etter('pollTick', () => {
     const naa = Date.now();
@@ -38,6 +35,7 @@
   async function loggerPaa(d) {
     const h = FANT.get(d.address);
     if (h && Date.now() - h.tid < 10 * 60 * 1000) return h.liste;
+    if (!erBacnet(d) || d.device_instance == null) return [];          // the logs a device keeps itself are a BACnet thing
     const r = await api('/api/device/schedules', {address: d.address, device_instance: d.device_instance});
     if (r.status !== 'done') throw new Error(r.error || '');
     const logger = r.trend_logs || [];
@@ -65,11 +63,12 @@
     }
     const lest = S.devices.filter((d) => (S.cache[d.address] || []).length);
     let i = 0;
+    KU.stumme = 0;
     for (const d of lest) {
       i++;
       KU.leter = T(`Leter etter trendlogger på ${i} av ${lest.length}…`, `Looking for trend logs on ${i} of ${lest.length}…`);
       tegnListe();
-      try { for (const k of await loggerPaa(d)) KU.kilder.set(k.nk, k); } catch { /* a device without logs, or one that did not answer */ }
+      try { for (const k of await loggerPaa(d)) KU.kilder.set(k.nk, k); } catch { KU.stumme++; }
       if (!aapen()) return;
       tegnListe();
     }
@@ -107,7 +106,7 @@
     lag.setAttribute('aria-modal', 'true');
     lag.innerHTML = `<div class="gs-modal ks-modal">
       <div class="gs-head"><span class="ks-tittel">${T('Kurver sammen', 'Curves together')}</span>
-        <button type="button" class="gs-close" style="margin-left:auto" id="ksLukk"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button type="button" class="gs-close" id="ksLukk"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ks-kropp">
         <div class="ks-side">
           <input type="search" id="ksSok" class="field" placeholder="${esc(T('Søk i loggene', 'Search the logs'))}" autocomplete="off">
@@ -184,7 +183,8 @@
 
   function tegnListe() {
     if (!aapen()) return;
-    $('ksStatus').textContent = KU.leter || (KU.kilder.size ? '' : T('Ingen trendlogger på enhetene som er lest. Følg punkter med ☆ og slå på Live for å se dem her.',
+    $('ksStatus').textContent = KU.leter || (KU.stumme ? T(`${KU.stumme} ${KU.stumme === 1 ? 'enhet' : 'enheter'} svarte ikke, så loggene der er ikke med.`, `${KU.stumme} ${KU.stumme === 1 ? 'device' : 'devices'} did not answer, so the logs there are missing.`)
+      : KU.kilder.size ? '' : T('Ingen trendlogger på enhetene som er lest. Følg punkter med ☆ og slå på Live for å se dem her.',
       'No trend logs on the devices read. Watch points with ☆ and turn Live on to see them here.'));
     const alle = [...KU.kilder.values()].filter((k) => !KU.sok || `${k.navn} ${k.beskr} ${enhetsNavn(k.ip)} ${k.ip}`.toLowerCase().includes(KU.sok));
     const per = new Map();
@@ -192,7 +192,7 @@
     const html = [...per].map(([ip, l]) => `<div class="ks-enhet">${esc(enhetsNavn(ip))}</div>${l.map((k) => {
       const i = KU.valgt.indexOf(k.nk);
       return `<label class="ks-kilde${i >= 0 ? ' valgt' : ''}"><input type="checkbox" data-id="${esc(k.nk)}"${i >= 0 ? ' checked' : ''}>
-        <span class="ks-navn">${esc(k.beskr || k.navn)}<small>${esc(k.beskr ? k.navn : '')}${k.type === 'live' ? ` ${T('· fra Live', '· from Live')}` : ''}</small></span>
+        <span class="ks-navn">${esc(k.beskr || k.navn)}<small>${esc(k.beskr ? k.navn : '')}${k.type === 'live' ? ` ${T(', fra Live', ', from Live')}` : ''}</small></span>
         <span class="ks-nr">${i >= 0 ? i + 1 : ''}</span></label>`;
     }).join('')}`).join('');
     const el = $('ksListe');
@@ -216,7 +216,7 @@
       a = a < 0 ? s.alle.length - 1 : Math.max(0, a - 1);
       s.l = s.alle.slice(a);
       const v = s.l.map((q) => q[1]);
-      s.min = Math.min(...v); s.maks = Math.max(...v);
+      [s.min, s.maks] = minMaks(v);
       s.avPa = erAvPa(v);
       s.akse = s.avPa ? 'av/på' : (s.k.unit || s.k.nk);
     }
@@ -245,6 +245,36 @@
     return spenn > 36 * 3600000 ? `${to(d.getDate())}.${to(d.getMonth() + 1)} ${kl}` : kl;
   };
 
+  /* Times a clock would choose: whole quarters and hours, or whole days when it is long. Counted from midnight, so 06, 12 and 18 fall where they should. */
+  function tider(t0, t1, maks) {
+    const time = 3600000, steg = [1 / 12, .25, .5, 1, 2, 3, 6, 12, 24, 48, 168].find((h) => (t1 - t0) / (h * time) <= maks) || 336;
+    const d = new Date(t0), l = []; d.setHours(0, 0, 0, 0);
+    for (let t = d.getTime(); t <= t1; t += steg * time) if (t >= t0) l.push(t);
+    return {l, steg};
+  }
+  /* A curve that was there goes over into its new place when another one is added or the time is changed. A new one is drawn in. */
+  const forrige = new Map();
+  const jevnt = (s, n = 180) => {
+    const p = s.trim().split(/\s+/).map((q) => q.split(',').map(Number)), ut = []; if (p.length < 2) return null;
+    const a = p[0][0], b = p[p.length - 1][0]; let i = 0;
+    for (let k = 0; k < n; k++) { const xx = a + (b - a) * k / (n - 1); while (i < p.length - 2 && p[i + 1][0] < xx) i++; const d = p[i + 1][0] - p[i][0] || 1; ut.push([xx, p[i][1] + (p[i + 1][1] - p[i][1]) * Math.min(1, Math.max(0, (xx - p[i][0]) / d))]); }
+    return ut;
+  };
+  function glid(rot, serier) {
+    const l = serier.map((s, i) => { const el = rot.querySelectorAll('.ks-kurve')[i], til = el.getAttribute('points'), fra = forrige.get(s.k.nk); forrige.set(s.k.nk, til); return {el, til, fra: fra && fra !== til ? jevnt(fra) : null, ny: !fra}; });
+    for (const k of [...forrige.keys()]) if (!serier.some((s) => s.k.nk === k)) forrige.delete(k);
+    if (typeof bevegelseAv === 'function' && bevegelseAv()) return;
+    l.filter((q) => q.ny).forEach((q) => q.el.classList.add('ny'));
+    const flytt = l.filter((q) => q.fra).map((q) => ({...q, mot: jevnt(q.til)})); if (!flytt.length) return;
+    const t0 = performance.now(), D = 460;
+    const steg = (n) => {
+      const p = Math.min(1, (n - t0) / D), e = 1 - Math.pow(1 - p, 4);
+      for (const q of flytt) { if (!q.el.isConnected) return; q.el.setAttribute('points', p >= 1 ? q.til : q.mot.map((m, i) => `${(q.fra[i][0] + (m[0] - q.fra[i][0]) * e).toFixed(1)},${(q.fra[i][1] + (m[1] - q.fra[i][1]) * e).toFixed(1)}`).join(' ')); }
+      if (p < 1) requestAnimationFrame(steg);
+    };
+    steg(t0); requestAnimationFrame(steg);
+  }
+
   function tegnGraf() {
     if (!aapen()) return;
     lag.querySelectorAll('.ks-perioder button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.t === KU.periode));
@@ -253,7 +283,7 @@
     $('ksNy').disabled = !KU.valgt.length;
     const feil = KU.valgt.filter((id) => KU.feil.has(id)).map((id) => `<div class="ks-feil">${esc(KU.kilder.get(id).navn)}: ${esc(KU.feil.get(id))}</div>`).join('');
     if (!u) {
-      tegnet = null;
+      tegnet = null; forrige.clear();
       el.innerHTML = `<div class="ks-tom">${KU.valgt.length && !feil ? `<span class="spin"></span> ${T('Leser loggene…', 'Reading the logs…')}`
         : T('Huk av én eller flere logger til venstre.', 'Tick one or more logs on the left.')}</div>`;
       $('ksTegn').innerHTML = feil;
@@ -275,10 +305,11 @@
     tallAkser.slice(0, 2).forEach((a, side) => {
       rute += `<text class="ks-enh" x="${side ? W - 4 : 4}" y="11" text-anchor="${side ? 'end' : 'start'}">${esc(a.unit || '')} ${a.nr.join(' ')}</text>`;
     });
-    const antall = W < 600 ? 3 : 5;
-    for (let i = 0; i <= antall; i++) {
-      const t = u.t0 + (i / antall) * (u.t1 - u.t0);
-      rute += `<text class="ks-merke" x="${x(t)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === antall ? 'end' : 'middle'}">${esc(klokke(t, u.t1 - u.t0))}</text>`;
+    const {l: merker, steg} = tider(u.t0, u.t1, W < 600 ? 4 : 9);
+    for (const t of merker) {
+      const xx = x(t), midnatt = new Date(t).getHours() === 0 && new Date(t).getMinutes() === 0;
+      if (midnatt && u.t1 - u.t0 > 86400000) rute += `<line class="ks-rute" x1="${xx}" x2="${xx}" y1="${O}" y2="${N}"/>`;
+      if (xx > V + 14 && xx < W - Hm - 14) rute += `<text class="ks-merke${midnatt ? ' dag' : ''}" x="${xx}" y="${H - 6}" text-anchor="middle">${esc(midnatt || steg >= 24 ? new Date(t).toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {weekday: 'short', day: 'numeric'}) : klokke(t, 0))}</text>`;
     }
     const brukt = [];
     const kurver = u.serier.map((s) => {
@@ -295,6 +326,7 @@
     }).join('');
     el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(T('Kurver sammen', 'Curves together'))}: ${esc(u.serier.map((s) => s.k.navn).join(', '))}">
       <clipPath id="ksKlipp"><rect x="${V}" y="0" width="${W - V - Hm}" height="${H}"/></clipPath>${rute}<g clip-path="url(#ksKlipp)">${kurver}</g></svg>`;
+    glid(el, u.serier);
     tegnet = {...u, x, y, W, V, Hm, O, N};
     $('ksTegn').innerHTML = u.serier.map((s) => `<div class="ks-rad">
         <svg width="26" height="10" aria-hidden="true"><line x1="0" y1="5" x2="26" y2="5" stroke="${s.farge}" stroke-width="2" stroke-dasharray="${s.strek}"/></svg>
@@ -319,7 +351,7 @@
       // The reading that applied at that moment: the last one at or before it.
       let v = null;
       for (const q of s.alle) { if (q[0] > t) break; v = q[1]; }
-      const tekst = v === null ? '—' : s.avPa ? (v ? T('på', 'on') : T('av', 'off')) : `${desimal(v)} ${s.k.unit}`;
+      const tekst = v === null ? '–' : s.avPa ? (v ? T('på', 'on') : T('av', 'off')) : `${desimal(v)} ${s.k.unit}`;
       return `<div><b>${s.i + 1}</b> ${esc(tekst)}</div>`;
     }).join('')}`;
     const b = lapp.offsetWidth;

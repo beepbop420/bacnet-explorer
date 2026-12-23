@@ -26,7 +26,7 @@ const SK = {
   boks.classList.add('skann-ny');
   // The list under the field replaces the browser's own suggestion popup.
   ri.removeAttribute('list');
-  ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range');
+  ri.placeholder = T('IP, område eller navn', 'IP, range or name');
   ri.setAttribute('aria-controls', 'anleggListe');
   ri.setAttribute('aria-autocomplete', 'list');
 
@@ -48,23 +48,33 @@ const SK = {
   bbmd.hidden = true;
   const panel = lag('div', 'kortPanel', 'kort-panel');
   panel.hidden = true;
-  panel.innerHTML = `<div class="kp-kort" id="kpKort"></div>
-    <label class="kp-modus"><span>${T('Modus', 'Mode')}</span></label>
+  panel.innerHTML = `<div class="scan-pop-t">${T('Nettverkskort', 'Network adapters')}</div><div class="kp-kort" id="kpKort"></div>
+    <div class="scan-pop-t">${T('Måte', 'Way')}</div>
+    <div class="seg kp-maate" role="group" aria-label="${T('Måte', 'Way')}"><button type="button" data-maate="auto">${T('Automatisk', 'Automatic')}</button><button type="button" data-maate="bbmd" title="${T('Skriv IP-en til byggets BBMD, så kommer hele anlegget, også det som står bak rutere', 'Type the IP of the building’s BBMD and the whole plant comes, also what stands behind routers')}">${T('Via BBMD', 'Via BBMD')}</button><button type="button" data-maate="broadcast" title="${T('Bare ett rop til alle på nettet', 'Only one call to everybody on the network')}">Who-Is</button></div>
+    <label class="kp-modus" hidden><span>${T('Modus', 'Mode')}</span></label>
     <div class="kp-handlinger">
-      <button type="button" class="kp-knapp" data-kp="koble" title="${T('Binder hvert kort som er i bruk på nytt, uten å miste de andre anleggene', 'Binds every adapter in use again, without losing the other sites')}">${T('Koble til på nytt', 'Reconnect')}</button>
-      <button type="button" class="kp-knapp" data-kp="sok" title="${T('Spør de kjente enhetene om de svarer nå', 'Asks the known devices whether they answer now')}">${T('Søk etter enheter', 'Look for devices')}</button>
+      <button type="button" class="menu-item" data-kp="koble" title="${T('Binder hvert kort som er i bruk på nytt, uten å miste de andre anleggene', 'Binds every adapter in use again, without losing the other sites')}">${T('Koble til på nytt', 'Reconnect')}</button>
+      <button type="button" class="menu-item" data-kp="sok" title="${T('Spør de kjente enhetene om de svarer nå', 'Asks the known devices whether they answer now')}">${T('Spør kjente enheter', 'Ask known devices')}</button>
+      <button type="button" class="menu-item" data-kp="kabel" title="${T('Når du står rett på kabelen og må sette IP selv', 'When you are plugged straight in and must set the IP yourself')}">${T('Koble direkte med kabel', 'Connect directly by cable')}</button>
     </div>`;
   panel.querySelector('.kp-modus').appendChild($('modeSel'));
   panel.appendChild($('localAddr'));
   const liste = lag('div', 'anleggListe', 'anlegg-liste');
   liste.setAttribute('role', 'listbox');
 
-  ri.after(fremdrift);
+  // The field and its button are one thing: what you write, and go.
+  const felt = lag('div', null, 'sk-felt');
+  ri.before(felt);
+  felt.append(ri, fremdrift, $('scanBtn'));
+  const velg = lag('div', null, 'sk-velg');
+  felt.after(velg);
   // BBMD and "check one" are the two small tools for a single address.
   const verktoy = lag('div', null, 'sk-verktoy');
   verktoy.append(bbmd, $('diagKjapp'));
-  $('scanBtn').after(vei, vakt, verktoy, panel);
-  $('omrForslag')?.after(liste);
+  velg.after(vakt, verktoy, liste);
+  // How it goes out, and what is seldom touched, stands behind «Valg» (nabe-protokoller.js puts it there).
+  panel.prepend(vei);
+  velg.append(panel);
 
   vei.addEventListener('click', (e) => { if (e.target.closest('.vei-gjenkoble')) kobleTilPaaNytt(); });
   vei.addEventListener('click', (e) => { if (e.target.closest('.vei-endre, .kort-brikke')) settApen(!SK.apen); });
@@ -81,9 +91,12 @@ const SK = {
     const h = e.target.closest('[data-kp]');
     if (h) {
       if (h.dataset.kp === 'koble') kobleTilPaaNytt();
+      else if (h.dataset.kp === 'kabel') document.dispatchEvent(new CustomEvent('nabe-kabel'));
       else rescanOnce(true);
       return;
     }
+    const m = e.target.closest('[data-maate]');
+    if (m) { $('modeSel').value = m.dataset.maate; $('modeSel').dispatchEvent(new Event('change')); tegnMaate(); return; }
     const k = e.target.closest('.kp-rad');
     if (!k || k.classList.contains('i-bruk')) return;
     k.classList.add('plugg');
@@ -135,18 +148,18 @@ function tegnVei() {
     const skjult = aktive.length - vis.length;
     const chips = vis.map(k => {
       const tips = [k.local_address, k.primary ? T('hovedkort', 'main adapter') : '', ms[k.ip] >= 300 ? T('treg lenke', 'slow link') : '', k.enheter ? `${k.enheter} ${T('enheter', 'devices')}` : '',
-                    k.ip === (SK.rute && SK.rute.ip) ? T('området i feltet går hit', 'the range in the field goes here') : ''].filter(Boolean).join(' · ');
+                    k.ip === (SK.rute && SK.rute.ip) ? T('området i feltet går hit', 'the range in the field goes here') : ''].filter(Boolean).join(', ');
       return `<button type="button" class="kort-brikke${k.primary ? ' hoved' : ''}${k.ip === (SK.rute && SK.rute.ip) ? ' rute' : ''}${ms[k.ip] >= 300 ? ' treg' : ''}" data-ip="${esc(k.ip)}" title="${esc(tips)}"><span>${esc(k.interface || k.ip)}</span>${ms[k.ip] ? `<em>${ms[k.ip]} ms</em>` : ''}</button>`;
     }).join('');
     const rest = skjult ? `<span class="kort-rest" title="${esc(aktive.filter(k => !vis.includes(k)).map(k => k.interface || k.ip).join(', ') + ': ' + T('åpent, ingen enheter', 'open, no devices'))}">+${skjult}</span>` : '';
-    settRolig(el, `<div class="kort-rad">${chips}${rest}<span class="vei-tekst">${esc([mtekst, las ? T('låst', 'locked') : ''].filter(Boolean).join(' · '))}</span>
+    settRolig(el, `<div class="kort-rad">${chips}${rest}<span class="vei-tekst">${esc([mtekst, las ? T('låst', 'locked') : ''].filter(Boolean).join(', '))}</span>
       ${gjenkobleKnapp()}
       <button type="button" class="vei-endre">${SK.apen ? T('lukk', 'close') : T('endre', 'change')}</button></div>`);
     tegnBbmd();
     return;
   }
   settRolig(el, ip
-    ? `<span class="vei-tekst">via <b>${esc(navn || ip)}</b>${navn ? ` <span class="mono">${esc(ip)}</span>` : ''} ${mtekst ? ` · ${esc(mtekst)}` : ''}${las ? ` · ${T('låst', 'locked')}` : ''}</span>
+    ? `<span class="vei-tekst">via <b>${esc(navn || ip)}</b>${navn ? ` <span class="mono">${esc(ip)}</span>` : ''} ${mtekst ? `, ${esc(mtekst)}` : ''}${las ? `, ${T('låst', 'locked')}` : ''}</span>
        ${S.connected ? gjenkobleKnapp() : ''}<button type="button" class="vei-endre">${SK.apen ? T('lukk', 'close') : T('endre', 'change')}</button>`
     : `<span class="vei-tekst">${T('Ingen nettverkskort i bruk', 'No adapter in use')}</span>
        <button type="button" class="vei-endre">${T('velg', 'pick')}</button>`);
@@ -186,11 +199,15 @@ async function hentKortMs() {
 }
 setInterval(() => { if (!document.hidden) hentKortMs(); }, 8000);
 
+function tegnMaate() {
+  const m = $('modeSel').value, vis = m === 'bbmd' || m === 'broadcast' ? m : 'auto';
+  document.querySelectorAll('.kp-maate [data-maate]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.maate === vis)));
+}
 function settApen(apen) {
   SK.apen = apen;
-  $('kortPanel').hidden = !apen;
+  $('kortPanel').hidden = false;
   document.querySelector('.scanbox')?.classList.toggle('apen', apen);
-  if (apen) { tegnKort(); figur('lurer', 900); blikk(0, 2.4, 900); }
+  if (apen) { tegnKort(); tegnMaate(); }
   tegnVei();
 }
 
@@ -200,7 +217,7 @@ function tegnBbmd() {
   const seg = $('bbmdSeg');
   if (!seg) return;
   const omr = parseRanges($('rangeInput').value);
-  const enIp = omr.length === 1 && !/[/\-*]/.test(omr[0]) && /^\d+\.\d+\.\d+\.\d+$/.test(omr[0]);
+  const enIp = omr.length === 1 && /^\d+\.\d+\.\d+\.\d+$/.test(omr[0]) && !!window.nabeStedsok.omraade(omr[0]);
   const modus = $('modeSel').value;
   const site = SK.anlegg.find(a => a.key === omr.slice().sort().join(' '));
   const vis = enIp || modus === 'bbmd' || site?.modus === 'bbmd';
@@ -259,6 +276,38 @@ function visVakt(type, html) {
   if (el.hidden) { el.hidden = false; spill(el, 'inn', 400); }
 }
 
+/* What was typed is not an address. It is said under the field with what was probably meant already filled in, so Enter once
+   more is a yes. The plant on screen stays: a slip of the finger used to take it away, look for nothing twice, and be
+   remembered as a place. */
+function mente(t) {
+  const o = window.nabeStedsok.omraade;
+  let m = /^(\d{1,3}(?:\.\d{1,3}){2})(?:\.(?:[*xX]|0)?)?\/?$/.exec(t);
+  if (m && o(`${m[1]}.0/24`)) return `${m[1]}.0/24`;
+  m = /^((?:\d{1,3}\.){3})(\d{1,3})-(?:\1)?(\d{1,3})$/.exec(t);
+  return m && o(`${m[1]}${m[3]}-${m[2]}`) ? `${m[1]}${m[3]}-${m[2]}` : '';
+}
+window.nabeOmraadeGalt = function (liste) {
+  const galt = liste.find((x) => !window.nabeStedsok.omraade(x));
+  if (!galt) return false;
+  const ny = mente(galt), felt = $('rangeInput');
+  clearTimeout(ruteTimer);                              // the look at the route that is on its way would have taken the message with it
+  visVakt('advar', ny
+    ? T(`<b>${esc(galt)}</b> er ikke et helt område. Mente du <b>${esc(ny)}</b>? Enter skanner det.`, `<b>${esc(galt)}</b> is not a whole range. Did you mean <b>${esc(ny)}</b>? Enter scans it.`)
+    : T(`<b>${esc(galt)}</b> er ikke en adresse. Skriv for eksempel 10.1.2.5, 10.1.2.0/24 eller 10.1.2.10-40.`, `<b>${esc(galt)}</b> is not an address. Type for example 10.1.2.5, 10.1.2.0/24 or 10.1.2.10-40.`));
+  if (ny) felt.value = liste.map((x) => (x === galt ? ny : x)).join(', ');
+  felt.focus(); felt.select();
+  return true;
+};
+/* Asked before anything starts, and so put on last: every module that wraps itself around runScan has done so by now. */
+window.addEventListener('load', () => {
+  const _skann = runScan;
+  runScan = function () {
+    const t = medPunktum($('rangeInput').value.trim());
+    if (t && !S._kunOmraade && !S._autoNeste && erIpTekst(t) && $('modeSel').value !== 'bbmd' && window.nabeOmraadeGalt(parseRanges(t))) return Promise.resolve();
+    return _skann.apply(this, arguments);
+  };
+});
+
 /* --------------------------------------------------------- the sites */
 function naarKort(ts) {
   if (!ts) return '';
@@ -310,7 +359,7 @@ function radHtml(r, i) {
   const valgt = i === SK.valgt ? ' valgt' : '';
   if (r.type === 'nabo') return `<button type="button" class="an-rad${valgt}" data-i="${i}" role="option">
       <span class="an-navn"><span class="an-tittel">NABO</span>
-      <span class="an-under">${T('bor ved siden av · åpner NABO', 'lives next door · opens NABO')}</span></span><span class="an-ip">127.0.0.1</span></button>`;
+      <span class="an-under">${T('bor ved siden av, åpner NABO', 'lives next door, opens NABO')}</span></span><span class="an-ip">127.0.0.1</span></button>`;
   if (r.type === 'tips') return `<div class="an-tips">${T(
       'Skriv en IP, et område (10.1.2.0/24, 10.1.2.10-40) eller navnet på et anlegg. ↓ velger, Enter skanner, Esc stopper, Ctrl+L hopper hit.',
       'Type an IP, a range (10.1.2.0/24, 10.1.2.10-40) or a site name. ↓ picks, Enter scans, Esc stops, Ctrl+L jumps here.')}</div>`;
@@ -319,8 +368,8 @@ function radHtml(r, i) {
       `No site called "${esc(r.q)}". Type an IP for a new one.`)}</div>`;
   if (r.type === 'rute') return `<button type="button" class="an-rad${valgt}" data-i="${i}" role="option">
       <span class="an-navn"><span class="an-tittel mono">${esc(r.r.cidr)}</span>
-      <span class="an-under">${r.r.egen ? T('eget nett · ikke skannet før', 'own subnet · not scanned yet')
-        : T('rute gjennom kortet · ikke skannet før', 'routed through the adapter · not scanned yet')}</span></span></button>`;
+      <span class="an-under">${r.r.egen ? T('eget nett, ikke skannet før', 'own subnet, not scanned yet')
+        : T('rute gjennom kortet, ikke skannet før', 'routed through the adapter, not scanned yet')}</span></span></button>`;
   const a = r.a;
   // A site whose devices are on screen answered, whatever the route table says.
   const her = anleggErApent(a);
@@ -328,11 +377,11 @@ function radHtml(r, i) {
   const deler = [`${a.enheter} ${a.enheter === 1 ? T('enhet', 'device') : T('enheter', 'devices')}`, naarKort(a.sist)];
   if (a.overstyrt) deler.push(`<span class="an-over">${a.overstyrt} ${T('overstyrt', 'overridden')}</span>`);
   if (!n) deler.push(a.svarer === null ? T('spør anlegget', 'asking the site') : T('ingen rute nå', 'no route now'));
-  else if (a.leverandorer?.length) deler.push(esc(a.leverandorer.map(l => `${l[0]} ${l[1]}`).join(' · ')));
+  else if (a.leverandorer?.length) deler.push(esc(a.leverandorer.map(l => `${l[0]} ${l[1]}`).join(', ')));
   const tittel = n ? T(`Nåbar via ${n.interface} ${n.ip}`, `Reachable via ${n.interface} ${n.ip}`)
     : T('Ingen kabel eller VPN går dit nå', 'No cable or VPN goes there right now');
   return `<button type="button" class="an-rad${valgt}${n ? '' : ' av'}${SK.naabar.get(a.key) === 'ny' ? ' ny-naabar' : ''}" data-i="${i}" role="option" title="${esc(tittel)}">
-      <span class="an-navn"><span class="an-tittel">${esc(a.navn || a.key)}</span><span class="an-under">${deler.join(' · ')}</span></span>
+      <span class="an-navn"><span class="an-tittel">${esc(a.navn || a.key)}</span><span class="an-under">${deler.join(', ')}</span></span>
       ${a.navn ? `<span class="an-ip">${esc(a.key.split(' ')[0])}${a.key.includes(' ') ? ' …' : ''}</span>` : ''}</button>`;
 }
 
@@ -347,6 +396,10 @@ function bareDetteAnlegget() {
   return anlegg.length > 0 && anlegg.length === SK.rader.length && anlegg.every(r => r.a && r.a.key === her);
 }
 
+/* What a text finds is there while you write it. With devices on the page and the hand somewhere else, the same devices stood
+   listed twice, right above each other. */
+const ferdigSkrevet = () => S.devices.length > 0 && document.activeElement !== $('rangeInput') && !!$('rangeInput').value.trim();
+
 function klikkbarRad(r) { return r.type !== 'tips' && r.type !== 'ingen' && r.type !== 'ingen-treff'; }
 
 function tegnListe() {
@@ -356,7 +409,7 @@ function tegnListe() {
   SK.rader = byggRader();
   const klikkbare = SK.rader.filter(klikkbarRad).length;
   if (SK.valgt >= klikkbare) SK.valgt = klikkbare - 1;
-  el.hidden = !SK.rader.length || document.body.classList.contains('skanner') || bareDetteAnlegget();
+  el.hidden = !SK.rader.length || document.body.classList.contains('skanner') || bareDetteAnlegget() || ferdigSkrevet();
   settRolig(el, (!$('rangeInput').value.trim() && SK.anlegg.length
     ? `<div class="an-hode">${T('Anlegg', 'Sites')}</div>` : '') + SK.rader.map(radHtml).join(''));
   // Rows come in one after another the first time, not on every keystroke.
@@ -373,7 +426,7 @@ function tegnListe() {
 $('rangeInput').addEventListener('focus', () => tegnListe());
 // After the click that took the focus has landed on a row, not before it.
 $('rangeInput').addEventListener('blur', () => setTimeout(tegnListe, 200));
-etter('renderDevices', () => { const el = $('anleggListe'); if (el && el.hidden !== (!SK.rader.length || document.body.classList.contains('skanner') || bareDetteAnlegget())) tegnListe(); });
+etter('renderDevices', () => { const el = $('anleggListe'); if (el && el.hidden !== (!SK.rader.length || document.body.classList.contains('skanner') || bareDetteAnlegget() || ferdigSkrevet())) tegnListe(); });
 
 /* The list refreshes on its own every few seconds. What changed is what the
    app has to say: a site that just became reachable, or one that dropped. */
@@ -451,10 +504,10 @@ function proaktivStart() {
 function skrivPlassholder(ri, tekst) {
   let i = 0;
   const steg = () => {
-    if (ri.value) { ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range'); return; }
+    if (ri.value) { ri.placeholder = T('IP, område eller navn', 'IP, range or name'); return; }
     ri.placeholder = tekst.slice(0, ++i);
     if (i < tekst.length) setTimeout(steg, 55 + Math.random() * 60);
-    else setTimeout(() => { if (!ri.value) ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range'); }, 9000);
+    else setTimeout(() => { if (!ri.value) ri.placeholder = T('IP, område eller navn', 'IP, range or name'); }, 9000);
   };
   steg();
 }
@@ -496,10 +549,23 @@ function bruk(r, {skann = false} = {}) {
 
 /* A name in the field becomes its ranges before the scan, so «hopp» and
    Skann does what it looks like it does. */
+/* Nothing written is also an answer: everywhere NABE can reach right now. The sites that are known and in reach, and the
+   networks this PC stands on. Never what lies behind a route nobody has asked for: that can be somebody else's building. */
+function altINarheten() {
+  const ut = SK.anlegg.filter(a => a.naabar).flatMap(a => a.key.split(' '));
+  for (const r of (FORSLAG.data?.ruter || [])) if (r.egen && +r.cidr.split('/')[1] >= 22 && !/^(127|169\.254)\./.test(r.cidr)) ut.push(r.cidr);
+  return [...new Set(ut)].slice(0, 8);
+}
 function oversettFelt() {
   const ri = $('rangeInput');
   const q = ri.value.trim();
-  if (!q || erIpTekst(q)) return true;
+  if (!q) {
+    const alt = altINarheten();
+    if (!alt.length) { spill(ri, 'hint', 900); ri.focus(); toast(T('Fant ikke noe nett å se etter enheter på. Skriv en IP eller et område.', 'Found no network to look for devices on. Type an IP or a range.')); return false; }
+    brukOmrade(alt.join(', '));
+    return true;
+  }
+  if (erIpTekst(q)) return true;
   const a = treffAnlegg(q)[0];
   if (!a) {
     spill(ri, 'nei', 420);
@@ -596,25 +662,21 @@ function spill(el, k, ms) {
       else if (adr.length > 2) nabeSier(T(`${adr.length} adresser plukket ut av teksten.`, `${adr.length} addresses picked out of the text.`), 'fornoyd', 'plukk');
     }, 0);
   });
-  // An empty field and a hand on Skann: he points at the field.
-  $('scanBtn').addEventListener('mouseenter', () => {
-    if (ri.value.trim() || S.scanJob) return;
-    blikk(-2, 2.2, 1000);
-    spill(ri, 'hint', 900);
-  });
+  const knappTips = () => { $('scanBtn').title = ri.value.trim() || S.scanJob ? '' : T('Tomt felt: ser etter enheter overalt der PC-en når', 'Empty field: looks for devices everywhere this PC can reach'); };
+  $('scanBtn').addEventListener('mouseenter', knappTips);
   $('modeSel').addEventListener('change', tegnVei);
   // The routes are rows in the list now; the placeholder says what to type.
   const _forslag = tegnForslag;
   tegnForslag = function () {
     const r = _forslag.apply(this, arguments);
-    if (!ri.placeholder.endsWith('↵')) ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range');
+    if (!ri.placeholder.endsWith('↵')) ri.placeholder = T('IP, område eller navn', 'IP, range or name');
     tegnListe();
     return r;
   };
   const _sprak = settSprak;
   settSprak = function () {
     const r = _sprak.apply(this, arguments);
-    ri.placeholder = T('Søk, eller skriv IP-område', 'Search, or type an IP range');
+    ri.placeholder = T('IP, område eller navn', 'IP, range or name');
     tegnVei(); tegnListe();
     return r;
   };
@@ -628,22 +690,13 @@ function spill(el, k, ms) {
 })();
 
 /* ----------------------------------------------- progress in the field */
-// The count sits inside the field, so the text has to give it room.
-// Reading the width forces the page to be laid out, so it is only done when the text has changed length
-const feltPlass = (el) => { const n = el.textContent.length; if (el._pl === n) return; el._pl = n; $('rangeInput').style.paddingRight = n ? `${el.offsetWidth + 16}px` : ''; };
 const _skannEtt = scanOneRange;
 scanOneRange = function (subnet, mode, thorough, onProgress) {
   return _skannEtt.call(this, subnet, mode, thorough, (j) => {
     onProgress(j);
-    const el = $('feltFremdrift');
-    if (!el) return;
-    const svar = S.devices.length;
-    el.textContent = j.total
-      ? `${j.done}/${j.total} · ${svar}`
-      : String(svar);
-    el.classList.add('aktiv');
-    feltPlass(el);
-    if (svar > SK.svar) { SK.svar = svar; spill(el, 'bump', 260); }
+    if (!window.nabeAdressekart) return;
+    window.nabeAdressekart.framdrift(subnet, j);
+    window.nabeAdressekart.funn(j.devices);
   });
 };
 
@@ -656,6 +709,7 @@ runScan = async function () {
   const boks = document.querySelector('.scanbox');
   boks?.classList.add('skanner-na');
   $('anleggListe').hidden = true;
+  if (window.nabeAdressekart) window.nabeAdressekart.start(parseRanges(ri.value));
   // Late scans: the lights are on next door too.
   const t = new Date().getHours();
   const hus = $('naboHus');
@@ -667,18 +721,8 @@ runScan = async function () {
   finally {
     boks?.classList.remove('skanner-na');
     hus?.classList.remove('lys');
-    const el = $('feltFremdrift');
-    if (el) {
-      const s = Math.round((performance.now() - SK.t0) / 1000);
-      const n = S.devices.length;
-      el.textContent = n ? T(`${n} ${n === 1 ? 'enhet' : 'enheter'} · ${s} s`, `${n} ${n === 1 ? 'device' : 'devices'} · ${s} s`)
-        : T('ingen svar', 'no replies');
-      el.classList.add('ferdig');
-      if (!n) spill(ri, 'nei', 420);
-      clearTimeout(el.t);
-      feltPlass(el);
-      el.t = setTimeout(() => { el.classList.remove('aktiv', 'ferdig'); el.textContent = ''; feltPlass(el); }, 3200);
-    }
+    if (window.nabeAdressekart) { window.nabeAdressekart.funn(S.devices); window.nabeAdressekart.slutt(); }
+    if (!S.devices.length) spill(ri, 'nei', 420);
     tegnListe();
   }
 };

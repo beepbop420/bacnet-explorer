@@ -22,14 +22,17 @@
   knapp.className = 'liste-smal-btn';
   if (hode) hode.prepend(knapp);
   const smal = () => document.body.classList.contains('liste-smal') || document.body.classList.contains('sk-stor');
+  // Klassen står på selve lista: på body ville hvert klikk gitt hele siden ny stil.
+  const paaLista = () => document.querySelector('.pane-devices')?.classList.toggle('smal', smal());
+  window.listeSmalNaa = () => synk();
   function synk() {
-    const s = smal();
+    const s = smal(); paaLista();
     knapp.textContent = s ? '»' : '«';
     knapp.title = s ? T('Vis enhetslista', 'Show the device list') : T('Fold enhetslista til en stripe', 'Fold the device list into a strip');
     knapp.setAttribute('aria-label', knapp.title);
     knapp.setAttribute('aria-expanded', String(!s));
   }
-  knapp.onclick = () => {
+  knapp.onclick = () => sideBytte(() => {
     if (document.body.classList.contains('sk-stor')) {
       // the schematic asked for the room: giving the list back is a choice about the schematic
       savePrefs({skjemaStor: false, listeSmal: false});
@@ -41,7 +44,7 @@
       document.body.classList.toggle('liste-smal', ny);
     }
     synk();
-  };
+  });
   try { document.body.classList.toggle('liste-smal', !!loadPrefs().listeSmal); } catch { /* unfolded */ }
   synk();
   etter('renderPoints', synk);
@@ -57,14 +60,15 @@
       s.setAttribute('aria-hidden', 'true');
       s.textContent = m ? '.' + m[1] : ip.slice(-4);
       b.append(s);
-      if (!b.title) b.title = (b.querySelector('.dev-name')?.textContent || '').trim() + ' · ' + ip;
+      if (!b.title) b.title = (b.querySelector('.dev-name')?.textContent || '').trim() + ', ' + ip;
     });
   });
 
   /* ------------------------------------------------------------- the tabs */
-  const FANER = [['egenskaper', 'Egenskaper', 'Properties'], ['skriv', 'Skriv', 'Write'], ['mer', 'Historikk', 'History']];
+  const FANER = [['uke', 'Uke', 'Week'], ['egenskaper', 'Egenskaper', 'Properties'], ['skriv', 'Skriv', 'Write'], ['mer', 'Historikk', 'History']];
   function hvilken(sect) {
-    if (sect.querySelector('.wf, #writeVal, .ro-notice') || /^(Skriv verdi|Write value)/.test(sect.querySelector('.sect-head')?.textContent.trim() || '')) return 'skriv';
+    if (sect.classList.contains('uke-sect')) return 'uke';
+    if (sect.querySelector('.wf, #writeVal') || /^(Skriv verdi|Write value)/.test(sect.querySelector('.sect-head')?.textContent.trim() || '')) return 'skriv';
     if (sect.id === 'alleSect' || sect.classList.contains('ku-sect') || /^(Egenskaper|Properties|Prioritetsarray|Priority array)/.test(sect.querySelector('.sect-head')?.textContent.trim() || '')) return 'egenskaper';
     return 'mer';
   }
@@ -80,7 +84,10 @@
     if (finnes.length < 2) { sekter.forEach(s => delete s.dataset.fane); return; }
     let valgt = loadPrefs().inspFane;
     if (String(S.pointIndex.get(S.selected).type).startsWith('trend-log')) valgt = 'mer';
-    if (!per[valgt]) valgt = finnes[0][0];
+    // What a schedule is about is its week.
+    if (per.uke) valgt = 'uke';
+    // Nothing can be written while the lock is on: the tab says so, but it is not the first thing to meet.
+    if (!per[valgt] || (valgt === 'skriv' && S.readOnly)) valgt = finnes[0][0];
     const rad = document.createElement('div');
     rad.className = 'insp-faner';
     rad.setAttribute('role', 'tablist');
@@ -89,6 +96,8 @@
     const vis = (id) => {
       rad.querySelectorAll('button').forEach(b => { const s = b.dataset.if === id; b.classList.toggle('sel', s); b.setAttribute('aria-selected', s); });
       sekter.forEach(s => s.classList.toggle('skjult-fane', s.dataset.fane !== id));
+      // The tab has just said what this is. The heading right under it does not say it again.
+      sekter.forEach(s => s.classList.toggle('fane-foerst', s === per[id][0]));
     };
     rad.onclick = (e) => { const b = e.target.closest('[data-if]'); if (!b) return; savePrefs({inspFane: b.dataset.if}); vis(b.dataset.if); };
     vis(valgt);

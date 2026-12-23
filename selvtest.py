@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -196,7 +197,73 @@ def sjekk(navn, ok, detalj=""):
     print(f"  {'OK ' if ok else 'FEIL'}  {navn}{'  - ' + detalj if detalj else ''}", flush=True)
 
 
-NYE_RYKTEST = r'''  alarmsignal: (() => { const p = (objid, type, name, value, status) => ({objid, type, instance: +objid.split(',')[1], name, value, status, description: ''});
+NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
+    return visTall(21.54, 1) === (nb ? '21,5' : '21.5') && visTall(-2, 0) === '\u22122' && lesTall('21,5') === 21.5 && lesTall('\u221221.5') === -21.5 && lesTall('1 250,5') === 1250.5 && Number.isNaN(lesTall('21,5 C')) && Number.isNaN(lesTall(''))
+      && verdiOrd({value: 'active'}) === T('på', 'on') && verdiOrd({value: 21.5, unit_symbol: '°C'}) === visTall(21.5) + ' °C' && verdiOrd({unread: true}) === '?'; })(),
+  settpunktpar: (() => { const c = (v, u) => ({value: v, units: u || 'degrees-celsius'});
+    return kanVaereSettpunkt(c(21), c(20)) === true && kanVaereSettpunkt(c(21), c(500)) === false && kanVaereSettpunkt(c(21), c(20, 'percent')) === false && kanVaereSettpunkt(c(0), c(20)) === false; })(),
+  romnavn: (() => { const f = (n, b) => { const r = nabeRom.finn(n, b); return r ? [r.rom, r.sys].join('/') : null; }, e = (l) => { const m = nabeRom.plasser(l.map((r) => ({key: r, rom: r}))); return l.map((r) => m.get(r).etg).join(); };
+    return f('pMpBus.SQ402.01_14.SpjldPos', '+01.14=360.003-SQ402 Rom 01-14 Spjeld') === '01-14/360.003' && f('360.001-RT401', 'Tilluft') === null && e(['01-14', '02-03', 'U1-11']) === '1,2,-1' && e(['A109', 'B201']) === '1,2' && e(['10.123', '20.214', '30.301', '01.05']) === '1,2,3,-1'; })(),
+  stedsok: (() => { const s = [{key: '10.1.0.2-40', navn: 'Vestli skole', sist: 5, enheter: [{address: '10.1.0.7', object_name: 'DK_14', vendor: 'Beckhoff', device_instance: 1210}]}, {key: '10.2.0.0/24', navn: 'Svømmehallen', sist: 9, enheter: []}], q = (t) => nabeStedsok.finn(t, s);
+    return q('')[0].sted === s[1] && q('vesti')[0].sted === s[0] && q('svomme')[0].sted === s[1] && q('1210')[0].sted === s[0] && q('10.1.0.7')[0].type === 'enhet' && q('10.9.0.0/24')[0].type === 'skann' && q('10.9.0.0/24')[0].n === 256
+      && q('10.1.0.2-40')[0].type !== 'skann' && q('finnesikke')[0].type === 'ingen' && /<mark>Vest<\/mark>/.test(nabeStedsok.merk('Vestli', 'vest')); })(),
+  bygget: (() => { const rom = Array.from({length: 24}, (_, i) => ({rom: `${1 + (i >> 3)}0${i % 8 + 1}`, hus: '', t: 21, sp: 21, avvik: 0, lys: i === 0, folk: null, luft: 40, co2: null, mengde: null, varme: null, kjol: null, persienne: null, ip: 'x', syser: []}));
+    const sy = [{key: 'a', ip: 'x', type: 'ventilasjon', id: '360.001', nr: '360.001', navn: '', gaar: 1, fart: .8, deler: {til: .8, fra: .6, gjv: 'roterende', varme: 20, kjol: null, filter: true}, hoved: {v: 19}}, {key: 'k', ip: 'x', type: 'varme', id: '320.001', nr: '320.001', navn: 'Radiatorer', gaar: 1, fart: .7, deler: {pumpe: .7, ventil: 40, ventilLest: true, tur: 55, retur: 40}, hoved: {v: 55}}];
+    const m = nabeBygget.modell({navn: 'x', rom, sy, ute: 3}, 1200), v = m.hus.flatMap((h) => h.vindu), inni = v.every((w) => w.x >= 0 && w.x + w.w <= 1200 && w.w > 0), c = document.createElement('canvas').getContext('2d'), p = {blekk: '#000', svak: '#888', tekst: '#555'};
+    if (m.hus.length !== 1 || v.filter((w) => w.rom).length !== 24 || new Set(v.map((w) => w.y)).size < 3 || !inni || m.agg.length !== 1 || m.kurser.length !== 1) return false;
+    for (const e of [...m.agg, ...m.kurser]) { e.fart = e.k.fart; } m.agg[0].vifter = {til: {x: 1, y: 1, r: 5}}; m.kurser[0].ror = {s: 12, y0: 0, yb: 80, x: 40}; m.kurser[0].hull = [];
+    const d = nabeBygget.livData(m, p), taus = (m.agg[0].k.stille = m.kurser[0].k.stille = true, nabeBygget.livData(m, p));
+    return !!c && (d.stille || (d.vifter[0].fart > 0 && d.vann[0].fart > 0)) && taus.vifter[0].fart === 0 && taus.vann.length === 0 && nabeBygget.farge(6) !== nabeBygget.farge(60) && typeof nabeLiv.koble === 'function'; })(),
+  register: (() => { const p = (v, o) => ({objid: 'analog-value,1', type: 'analog-value', name: 'HR40001', value: v, modbus: {function: 'holding', address: 1}, ...o}), t = (v) => nabeRegister.tolk(p(v))[0];
+    return t(217).felter.scale === .1 && t(65535).felter === null && nabeRegister.raa(p(1)) && !nabeRegister.raa(p(1, {name: 'Tilluft'})) && nabeRegister.tolk({knx: {ga: '1/1/1', lengde: 2}, name: '', value: 21.5})[0].felter.dpt === '9.001'; })(),
+  maaler: (() => { const P = (n, v, u) => ({objid: n, name: n, description: '', type: 'analog-input', value: v, unit_symbol: u}), a = '9.9.9.7'; S.cache[a] = [P('320.001.OE501.Effekt', 42, 'kW'), P('320.001.OE501.Energi', 1284.4, 'MWh'), P('320.001.OE501.Tur', 71, '°C'), P('320.001-RT401', 55, '°C')];
+    const l = nabeMaaler.avEnhet({address: a}), o = l.length === 1 && nabeMaaler.lesAv(l[0]); delete S.cache[a]; return !!o && l[0].slag === 'varme' && o.effekt === 42 && o.energi === 1284400; })(),
+  urlys: (() => { const e = (time, value) => ({time, value}), s = {weekly: [{day: 'monday', entries: [e('06:00', 1), e('16:00', 0)]}], value: 0}, l = urSkala(s);
+    return l(1) === 1 && l(0) === 0 && l(null) === null && urOrd(s, null) === T('Slipper', 'Releases') && urOrd(s, 'active') === T('På', 'On') && /6:00.*16:00/.test(urDagTekst(s, s.weekly[0].entries)); })(),
+  taggdiff: (() => { const d = nfDiff('360.001.RT401 Feil', '360.001.RT401_Feil'), m = nfForskjell('A.1', 'A.2'); return d.foer === '360.001.RT401' && d.ut === ' ' && d.inn === '_' && d.etter === 'Feil' && /<s>1<\/s>/.test(m) && /<mark>2<\/mark>/.test(m)
+      && utLinje({linje: 'a;b  ;c\td|x'}) === 'a;b;c d|x'.replace('b;', 'b ;') || utLinje({linje: 'a  |b'}) === 'a|b'; })(),
+  bussknapper: (() => { const b = document.querySelector('#protValg [data-prot="mbus"]'), f = (e) => e.getAttribute('aria-checked'); if (!b) return false; const foer = f(b); b.click(); const etter_ = f(document.querySelector('#protValg [data-prot="mbus"]')); document.querySelector('#protValg [data-prot="mbus"]').click();
+    return foer !== etter_ && f(document.querySelector('#protValg [data-prot="mbus"]')) === foer; })(),
+  papir: (() => { const ekte = window.print, rot = document.documentElement, foer = rot.dataset.theme; let sett = ''; rot.dataset.theme = 'dark'; window.print = () => { sett = `${rot.dataset.theme}|${document.body.classList.contains('skriver-ark')}|${document.getElementById('arkUt').textContent}`; };
+    skrivPapir('<h1>ark</h1>'); const under = rot.dataset.theme; window.dispatchEvent(new Event('afterprint')); window.print = ekte; const etter_ = rot.dataset.theme; if (foer === undefined) delete rot.dataset.theme; else rot.dataset.theme = foer;
+    return sett === 'light|true|ark' && under === 'light' && etter_ === 'dark' && !document.body.classList.contains('skriver-ark') && !document.getElementById('arkUt').innerHTML; })(),
+  sammenlign: (() => { const p = (i, name, value, type = 'analog-value') => ({objid: `${type},${i}`, type, instance: i, name, value, description: ''}), c = S.cache;
+    S.cache = {...c, 't-a': [p(1, 'A_360_001_RT401', 21, 'analog-input'), p(2, 'A_360_001_RT401_SP', 20), p(3, 'A_360_001_JV401_MAN', 0), p(4, 'A_563_101_RT601_SP', 21), p(5, 'A_360_001_SB401_C', 5)], 't-b': [p(1, 'B_360_002_RT401', 19, 'analog-input'), p(2, 'B_360_002_RT401_SP', 22), p(3, 'B_360_002_JV401_MAN', 0), p(4, 'B_563_102_RT601_SP', 21)],
+      't-c': [p(1, 'Noe helt annet', 1), p(2, 'Og enda noe', 2)]};
+    try { const d = nabeSammenlign.data('t-a', 't-b'), sp = d.innst[0]; return d.innst.length === 1 && sp.sys.startsWith('360.001 ') && sp.hale === 'RT401_SP' && sp.b.value === 22 && d.maal.length === 1 && d.like.length === 1
+      && d.bareA.map((r) => r.sys).sort().join() === '360.001,563.101' && d.bareB.length === 1 && d.bareB[0].n === 1 && nabeSammenlign.likest('t-a', [{address: 't-a'}, {address: 't-c'}, {address: 't-b'}]) === 't-b'; } finally { S.cache = c; } })(),
+  romuten: (() => { const h = gsAnleggHtml({anlegg: [], rom: [{ip: 't', rom: '101', enhet: 'E', t: null, co2: 612}, {ip: 't', rom: '102', enhet: 'E', t: 21.46, co2: null}, {ip: 't', rom: '103', enhet: 'E', t: null, co2: null}]}); return h.includes('612 ppm') && /21[.,]5 °C/.test(h) && h.includes('103'); })(),
+  egetnavn: (() => { const d = S.devices, n = S.notes, a = {address: 't-1', device_instance: 1, object_name: 'Beckhoff_0'}, b = {address: 't-2', device_instance: 2, object_name: 'Beckhoff_0'}; S.devices = [a, b]; S.notes = {};
+    try { const foer = navnPaaEnhet(a); S.notes = {'navn|t-1|1': {text: 'Kjeller nord', updated: 1}}; return foer !== 'Beckhoff_0' && foer.startsWith('Beckhoff_0 ') && navnPaaEnhet(a) === 'Kjeller nord' && navnPaaEnhet(b) === 'Beckhoff_0' && enhNavn(a) === 'Kjeller nord' && !noteFor(a); } finally { S.devices = d; S.notes = n; } })(),
+  ugyldigomraade: (() => { const f = document.getElementById('rangeInput'), v = f.value, d = S.devices, w = window.fetch, l = document.getElementById('rutevakt'); let kall = 0; window.fetch = (...a) => { kall++; return w(...a); };
+    S.devices = [{address: '9.9.9.1', object_name: 'x', _range: '9.9.9.0/24'}];
+    try { f.value = '10.1.2'; runScan(); const a = f.value === '10.1.2.0/24' && !l.hidden && l.textContent.includes('10.1.2.0/24'); f.value = '10.1.2.300'; runScan(); return a && f.value === '10.1.2.300' && /300/.test(l.textContent) && kall === 0 && S.devices.length === 1; }
+    finally { window.fetch = w; S.devices = d; f.value = v; l.hidden = true; f.blur(); } })(),
+  roligigjen: (() => { const e = document.createElement('div'); settRolig(e, '<p class="a">1</p>'); e.innerHTML = '<table></table>'; settRolig(e, '<p class="a">1</p>'); const f = e.firstChild; settRolig(e, '<p class="a">1</p>'); return !!e.querySelector('.a') && !e.querySelector('table') && e.firstChild === f; })(),
+  slippenhet: (() => { const kl = document.body.className, d = S.devices, a = S.activeDev, p = S.points, x = S.pointIndex, c = S.cache; S.devices = [{address: 't-s', object_name: 'S'}]; S.activeDev = S.devices[0]; S.points = [{objid: 'analog-value,1', type: 'analog-value', instance: 1, name: 'x', value: 1}]; S.cache = {'t-s': S.points};
+    try { slippEnheten(); renderPoints(); return S.activeDev === null && !S.points.length && document.getElementById('sbPts').textContent === '1'; } finally { S.devices = d; S.activeDev = a; S.points = p; S.pointIndex = x; S.cache = c; visAntall(); document.body.className = kl; } })(),
+  doren: (() => { const r = nabeVei.rekt({x: -20, y: 10, w: 60, h: 40}); return r.x === 0 && r.w === 40 && r.h === 40 && nabeVei.rekt({x: 0, y: innerHeight + 5, w: 50, h: 50}) === null && nabeVei.rekt(null) === null && ['inn', 'ut', 'omstokk', 'enhet', 'tilbake'].every((k) => typeof nabeVei[k] === 'function'); })(),
+  kuldegrader: nabeLiv.kaldt(-2) && !nabeLiv.kaldt(3) && !nabeLiv.kaldt(NaN) && !nabeLiv.kaldt(-80) && typeof nabeLiv.sno === 'function' && typeof nabeLiv.kappe === 'function',
+  enogsamme: (() => { const e = document.createElement('span'), m = nabeMerke(); document.body.append(e); nabeSpeil(e); m.classList.add('kos'); speilNaa(); const med = e.classList.contains('kos') && !e.classList.contains('brand-mark'); m.classList.remove('kos'); speilNaa(); const uten = !e.classList.contains('kos'); e.remove(); speilNaa(); return med && uten && !SPEIL.has(e) && nabeMerke() === m; })(),
+  hopper: (() => { const e = document.getElementById('brandMark'), a = nabeVei.nabe(e); return !!a && a.w > 6 && a.s.classList.contains('nabe') && nabeVei.nabe(null) === null && (nabeVei.hopp(null, e), a.s.style.opacity === ''); })(),
+  smalogutentag: (() => { const w = document.getElementById('pointsWrap'), foer = [S.activeDev, S.points, S.pointIndex, w.innerHTML, w.style.width, localStorage.getItem('nm-bacnet-prefs')], d = {address: '10.0.0.9', object_name: 'Smal', vendor_name: ''}; try { S.activeDev = d; S.points = [{objid: 'analog-input,1', type: 'analog-input', instance: 1, name: 'RT40', description: 'Tilluft', value: 20, unit_symbol: '', status: []}]; S.pointIndex = new Map(S.points.map((p) => [p.objid, p])); w.style.width = '460px'; savePrefs({colHidden: ['name']}); renderPoints.naa = true; renderPoints(); const uten = !!w.querySelector('td.c-desc') && !w.querySelector('td.c-name'); savePrefs({colHidden: []}); renderPoints(); return (uten && !!w.querySelector('td.c-name')) || `${uten} ${w.clientWidth} ${w.innerHTML.slice(0, 240)}`; } finally { renderPoints.naa = false; S.activeDev = foer[0]; S.points = foer[1]; S.pointIndex = foer[2]; w.innerHTML = foer[3]; w.style.width = foer[4]; if (foer[5] === null) localStorage.removeItem('nm-bacnet-prefs'); else localStorage.setItem('nm-bacnet-prefs', foer[5]); } })(),
+  tabellbareen: (() => { const w = document.getElementById('pointsWrap'), foer = [S.activeDev, S.points, w.innerHTML, w._bredde, w._tilTopps, renderPoints]; let n = 0; try { renderPoints = () => { n++; tabellPasser(); }; S.activeDev = null; S.points = []; w.innerHTML = '<div><table><tbody><tr><td>x</td></tr></tbody></table></div>'; w._bredde = 1; tabellPasser(); const hjem = n; S.activeDev = {address: '10.0.0.11'}; S.points = [{}]; w.innerHTML = '<table><tbody><tr><td>x</td></tr></tbody></table>'; tabellPasser(); return (hjem === 0 && n === (w.clientWidth ? 1 : 0)) || `${hjem} ${n} ${w.clientWidth}`; } finally { renderPoints = foer[5]; S.activeDev = foer[0]; S.points = foer[1]; w.innerHTML = foer[2]; w._bredde = foer[3]; w._tilTopps = foer[4]; } })(),
+  synligefolger: (() => { const f = [S.points, S.filters], p = (n) => ({objid: `analog-input,${n}`, type: 'analog-input', instance: n, name: `RT${n}`, value: n, status: []}); try { S.points = [p(1)]; const en = visiblePoints().length; S.points = [p(1), p(2), p(3)]; const tre = visiblePoints().length; S.filters = {...S.filters, q: 'RT2'}; return (en === 1 && tre === 3 && visiblePoints().length === 1) || `${en} ${tre} ${visiblePoints().length}`; } finally { [S.points, S.filters] = f; } })(),
+  tabellpasser: (() => { const w = document.getElementById('pointsWrap'), foer = [S.activeDev, S.points, S.pointIndex, w.innerHTML, w.hidden, S.selected]; try { S.activeDev = {address: '10.0.0.10', object_name: 'Under', vendor_name: ''}; S.selected = null; S.points = Array.from({length: 40}, (_, i) => ({objid: `analog-input,${i}`, type: 'analog-input', instance: i, name: `RT${i}`, description: `Tilluft ${i}`, value: i, unit_symbol: '', status: []})); S.pointIndex = new Map(S.points.map((p) => [p.objid, p])); renderPoints.naa = true; renderPoints(); w.hidden = false; w._bredde = 0; w._tilTopps = true; w.scrollTop = 200; tabellPasser(); return (w._bredde === w.clientWidth && w._tilTopps === false && w.scrollTop === 0 && !!w.querySelector('tbody tr')) || `${w._bredde} ${w.clientWidth} ${w._tilTopps} ${w.scrollTop}`; } finally { renderPoints.naa = false; S.activeDev = foer[0]; S.points = foer[1]; S.pointIndex = foer[2]; w.innerHTML = foer[3]; w.hidden = foer[4]; S.selected = foer[5]; } })(),
+  sidenstaar: (() => { const w = document.createElement('div'); w.innerHTML = '<div class="tom-hjem"><i>1</i></div>'; const n = w.firstChild, a = S.activeDev; nabeHjem.gjem(w); const borte = !w.firstChild; S.activeDev = null; const fram = nabeHjem.fram(w), samme = w.firstChild === n, igjen = nabeHjem.fram(w); S.activeDev = a; return borte && fram && samme && igjen === false; })(),
+  kommapunktum: medPunktum('10,4,12,0/24') === '10.4.12.0/24' && medPunktum('10.1.2.1,10.1.2.5') === '10.1.2.1,10.1.2.5' && parseRanges('10,4,12,1; 10,4,12,9').join() === '10.4.12.1,10.4.12.9',
+  bbmdtilbud: (() => { const d = S.devices, r = S.scanRanges, b = S.bbmder, c = S.cache, kl = document.body.className;
+    S.devices = [{address: '10.99.1.5', ip: '10.99.1.5', device_instance: 5, object_name: 'Hoved', vendor_name: 'x', _range: '10.99.1.0/24', _seen: []}]; S.scanRanges = ['10.99.1.0/24']; S.cache = {}; S.bbmder = new Map([['10.99.1.5', ['10.99.1.5:47808', '10.99.2.5:47808', '10.99.3.5:47808']]]);
+    try { renderDevices(); const k = document.querySelector('#devList .nett-til'); return !!k && k.dataset.ip === '10.99.1.5' && /2/.test(k.textContent); } finally { S.devices = d; S.scanRanges = r; S.bbmder = b; S.cache = c; renderDevices(); document.body.className = kl; } })(),
+  edeskille: (() => { const d = S.devices, c = S.cache, a = S.activeDev; S.devices = [{address: 't-e', device_instance: 1, object_name: 'E'}]; S.cache = {'t-e': [{objid: 'analog-value,1', type: 'analog-value', instance: 1, name: 'x', value: 1}]}; S.activeDev = null;
+    try { exportEDE(); const l = document.getElementById('edeUtOverlay'), ok = !!l && !l.hidden && !!document.getElementById('edeBody') && !!document.getElementById('edeMeta'); if (l) l.hidden = true; return ok; } finally { S.devices = d; S.cache = c; S.activeDev = a; } })(),
+  engang: (() => { let n = 0; const f = enGang(() => ++n); return f() === 1 && f() === 1 && n === 1; })(),
+  systemerspares: (() => { const l = [{objid: 'analog-input,1', type: 'analog-input', instance: 1, name: '360.007-RT401', description: 'Tilluft', value: 19, units: 'degrees-celsius'}, {objid: 'binary-input,1', type: 'binary-input', instance: 1, name: '360.007-JV401', value: 'active'}];
+    const a = nabeSkjema.systemeneI(l, 'x'), b = nabeSkjema.systemeneI(l, 'x'); l[0].value = 20; const k = b[0] && b[0].komp.find((q) => q.kode === 'RT401'); return a === b && !!k && k.pkt.pv.value === 20; })(),
+  sidebytte: typeof sideBytte === 'function' && typeof visMeny === 'function' && (() => { let trykt = 0; visMeny('Prøve', [{t: 'Ett', k: () => { trykt++; }}, {t: 'To', av: true, k: () => { trykt += 10; }}], 20, 20); const m = document.getElementById('radmeny'), b = m && m.querySelector('button'); if (b) b.click(); lukkRadmeny(); return !!m && trykt === 1 && !document.getElementById('radmeny'); })(),
+  kontaktside: !!window.nabeKontakt && window.nabeKontakt.stand('9.9.9.1') === 'ukjent' && window.nabeKontakt.borte('9.9.9.1') === false,
+  temarolig: (() => { const e = document.documentElement, f = e.dataset.theme; e.dataset.theme = f === 'light' ? 'dark' : 'light'; void document.body.offsetHeight; const n = document.getAnimations().length; if (f) e.dataset.theme = f; else delete e.dataset.theme; void document.body.offsetHeight; return n < 400; })(),
+  alarmsignal: (() => { const p = (objid, type, name, value, status) => ({objid, type, instance: +objid.split(',')[1], name, value, status, description: ''});
     const pk = (st) => [p('binary-input,1', 'binary-input', '360.009-JV401', 'active'), p('binary-input,2', 'binary-input', '360.009-QD401_AL', 'active', st), p('analog-input,1', 'analog-input', '360.009-RT401', 18)];
     return window.nabeSkjema.alarmSignaler(pk([])) === 1 && window.nabeSkjema.alarmSignaler(pk(['in-alarm'])) === 0; })(),
   ede: typeof byggEde === 'function' && typeof startEdeCompare === 'function',
@@ -398,10 +465,6 @@ def royktest():
               "   const r = {rader: [rad('A'), rad('B')]}, gml = NABO.fasit;"
               "   NABO.fasit = {fil: 't', rader: r.rader.map(x => x.linje.split(';'))};"
               "   const d = naboDiff(r); NABO.fasit = gml; return d.like === 2 && !d.nye.length && !d.borte.length; })(),"
-              " anleggsbilde: !!window.nabeAnleggsbilde && !!document.getElementById('anleggsbildeBtn') && (() => {"
-              "  const f = (o) => nabeAnleggsbilde.avvik(Object.assign({gaar: 1, drift: 1}, o)).map(a => a.form).join('');"
-              "  return f({alarm: 1, haand: 1, hoved: {v: 7, sp: 20, u: '°C'}}) === '▲◆■' && f({hoved: {v: 19, sp: 20, u: '°C'}}) === ''"
-              "    && f({gaar: 0, hoved: {v: 7, sp: 20, u: '°C'}}) === '' && f({hoved: {v: 7, sp: 0, u: '°C'}}) === ''; })(),"
               " sistnaabar: typeof sistNaabar === 'function' && (() => {"
               "  const sel = document.getElementById('localAddr'), alt = sel.innerHTML, gammel = SK.anlegg, p = loadPrefs().iface;"
               "  const o = document.createElement('option'); o.value = '172.25.4.153/32'; sel.append(o);"
@@ -415,7 +478,7 @@ def royktest():
               " flagg: (() => {"
               "  const f = {status:['fault'], reliability:'no-output'}, a = {status:['in-alarm','fault'], event_state:'offnormal', alarm_value:'active'};"
               "  return flaggKlasse(f) === 'fault' && flaggKlasse(a) === 'alarm' && flaggKlasse({status:[]}) === ''"
-              "    && flaggArsak(f).length > 0 && !flaggArsak(f).includes('-') && flaggArsak(a).includes('·')"
+              "    && flaggArsak(f).length > 0 && !flaggArsak(f).includes('-') && flaggArsak(a).includes(', ') && !flaggArsak(a).includes('·')"
               "    && flaggArsak({status:['fault'], reliability:'no-fault-detected'}) === '' && flaggArsak({status:['fault']}) === ''"
               "    && flaggTag({status:[]}) === ''; })(),"
               " bakover: typeof aapneBakover === 'function' && !!document.getElementById('watchBakover') && (() => {"
@@ -1505,7 +1568,7 @@ def vakt():
     sjekk("starter per time: et punkt som ikke er av og på er ikke med", all(x["objid"] == "binary-input,6" for x in syk), str(syk))
     sjekk("starter per time: kommer også i statuslista", any(x["objid"] == "binary-input,6" for x in kall("/api/vakt").get("sykluser", [])))
     st2 = kall("/api/vakt")
-    ev = st2.get("hendelser", [])
+    ev = [e for e in st2.get("hendelser", []) if e["address"] == "127.0.0.6"]          # the account also holds what came from the buses
     typer = [e["type"] for e in ev if e["objid"] == "analog-input,2"]
     sjekk("grenser: et punkt som går over grensen gir en hendelse med verdi og grense", "over" in typer and st2.get("grenser") == 4
           and all(e["grense"] == 21.0 and e["verdi"] > 21.0 for e in ev if e["type"] == "over"), str(ev[:3]))
@@ -2176,6 +2239,12 @@ def mobil_fil():
         with urllib.request.urlopen(urllib.request.Request(G + "/m/lev-logo.js", headers={"Accept-Encoding": "gzip"}), timeout=30) as rr:
             pakket, rå = rr.headers.get("content-encoding"), rr.read()
         sjekk("mobil: store svar komprimeres, så de går fort over mobilnettet", pakket == "gzip" and len(rå) < 0.6 * (HER / "js" / "nabe-lev-logo.js").stat().st_size, f"{pakket} {len(rå)}")
+        # The phone has no internet at the plant: the typeface comes from this PC, in the page itself, and nothing is fetched from anywhere else.
+        with urllib.request.urlopen(urllib.request.Request(G + "/m/skrift.js"), timeout=30) as rr:
+            skr = rr.read()
+        mside = (HER / "nabe_mobil.html").read_text(encoding="utf-8")
+        sjekk("mobil: skrifta kommer fra PC-en, og siden henter ingenting utenfra", b"data:font/woff2;base64" in skr and len(skr) < 90000 and "/m/skrift.js" in mside
+              and not re.search(r'(?:src|href)="https?:|@import|url\(["\']?https?:', mside), f"{len(skr)} byte")
         for sti, typ in (("/m/manifest.webmanifest", "manifest"), ("/m/ikon/180.png", "image/png"), ("/m/ikon/512.png", "image/png")):
             try:
                 with urllib.request.urlopen(G + sti, timeout=30) as rr:
@@ -3202,6 +3271,196 @@ def pakkene_har_alt():
     # Mini leaves out what only self-update uses, but what the server imports at the top it needs to start at all.
     mangler = sorted(lokale("server.py", True) - liste("lag_mini.py"))
     sjekk("pakken: Mini har med hver modul serveren importerer ved start", not mangler, str(mangler))
+    # The pages that are read from disk are not imported by anyone, so nothing else says that one was left out: the share page was
+    # missing in every package, and the one it was shared with saw «nabe_del.html mangler».
+    sider = {m for f in ("server.py", "nabe_mobil.py", "nabo_bog.py") for m in re.findall(r'(?:HER|parent) / "([\w.-]+\.(?:html|css|js))"', (HER / f).read_text(encoding="utf-8"))}
+    for pakke in ("lag_portabel.py", "lag_mini.py"):
+        mangler = sorted(sider - liste(pakke))
+        sjekk(f"pakken: {pakke} har med hver side som leses fra disk", len(sider) >= 5 and not mangler, str(mangler))
+
+
+def ikke_et_tall():
+    """En måler svarer «ikke et tall» i registre den ikke bruker, og KNX har sitt eget tegn for ingen verdi. Begge er ingen verdi, og resten av
+    enheten skal komme fram uansett: et slikt tall er ikke lovlig JSON, og tok før hele svaret med seg."""
+    import struct
+    import nabe_knx as nk
+    import nabe_modbus as nmb
+    ord2 = lambda f: list(struct.unpack("!2H", struct.pack("!f", f)))
+    P = {"type": "f32", "function": "holding", "address": 0, "bit": None}
+    sjekk("modbus: «ikke et tall» og uendelig er ingen verdi, og et vanlig tall er som før",
+          nmb.decode_value(P, ord2(float("nan"))) is None and nmb.decode_value(P, ord2(float("inf"))) is None and nmb.decode_value(P, ord2(21.5)) == 21.5)
+    sjekk("knx: 7FFF og «ikke et tall» er ingen verdi", nk.decode((9, 1), b"\x7f\xff", False) is None and nk.decode((14, 0), struct.pack("!f", float("nan")), False) is None
+          and nk.decode((9, 1), b"\x0c\x1a", False) == 21.0)
+    kode = "import sys; sys.path.insert(0, sys.argv[1]); import server as s; print(s.TryggJSON({'a': [1.5, float('nan')], 'b': {'c': float('inf')}}).body.decode())"
+    with tempfile.TemporaryDirectory() as d:
+        r = subprocess.run([sys.executable, "-c", kode, str(HER)], capture_output=True, text=True, encoding="utf-8", timeout=90, env={**os.environ, "NABE_DATA": d, "PYTHONUTF8": "1"})
+    sjekk("serveren: et tall som ikke er et tall stopper ikke resten av svaret", r.stdout.strip() == '{"a":[1.5,null],"b":{"c":null}}', (r.stdout + r.stderr)[-200:])
+
+
+def velgere_finnes():
+    """En klasse koden leter etter, men som ingen har laget, gir null, og det krasjer først når noen trykker der. Å gå inn i en enhet fra
+    topologien gjorde ingenting av den grunn: den lette etter en flate som het noe annet."""
+    js = {f.name: f.read_text(encoding="utf-8") for f in [HER / "app.js", *sorted((HER / "js").glob("*.js"))]}
+    leter = re.compile(r"""(?:querySelector(?:All)?|closest|matches)\(\s*(['"`])((?:(?!\1).)*)\1""")
+    laget, brukt = set(), {}
+    for t_ in [*js.values(), (HER / "index.html").read_text(encoding="utf-8")]:
+        laget |= set(re.findall(r"(?<![.\w-])([a-zA-Z][\w-]+)", leter.sub("", t_)))
+    for navn, t_ in js.items():
+        for m in leter.finditer(t_):
+            for k in re.findall(r"\.([a-zA-Z][\w-]+)", re.sub(r"\$\{[^}]*\}|\[[^\]]*\]", "", m[2])):
+                brukt.setdefault(k, f"{navn}:{t_.count(chr(10), 0, m.start()) + 1}")
+    borte = [f"{k} ({v})" for k, v in sorted(brukt.items()) if k not in laget]
+    sjekk("hver klasse koden leter etter finnes et sted", len(brukt) > 200 and not borte, ", ".join(borte)[:300] or f"{len(brukt)} klasser")
+
+
+def vakt_buss():
+    """Vakta over festede punkter og opptaket leste bare BACnet: et varsel på en måler ble satt, det ble sagt at NABE følger den, og det kom
+    aldri. Og opptaket tålte ikke at noen så på fila: Excel slipper ingen andre til, og opptaket stoppet uten et ord."""
+    import ctypes
+    pkt = {}
+    for a in (f"mb:127.0.0.1:{MBSIM.port}/1", f"kx:127.0.0.1:{KXSIM.port}"):
+        p = vent_jobb(kall("/api/device/points", {"address": a, "device_instance": 1})["job_id"], 90)
+        pkt[a] = next((x for x in (p.get("result") or {}).get("points", []) if isinstance(x.get("value"), (int, float)) and x["value"] > 1), None)
+    sjekk("vakt på buss: punkter å følge på både Modbus og KNX", all(pkt.values()), str(pkt)[:200])
+    if not all(pkt.values()):
+        return
+    kall("/api/vakt/sett", {"punkter": [{"address": a, "objid": p["objid"], "navn": p["name"], "enhet": "", "hoy": p["value"] / 4, "stille": 0.1} for a, p in pkt.items()]})
+    r = kall("/api/opptak/start", {"punkter": [{"address": a, "objid": p["objid"], "navn": p["name"]} for a, p in pkt.items()], "intervall": 1})
+    time.sleep(4)
+    venter = 1
+    if os.name == "nt":
+        k = ctypes.windll.kernel32
+        k.CreateFileW.restype = ctypes.c_void_p
+        laas = k.CreateFileW(r["fil"], 0x80000000, 1, None, 3, 0, None)            # as Excel does: others may read, nobody may write
+        time.sleep(3)
+        venter = kall("/api/opptak").get("venter")
+        k.CloseHandle(ctypes.c_void_p(laas))
+    time.sleep(3)
+    s = kall("/api/opptak/stopp", {})
+    time.sleep(.3)
+    rader = [x.split(";") for x in Path(r["fil"]).read_text(encoding="utf-8-sig").splitlines()[1:]]
+    sjekk("opptak på buss: verdier fra Modbus og KNX i hver rad", len(rader) >= 7 and all(len(x) == 3 and x[1] and x[2] for x in rader), str(rader[:3]))
+    sjekk("opptak: åpnes fila i Excel venter radene, og ingen går tapt", bool(venter) and len(rader) in (s.get("rader"), (s.get("rader") or 0) + 1), f"{venter} ventet, {len(rader)} av {s.get('rader')}")
+    ev = kall("/api/vakt").get("hendelser", [])
+    sjekk("vakt på buss: en grense på Modbus og KNX gir varsel, og de regnes ikke som stille", {e["address"] for e in ev if e["regel"] == "grense" and e["type"] == "over"} >= set(pkt)
+          and not any(e["regel"] == "stille" and e["address"] in pkt for e in ev), str([(e["address"], e["regel"], e["type"]) for e in ev])[:300])
+    kall("/api/vakt/sett", {"punkter": []})
+    sjekk("vakt på buss: ingenting er skrevet", MBSIM.writes_received == [] and KXSIM.writes_received == [])
+
+
+def feil_med_ord():
+    """En enhet som ikke svarer er ikke en enhet uten noe, og det som er galt skal sies med ord, på språket siden er på. Ugyldige kall
+    er prøvd mot hele tjeneren, og dette er det som ga «Internal Server Error», tom melding eller et svar som ikke var sant."""
+    import ast
+    import bacnet_core as bc
+    import nabe_engelsk
+    import nabe_modbus as nmb
+    import nabe_knx as nk
+
+    class Stum:
+        async def read_property(self, *_a, **_k):
+            raise asyncio.TimeoutError()
+
+    async def liste(krev):
+        try:
+            return await bc.read_object_list(Stum(), "x", "device,1", krev_svar=krev)
+        except bc.COMM_ERRORS as e:
+            return type(e).__name__
+    sjekk("en enhet som ikke svarer blir ikke til en enhet uten objekter for den som spør hva den har",
+          [asyncio.run(liste(False)), asyncio.run(liste(True))] == [[], "TimeoutError"])
+    a = kall("/api/job/finnes-ikke/cancel", {})
+    b = kall("/api/object/detail", {"address": "null", "objid": "analog-input,1"})
+    c = kall("/api/device/schedules", {"address": "", "device_instance": 1})
+    sjekk("ukjent jobb og noe som ikke er en adresse gir en setning tilbake", all(x.get("status") == "error" and len(x.get("error") or "") > 8 for x in (a, b, c)), str([a, b, c])[:200])
+    # områder som ikke er områder, eller er for store til å spørres én og én
+    svar = [kall("/api/scan", {"subnet": "10.1.2", "mode": "unicast_sweep"}), kall("/api/modbus/scan", {"subnet": "10.0.0.0/8"}), kall("/api/knx/scan", {"subnet": "99999999"}),
+            kall("/api/mbus/scan", {"subnet": "10.0.0.0/8"}), kall("/api/annet/scan", {"subnet": "10.1.2.40-10"}), kall("/api/ping", {"subnet": "x"})]
+    sjekk("et område som er skrevet feil eller er for stort sies med ord, og skanner ingenting", all(x.get("status") == "error" and "10." in (x.get("error") or "") for x in svar), str(svar)[:300])
+    foer = len(kall("/api/sites")["sites"])
+    kall("/api/sites", {"ranges": ["99999999"], "devices": [], "mode": "unicast_sweep"})
+    sjekk("en skrivefeil i skannefeltet huskes ikke som et anlegg", len(kall("/api/sites")["sites"]) == foer)
+    # på engelsk: alt modulene sier, som ikke går gjennom t()
+    def tekst(n):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            return n.value
+        if isinstance(n, ast.JoinedStr):
+            return "".join(x.value if isinstance(x, ast.Constant) else "x1" for x in n.values)
+        return None
+    mangler = []
+    for f in ("nabe_mobil", "nabe_ur", "nabe_oppdater", "nabe_nyhetsbrev", "lokalnett", "bacnet_core", "nabu_fasit", "nabu_laert"):
+        for n in ast.walk(ast.parse((HER / f"{f}.py").read_text(encoding="utf-8"))):
+            k = [v for a_, v in zip(n.keys, n.values) if isinstance(a_, ast.Constant) and a_.value in nabe_engelsk.FELT] if isinstance(n, ast.Dict) else \
+                [n.exc.args[0]] if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call) and n.exc.args else []
+            for v in k:
+                s = tekst(v)
+                if s and len(s) > 3 and re.search(r"[a-zæøå]{3}", s) and s != "x1: x1" and nabe_engelsk.engelsk(s) == s:
+                    mangler.append(f"{f}: {s[:60]}")
+    sjekk("det modulene sier er galt finnes på engelsk", not mangler and nabe_engelsk.svar({"error": "Porten 8093 er opptatt eller kunne ikke åpnes.", "n": 1}) == {"error": "Port 8093 is taken or could not be opened.", "n": 1}, str(mangler)[:300])
+    # navn gitt for hånd: mange på en gang, og en fil som aldri er halv
+    with tempfile.TemporaryDirectory() as d:
+        k, g = nmb.MapStore(d), nk.GroupStore(d)
+        ids = [nmb.point_record(p)["objid"] for p in nmb.raw_points()[:20]]
+
+        def en(i):
+            k.edit_point("mb:9.9.9.9:502/1", ids[i], {"name": f"navn{i}"})
+            g.edit_point("kx:9.9.9.9:3671", 1000 + i, {"name": f"navn{i}"})
+            k.assign(f"mb:9.9.8.{i}:502/1", "x")
+        traader = [threading.Thread(target=en, args=(i,)) for i in range(20)]
+        for x in traader:
+            x.start()
+        for x in traader:
+            x.join()
+        egne = [len(next(iter(x._egne().values()))) for x in (k, g)]
+        sjekk("navn og kart gitt til mange på en gang blir stående alle sammen", egne == [20, 20] and len(k.assignments()) == 21 and not list(Path(d).rglob("*.ny")), str(egne))
+
+
+def ukjente_navn():
+    """Et navn som ikke finnes, krasjer først den dagen linja kjøres. En glemt import i kortene til NABU lå slik til en kurs hadde
+    fast settpunkt. Her slås hvert navn i hver fil opp mot det fila har."""
+    import ast
+    import builtins
+    import symtable
+    kjent, feil = set(dir(builtins)) | {"__file__", "__name__", "__doc__", "__conditional_annotations__", "__annotations__"}, []
+    for f in sorted(HER.glob("*.py")):
+        kode = f.read_text(encoding="utf-8")
+        tab, tre = symtable.symtable(kode, f.name, "exec"), ast.parse(kode)
+        har = {x.get_name() for x in tab.get_symbols() if x.is_assigned() or x.is_imported() or x.is_namespace()}
+        har |= {n for x in ast.walk(tre) if isinstance(x, ast.Global) for n in x.names}
+        if any(isinstance(x, ast.ImportFrom) and any(a.name == "*" for a in x.names) for x in ast.walk(tre)):
+            continue
+        ko = [tab]
+        while ko:
+            t = ko.pop()
+            ko += t.get_children()
+            feil += [f"{f.name}: {x.get_name()} i {t.get_name()}, linje {t.get_lineno()}" for x in t.get_symbols()
+                     if x.is_referenced() and x.get_name() not in har | kjent and (x.is_global() if t is not tab else not x.is_assigned())]
+    sjekk("koden: hvert navn som brukes, finnes", not feil, "; ".join(feil[:5]))
+
+
+def start_samtidig():
+    """To vinduer som åpnes samtidig ber begge om BACnet. Den andre skal finne den i gang, ikke få høre at et annet program har porten."""
+    kode = r'''
+import asyncio, sys
+sys.path.insert(0, sys.argv[1])
+import server as s
+aapnet = []
+async def falsk(local, *a, **k):
+    if aapnet: raise OSError(10048, "opptatt")
+    aapnet.append(local)
+    await asyncio.sleep(0.05)
+    s.state["app"], s.state["local_address"], s.state["primary"] = object(), local, "127.0.0.1"
+    return s.state["app"], 0
+s._open_app, s.port_naboer = falsk, lambda: []
+async def main():
+    b = s.StartBody(local_address="127.0.0.1/8:47899")
+    svar = await asyncio.gather(*[s.start_proxy(b) for _ in range(3)])
+    print("SVAR", sorted(x["status"] for x in svar), len(aapnet))
+asyncio.run(main())
+'''
+    with tempfile.TemporaryDirectory() as d:
+        env = {**os.environ, "NABE_DATA": d, "PYTHONUTF8": "1"}
+        r = subprocess.run([sys.executable, "-c", kode, str(HER)], capture_output=True, text=True, encoding="utf-8", timeout=90, env=env)
+    sjekk("oppstart: to som ber om BACnet samtidig får én tilkobling og ingen feil", "SVAR ['already-running', 'already-running', 'done'] 1" in r.stdout, (r.stdout + r.stderr)[-300:])
 
 
 def anlegg_svarte():
@@ -3231,6 +3490,273 @@ print("GAMMELT", bool(f["naabar"]))
     js = (HER / "js" / "nabe-skann.js").read_text(encoding="utf-8")
     sjekk("anlegg: et anlegg med enhetene på skjermen vises aldri som grått i lista",
           "function anleggErApent" in js and "a.naabar || (her ?" in js)
+
+
+def sok_motor():
+    """The search itself: devices that lose every other question are found all the same, nobody else is asked, and an empty range is
+    given up quickly. The devices here are a few lines of our own, on 127.0.1.x, so nothing on the real network is touched."""
+    import heapq, random, select, socket, struct, threading
+    import nabe_sok as sm
+    rnd = random.Random(11)
+    adr, slutt, spurt = [3, 4, 9, 17, 33, 61, 90, 120], threading.Event(), set()
+    sok_ = {}
+    for n in adr:
+        s = sm._sokkel(f"127.0.1.{n}")
+        s.close()
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind((f"127.0.1.{n}", 47808))
+        s.setblocking(False)
+        sok_[s] = n
+    annen = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)          # one that is there, on the port next to the usual one
+    annen.bind(("127.0.1.200", 47811))
+    annen.setblocking(False)
+    sok_[annen] = 200
+
+    def tekst(t):
+        b = b"\x00" + t.encode()
+        return (bytes([0x75, len(b)]) if len(b) > 4 else bytes([0x70 | len(b)])) + b
+
+    def enheter():
+        ute, opp = [], {n: (rnd.random() < .5, 0.0) for n in adr}
+        opp[200] = (True, 1e12)
+        while not slutt.is_set():
+            for s in select.select(list(sok_), [], [], .01)[0]:
+                n, naa = sok_[s], time.time()
+                for _ in range(20):
+                    try:
+                        d, fra = s.recvfrom(1500)
+                    except OSError:
+                        break
+                    ok, til = opp[n]
+                    if naa > til:
+                        opp[n] = (rnd.random() < .5, naa + rnd.uniform(.15, .6))
+                        ok = opp[n][0]
+                    spurt.add("les liste" if d[:2] == b"\x81\x02" else (d[6], d[9] if d[6] == 0 else d[7]) if len(d) > 9 or (len(d) > 7 and d[6]) else d.hex())
+                    if not ok or len(d) < 17 or d[6] != 0x00:
+                        continue
+                    inst = 5000 + n
+                    v = {75: b"\xc4" + struct.pack(">I", (8 << 22) | inst), 77: tekst(f"OS{n:03d}"), 121: tekst("Beckhoff Automation GmbH"), 120: b"\x21\x0f"}.get(d[16])
+                    if v:
+                        heapq.heappush(ute, (naa + .05, len(ute) + naa, s, sm.ramme(b"\x01\x00\x30" + bytes([d[8], 0x0c, 0x0c]) + struct.pack(">I", (8 << 22) | inst) + bytes([0x19, d[16], 0x3e]) + v + b"\x3f"), fra))
+            while ute and ute[0][0] <= time.time():
+                _, _, s, b, fra = heapq.heappop(ute)
+                try:
+                    s.sendto(b, fra)
+                except OSError:
+                    pass
+    traad = threading.Thread(target=enheter, daemon=True)
+    traad.start()
+    try:
+        meldt = []
+        t = time.time()
+        r = sm.sok("127.0.0.1", [f"127.0.1.{n}" for n in range(1, 151)], meld=lambda x: meldt.append(len(x["funnet"])))
+        f = r["funnet"]
+        sjekk("søket: åtte enheter som taper annethvert spørsmål blir funnet, med navn og leverandør",
+              sorted(int(a.rsplit(".", 1)[1]) for a in f) == adr and all(d.get("object_name") == f"OS{int(a.rsplit('.', 1)[1]):03d}" and d.get("device_instance") == 5000 + int(a.rsplit(".", 1)[1]) for a, d in f.items()),
+              f"{len(f)} av 8 på {time.time() - t:.1f} s, {sorted(f)[:3]}")
+        sjekk("søket: det sier fra underveis, ikke først når det er ferdig", any(0 < m < 8 for m in meldt) and meldt[-1] == 8, str(sorted(set(meldt))))
+        # A confirmed request with service 12 is ReadProperty, an unconfirmed one with service 8 is Who-Is, and a BBMD is asked to read
+        # its table. Nothing that writes, and nothing that asks for something to be done.
+        sjekk("søket: bare spørsmål går ut (ReadProperty, Who-Is og les BBMD-tabell)", spurt <= {(0, 12), (0x10, 8), "les liste"} and (0, 12) in spurt, str(spurt))
+        t = time.time()
+        tom = sm.sok("127.0.0.1", [f"127.0.2.{n}" for n in range(1, 21)])
+        sjekk("søket: et tomt område gis opp på noen sekunder", not tom["funnet"] and time.time() - t < 9, f"{time.time() - t:.1f} s")
+        ap = sm.andre_porter("127.0.0.1", "127.0.1.200")
+        sjekk("søket: en enhet på naboporten (47811) blir funnet", ap == {47811: 5200}, str(ap))
+        rk = sm.rekkefolge([f"10.1.{a}.{b}" for a in range(8) for b in range(1, 255)], ["10.1.7.254"])
+        sjekk("søket: kjente adresser først, så de adressene regulatorer pleier å ha i hvert nett", rk[0] == "10.1.7.254" and all(int(a.rsplit(".", 1)[1]) <= 60 for a in rk[1:400]) and len(rk) == 8 * 254, str(rk[:4]))
+    finally:
+        slutt.set()
+        traad.join(2)
+        for s in sok_:
+            s.close()
+
+
+def punktminne():
+    """What a device has is remembered between visits, but only when it is known in full."""
+    from nabe_punktminne import Punktminne, som_punkter
+    with tempfile.TemporaryDirectory() as d:
+        m = Punktminne(Path(d) / "p")
+        p = [{"objid": "analog-input,1", "name": "360.001-RT401", "description": "Tilluft", "units": "degrees-celsius", "unit_symbol": "°C", "type": "analog-input", "instance": 1, "numeric": True, "value": 21.4, "status": ["fault"]},
+             {"objid": "binary-value,2", "name": "360.001-JV401", "type": "binary-value", "instance": 2, "writable": True, "value": "active"}]
+        ok = m.lagre("10.0.0.5", 1210, 7, 2, {"analog-input": 1, "binary-value": 1}, p, {"model-name": "CX", "device-time": "12:00"}, {"rpm": True, "x": None})
+        h = m.hent("10.0.0.5", 1210)
+        sjekk("punktminne: en enhet huskes med navn og enheter, uten verdier og uten klokke", ok and h["revisjon"] == 7 and [x["name"] for x in h["punkter"]] == ["360.001-RT401", "360.001-JV401"]
+              and not any("value" in x or "status" in x for x in h["punkter"]) and "device-time" not in h["identitet"] and h["evner"] == {"rpm": True}, str(h)[:200])
+        s = som_punkter(h)
+        sjekk("punktminne: til skjermen sier punktene at verdien er på vei", all(x["value"] is None and x["unread"] and x["venter"] for x in s) and s[1]["writable"] is True, str(s[0]))
+        sjekk("punktminne: en halv liste lagres ikke", not m.lagre("10.0.0.6", 1, 1, 2, {}, [p[0], {"objid": "analog-input,9"}]) and m.hent("10.0.0.6", 1) is None)
+        sjekk("punktminne: samme adresse med en annen enhet på er en annen enhet", m.hent("10.0.0.5", 1211) is None)
+        m.glem("10.0.0.5", 1210)
+        sjekk("punktminne: glemmes når den blir bedt om det", m.hent("10.0.0.5", 1210) is None)
+
+
+def kontakt_konto():
+    """Who answers and who does not, over time: a lost packet is not a lost device, and one cable is one event, not thirteen."""
+    from nabe_kontakt import Kontakt
+    t0 = 1_800_000_000.0
+    E = ([{"adr": f"10.0.0.{i}", "navn": f"434.{i:03d}", "gruppe": "A", "kort": "k1"} for i in range(1, 6)] + [{"adr": f"5:{i}", "navn": f"RC{i}", "gruppe": "A", "nett": "5", "kort": "k1"} for i in range(1, 9)]
+         + [{"adr": f"10.9.0.{i}", "navn": f"B{i}", "gruppe": "B", "kort": "k1"} for i in range(1, 4)])
+    K = Kontakt(None)
+    K.folg(E, t0)
+    klokke = [t0]
+
+    def runde(borte=(), tap=(), treg=(), n=1):
+        for _ in range(n):
+            klokke[0] += 30
+            K.samlet(klokke[0])
+            for e in E:
+                a = e["adr"]
+                K.noter(a, a not in borte and a not in tap, 1800 if a in treg else 50, klokke[0])
+        return K.status(klokke[0])
+    s = runde(n=12)
+    sjekk("kontakt: alle svarer, og ingenting blir sagt", all(x["s"] == "ok" for x in s.values()) and K.samlet(klokke[0]) == [])
+    s = runde(tap=("10.0.0.2",))
+    sjekk("kontakt: ett tapt spørsmål er ikke en tapt enhet", s["10.0.0.2"]["s"] != "borte", s["10.0.0.2"]["s"])
+    runde(n=20)
+    s = runde(borte=("10.0.0.2",), n=3)
+    m = K.samlet(klokke[0])
+    sjekk("kontakt: tre på rad er borte, og det er én hendelse", s["10.0.0.2"]["s"] == "borte" and [(x["hva"], x["id"]) for x in m] == [("enhet", "10.0.0.2")], str(m)[:200])
+    hos = K.sjekk(klokke[0] + 5)
+    K.funn(hos or "", "ping", klokke[0] + 6)
+    m = K.samlet(klokke[0] + 6)
+    sjekk("kontakt: en som er borte blir sett nærmere på én gang, og det den fortsatt svarer på står der",
+          hos == "10.0.0.2" and K.sjekk(klokke[0] + 7) is None and m[0].get("annet") == "ping" and K.status(klokke[0] + 6)["10.0.0.2"].get("annet") == "ping", f"{hos} {m}"[:200])
+    runde(n=30)
+    runde(borte=tuple(f"5:{i}" for i in range(1, 9)), n=3)
+    m = K.samlet(klokke[0])
+    sjekk("kontakt: de bak en ruter har ingen egen adresse å spørre, og det som ble funnet er borte når enheten svarer igjen", K.sjekk(klokke[0] + 5) is None and K.enheter["10.0.0.2"].annet is None)
+    sjekk("kontakt: åtte enheter bak samme ruter er ett nett som er borte", [(x["hva"], x["id"], x["antall"]) for x in m] == [("nett", "5", 8)], str(m)[:200])
+    runde(n=30)
+    runde(borte=tuple(e["adr"] for e in E), n=3)
+    m = K.samlet(klokke[0])
+    sjekk("kontakt: svarer ingen, er det kortet i PC-en det sies noe om", [(x["hva"], x["id"], x["antall"]) for x in m] == [("kort", "k1", 16)], str(m)[:200])
+    s = runde(n=6)
+    sjekk("kontakt: de er tilbake av seg selv", all(x["s"] == "ok" for x in s.values()) and K.samlet(klokke[0]) == [])
+    for i in range(24):
+        s = runde(tap=("10.0.0.4",) if i % 4 == 0 else ())
+    sjekk("kontakt: en som faller ut hvert fjerde spørsmål er ustabil, ikke borte", s["10.0.0.4"]["s"] == "ustabil", s["10.0.0.4"]["s"])
+    # How much it asks: 400 devices, never more than three questions a second for all of them together
+    stor = [{"adr": f"10.{i // 250}.0.{i % 250}", "gruppe": "S"} for i in range(400)]
+    K = Kontakt(None)
+    K.folg(stor, t0)
+    t, n = t0, 0
+    while t < t0 + 200:
+        t += .1
+        for a in K.forfall(t):
+            n += 1
+            K.noter(a, True, 40, t)
+    sjekk("kontakt: 400 enheter gir aldri mer enn tre spørsmål i sekundet", 200 < n <= 610, f"{n} på 200 s")
+    with tempfile.TemporaryDirectory() as d:
+        K = Kontakt(d)
+        K.folg(E, t0)
+        t = t0
+        for _ in range(5):
+            t += 60
+            for e in E:
+                K.noter(e["adr"], e["adr"] != "5:1", 50, t)
+        K.lagre(t)
+        L = Kontakt(d)
+        L.folg(E, t + 30)
+        sjekk("kontakt: historien er der også etter en omstart", L.historie(t, 5) == K.historie(t, 5) and len(L.logg) == len(K.logg) == 1, str(list(L.logg))[:120])
+
+
+def mbus():
+    """M-Bus: two telegrams from the standard's own examples, and a bus with nine meters, two of them on the same address and one on none."""
+    import asyncio
+    import nabe_mbus as mb
+    from nabe_mbus_sim import Buss
+    t = mb.les_telegram(bytes.fromhex("681F1F680802727856341224400107550000000313153100DA023B13018B60043718021816"))
+    p = t["poster"]
+    sjekk("mbus: eksempelet i standarden leses riktig (12,565 m³, 0,113 m³/h, 218,37 kWh)", t["nummer"] == "12345678" and t["medium"] == 7 and abs(p[0]["verdi"] - 12.565) < 1e-9 and p[0]["enhet"] == "m³"
+          and p[1]["art"] == "maks" and abs(p[1]["verdi"] - .113) < 1e-9 and p[2]["enhet"] == "kWh" and abs(p[2]["verdi"] - 218.37) < 1e-9 and p[2]["tariff"] == 2, str(p)[:200])
+    try:
+        mb.les_telegram(bytes.fromhex("681F1F680802727856341224400107550000000313153100DA023B13018B60043718021916"))
+        feil = False
+    except mb.MBusFeil:
+        feil = True
+    sjekk("mbus: et telegram med feil kontrollsum blir ikke til tall", feil)
+
+    async def kjor():
+        b = Buss()
+        port = await b.start()
+        k = mb.MBusKlient("127.0.0.1", port)
+        await k.koble()
+        sett = []
+        try:
+            alle = await k.skann(range(1, 13), funnet=lambda m: sett.append(m["nummer"]))
+            en = await k.les("1")
+        finally:
+            await k.lukk()
+        # The converter is there, the wires are dead
+        b.dod = True
+        k2 = mb.MBusKlient("127.0.0.1", port)
+        await k2.koble()
+        try:
+            noen = await k2.noen()
+        finally:
+            await k2.lukk()
+            await b.stopp()
+        return alle, en, sett, dict(b.sett), noen
+    alle, en, meldt, spurt, noen = asyncio.run(kjor())
+    nr = {m["nummer"] for m in alle}
+    sjekk("mbus: alle ni målere blir funnet, også to på samme adresse og en uten", nr == {"68412207", "68412210", "50118834", "10044871", "10044905", "23117604", "11223344", "11229001", "71400093"} and len(meldt) == 9, str(sorted(nr)))
+    P = {q["name"]: q for q in mb.punkter(en)}
+    sjekk("mbus: en varmemåler gir energi, effekt, mengde og tur og retur med enheter BACnet kjenner", {q["units"] for q in P.values()} >= {"kilowatt-hours", "kilowatts", "cubic-meters", "degrees-celsius"}, str(sorted(P))[:200])
+    sjekk("mbus: bare de tre rammene som spør går ut på bussen (er du der, velg, les)", set(spurt) <= {"nke", "velg", "ud2"}, str(spurt))
+    sjekk("mbus: en død buss bak en levende omformer sies som det den er", noen is False)
+
+
+def annet_utstyr():
+    """Equipment that does not speak BACnet is told apart by one question each, in the maker's own language, and never more than that."""
+    import asyncio, struct
+    import nabe_annet as na
+    gml = na.ADS_PORT, na.FOX_PORT, na.FOXS_PORT, na.UA_PORT
+    na.ADS_PORT, na.FOX_PORT, na.FOXS_PORT, na.UA_PORT = 48797, 19010, 49010, 48300
+    ads_spurt, fox_spurt = [], []
+
+    class FalskAds(asyncio.DatagramProtocol):
+        def connection_made(self, tr):
+            self.tr = tr
+
+        def datagram_received(self, d, fra):
+            ads_spurt.append(struct.unpack_from("<I", d, 8)[0])
+            merker = [(5, b"CX-4A2B10\0"), (4, struct.pack("<IIIII", 276, 7, 0, 0, 3) + bytes(256)), (3, bytes([2, 11]) + struct.pack("<H", 2301))]
+            ut = b"\x03\x66\x14\x71" + bytes(4) + struct.pack("<I", 0x80000001) + bytes([5, 74, 43, 16, 1, 1]) + struct.pack("<H", 10000) + struct.pack("<I", len(merker))
+            for m, v in merker:
+                ut += struct.pack("<HH", m, len(v)) + v
+            self.tr.sendto(ut, fra)
+
+    async def falsk_fox(r, w):
+        fox_spurt.append(await r.readuntil(b"};;"))
+        w.write(b"fox a 0 -1 fox hello\n{\nfox.version=s:1.0.1\nid=i:1\nhostName=s:jace-tak\napp.name=s:Station\napp.version=s:4.13.2.18\nstation.name=s:Skolen_Nord\nbrandId=s:vykon\n};;\n")
+        await w.drain()
+        w.close()
+
+    async def falsk_ua(r, w):
+        h = await r.readexactly(8)
+        await r.readexactly(struct.unpack("<I", h[4:])[0] - 8)
+        w.write(b"ACKF" + struct.pack("<IIIIII", 28, 0, 65536, 65536, 0, 0))
+        await w.drain()
+        w.close()
+
+    async def kjor():
+        tr, _ = await asyncio.get_running_loop().create_datagram_endpoint(FalskAds, local_addr=("127.0.5.11", na.ADS_PORT))
+        a, b = await asyncio.start_server(falsk_fox, "127.0.5.12", na.FOX_PORT), await asyncio.start_server(falsk_ua, "127.0.5.13", na.UA_PORT)
+        try:
+            return await na.hvem([f"127.0.5.{i}" for i in range(10, 24)], "127.0.0.1")
+        finally:
+            tr.close(); a.close(); b.close()
+    try:
+        u = asyncio.run(kjor())
+    finally:
+        na.ADS_PORT, na.FOX_PORT, na.FOXS_PORT, na.UA_PORT = gml
+    ads, fox = (u.get("127.0.5.11") or [{}])[0], (u.get("127.0.5.12") or [{}])[0]
+    sjekk("annet utstyr: en Beckhoff som ikke svarer på BACnet gir navn, NetId og versjon", ads.get("navn") == "CX-4A2B10" and ads.get("netid") == "5.74.43.16.1.1" and ads.get("versjon") == "2.11.2301", str(ads))
+    sjekk("annet utstyr: en Niagara-stasjon gir navnet sitt og versjonen", fox.get("navn") == "Skolen_Nord" and fox.get("versjon") == "4.13.2.18", str(fox))
+    sjekk("annet utstyr: OPC UA sies bare å være der, og resten er tomt", (u.get("127.0.5.13") or [{}])[0].get("slag") == "opcua" and len(u) == 3, str(sorted(u)))
+    # Service 1 is identify. 3 reads, 4 writes, 5 is state: none of them can be made by this module.
+    sjekk("annet utstyr: ADS blir bare spurt hvem den er, og Fox får bare hilsenen", set(ads_spurt) == {1} and all(x.startswith(b"fox a 1 -1 fox hello") and b"username" not in x for x in fox_spurt), f"{set(ads_spurt)} {len(fox_spurt)}")
 
 
 def kjor_tester():
@@ -3284,6 +3810,7 @@ def kjor_tester():
     trafikklogg()
     modbus()
     knx()
+    vakt_buss()
     modbus_exol()
     knx_gjetting()
     modbus_rtu()
@@ -3810,13 +4337,18 @@ def kjor_tester():
             ugyldige.append(navn)
     sjekk("logoene er gyldig XML (Edge forkaster dem ellers)", not ugyldige, str(ugyldige))
 
-    for fil in ("nabe-start", "nabe-del", "nabe-hjem", "nabe-orientering", "nabe-lesing", "nabe-moderne", "nabe-kurve", "nabe-verktoy", "nabe-felt", "nabe-moro", "nabe-finn", "nabe-skann", "nabe-anlegg", "nabe-bunn", "nabe-graf", "nabe-tunnel", "nabe-sammen", "nabe-flyt", "nabe-peker", "nabe-pekere", "nabe-skrift", "nabe-lev", "nabe-lev-logo", "nabo", "nabo-brodre", "nabo-fasit", "nabo-side", "nabo-bog", "nabo-plan", "nabo-statsbygg", "nabu-bygg", "nabe-garderobe", "nabe-opptak", "nabe-igang", "nabe-trafikk", "nabe-unntak", "nabe-kopier", "nabe-glatt", "nabe-tilgang", "nabe-meny", "nabe-eksport", "nabe-legginn", "nabe-covinc", "nabe-anleggsfil", "nabe-forslag", "nabe-storm", "nabe-regler", "nabe-drift", "nabe-punktlogg", "nabe-arbeidsliste", "nabe-laer", "nabe-status", "nabe-alarmvei", "nabe-lokal", "nabe-qr", "nabe-mobil", "nabe-popup", "nabe-dialoger-igang", "nabe-nett", "nabe-alarmhist", "nabe-grenser", "nabe-sat", "nabe-stotte", "nabe-kart-eksport", "nabe-modbus", "nabe-knx", "nabe-rediger", "nabe-besok", "nabe-runde", "nabe-skjema-ordbok", "nabe-skjema", "nabe-flater", "nabe-fortsett", "nabe-simulator", "nabe-oppdatering", "nabe-bakover", "nabe-kart", "nabe-syn", "nabe-raad", "nabe-dialoger-innhold", "nabe-dialoger-mer", "nabe-dialoger-nabu", "nabe-dialoger", "nabe-tilbehor", "nabe-kunnskap", "nabe-spor", "nabe-ytelse", "nabe-mbtest", "nabe-ukeprogram", "nabe-ede", "nabe-kurver", "nabe-venstre", "nabe-anleggsbilde"):
+    # Every script the page asks for is there, and every script that is there is asked for: one that nobody loads is only in the way.
+    ber_om = set(re.findall(r'src="/js/([\w-]+)\.js"', (HER / "index.html").read_text(encoding="utf-8")))
+    ligger = {f.stem for f in (HER / "js").glob("*.js")}
+    borte = []
+    for fil in sorted(ber_om):
         try:
             with urllib.request.urlopen(f"{BASE}/js/{fil}.js", timeout=5) as rr:
-                ok = rr.status == 200
+                if rr.status != 200:
+                    borte.append(fil)
         except Exception:
-            ok = False
-        sjekk(f"serverer js/{fil}.js", ok)
+            borte.append(fil)
+    sjekk("skriptene: siden får hvert skript den ber om, og ingen ligger ubrukt", len(ber_om) > 100 and not borte and ligger == ber_om, f"borte {borte}, ulikt {sorted(ligger ^ ber_om)}")
     # A file the browser cannot parse takes everything after it down with it,
     # and nothing above would notice. Node checks the syntax where it is installed.
     import shutil
@@ -3839,6 +4371,16 @@ def kjor_tester():
     cov_feil()
     anlegg_svarte()
     pakkene_har_alt()
+    sok_motor()
+    punktminne()
+    kontakt_konto()
+    mbus()
+    annet_utstyr()
+    start_samtidig()
+    ukjente_navn()
+    ikke_et_tall()
+    feil_med_ord()
+    velgere_finnes()
     mobil_fil()
 
 

@@ -74,7 +74,6 @@ const NABU_SVG = `<svg class="nabu-fig" viewBox="0 0 32 32" aria-hidden="true">
   <rect class="nabu-fot" x="9" y="25.4" width="5" height="3.2" rx="1.4"/><rect class="nabu-fot" x="18" y="25.4" width="5" height="3.2" rx="1.4"/>
   <g class="nabu-pust"><circle cx="27.6" cy="5.2" r=".9"/><circle cx="29.4" cy="3.2" r=".6"/></g>
 </svg>`;
-const BOG_SVG = NABU_SVG;
 
 (function bogSide() {
   const app = document.querySelector('.app'), fot = app?.querySelector(':scope > footer'), nabo = $('naboHus');
@@ -95,9 +94,15 @@ const BOG_SVG = NABU_SVG;
   aapneNabo = function () { lukkBog(true); return _aapneNabo.apply(this, arguments); };
   // NABE's one-letter keys are not heard while NABU is up, except N for next door.
   window.addEventListener('keydown', (e) => {
-    if (!bogOppe() || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
-    if (e.key.toLowerCase() === 'n') { e.preventDefault(); e.stopPropagation(); aapneNabo(); }
+    if (!bogOppe() || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    // On the pages the editor's keys are heard wherever the hand was last, not only when the page itself has the focus.
+    if (nnPaa() && NN.el && !e.target.closest('.nn-drag, .menu-pop, .dlg-lag, .gs-overlay')) {
+      const k = e.key.toLowerCase(), ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (ctrl && k === 'f') { e.preventDefault(); e.stopPropagation(); const f = NN.el.querySelector('.nn-sok input'); f.focus(); f.select(); return; }
+      if ((ctrl && 'zyaxcvd0'.includes(k)) || (e.altKey && /^Arrow(Left|Right)$/.test(e.key)) || (!ctrl && !e.altKey && (/^(Arrow|Delete|Backspace|Escape)/.test(e.key) || k === 'f') && !(e.target.closest('button') && /^Arrow/.test(e.key) && !NN.valgt.length))) { nnTast(e); if (e.defaultPrevented) { e.stopPropagation(); return; } }
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key.toLowerCase() === 'n') { e.preventDefault(); e.stopPropagation(); sideBytte(() => aapneNabo()); }
     else if (e.key.length === 1) e.stopPropagation();
   }, true);
   bogStatus().then(d => { if (d.apen === undefined) return; BOG.profil = !!d.profil; BOG.egenKode = !!d.egen; if (!d.apen) bogGlem(); });
@@ -308,15 +313,15 @@ function bogKildeHtml() {
       <span class="bog-kilde-knapper">${BOG.fasit ? `<button class="btn" type="button" data-bogfasittom="1">${T('Fjern', 'Remove')}</button>` : ''}
       <label class="btn">${T('Velg .bog', 'Choose .bog')}<input type="file" accept=".bog" hidden data-bogfasit="1"></label></span></div>
     <div class="bog-kilde-rad reserve"><span><b>${T('Reserve: Variabel-fil', 'Back-up: Variabel file')}</b>
-      <small>${BOG.reserve.length ? BOG.reserve.map(e => esc(e.navn) + ' · ' + e.rader.length).join(', ') : T('Brukes bare der anlegget ikke ga noe.', 'Used only where the plant gave nothing.')}</small></span>
+      <small>${BOG.reserve.length ? BOG.reserve.map(e => esc(e.navn) + ' ' + e.rader.length).join(', ') : T('Brukes bare der anlegget ikke ga noe.', 'Used only where the plant gave nothing.')}</small></span>
       <span class="bog-kilde-knapper">${BOG.reserve.length ? `<button class="btn" type="button" data-bogtom="1">${T('Fjern', 'Remove')}</button>` : ''}
       <label class="btn">${T('Velg fil', 'Choose file')}<input type="file" accept=".csv,.txt" multiple hidden data-bogfil="1"></label></span></div>
   </div>`;
 }
 function fasitTekst() {
   const f = BOG.fasit, r = BOG.svar && BOG.svar.fasit && BOG.svar.fasit.aktiv ? BOG.svar.fasit : null;
-  const grunn = `${esc(f.navn)} · ${T(`${f.punkter} punkter`, `${f.punkter} points`)}`;
-  return r ? `${grunn} · ${T(`${r.funnet} funnet i anlegget, ${r.ukjent} uten treff, ${r.ekstra} bare i stasjonen`, `${r.funnet} found in the plant, ${r.ukjent} without a match, ${r.ekstra} only in the station`)}` : grunn;
+  const grunn = `${esc(f.navn)}, ${T(`${f.punkter} punkter`, `${f.punkter} points`)}`;
+  return r ? `${grunn}, ${T(`${r.funnet} funnet i anlegget, ${r.ukjent} uten treff, ${r.ekstra} bare i stasjonen`, `${r.funnet} found in the plant, ${r.ukjent} without a match, ${r.ekstra} only in the station`)}` : grunn;
 }
 async function bogFasitFil(fil) {
   const buf = new Uint8Array(await fil.arrayBuffer());
@@ -367,59 +372,21 @@ function bogTegnValg() {
   const aktiv = document.activeElement;
   if (aktiv && el.contains(aktiv) && /^(INPUT|SELECT)$/.test(aktiv.tagName) && aktiv.type !== 'checkbox') return;   // never redraw under a hand that is typing
   const fokus = aktiv && el.contains(aktiv) ? (aktiv.dataset.bog || '') : '';
-  const sysTekst = a ? [a.vent.length ? T(`${a.vent.length} ventilasjon`, `${a.vent.length} ventilation`) : '',
-    a.varme.length ? T(`${a.varme.length} varme`, `${a.varme.length} heating`) : '',
-    a.kjol.length ? T(`${a.kjol.length} kjøling`, `${a.kjol.length} cooling`) : '',
-    a.tappevann.length ? T(`${a.tappevann.length} tappevann`, `${a.tappevann.length} domestic water`) : ''].filter(Boolean).join(' · ') : '';
-  const html = `
-    <section class="bog-kilde-seksjon"><div class="bog-kilde-vrap">${bogKildeHtml()}</div></section>
-    <section class="bog-fant">
-      <h3>${T('Slik ser anlegget ut', 'What the plant looks like')}</h3>
-      ${a ? `<p>${T(`${a.punkter} punkter på ${a.enheter} ${a.enheter === 1 ? 'enhet' : 'enheter'}`, `${a.punkter} points on ${a.enheter} ${a.enheter === 1 ? 'device' : 'devices'}`)}${sysTekst ? ' · ' + sysTekst : ''}</p>
-      <ul class="bog-chips">
-        <li>${a.beckhoff ? T('Beckhoff-navn gjenkjent', 'Beckhoff naming recognised') : T('Navn leses som system.nr.komponent.signal', 'Names read as system.no.component.signal')}</li>
-        <li>${a.forslag ? T(`${a.forslag} navn kan passe modulen bedre`, `${a.forslag} names could fit the module better`) : T('Navnene passer modulen', 'The names fit the module')}</li>
-        <li>${a.trend || a.alarm ? T(`${a.trend} logger og ${a.alarm} alarmer valgt i NABO`, `${a.trend} histories and ${a.alarm} alarms chosen in NABO`) : T('Logger og alarmer etter standarden, ingen valgt i NABO', 'Histories and alarms by the standard, none chosen in NABO')}</li>
-      </ul>` : (BOG.feil ? `<p>${T('Analysen feilet', 'The analysis failed')}: ${esc(BOG.feil)}</p>` : `<p>${T('Leser anlegget…', 'Reading the plant…')}</p>`)}
-    </section>
-    <section><h3>${T('Hva skal lages', 'What to make')}</h3>
-      ${bogRad('bog', T('Bog-fil', 'Bog file'), T('Punktene, mappene, loggene og alarmene, klar til å limes inn i stasjonen.', 'The points, folders, histories and alarms, ready to paste into the station.'), bogBryter('lagBog', v.lagBog))}
-      ${bogRad('hjem', T('Hjemside', 'Home page'), T('Én flis per system med lenke og de viktigste alarmene.', 'One tile per system with a link and the main alarms.'), bogBryter('bilder.hjem', b.hjem))}
-      ${a && a.vent.length ? bogRad('vent', T('Ventilasjonsbilder', 'Ventilation pictures'), T(`${a.vent.join(', ')}. Fra modulens mal eller dine tidligere anlegg der en passer, ellers tegnet av punktene.`, `${a.vent.join(', ')}. From the module's template or your earlier plants where one fits, else drawn from the points.`), bogBryter('bilder.ventilasjon', b.ventilasjon)) : ''}
-      ${a && (a.varme.length || a.kjol.length || a.tappevann.length) ? bogRad('varme', T('Varme og kjøling med hovedstokk', 'Heating and cooling with main line'), T('Ett bilde per kontroller med hovedstokken nederst og en kolonne per kurs. Rekkefølge, navn og ventiler velger du ved siden av bildet.', 'One page per controller with the main line along the bottom and a column per circuit. Order, names and valves are chosen beside the page.'), bogBryter('bilder.varme', b.varme)) : ''}
-      ${bogRad('teknisk', T('Tekniske signaler', 'Technical signals'), T('Alarmer, status og verdier samlet per system, med de samme radene som i dine egne anlegg.', 'Alarms, status and values collected per system, with the same rows as in your own plants.'), bogBryter('bilder.teknisk', b.teknisk))}
-      ${a && a.rom ? bogRad('rom', T('Romliste', 'Room list'), T(`${a.rom} rom, én rad per rom, delt etter plan.`, `${a.rom} rooms, one row per room, split by floor.`), bogBryter('bilder.rom', b.rom)) : ''}
-      ${bogRad('custom', T('Egne bilder for det som mangler', 'Pictures of your own for what is missing'), T('NABU tegner en tabell i Custom/Generert for punktene ingen andre bilder viser: systemer uten bilde og signaler uten komponent. Ta en kopi opp i Custom og tilpass.', 'NABU draws a table in Custom/Generert for the points no other picture shows: systems with no picture and signals with no component. Copy it up into Custom and adjust it.'), bogBryter('bilder.custom', b.custom !== false))}
-      <label><span>${T('Varme, kjøling og tappevann', 'Heating, cooling and tap water')}</span>
-        <select class="field" data-bog="energi"><option value="spredt">${T('Hver for seg: 320, 370 og 310', 'Each by itself: 320, 370 and 310')}</option><option value="samlet">${T('Samlet: 350, 370, 320 og 310 i ett bilde', 'Together: 350, 370, 320 and 310 on one page')}</option></select></label>
-      <small>${T('Energisentralen har alt unntatt ventilasjon på ett stort lerret, der linja går gjennom det som henger sammen. Hva som henger på hva, kan endres ved siden av bildet.', 'The energy centre has everything but ventilation on one large canvas, with the line running through what hangs together. What hangs on what can be changed beside the page.')}</small>
-      ${a && a.spjeld ? bogRad('spjeld', T('Spjeldliste', 'Damper list'), T(`${a.spjeld} spjeld med luftmengde, posisjon og settpunkt.`, `${a.spjeld} dampers with flow, position and setpoint.`), bogBryter('bilder.spjeld', b.spjeld)) : ''}
-      ${bogRad('topo', T('Topologi', 'Topology'), T('Enhetene på nettverket, med status.', 'The devices on the network, with status.'), bogBryter('bilder.topologi', b.topologi))}
-      ${bogRad('modul', T('Bruk modulen der den passer', 'Use the module where it fits'), T('Modulens includes for batteri, filter, røykvakt, veksler og settpunkt. Av gir egne tegninger overalt.', 'The module\'s includes for coil, filter, smoke detector, heat exchanger and setpoint. Off draws everything here.'), bogBryter('modul', v.modul))}
-    </section>
-    <section><h3>${T('Hvor filene skal inn', 'Where the files go')}</h3>
-      <label><span>${T('Nettverket i stasjonen', 'The network in the station')}</span><input class="field" data-bog="nettverk" spellcheck="false"></label>
-      <label><span>${T('Samlemappe', 'Folder around the devices')} <i>${T('valgfritt', 'optional')}</i></span><input class="field" data-bog="samlemappe" spellcheck="false"></label>
-      <label><span>${T('Byggnavn i stien og alarmklassene', 'Building name in the path and alarm classes')}</span><input class="field" data-bog="bygg" spellcheck="false" placeholder="${esc(BOG.anleggVist || '')}"></label>
-      <small>${T('Brukes i loggkildene og bildene. Stemmer det ikke med stasjonen, peker de feil.', 'Used in the history sources and pictures. If it does not match the station, they point the wrong way.')}</small>
-    </section>
-    <section><h3>${T('Tilpass standarden', 'Adjust the standard')}</h3>
-      <label><span>${T('Mappeoppsett', 'Folder layout')}</span>
-        <select class="field" data-bog="oppsett"><option value="stasjon">${T('Som stasjonene er bygget: komponenten som mappe, resten av navnet som slot', 'As the stations are built: the component as a folder, the rest of the name as the slot')}</option><option value="modul">${T('Modulen: komponent med egne slots (S, A, MAN, KMD)', 'The module: a component with slots of its own (S, A, MAN, KMD)')}</option></select></label>
-      <small>${T('Valgt ut fra anlegget ditt. Bildene følger valget.', 'Picked from your plant. The pictures follow the choice.')}</small>
-      ${bogRad('std', T('Modulens oppsett', "The module's setup"), T('System, løpenummer, komponent og Diverse som mapper, tekster som Alarm/Normal, logg hvert 5. minutt og alarmklasse på alarmene.', 'System, number, component and Diverse as folders, texts like Alarm/Normal, history every 5 minutes and alarm class on the alarms.'), bogBryter('standard', v.standard))}
-      ${bogRad('slot', T('Slotnavn etter modulen', 'Slot names after the module'), T('S, C, MV, A, KMD i stedet for egne navn der det er sikkert. Du ser dem under Forslag.', 'S, C, MV, A, KMD instead of your own names where it is certain. See them under Suggestions.'),
+  // Only what no other row on the page asks about: what is made, where it goes and what the building is called stand there.
+  const velg = (k, l) => `<select class="field" data-bog="${k}">${l.map(([x, t]) => `<option value="${x}">${t}</option>`).join('')}</select>`;
+  const html = `<div class="bv">
+      ${bogRad('oppsett', T('Mappene', 'The folders'), v.oppsett === 'modul' ? T('Hver komponent får sine egne slots: S, A, MAN, KMD.', 'Every component gets slots of its own: S, A, MAN, KMD.') : T('Komponenten er en mappe, og resten av navnet er punktet i den.', 'The component is a folder, and the rest of the name is the point in it.'),
+        velg('oppsett', [['stasjon', T('Som stasjonene er bygget', 'As the stations are built')], ['modul', T('Slik modulen har dem', 'The way the module has them')]]))}
+      ${bogRad('slot', T('Slotnavn etter modulen', 'Slot names after the module'), T('S, C, MV, A og KMD i stedet for navnene i anlegget, der det er sikkert. De står under Kontroll.', 'S, C, MV, A and KMD instead of the names in the plant, where it is certain. They are listed under Check.'),
         `<input type="checkbox" class="bog-bryter" data-bog="slotNavn" data-verdi="modul"${v.slotNavn === 'modul' ? ' checked' : ''}>`)}
-      <label><span>${T('Skrivbare punkter', 'Writable points')}</span>
-        <select class="field" data-bog="skrivbare"><option value="alle">${T('Utganger og verdier', 'Outputs and values')}</option><option value="utganger">${T('Bare utganger', 'Outputs only')}</option><option value="ingen">${T('Ingen, bare lesing', 'None, read only')}</option></select></label>
-      <label><span>${T('Logg', 'History')}</span>
-        <select class="field" data-bog="logg"><option value="trend">${T('Standard og de merket i NABO', 'Standard and the ones marked in NABO')}</option><option value="alle">${T('Alle punkter', 'All points')}</option><option value="ingen">${T('Ingen', 'None')}</option></select></label>
-      <label><span>${T('Analoge punkter med alarmklasse', 'Analog points with an alarm class')}</span>
-        <select class="field" data-bog="alarmAnalog"><option value="hopp">${T('Hopp over', 'Skip')}</option><option value="grenser">${T('Alarm utenfor grenser', 'Alarm outside limits')}</option></select></label>
-      <label><span>${T('Navn på alarmklasse', 'Alarm class name')}</span><input class="field" data-bog="alarmKlasseMal" spellcheck="false"></label>
-      <small>{bygg} ${T('er byggnavnet', 'is the building name')}, {n} ${T('er klassenummeret', 'is the class number')}.</small>
-      ${BOG.profil ? bogRad('profil', T('Lokal profil', 'Local profile'), T('Punkttyper og ekstra felt fra bog_profil.json. Av gir standardtypene i Niagara.', 'Point types and extra slots from bog_profil.json. Off gives the standard Niagara types.'), bogBryter('profil', v.profil)) : ''}
-    </section>`;
+      ${bogRad('std', T('Standard på tekster, logger og alarmer', 'Standard for texts, histories and alarms'), T('Alarm og Normal i stedet for 0 og 1, logg hvert 5. minutt, og alarmklasse på det som er alarmer.', 'Alarm and Normal instead of 0 and 1, history every 5 minutes, and an alarm class on what is an alarm.'), bogBryter('standard', v.standard))}
+      ${bogRad('skriv', T('Hva som kan skrives', 'What can be written'), T('Resten blir punkter man bare kan lese.', 'The rest become points that can only be read.'), velg('skrivbare', [['alle', T('Utganger og verdier', 'Outputs and values')], ['utganger', T('Bare utganger', 'Outputs only')], ['ingen', T('Ingenting', 'Nothing')]]))}
+      ${bogRad('logg', T('Hva som logges', 'What is logged'), a ? T(`${a.trend} logger er valgt i NABO.`, `${a.trend} histories are chosen in NABO.`) : '', velg('logg', [['trend', T('Standarden og valgene i NABO', 'The standard and NABO\'s choices')], ['alle', T('Alle punkter', 'Every point')], ['ingen', T('Ingenting', 'Nothing')]]))}
+      ${bogRad('alarm', T('Analoge punkter med alarmklasse', 'Analogue points with an alarm class'), T('En måling trenger grenser for å kunne varsle.', 'A measurement needs limits to be able to warn.'), velg('alarmAnalog', [['hopp', T('Uten alarm', 'No alarm')], ['grenser', T('Alarm utenfor grensene', 'Alarm outside the limits')]]))}
+      ${bogRad('klasse', T('Navn på alarmklassene', 'Name of the alarm classes'), T('{bygg} er navnet på bygget, {n} er nummeret på klassen.', '{bygg} is the name of the building, {n} is the number of the class.'), '<input class="field" data-bog="alarmKlasseMal" spellcheck="false">')}
+      ${bogRad('modul', T('Bruk modulens symboler', 'Use the module\'s symbols'), T('For batteri, filter, røykvakt, veksler og settpunkt. Av gir egne tegninger overalt.', 'For coil, filter, smoke detector, heat exchanger and setpoint. Off draws them all here.'), bogBryter('modul', v.modul))}
+      ${bogRad('custom', T('Tabell over det som mangler bilde', 'A table of what has no page'), T('Legges i Custom/Generert. Ta en kopi opp i Custom og tilpass den.', 'Goes in Custom/Generert. Copy it up into Custom and adjust it.'), bogBryter('bilder.custom', b.custom !== false))}
+      ${BOG.profil ? bogRad('profil', T('Lokal profil', 'Local profile'), T('Punkttyper og ekstra felt fra bog_profil.json.', 'Point types and extra slots from bog_profil.json.'), bogBryter('profil', v.profil)) : ''}</div>`;
   settRolig(el, html);
   el.querySelectorAll('[data-bog]').forEach(i => {
     if (i.type === 'checkbox') return;
@@ -581,7 +548,7 @@ function bogTegnHoyre() {
   const d = BOG.svar, fane = BOG.fane, vis = fane === 'klar' ? 'klar' : fane === 'bilder' && d ? 'bilder' : 'hoyre';
   for (const x of document.querySelectorAll('#bogInn .bog-flate')) x.classList.toggle('vis', x.dataset.flate === vis);
   if (fane === 'klar') { if (BOG.feil) document.querySelector('#bogInn .bog-flate-klar').innerHTML = bogFeilHtml(); else nkTegn(); return; }
-  if (!d) { el.innerHTML = BOG.feil ? bogFeilHtml() : `<div class="nabo-bog-tom bog-leser">${NABU_SVG}<p>${T('Leser anlegget og legger opp bildene…', 'Reading the plant and laying out the pages…')}</p></div>`; return; }
+  if (!d) { el.innerHTML = BOG.feil ? bogFeilHtml() : `<div class="nabo-bog-tom bog-leser">${NS_TEGNER}<p>${T('Leser anlegget og legger opp bildene…', 'Reading the plant and laying out the pages…')}</p></div>`; return; }
   if (fane === 'bilder') {
     const plass = document.querySelector('#bogInn .bog-flate-nn');
     if (Object.keys(d.bilder).length) { if (bogOppe()) nnTegn(plass); }
@@ -645,7 +612,7 @@ function bogRapportVis(sjekk, antall) {
   const grupper = ['maa', 'bor', 'info'].map(n => [n, (sjekk || []).filter(x => x.niva === n)]).filter(([, l]) => l.length);
   const antMaa = (sjekk || []).filter(x => x.niva === 'maa').length;
   lag.innerHTML = `<div class="gs-modal bog-rapport"><div class="gs-head"><span class="gd-tittel">${T('Rapport fra NABU', 'Report from NABU')}</span>
-      <button type="button" class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button type="button" class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
     <div class="bog-rapport-kropp">
       <p class="bog-rapport-inn">${antMaa ? T(`${antall} filer er laget. ${antMaa} ting må sjekkes før du limer inn.`, `${antall} files are made. ${antMaa} things must be checked before you paste.`) : T(`${antall} filer er laget. Ingenting må sjekkes, men les gjennom det som bør.`, `${antall} files are made. Nothing must be checked, but read through what should.`)}</p>
       ${grupper.map(([n, l]) => `<section class="bog-rapport-gr bog-rapport-${n}"><h3>${T(...BOG_NIVA[n])} <i>${l.length}</i></h3>

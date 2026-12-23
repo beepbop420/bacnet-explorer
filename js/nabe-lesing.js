@@ -45,14 +45,14 @@
 
   function rad(r) {
     const ip = r.ip, navn = r.d.object_name || T('Enhet ', 'Device ') + r.d.device_instance;
-    const adr = String(ip).replace(/^(mb|kx):/, '');
+    const adr = utenPrefiks(ip);
     let hoyre = '';
     if (r.tilstand === 'lest') {
       const n = (S.cache[ip] || []).length;
-      hoyre = `${n} ${T(n === 1 ? 'punkt' : 'punkter', n === 1 ? 'point' : 'points')}${TID.has(ip) ? ' · ' + tekstTid(TID.get(ip)) : ''}`;
+      hoyre = `${n} ${T(n === 1 ? 'punkt' : 'punkter', n === 1 ? 'point' : 'points')}${TID.has(ip) ? ', ' + tekstTid(TID.get(ip)) : ''}`;
     } else if (r.tilstand === 'leser') {
       const p = PST.get(ip);
-      hoyre = `${typeof p === 'number' ? Math.round(p) + ' % · ' : ''}${START.has(ip) ? tekstTid(na() - START.get(ip)) : ''}`;
+      hoyre = `${typeof p === 'number' ? Math.round(p) + ' %, ' : ''}${START.has(ip) ? tekstTid(na() - START.get(ip)) : ''}`;
     }
     const p = PST.get(ip);
     return `<li class="ls-rad ${r.tilstand}" data-nokkel="${esc(ip)}">
@@ -61,7 +61,6 @@
       ${r.tilstand === 'leser' && typeof p === 'number' ? `<i class="ls-strek" style="transform:scaleX(${(p / 100).toFixed(3)})"></i>` : ''}</li>`;
   }
 
-  let ferdigSiden = 0;
   function inne() {
     const alle = rader();
     if (!alle.length) return '';
@@ -70,10 +69,8 @@
     const gaar = leser > 0 || (PRE.on && venter > 0 && !S.scanJob);
     // Nothing left to say: one controller, or all read without this session having timed any of them.
     if (!gaar && !feilet && (alle.length < 2 || !TID.size)) return '';
-    // Alt lest og ingen feil: raden har sagt sitt, og viker plassen etter et halvt minutt.
-    if (gaar || feilet || LS.apen) ferdigSiden = 0;
-    else if (!ferdigSiden) ferdigSiden = Date.now();
-    else if (Date.now() - ferdigSiden > 30000) return '';
+    // Alt lest og ingen feil: overskriften sier når, og raden har ikke mer å si.
+    if (!gaar && !feilet) return '';
     const sum = [...TID.values()].reduce((a, b) => Math.max(a, b), 0);
     const tittel = gaar ? T('Leser anlegget', 'Reading the plant') : feilet ? T(`${feilet} svarte ikke`, `${feilet} did not answer`) : T(`${lest} enheter lest`, `${lest} devices read`);
     const under = gaar ? T(`${lest} av ${alle.length} lest`, `${lest} of ${alle.length} read`) : sum ? T(`tregeste brukte ${tekstTid(sum)}`, `slowest took ${tekstTid(sum)}`) : '';
@@ -116,6 +113,6 @@
     if (!t) return;
     if (t.hasAttribute('data-les-vis')) { LS.apen = !LS.apen; frisk(); return; }
     if (t.dataset.lesIgjen) { PRE.failed.delete(t.dataset.lesIgjen); prefetchTick(); frisk(); return; }
-    selectDevice(t.dataset.lesAapne);
+    window.nabeVei.enhet(t, t.dataset.lesAapne);
   });
 })();

@@ -1,0 +1,94 @@
+/* NABE - rooms: which room a point belongs to, and which floor and wing the room is on.
+
+   No two plants number their rooms alike. 01-14 is floor 1, room 14. A109 is wing A, floor 1. U1-11 lies under the ground, and so
+   does 01.05 in a building that calls its floors 10, 20 and 30. One room says nothing about which of these it is; all of them
+   together do. So a name is first taken apart as it stands, and the floors are decided when the whole building has been read.
+
+   The code of the part follows TFM, the way Norwegian plants are marked: +where=system-part. In a room that is RT6xx for the
+   temperature, RB for a motion sensor, RY and RQ for the air, SQ and SK for the dampers, LR and SB for the heating.
+
+   Pure functions. The interpreter (nabe-skjema.js) asks `finn` for one point, the building (nabe-bygget.js) asks `plasser` for them all. */
+'use strict';
+
+(function rom() {
+  const DEL = '(?:S[QKVX]|R[TYBQHM]|TR|LR|LS|LX|SB|SC|SA|UR|QH)\\d{3}(?!\\d)';
+  // "Rom 01-14", "Korridor C202", "rom 110", "Rom +D132C", "Rom U1-11", "Rom 10-53.1"
+  const ORD = /\b(?:rom|romtemp(?:eratur)?\.?|romf[øo]ler|romtermostat|romregulator|room|korridor|kontor|klasserom|m[øo]e?terom|grupperom|undervisningsrom|arbeidsrom|gang|hall|lager|garderobe|toalett|wc|sone|zone|resepsjon|kantine|kj[øo]kken|kj[øo]lerom|teknisk rom)\s+\+?((?:[A-ZÆØÅ]{1,2}[-.]?)?\d{1,4}[A-Z]?(?:[-._]\d{1,4}(?:\.\d{1,2})?[a-z]?)?)(?![\d/])(?:\s*(?:til|og|-|–|&)\s*(\d{1,3}))?(?:\s+(vest|(?:o|ø)e?st|nord|s(?:ø|oe)r|midt|h(?:ø|oe)yre|venstre))?/i;
+  const ROMDEL = new RegExp(`(?<![A-Za-z0-9])${DEL}`);
+  const FORST = new RegExp(`^(?:s?Rom[._])?([UKPM]?\\d{1,2}[UM]?)[._-](\\d{1,3}(?:\\.\\d(?!\\d))?[a-z]?)(?=[._])(?=.*(?<![A-Za-z0-9])${DEL})`);
+  const pen = (t) => String(t).toUpperCase().replace(/^([^\-._]*)[._]/, '$1-');
+
+  /* {rom, sys, kode, hale} for a point that belongs to a room by one of the ways the older rules do not know. */
+  function finn(navn, beskr) {
+    const n = String(navn || ''), b = String(beskr || '');
+    let rom = '', uten = '', m;
+    const del = ROMDEL.exec(n), iOrd = ORD.exec(b);
+    // TFM in the description says the system: "+01.14=360.003-SQ402 Rom 01-14 ..."
+    const tfm = /\+([^=\s]{1,12})=(\d{3}[.\d]{2,6})-([A-Z]{2}\d{2,4})/.exec(b);
+    if ((m = FORST.exec(n))) rom = iOrd && /\d[-._]\d/.test(iOrd[1]) ? iOrd[1] + (iOrd[3] ? ' ' + iOrd[3].toLowerCase() : '') : `${m[1]}-${m[2]}`;
+    else if ((m = /(?<![A-Za-z0-9])(S[QKV]\d{3})[._](U?\d{1,2})[_.](\d{2,3}[a-z]?)(?=[._]|$)/.exec(n))) rom = `${m[2]}-${m[3]}`;      // pMpBus.SQ401.01_03.SpjldPos
+    else if ((m = /(?<![A-Za-z0-9])(?:gren|r)(\d{2})[._](\d{2,3})(?!\d)/.exec(n))) rom = `${m[1]}-${m[2]}`;                             // pLysStyring.r02.96.Padrag
+    else if (iOrd && (del || /^s?Rom[._]/.test(n) || /(^|[._ ])(RT|temp|CO2|PIR|VAV)\b/i.test(n))) rom = iOrd[1] + (iOrd[3] ? ' ' + iOrd[3].toLowerCase() : '');
+    else if ((m = /(?:^|[._])R(\d{3}[a-zA-Z]?)[._](RT|SB|SQ|SK|RB|RY|LR|SP|CO2)(?![a-z])/.exec(n))) { rom = m[1]; uten = m[2]; }                  // 320.003.R116.SB.AU
+    if (!rom) return null;
+    const kode = del ? del[0] : '';
+    let hale = del ? n.slice(del.index + del[0].length) : n.slice(n.lastIndexOf('.') + 1);
+    hale = hale.replace(/^[\s_.\-/]*(?:\d{1,3}(?:[_.]\d{1,3})?(?=[._]))?[\s_.\-/]*/, '').trim();
+    const sys = tfm ? tfm[2] : (/(?<![0-9])((?:3[1-9]\d|56\d)\.\d{2,3})(?![0-9])/.exec(n) || [])[1] || '';
+    return {rom: pen(rom.replace(/^([A-ZÆØÅ]{1,2})[-.](?=\d{3})/i, '$1')).replace(/ (VEST|ØST|OEST|OST|NORD|SØR|SOER|SOR|MIDT|HØYRE|HOEYRE|HOYRE|VENSTRE)$/, (x) => x.toLowerCase()), sys, kode, bokstav: kode.slice(0, 2) || (uten.length === 2 && uten !== 'SP' ? uten : ''), nr: kode.slice(2), hale, under: ''};
+  }
+
+  /* One name taken apart, without deciding what it means: {hus, etg: the floor as it is written, nr, sikker}. */
+  function del(navn, hus0) {
+    const n = String(navn).split('/')[0].trim().toUpperCase().replace(/^ROM\s+/, '');
+    let m;
+    const ut = (hus, etg, nr, slag) => ({hus: hus0 || hus, etg, nr, slag});
+    if ((m = /^([A-TV-ZÆØÅ]?)[-. ]?(\d{0,2})([UKP])[-._ ]?(\d{2,3})/.exec(n)) && (m[2] || m[1] !== '')) return ut(m[1], m[3] + (m[2] || '1'), m[4], 'under');         // 1U-05, AU12
+    if ((m = /^([UKP])(\d{1,2})[-._](\d{1,3})/.exec(n))) return ut('', m[1] + +m[2], m[3], 'under');                                                                       // U1-11
+    if ((m = /^([UKP])(\d)(\d{2})(?!\d)/.exec(n))) return ut('', m[1] + (+m[2] || 1), m[3], 'under?');                                                                    // U109: U1, or a wing named U
+    if ((m = /^([UKP])[-._ ]?(\d{1,2})(?!\d)/.exec(n))) return ut('', m[1] + '1', m[2], 'under?');
+    if ((m = /^(?:M(\d)|(\d{1,2})M)[-._]?(\d{2,3})/.exec(n))) return ut('', (m[1] || m[2]) + 'M', m[3], 'mellom');                                                         // 1M-04, a mezzanine
+    if ((m = /^[-−](\d{1,2})[-._](\d{1,3})/.exec(n))) return ut('', 'U' + +m[1], m[2], 'under');
+    if ((m = /^(\d{1,2})[-._](\d{1,2})(?!\d)/.exec(n))) return ut('', m[1], m[2], 'to');                                                                                 // 01-14
+    if ((m = /^(\d{1,2})[-._](\d{3,4})(?!\d)/.exec(n))) return {...ut(m[1], m[2].slice(0, -2), m[2].slice(-2), 'delt'), forst: m[1]};                                       // 2.214: floor 2, or house 2
+    if ((m = /^([A-ZÆØÅ]{1,3})[-._ ]?(\d{3})(?!\d)/.exec(n))) return ut(m[1], m[2][0], m[2].slice(1), 'fløy');                                                              // A109
+    if ((m = /^([A-ZÆØÅ]{0,3})[-._ ]?(\d{4})(?!\d)/.exec(n))) return {...ut(m[1], m[2][0], m[2].slice(1), 'fire'), to: m[2].slice(0, 2)};                                  // 3017
+    if ((m = /^([A-ZÆØÅ]{1,3})[-._ ]?(\d{1,2})[-._](\d{1,3})/.exec(n))) return ut(m[1], m[2], m[3], 'to');                                                               // A.2.014
+    if ((m = /^(\d{3})(?!\d)/.exec(n))) return ut('', m[1][0], m[1].slice(1), 'tre');
+    if ((m = /^(\d)(\d)(\d{3})(?!\d)/.exec(n))) return ut(m[1], m[2], m[3], 'fem');
+    return ut('', '', n, 'navn');
+  }
+
+  /* All the rooms of a plant: Map from the key you give to {hus, etg: number for the order, etgNavn: as it is written, nr}.
+     Under the ground is below zero. A room with only a name has etg null. */
+  function plasser(liste) {
+    const d = liste.map((r) => [r.key, del(r.rom, r.hus)]), av = (s) => d.filter(([, x]) => x.slag === s).map(([, x]) => x);
+    // 2.214, 2.219, 3.301: the number in front is the floor when the room begins with it too, else it is the house.
+    // In a building whose floors are 10, 20 and 30 it is 10.123 and 20.214, with 01.05 under the ground.
+    const delt = av('delt'), planT = new Set(delt.map((x) => x.forst)), somTi = [...planT].filter((t) => +t >= 10 && +t % 10 === 0).length >= 2 && [...planT].every((t) => +t < 10 || +t % 10 === 0);
+    const somEtg = delt.filter((x) => +x.forst === +x.etg).length >= delt.length * .7;
+    // 1012, 2034, 0103: two figures for the floor when they are 10, 20, 30, or when they begin with a nought; else one.
+    const fire = av('fire'), to = new Set(fire.map((x) => x.to));
+    const tiere = fire.length > 1 && [...to].every((t) => +t < 10 || +t % 10 === 0) && [...to].filter((t) => +t >= 10).length >= 2;
+    const nuller = [...to].some((t) => t[0] === '0') && [...to].every((t) => +t <= 15);
+    for (const [, x] of d) {
+      if (x.slag === 'delt' && somTi) { x.hus = ''; x.etg = x.forst; } else if (x.slag === 'delt' && somEtg) x.hus = '';
+      if (x.slag === 'fire' && (tiere || nuller)) { x.etg = x.to; x.nr = x.nr.slice(1); }
+      // U109 beside A109 and B201 is the wing U, not the basement: there is no way to tell but by the company it keeps.
+      if (x.slag === 'under?' && av('fløy').length > 3 && !av('under').length && new Set(av('fløy').map((y) => y.hus)).size > 2 && /^U\d/.test(x.etg) && d.some(([, y]) => y.slag === 'fløy' && y.hus > 'S')) { x.hus = x.etg[0]; x.etg = x.etg.slice(1); }
+    }
+    // Floors called 10, 20, 30 are one, two, three, and then 01 and 02 lie under the ground.
+    const tall = [...new Set(d.map(([, x]) => x.etg).filter((e) => /^\d+$/.test(e)).map(Number))];
+    const iTiere = tall.length > 1 && tall.every((t) => t < 10 || t % 10 === 0) && tall.filter((t) => t >= 10).length >= 2 && Math.max(...tall) >= 20;
+    const ut = new Map();
+    for (const [key, x] of d) {
+      let etg = null;
+      if (/^[UKP]\d+$/.test(x.etg)) etg = -x.etg.slice(1);
+      else if (/^\d+M$/.test(x.etg)) etg = parseInt(x.etg, 10) + .5;
+      else if (/^\d+$/.test(x.etg)) etg = iTiere ? (+x.etg >= 10 ? +x.etg / 10 : -x.etg) : +x.etg;
+      ut.set(key, {hus: x.hus, etg, etgNavn: /^\d+$/.test(x.etg) ? (iTiere ? x.etg.padStart(2, '0') : String(+x.etg)) : x.etg, nr: x.nr});
+    }
+    return ut;
+  }
+  window.nabeRom = {finn, del, plasser};
+})();

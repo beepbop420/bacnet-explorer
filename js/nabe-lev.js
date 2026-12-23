@@ -142,7 +142,7 @@ function levLogo(label, farge) {
     levLogoCss();
     return `<span class="lev-ikon lev-i-${nokkel}" role="img" aria-label="${esc(navn)}" title="${esc(navn)}"></span>`;
   }
-  const tekst = (LEV_KORT[navn] || navn).toUpperCase();
+  const tekst = LEV_KORT[navn] || navn;          // a name is a word, not a badge
   return `<span class="lev-logo" role="img" aria-label="${esc(navn)}" title="${esc(navn)}" style="--vc:${farge || VENDOR_COLOR[navn]}">${esc(tekst)}</span>`;
 }
 

@@ -193,6 +193,17 @@ def _stier(px: str, base: str) -> list[str]:
     return ut
 
 
+def _fast(spec: dict) -> dict:
+    """Den første kursen uten utekompensering: ett settpunkt, ingen kurve."""
+    ut = []
+    for x in spec["enheter"][0]["rader"]:
+        if "_04_RTB02_K_" in x[3]:
+            continue
+        ut.append([*x[:3], x[3][:-1], *x[4:]] if x[3].endswith("_04_RTB02_SPK") else x)
+    spec["enheter"][0]["rader"] = ut
+    return spec
+
+
 def _bilder(sjekk) -> None:
     import nabu_kilder
     import nabu_modul as nm
@@ -229,6 +240,8 @@ def _bilder(sjekk) -> None:
     sjekk("statsbygg: kurser i egne systemer får hver sitt nummer og en linje mellom seg", all(f'text="320.0{n}"' in px for n in (1, 2, 3, 4)) and px.count('stroke="silver"') >= 3, str(px.count('stroke="silver"')))
     px = f2["320/320_001_100501.px"]["px"]
     sjekk("statsbygg: to like kurser skilles på det anlegget kaller dem", all(f"Varmekurs Radiatorer plan {n}" in px for n in (1, 2, 3)))
+    px = nx.forhand(_fast(lag(1)))["bilder"]["320/320_001_100501.px"]["px"]
+    sjekk("statsbygg: en kurs med fast settpunkt får kortet sitt, og siden blir til", "Fast settpunkt" in px)
     van = nx.forhand(dict(lag(1), valg={"statsbygg": {"stil": "vanlig"}}))
     sjekk("statsbygg: de vanlige malene kan velges, og siden finnes da også", van["statsbygg"]["stil"] == "vanlig" and any(n.startswith("360/") for n in van["bilder"]))
 

@@ -14,6 +14,7 @@ import sys
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
+import bacnet_core  # noqa: F401  (keeps a UDP socket on Windows from going deaf after an answer to nobody)
 import nabe_knx as nk
 
 Source = 0x1101          # 1.1.1, the device that "speaks" on the bus

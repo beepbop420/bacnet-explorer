@@ -61,7 +61,6 @@ function fsForm(tag) {
   const i = d.findLastIndex(x => KOMPONENT.test(x) && !/^O[US]\d+$/i.test(x));
   return i < 0 ? null : d.slice(i).join('.');
 }
-const fsBokstaver = x => String(x || '').replace(/\d/g, '').toUpperCase();
 
 async function hentFasit() {
   if (FASIT.klar || FASIT.henter) return;
@@ -69,63 +68,95 @@ async function hentFasit() {
   try {
     const d = await (await fetch('/api/var-fasit', {cache: 'no-store'})).json();
     FASIT.filer = d.filer || 0;
-    FASIT.liste = (d.punkter || []).map(([tag, beskr, type]) => {
+    FASIT.liste = (await iBiter(d.punkter || [], ([tag, beskr, type]) => {
       const f = fsForm(tag);
       if (!f) return null;
       const ren = fsRen(varUtenSd(beskr));
       const ix = fsIndeks(f) || fsIndeks(beskr);
       return {f, b: beskr, kl: fsKlasse(type), tri: fsTri(ren), n: fsNokler(ren), ix};
-    }).filter(x => x && x.tri.size >= 3);
-    FASIT.klar = true;
+    })).filter(x => x && x.tri.size >= 3);
+    fsBygg();
     FASIT.cache.clear();
+    // The answers are found before the table asks for them, a few at a time: with 3200 points it was a third of a second in one go.
+    if (NABO.kilder.length) await iBiter([...new Set(naboResultatVist().rader.filter(x => x.beskr && !x.system).map(x => fsKl(x.type) + '|' + x.beskr))], k => fsBeste(k[0], k.slice(2)));
+    FASIT.klar = true;
     if (!$('naboOverlay')?.hidden) tegnNabo();
   } catch { /* no exports, no suggestions */ }
   finally { FASIT.henter = false; }
 }
 
-function fsPoeng(f, t, n, ix) {
-  let felles = 0;
-  for (const g of t) if (f.tri.has(g)) felles++;
-  let s = 2 * felles / (t.size + f.tri.size);
-  for (const k of FS_NOKKEL) if (n.includes(k) !== f.n.includes(k)) s -= 0.2;
-  // A curve point wants a curve point of the same letter (X with X).
-  if (ix) s += f.ix && f.ix[0] === ix[0] ? 0.25 : -0.15;
-  else if (f.ix) s -= 0.1;
-  return s;
+/* Which tags have which letter triple, one index per kind of point. Only the tags that share something with a description
+   are then weighed, instead of every tag against every point: with 3200 points that was 5 seconds with the window frozen. */
+function fsBygg() {
+  FASIT.ix = {};
+  for (const kl of ['a', 'b', 'm']) {
+    const liste = FASIT.liste.filter(f => f.kl === kl), post = new Map();
+    liste.forEach((f, i) => { for (const g of f.tri) { const l = post.get(g); if (l) l.push(i); else post.set(g, [i]); } });
+    FASIT.ix[kl] = {liste, post, tall: new Uint16Array(liste.length), str: Uint16Array.from(liste, f => f.tri.size),
+      maske: Int32Array.from(liste, f => fsMaske(f.n))};
+  }
+}
+const fsMaske = (n) => { let m = 0; for (const k of n) m |= 1 << FS_NOKKEL.indexOf(k); return m; };
+const fsBiter = (x) => { let n = 0; while (x) { x &= x - 1; n++; } return n; };
+
+/* Every tag that comes near a description: [score, place in the list]. */
+function fsNaere(kl, t, n, ix, fra) {
+  const x = FASIT.ix && FASIT.ix[kl], ut = [];
+  if (!x) return {x: null, ut};
+  const {tall, post, str, maske, liste} = x, rort = [], m = fsMaske(n);
+  for (const g of t) { const l = post.get(g); if (l) for (const i of l) if (tall[i]++ === 0) rort.push(i); }
+  for (const i of rort) {
+    let s = 2 * tall[i] / (t.size + str[i]) - 0.2 * fsBiter(maske[i] ^ m);
+    tall[i] = 0;
+    const fix = liste[i].ix;
+    // A curve point wants a curve point of the same letter (X with X).
+    if (ix) s += fix && fix[0] === ix[0] ? 0.25 : -0.15;
+    else if (fix) s -= 0.1;
+    if (s >= fra) ut.push([s, i]);
+  }
+  return {x, ut: ut.sort((a, b) => b[0] - a[0] || a[1] - b[1])};
 }
 
 /* The closest tags to a description, for Ask NABE. */
 function fasitTopp(beskr, type, antall = 2) {
   if (!FASIT.klar || !beskr) return [];
-  const kl = type <= 2 ? 'a' : type <= 5 ? 'b' : 'm';
+  const kl = fsKl(type);
   const ren = fsRen(varUtenSd(beskr)), t = fsTri(ren), n = fsNokler(ren), ix = fsIndeks(beskr);
   if (t.size < 3) return [];
-  const treff = FASIT.liste.filter(f => f.kl === kl).map(f => ({f: f.f, b: f.b, s: fsPoeng(f, t, n, ix)})).filter(x => x.s >= .55).sort((a, b) => b.s - a.s);
-  return treff.filter((x, i) => treff.findIndex(y => y.f === x.f) === i).slice(0, antall);
+  const {x, ut} = fsNaere(kl, t, n, ix, .55), brukt = new Set(), svar = [];
+  for (const [s, i] of ut) {
+    const f = x.liste[i];
+    if (brukt.has(f.f)) continue;
+    brukt.add(f.f); svar.push({f: f.f, b: f.b, s});
+    if (svar.length >= antall) break;
+  }
+  return svar;
+}
+
+/* The closest tag to a description, found once. */
+const fsKl = (type) => (type <= 2 ? 'a' : type <= 5 ? 'b' : 'm');
+function fsBeste(kl, beskr) {
+  const nokkel = kl + '|' + beskr;
+  let best = FASIT.cache.get(nokkel);
+  if (best === undefined) {
+    const ren = fsRen(varUtenSd(beskr));
+    const t = fsTri(ren), n = fsNokler(ren), ix = fsIndeks(beskr);
+    best = null;
+    if (t.size >= 3) {
+      const {x: liste, ut} = fsNaere(kl, t, n, ix, .55);
+      if (ut.length) { const f = liste.liste[ut[0][1]]; best = {s: ut[0][0], f: f.f, b: f.b, ix: f.ix}; }
+    }
+    // The number of the curve point is the point's own: X3 stays X3.
+    if (best && ix && best.ix) best = Object.assign({}, best, {f: best.f.replace(new RegExp(`\\b${best.ix}\\b`, 'i'), ix)});
+    FASIT.cache.set(nokkel, best);
+  }
+  return best;
 }
 
 /* The suggestion for one row, or null. */
 function naboForslag(x) {
   if (!FASIT.klar || x.system || !x.beskr) return null;
-  const kl = x.type <= 2 ? 'a' : x.type <= 5 ? 'b' : 'm';
-  const nokkel = kl + '|' + x.beskr;
-  let best = FASIT.cache.get(nokkel);
-  if (best === undefined) {
-    const ren = fsRen(varUtenSd(x.beskr));
-    const t = fsTri(ren), n = fsNokler(ren), ix = fsIndeks(x.beskr);
-    best = null;
-    if (t.size >= 3) {
-      for (const f of FASIT.liste) {
-        if (f.kl !== kl) continue;
-        const s = fsPoeng(f, t, n, ix);
-        if (!best || s > best.s) best = {s, f: f.f, b: f.b, ix: f.ix};
-      }
-    }
-    if (best && best.s < 0.55) best = null;
-    // The number of the curve point is the point's own: X3 stays X3.
-    if (best && ix && best.ix) best = Object.assign({}, best, {f: best.f.replace(new RegExp(`\\b${best.ix}\\b`, 'i'), ix)});
-    FASIT.cache.set(nokkel, best);
-  }
+  const best = fsBeste(fsKl(x.type), x.beskr);
   if (!best) return null;
   // Onto the point's own system number, keeping what stands in front of it.
   const d = x.sti.split('.');
@@ -195,7 +226,7 @@ function tegnForslagBar(r) {
       ? `<span class="like-tekst">${T('Fant ingen Variabel-filer i eksportmappa eller Nedlastinger å lære av.', 'Found no Variabel files in the export folder or Downloads to learn from.')}</span>`
       : `<span class="like-tekst">${T(`${med.length} forslag fra beskrivelsen, lært av ${FASIT.liste.length} tagger i ${FASIT.filer} Variabel-eksporter.`,
                                       `${med.length} suggestions from the description, learnt from ${FASIT.liste.length} tags in ${FASIT.filer} Variabel exports.`)}</span>
-         <span class="like-eks">${T('Grønn = sikker, gul = mulig. Klikk et forslag for å bruke det.', 'Green = sure, yellow = possible. Click a suggestion to use it.')}</span>
+         <span class="like-eks">${T('Klikk et forslag for å bruke det.', 'Click a suggestion to use it.')}</span>
          ${sikre ? `<button type="button" class="btn primary" data-alle="sikre">${T(`Bruk alle sikre (${sikre})`, `Use every sure one (${sikre})`)}</button>` : ''}
          ${med.length ? `<button type="button" class="btn" data-alle="alle">${T(`Bruk alle (${med.length})`, `Use all (${med.length})`)}</button>` : ''}`;
 }

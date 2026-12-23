@@ -101,8 +101,8 @@ function statTekst(s) {
   let t = e.antall === 1 ? T('1 endring', '1 change') : T(`${e.antall} endringer`, `${e.antall} changes`);
   t += T(` på ${varighet(e.spenn)}`, ` in ${varighet(e.spenn)}`);
   if (e.snittMs) t += T(`, i snitt hvert ${varighet(e.snittMs)}`, `, every ${varighet(e.snittMs)} on average`);
-  if (e.stille && s.p.objid.startsWith('analog-input,')) t += T(' · står helt stille, sjekk føleren', ' · completely still, check the sensor');
-  if (e.urolig && s.p.objid.startsWith('analog-')) t += T(' · endres ved nesten hver lesing, COV-inkrementet kan være for fint', ' · changes on nearly every read, the COV increment may be too fine');
+  if (e.stille && s.p.objid.startsWith('analog-input,')) t += T(', står helt stille, sjekk føleren', ', completely still, check the sensor');
+  if (e.urolig && s.p.objid.startsWith('analog-')) t += T(', endres ved nesten hver lesing, COV-inkrementet kan være for fint', ', changes on nearly every read, the COV increment may be too fine');
   return t;
 }
 function sammenCsv() {
@@ -123,18 +123,19 @@ function sammenBlokk() {
     const p = S.pointIndex.get(o);
     const h = SAMMEN.hist.get(`${S.activeDev.address}|${o}`) || [];
     const verdier = h.map(x => x[1]);
-    return {o, p, h, farge: SAMMEN_FARGER[i], min: Math.min(...verdier), maks: Math.max(...verdier)};
+    const [min, maks] = minMaks(verdier);
+    return {o, p, h, farge: SAMMEN_FARGER[i], min, maks};
   });
   const nok = serier.some(s => s.h.length >= 2);
   const W = 300, H = 110;
-  const t0 = Math.min(...serier.flatMap(s => s.h.map(x => x[0]))), t1 = Math.max(...serier.flatMap(s => s.h.map(x => x[0])));
+  const [t0, t1] = minMaks(serier.flatMap(s => s.h.map(x => x[0])));
   const xFor = (t) => t1 > t0 ? ((t - t0) / (t1 - t0)) * W : W;
   const yFor = (s, v) => s.maks === s.min ? H / 2 : H - 6 - ((v - s.min) / (s.maks - s.min)) * (H - 12);
   const kurver = nok ? serier.filter(s => s.h.length >= 2).map(s =>
     `<polyline points="${kurvePunkter(s.h.map(([t, v]) => [xFor(t), yFor(s, v)]), erAvPa(s.h.map(x => x[1])))}" fill="none"
       stroke="${s.farge}" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('') : '';
   const enhet = (p) => p.unit_symbol || '';
-  const fmt = (v) => Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)));
+  const fmt = (v) => visTall(Math.round(v * 100) / 100);
   return `<div class="sect sammen" id="sammenSect">
     <div class="sect-head">${T('Sammen', 'Together')} <small>${T(`${objs.length} valgte`, `${objs.length} selected`)}</small></div>
     <div class="sect-body">
@@ -145,7 +146,7 @@ function sammenBlokk() {
         <div class="sammen-rad" data-o="${esc(s.o)}">
           <i style="background:${s.farge}"></i>
           <span class="sammen-navn" title="${esc(s.p.name || s.o)}">${esc(s.p.description || s.p.name || s.o)}</span>
-          <b>${s.h.length ? esc(fmt(s.h[s.h.length - 1][1])) : '—'} ${esc(enhet(s.p))}</b>
+          <b>${s.h.length ? esc(fmt(s.h[s.h.length - 1][1])) : '–'} ${esc(enhet(s.p))}</b>
           <small>${s.h.length >= 2 ? `${esc(fmt(s.min))}–${esc(fmt(s.maks))}` : ''}</small>
           <em class="sammen-stat">${esc(statTekst(s))}</em>
         </div>`).join('')}

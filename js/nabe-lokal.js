@@ -78,6 +78,8 @@ document.addEventListener('click', (e) => {
   else lokalApne();
 });
 
+document.addEventListener('nabe-kabel', () => lokalApne());
+
 // The start screen is rebuilt every time it opens; put the line in each new one.
 new MutationObserver(() => {
   const h = document.querySelector('.ss-handlinger');
@@ -147,7 +149,7 @@ function lokalTegn() {
   lag.innerHTML = `<div class="gs-modal lk-modal">
     <div class="gs-head">
       <span class="lk-tittel">${T('Koble direkte', 'Connect directly')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button>
     </div>
     <div class="lk-innhold">${inn}</div>
   </div>`;
@@ -173,7 +175,7 @@ function lokalStart(t) {
       <div class="lk-etikett">${T('Enheter du har brukt', 'Devices you have used')}</div>
       ${enheter.length > 5 ? `<input id="lkEnhetSok" class="lk-input" placeholder="${T('Søk navn, IP eller anlegg', 'Search name, IP or site')}" autocomplete="off" spellcheck="false">` : ''}
       ${enheter.map((e, i) => `<div class="lk-rad lk-enhet" data-sok="${esc(`${e.navn} ${e.ip} ${e.anlegg}`.toLowerCase())}" style="--i:${Math.min(i, 8)}"${i >= 5 ? ' hidden' : ''}>
-        <span class="lk-navn"><b>${esc(e.navn || e.ip)}</b><small>${esc([e.navn ? e.ip : '', e.anlegg].filter(Boolean).join(' · '))}</small></span>
+        <span class="lk-navn"><b>${esc(e.navn || e.ip)}</b><small>${esc([e.navn ? e.ip : '', e.anlegg].filter(Boolean).join(', '))}</small></span>
         <span class="lk-hale"><button class="btn" data-lk="enhet" data-ip="${esc(e.ip)}">${T('Bruk', 'Use')}</button></span></div>`).join('')}
       <div id="lkIngen" class="lk-dempet" hidden>${T('Ingen enhet passer.', 'No device matches.')}</div>
     </div>` : '';
@@ -230,7 +232,7 @@ function lokalResultat() {
     const prefixer = [8, 16, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30].map(p => `<option value="${p}"${p === f.prefix ? ' selected' : ''}>/${p}</option>`).join('');
     return `<div class="lk-kort" data-i="${i}">
       <div class="lk-hva"><b>${hva}</b></div>
-      <div class="lk-dempet">${T('Nett', 'Network')} ${esc(f.nett)}${fakta ? ' · ' + T('PC-en: ', 'This PC: ') + fakta : ''}</div>
+      <div class="lk-dempet">${T('Nett', 'Network')} ${esc(f.nett)}${fakta ? ', ' + T('PC-en: ', 'This PC: ') + fakta : ''}</div>
       <div class="lk-sett">
         <label><span>${T('Kort', 'Adapter')}</span><select class="lk-kortvalg">${velg}</select></label>
         <label><span>${T('Ny adresse', 'New address')}</span><input class="lk-input lk-ip" value="${esc(f.ip || '')}" spellcheck="false" autocomplete="off"></label>

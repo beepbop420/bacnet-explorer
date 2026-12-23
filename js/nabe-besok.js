@@ -92,7 +92,7 @@
     return dager < 1 ? T('i dag', 'today') + ' ' + d.toLocaleTimeString('no', {hour: '2-digit', minute: '2-digit'})
       : `${dato} (${dager} ${T(dager === 1 ? 'dag siden' : 'dager siden', dager === 1 ? 'day ago' : 'days ago')})`;
   };
-  const vis = (v, u) => v == null ? '—' : (typeof v === 'number' ? fmtVal(v).t : String(v)) + (u ? ' ' + u : '');
+  const vis = (v, u) => v == null ? '–' : (typeof v === 'number' ? fmtVal(v).t : v === 'active' ? T('på', 'on') : v === 'inactive' ? T('av', 'off') : String(v)) + (u ? ' ' + u : '');
 
   /* ------------------------------------------------------------- keeping */
   async function lagre() {
@@ -135,7 +135,7 @@
   function merkeRad() {
     if (!BES.merker.length) return '';
     return `<div class="bs-merker" role="group" aria-label="${esc(T('Merker', 'Marks'))}"><span class="bs-merker-tittel">${T('Sammenlign med merke', 'Compare with a mark')}</span>
-      ${BES.merker.map(m => `<span class="bs-merke${BES.kilde === m.navn ? ' valgt' : ''}"><button type="button" class="bs-merke-k" data-merke="${esc(m.id)}" title="${esc(naar(m.t))} · ${m.punkter} ${T('punkter', 'points')}">${esc(m.navn)}</button><button type="button" class="bs-merke-x" data-merke-slett="${esc(m.id)}" aria-label="${esc(T('Slett merket', 'Delete the mark') + ' ' + m.navn)}">✕</button></span>`).join('')}</div>`;
+      ${BES.merker.map(m => `<span class="bs-merke${BES.kilde === m.navn ? ' valgt' : ''}"><button type="button" class="bs-merke-k" data-merke="${esc(m.id)}" title="${esc(naar(m.t))}, ${m.punkter} ${T('punkter', 'points')}">${esc(m.navn)}</button><button type="button" class="bs-merke-x" data-merke-slett="${esc(m.id)}" aria-label="${esc(T('Slett merket', 'Delete the mark') + ' ' + m.navn)}">✕</button></span>`).join('')}</div>`;
   }
   async function hentMerker() {
     try {
@@ -159,9 +159,9 @@
           <span class="bs-verdi">${r.objid ? (k === 'verdi' ? `${esc(vis(r.fra, ''))} → <b>${esc(vis(r.til, r.u))}</b>` : esc(vis(r.til, r.u))) : esc(r.ip)}</span></button>`).join('')}
         ${diff[k].length > 80 ? `<div class="bs-mer">+ ${diff[k].length - 80}</div>` : ''}</div>`).join('');
     lag.innerHTML = `<div class="gs-modal sp-modal"><div class="gs-head"><span class="gd-tittel">${T('Siden sist', 'Since last visit')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
-        <div class="sp-topp"><span>${f ? esc((BES.kilde ? BES.kilde + ' · ' : '') + T('sammenlignet med ', 'compared with ') + naar(f.t)) : esc(asNavn() || '')}</span>
+        <div class="sp-topp"><span>${f ? esc((BES.kilde ? BES.kilde + ', ' : '') + T('sammenlignet med ', 'compared with ') + naar(f.t)) : esc(asNavn() || '')}</span>
           <label class="tr-feil" title="${esc(T('Tar med målinger som har flyttet seg mye, ikke bare settpunkt', 'Includes measurements that moved a lot, not only setpoints'))}"><input type="checkbox" id="bsAlle"${BES.alle ? ' checked' : ''}> ${T('Alle verdier', 'All values')}</label></div>
         ${merkeRad()}
         <div class="sp-rull bs-rull">${kropp}</div>
@@ -250,8 +250,14 @@
   };
   window.besokDiff = besokDiff;
   // Det anleggssiden viser øverst: forrige besøk mot det som ble lest nå, ikke mot et merke man har valgt.
-  window.besokSiden = () => BES.forrige && BES.naa && !BES.kilde && BES.sendt === asNokkel()
-    ? {t: BES.forrige.t, naar: naar(BES.forrige.t), diff: besokDiff(BES.forrige, BES.naa, false)} : null;
+  // Anleggssiden spør hver gang den tegnes, men de to besøkene er de samme til det er lagret et nytt.
+  let sidenH = {};
+  window.besokSiden = () => {
+    if (!(BES.forrige && BES.naa && !BES.kilde && BES.sendt === asNokkel())) return null;
+    const antEnh = S.devices.length;
+    if (sidenH.a !== BES.forrige || sidenH.b !== BES.naa || sidenH.n !== antEnh) sidenH = {a: BES.forrige, b: BES.naa, n: antEnh, diff: besokDiff(BES.forrige, BES.naa, false)};
+    return {t: BES.forrige.t, naar: naar(BES.forrige.t), diff: sidenH.diff};
+  };
   window.besokNaa = besokNaa;
 
   /* --------------------------------------------------------------- report */
@@ -265,26 +271,31 @@
 
   function rapportData() {
     const t = anleggTall();
-    const flagg = (f) => t.flagg[f].map(({d, p}) => [d.object_name || d.address, p.name || p.objid, anVerdi(p)]);
+    const flagg = (f) => t.flagg[f].map(({d, p}) => [navnPaaEnhet(d), [p.name || p.objid, p.description].filter(Boolean).join(', '), anVerdi(p)]);
     const klokker = siteWarnings().filter(s => s.nokkel === 'klokke').flatMap(s => s.rader.map(r => [r.navn || r.id, r.adresse, r.tekst]));
     const avvik = settpunktAvvik(S.cache).sort((a, b) => b.rel - a.rel).slice(0, 15)
-      .map(a => [(S.devices.find(d => d.address === a.ip) || {}).object_name || a.ip, a.p.name || a.p.objid,
-                 `${fmtVal(a.p.value).t} ${T('mot', 'against')} ${fmtVal(a.sp.value).t} ${a.p.unit || ''}`.trim()]);
-    const notater = S.devices.map(d => [d.object_name || d.address, d.address, noteFor(d)]).filter(x => x[2]);
+      .map(a => [navnPaaEnhet(a.ip), a.p.name || a.p.objid,
+                 `${fmtVal(a.p.value).t} ${T('mot', 'against')} ${fmtVal(a.sp.value).t} ${a.p.unit_symbol || ''}`.trim()]);
+    const notater = S.devices.map(d => [navnPaaEnhet(d), d.address, noteFor(d)]).filter(x => x[2]);
     const diff = BES.forrige && !BES.kilde ? besokDiff(BES.forrige, BES.naa || besokNaa(), false) : null;
     return {t, flagg, klokker, avvik, notater, diff};
   }
+  // Hvilke enheter det gjelder, hver av dem én gang.
+  const hvor = (rader) => { const u = [...new Set(rader.map((x) => x.navn))]; return u.slice(0, 3).join(', ') + (u.length > 3 ? T(` og ${u.length - 3} til`, ` and ${u.length - 3} more`) : ''); };
   function rapportDeler() {
     const r = rapportData();
     const deler = [];
     if (r.diff && antall(r.diff)) {
-      deler.push([T('Siden forrige besøk', 'Since the previous visit') + ' · ' + naar(BES.forrige.t),
+      deler.push([T('Siden forrige besøk', 'Since the previous visit') + ', ' + naar(BES.forrige.t),
         DELER().filter(([k]) => r.diff[k].length).map(([k, tittel]) => [tittel, String(r.diff[k].length),
-          r.diff[k].slice(0, 4).map(x => x.navn || x.enhet).join(', ') + (r.diff[k].length > 4 ? ' …' : '')])]);
+          r.diff[k].slice(0, 4).map(x => x.navn || x.enhet).join(', ') + (r.diff[k].length > 4 ? T(' og flere', ' and more') : '')])]);
     }
+    // What is still standing by your hand comes first: it is the last thing to look at before you leave.
+    deler.push([T('Står fortsatt overstyrt av deg', 'Still overridden by you'), MINE.map((o) => [navnFor(o.address), punktFor(o.address, o.objid), `${T('prioritet', 'priority')} ${o.priority}, ${T('siden', 'since')} ${hmKort(o.ts)}`])]);
+    deler.push([T('Skrevet i denne økta', 'Written in this session'), SKREVET.map((e) => [navnFor(e.address), punktFor(e.address, e.objid), `${e.action === 'write' ? `${e.before ?? '–'} → ${e.value}` : T('frigitt', 'released')}, ${hmKort(e.ts)}`])]);
     let fo = {synlige: [], skjulte: []};
     try { fo = typeof window.forslagNaa === 'function' ? window.forslagNaa() : fo; } catch { /* the sheet stands without it */ }
-    deler.push([T('Forslag til service', 'Service suggestions'), fo.synlige.map((p) => [p.tittel, String(p.rader.length || ''), p.rader.slice(0, 3).map((x) => x.navn).join(', ') + (p.rader.length > 3 ? ' …' : '')])]);
+    deler.push([T('Forslag til service', 'Service suggestions'), fo.synlige.map((p) => [p.tittel, /^\d/.test(p.tittel) ? '' : String(p.rader.length || ''), hvor(p.rader)])]);
     deler.push([T('Utført eller satt til side', 'Done or put aside'), fo.skjulte.map((p) => [p.tittel, p.state === 'utfort' ? T('utført', 'done') : T('utsatt', 'aside'), ''])]);
     deler.push([T('I alarm', 'In alarm'), r.flagg('in-alarm')]);
     deler.push([T('Med feil', 'Faulty'), r.flagg('fault')]);
@@ -300,14 +311,16 @@
   }
   /* Tester kjørt det siste døgnet på enheter i dette anlegget, med tallene som ble målt. Bevis, ikke protokoll:
      igangkjøringsprotokollen er der den alltid har vært. */
-  let SVAR = [], TELEFON = [];
+  let SVAR = [], TELEFON = [], MINE = [], SKREVET = [];
+  const navnFor = (ip) => navnPaaEnhet(ip);
+  const punktFor = (ip, o) => { const p = (S.cache[ip] || []).find((q) => q.objid === o); return p ? [p.name || o, p.description].filter(Boolean).join(', ') : o; };
   const hmKort = (t) => new Date(t * 1000).toLocaleTimeString(T('no', 'en-GB'), {hour: '2-digit', minute: '2-digit'});
   function svarRader(l) {
     return (l || []).map((t) => {
       const r = t.resultat || {};
       const tall = r.dom === 'ingen' ? T('ingen tydelig respons', 'no clear response')
-        : [r.per_10 != null ? T('per 10 %: ', 'per 10 %: ') + Math.abs(r.per_10).toFixed(2) : '', r.dode_s != null ? T('dødtid ', 'dead time ') + r.dode_s + ' s' : '', r.t63_s != null ? '63 % ' + r.t63_s + ' s' : ''].filter(Boolean).join(' · ');
-      return [`${t.padrag_navn || t.padrag} → ${t.maaling_navn || t.maaling}`, tall, hmKort(t.t) + (t.status === 'avbrutt' ? ' · ' + T('avbrutt', 'cancelled') : '') + (t.sluppet ? '' : ' · ' + T('slipp ikke bekreftet', 'release not confirmed'))];
+        : [r.per_10 != null ? T('per 10 %: ', 'per 10 %: ') + Math.abs(r.per_10).toFixed(2) : '', r.dode_s != null ? T('dødtid ', 'dead time ') + r.dode_s + ' s' : '', r.t63_s != null ? '63 % ' + r.t63_s + ' s' : ''].filter(Boolean).join(', ');
+      return [`${t.padrag_navn || t.padrag} → ${t.maaling_navn || t.maaling}`, tall, hmKort(t.t) + (t.status === 'avbrutt' ? ', ' + T('avbrutt', 'cancelled') : '') + (t.sluppet ? '' : ', ' + T('slipp ikke bekreftet', 'release not confirmed'))];
     });
   }
   function telefonRader(l) {
@@ -333,11 +346,11 @@
   }
   function rapportTekst() {
     const {r, deler} = rapportDeler();
-    const linjer = [`${asNavn() || asNokkel()} · ${new Date().toLocaleDateString(T('no', 'en-GB'))}`,
+    const linjer = [`${asNavn() || asNokkel()}, ${new Date().toLocaleDateString(T('no', 'en-GB'))}`,
       T(`${r.t.lest} av ${r.t.total} enheter lest, ${r.t.punkter} punkter`, `${r.t.lest} of ${r.t.total} devices read, ${r.t.punkter} points`), ''];
     for (const [tittel, rader] of deler) {
       linjer.push(`${tittel} (${rader.length})`);
-      for (const x of rader.slice(0, 40)) linjer.push('  ' + x.filter(Boolean).join(' · '));
+      for (const x of rader.slice(0, 40)) linjer.push('  ' + x.filter(Boolean).join(', '));
       if (rader.length > 40) linjer.push(`  + ${rader.length - 40}`);
       linjer.push('');
     }
@@ -347,16 +360,16 @@
     const {r, deler} = rapportDeler();
     const dato = new Date().toLocaleDateString(T('no', 'en-GB'), {day: 'numeric', month: 'long', year: 'numeric'});
     rap.innerHTML = `<div class="gs-modal sp-modal rap-modal"><div class="gs-head rap-skjerm"><span class="gd-tittel">${T('Besøksrapport', 'Visit report')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp"><div class="sp-rull rap-ark" id="rapArk">
         <div class="rap-hode"><h1>${esc(asNavn() || asNokkel())}</h1>
-          <div>${esc(dato)} · ${esc(asNokkel())}</div>
-          <div>${T(`${r.t.lest} av ${r.t.total} enheter lest · ${r.t.punkter} punkter`, `${r.t.lest} of ${r.t.total} devices read · ${r.t.punkter} points`)}</div></div>
+          <div>${esc([dato, asNavn() === asNokkel() ? '' : asNokkel()].filter(Boolean).join(', '))}</div>
+          <div>${T(`${r.t.lest} av ${r.t.total} enheter lest, ${r.t.punkter} punkter`, `${r.t.lest} of ${r.t.total} devices read, ${r.t.punkter} points`)}</div></div>
         ${deler.length ? '' : `<p>${T('Ingen alarmer, ingen feil, ingen overstyringer. Skriv det ut og heng det på veggen.', 'No alarms, no faults, no overrides. Print it and hang it on the wall.')}</p>`}
         ${deler.map(([tittel, rader]) => `<h2>${esc(tittel)} <small>${rader.length}</small></h2>
           <table class="rap-tab"><tbody>${rader.slice(0, 60).map(x => `<tr><td>${esc(x[0] || '')}</td><td>${esc(x[1] || '')}</td><td>${esc(x[2] || '')}</td></tr>`).join('')}</tbody></table>
           ${rader.length > 60 ? `<div class="bs-mer">+ ${rader.length - 60}</div>` : ''}`).join('')}
-        <div class="rap-fot">NABE ${esc(typeof NABE_VERSJON !== 'undefined' ? NABE_VERSJON : '')} · ${T('lest fra anlegget, ingenting er endret av rapporten', 'read from the plant, the report changed nothing')}</div>
+        <div class="rap-fot">NABE ${esc(typeof NABE_VERSJON !== 'undefined' ? NABE_VERSJON : '')}, ${T('lest fra anlegget, ingenting er endret av rapporten', 'read from the plant, the report changed nothing')}</div>
       </div>
       <div class="op-knapper rap-skjerm"><button type="button" class="btn" data-rap="kopier">${T('Kopier som tekst', 'Copy as text')}</button>
         <button type="button" class="btn" data-rap="html">${T('Lagre som fil', 'Save as a file')}</button>
@@ -372,29 +385,28 @@
       try { await navigator.clipboard.writeText(rapportTekst()); toast(T('Rapporten er kopiert', 'The report is copied')); }
       catch { toast(T('Fikk ikke kopiert', 'Could not copy'), true); }
     } else {
-      document.body.classList.add('skriver-rapport');
-      const ferdig = () => { document.body.classList.remove('skriver-rapport'); window.removeEventListener('afterprint', ferdig); };
-      window.addEventListener('afterprint', ferdig);
-      window.print();
+      skrivPapir(document.getElementById('rapArk').innerHTML);
     }
   });
   /* The sheet as one file that opens in any browser, with nothing else needed. It is what the customer gets. */
-  const RAP_CSS = 'body{font:14px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;max-width:820px;margin:32px auto;padding:0 20px;color:#1b1f24;background:#fff}'
-    + '.rap-hode{position:relative;border-top:4px solid #ffc900;padding-top:14px;padding-bottom:10px;border-bottom:1px solid #d8dde3;font-size:13px;color:#5b6570;line-height:1.6}.rap-hode h1{margin:0 0 2px;font-size:22px;font-weight:600;color:#1b1f24}'
-    + 'h2{margin:22px 0 4px;font-size:13px;font-weight:600;color:#38414a}h2 small{margin-left:6px;font-weight:500;color:#7a858f}'
-    + 'table{width:100%;border-collapse:collapse;font-size:13px}td{padding:5px 8px 5px 0;border-bottom:1px solid #e6e9ed;vertical-align:top}td:first-child{width:30%;color:#38414a}td:last-child{text-align:right;white-space:nowrap}'
-    + '.rap-hode::after{content:"NABE";position:absolute;right:0;top:14px;font-size:12px;font-weight:700;letter-spacing:.18em;color:#1b1f24}'
-    + '.rap-fot{margin-top:28px;font-size:12px;color:#7a858f}.bs-mer{font-size:12px;color:#7a858f;padding:4px 0}'
-    + '@media (prefers-color-scheme:dark){.rap-hode::after{color:#e3e7eb}body{background:#14171a;color:#e3e7eb}.rap-hode{border-color:#2d343a;color:#9aa5af}.rap-hode h1{color:#e3e7eb}h2{color:#c5ccd3}td{border-color:#262c31}td:first-child{color:#c5ccd3}}'
-    + '@media print{body{margin:0;max-width:none}}';
-  function rapportHtml() {
+  const RAP_CSS = ':root{--fg:#14171f;--fg2:#555b69;--linje:#e2e5eb;--bunn:#fff}'
+    + '@media (prefers-color-scheme:dark){:root{--fg:#eef1f8;--fg2:#9aa3b8;--linje:#262d42;--bunn:#0f1424}}'
+    + 'body{max-width:860px;margin:56px auto 72px;padding:0 24px;background:var(--bunn);color:var(--fg);font:400 14px/1.5 Lexend,"Segoe UI",system-ui,sans-serif}'
+    + '.rap-hode{color:var(--fg2)} .rap-hode h1{margin:0 0 6px;font-size:30px;font-weight:600;line-height:1.15;letter-spacing:-.01em;color:var(--fg)}'
+    + 'h2{margin:36px 0 6px;font-size:16px;font-weight:600} h2 small{margin-left:7px;font-size:14px;font-weight:400;color:var(--fg2)}'
+    + 'table{width:100%;border-collapse:collapse} td{padding:8px 18px 8px 0;border-top:1px solid var(--linje);vertical-align:top} td:last-child{padding-right:0;text-align:right} tr:first-child td{border-top:0}'
+    + '.rap-fot,.bs-mer{margin-top:40px;font-size:12px;color:var(--fg2)} .bs-mer{margin-top:8px}'
+    + '@media print{:root{--fg:#14171f;--fg2:#555b69;--linje:#d9dce3;--bunn:#fff} body{margin:0;max-width:none;padding:0;font-size:11px} td{padding:4px 12px 4px 0}}';
+  function rapportHtml(skrift = '') {
     const ark = document.getElementById('rapArk');
     if (!ark) return '';
     const navn = asNavn() || asNokkel();
-    return `<!doctype html><html lang="${SPRAAK === 'en' ? 'en' : 'nb'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(navn)}</title><style>${RAP_CSS}</style></head><body>${ark.innerHTML}</body></html>`;
+    return `<!doctype html><html lang="${SPRAAK === 'en' ? 'en' : 'nb'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(navn)}</title><style>${RAP_CSS}</style></head><body>${ark.innerHTML}${skrift ? `<script>${skrift}</script>` : ''}</body></html>`;
   }
-  function lagreRapportHtml() {
-    const html = rapportHtml();
+  async function lagreRapportHtml() {
+    let skrift = '';
+    try { skrift = await (await fetch('/js/nabe-skrift.js')).text(); } catch { /* maskinens egen duger */ }
+    const html = rapportHtml(skrift);
     if (!html) return;
     const trygt = (asNavn() || 'anlegg').replace(/[^\wæøåÆØÅ.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'anlegg';
     const a = document.createElement('a');
@@ -412,6 +424,11 @@
       const d = await Promise.race([fetch('/api/bevis', {cache: 'no-store'}).then((r) => r.json()), new Promise((ok) => setTimeout(() => ok(null), 2000))]);
       if (d && d.status === 'done') BEVIS = d;
     } catch { /* the report stands without it */ }
+    MINE = []; SKREVET = [];
+    try {
+      const [m, w] = await Promise.all([fetch('/api/mine', {cache: 'no-store'}).then((r) => r.json()), fetch('/api/writelog', {cache: 'no-store'}).then((r) => r.json())]);
+      MINE = m.overstyrt || []; SKREVET = (w.entries || []).filter((e) => e.ts >= OKT_START / 1000 && e.status === 'done').sort((a, b) => a.ts - b.ts);
+    } catch { /* without them the sheet says nothing about writing, and nothing wrong */ }
     SVAR = []; TELEFON = [];
     try {
       const siden = Date.now() / 1000 - 24 * 3600;

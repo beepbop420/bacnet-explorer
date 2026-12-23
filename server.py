@@ -65,6 +65,12 @@ import bacnet_core as bc
 import nabe_ur as nur
 from bacnet_core import COMM_ERRORS
 import nabe_modbus as nm
+import nabe_mbus as nmu
+import nabe_sok
+import nabe_annet
+import nabe_engelsk
+import nabe_kontakt
+import nabe_punktminne
 import nabo_bog
 import nabu_laas
 import nabu_px
@@ -74,7 +80,30 @@ import nabe_knx as nkx
 import nabe_nyhetsbrev
 from bacpypes3.apdu import ErrorRejectAbortNack, ErrorPDU, RejectPDU, AbortPDU
 
-app = FastAPI(title="NABE")
+
+
+def _uten_nan(x):
+    """The same, with nothing where a number was not one."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _uten_nan(v) for k, v in x.items()}
+    return [_uten_nan(v) for v in x] if isinstance(x, (list, tuple)) else x
+
+
+class TryggJSON(JSONResponse):
+    """JSON has no word for infinity. Whatever a device or a calculation comes up with, the rest of the answer is to arrive."""
+
+    def render(self, content) -> bytes:
+        if SPRAAK_VAR.get() == "en":
+            content = nabe_engelsk.svar(content)
+        try:
+            return super().render(content)
+        except ValueError:
+            return super().render(_uten_nan(content))
+
+
+app = FastAPI(title="NABE", default_response_class=TryggJSON)
 # app.js and the page are 700 kB of text and compress to about a fifth. On
 # 127.0.0.1 that is nothing; through a remote desktop or the shared server it
 # is the difference between a page that is there and one that arrives.
@@ -265,7 +294,24 @@ def t(nb: str, en: str) -> str:
     return en if SPRAAK_VAR.get() == "en" else nb
 
 
-VERSJON = "2.68"
+def svarfeil(e: BaseException) -> str:
+    """Why a device gave no answer, in words. A timeout has no text of its own: it reached the page as an empty message."""
+    tekst = str(e).strip()
+    lav = tekst.lower()
+    if isinstance(e, TimeoutError) or "no-response" in lav:
+        return t("Enheten svarte ikke.", "The device did not answer.")
+    if "unknown-object" in lav:
+        return t("Enheten har ikke dette objektet lenger.", "The device no longer has this object.")
+    if "unknown-property" in lav:
+        return t("Objektet har ikke denne egenskapen.", "The object does not have this property.")
+    if "unrecognized-service" in lav or "service-request-denied" in lav:
+        return t("Enheten støtter ikke denne forespørselen.", "The device does not support this request.")
+    if type(e).__name__ == "UnknownRoute" or "unknown-route" in lav:
+        return t("Fant ingen vei til nettet enheten står på.", "Found no route to the network the device is on.")
+    return tekst or type(e).__name__
+
+
+VERSJON = "2.69"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -492,7 +538,34 @@ class ScanBody(BaseModel):
     via: Optional[str] = None
 
 
-MAX_SWEEP_HOSTS = 4096
+class UgyldigOmraade(ValueError):
+    """What was typed is not a range, or is more than can be asked one address at a time. The text is for whoever typed it."""
+
+
+@app.exception_handler(UgyldigOmraade)
+async def _ugyldig_omraade(_: Request, e: UgyldigOmraade):
+    return JSONResponse({"status": "error", "error": str(e)})
+
+
+def _ikke_omraade(spec: str) -> str:
+    s = str(spec).strip()[:60]
+    return t(f"«{s}» er ikke en adresse eller et område. Skriv for eksempel 10.1.2.5, 10.1.2.0/24 eller 10.1.2.10-40.",
+             f"“{s}” is not an address or a range. Type for example 10.1.2.5, 10.1.2.0/24 or 10.1.2.10-40.")
+
+
+def adresser_i(spec: str, maks: int) -> List[str]:
+    """Every address of a range that was typed, when there are no more of them than `maks`."""
+    try:
+        hosts, _ = parse_target(spec)
+    except ValueError as e:
+        raise UgyldigOmraade(_ikke_omraade(spec)) from e
+    if hosts is None or len(hosts) > maks:
+        raise UgyldigOmraade(t(f"{spec} er for mye å spørre én og én adresse. Høyst {maks} om gangen.",
+                               f"{spec} is too much to ask one address at a time. At most {maks} at once."))
+    return [str(h) for h in hosts]
+
+
+MAX_SWEEP_HOSTS = 65536
 SISTE_ENHETER: List[str] = []      # addresses found this session, for router discovery
 
 
@@ -517,7 +590,7 @@ def parse_target(spec: str):
         else:
             end = ipaddress.IPv4Address(int(start) - (int(start) & 0xFF) + int(b))
         if int(end) < int(start):
-            raise ValueError(f"{s}: slutten er lavere enn starten")
+            raise ValueError(t(f"{s}: slutten er lavere enn starten", f"{s}: the end is lower than the start"))
         hosts = [str(ipaddress.IPv4Address(i)) for i in range(int(start), int(end) + 1)]
         # At least the /24 around it: that is the subnet a building actually
         # has, and a Who-Is aimed at a /26 would go to the wrong .63.
@@ -549,6 +622,7 @@ def status():
         "sim": _sim_kort(),
         "modbus": True,
         "knx": True,
+        "lesemodus": state["read_only"],
     }
 
 
@@ -1134,7 +1208,7 @@ def _svar_lagre(st: Dict[str, Any], b: SvarBody) -> None:
         "steg": [{k: s.get(k) for k in ("til", "endring", "reagerte", "dode_s", "t63_s")} for s in st["steg"]],
     }
     liste = (_svar_les() + [rad])[-60:]
-    SVAR_HIST_FIL.write_text(json.dumps(liste, ensure_ascii=False), encoding="utf-8")
+    nm.skriv_hel(SVAR_HIST_FIL, json.dumps(liste, ensure_ascii=False))
 
 
 @app.get("/api/test/svar-historikk")
@@ -1770,6 +1844,16 @@ def port_advarsel(naboer: List[Dict[str, Any]]) -> Optional[str]:
         "press “Use own port” and NABE moves to a free port by itself.")
 
 
+_BACNET_ADR = re.compile(r"(?=.*[\d*])[0-9a-fA-FxX.:*@/'\[\]]{1,60}")
+
+
+class UgyldigAdresse(ValueError):
+    """Something that is not a BACnet address was asked for as one: a Modbus device, a typing error, an address without a device."""
+
+    def __init__(self, adresse: str):
+        super().__init__(t(f"«{adresse[:80]}» er ikke en BACnet-adresse.", f"“{adresse[:80]}” is not a BACnet address."))
+
+
 def device_address(spec) -> Address:
     """Turn whatever a device reported about itself back into an Address.
 
@@ -1792,7 +1876,19 @@ def device_address(spec) -> Address:
     Address already understands all three forms. Handing it the string
     unchanged is both shorter and correct.
     """
-    return Address(str(spec).strip())
+    tekst = str(spec).strip()
+    if not _BACNET_ADR.fullmatch(tekst):               # Address looks a name up in DNS, and the whole program waits three seconds for that
+        raise UgyldigAdresse(tekst)
+    try:
+        return Address(tekst)
+    except (ValueError, RuntimeError, TypeError) as e:
+        raise UgyldigAdresse(tekst) from e
+
+
+@app.exception_handler(UgyldigAdresse)
+async def _ugyldig_adresse(_: Request, e: UgyldigAdresse):
+    """Said like every other thing that went wrong, so the page shows a sentence and not «Internal Server Error»."""
+    return JSONResponse({"status": "error", "error": str(e)})
 
 
 # ------------------------------------------------------------------ adapters
@@ -1978,6 +2074,9 @@ def _adapter_for(address, via: Optional[str] = None) -> Optional[str]:
         return state.get("primary")
 
 
+IKKE_BACNET = ("mb:", "mr:", "ms:", "kx:", "mu:")          # an address that is not a BACnet one says so in its first letters
+
+
 class ModbusUstottet(Exception):
     """A BACnet-only request (schedules, alarms, clock, writes) aimed at a Modbus device."""
 
@@ -1985,15 +2084,15 @@ class ModbusUstottet(Exception):
 @app.exception_handler(ModbusUstottet)
 async def _modbus_ustottet(_request, _exc):
     return JSONResponse({"status": "error", "error": t(
-        "Dette finnes bare for BACnet. Modbus- og KNX-enheter er bare lesbare i NABE.",
-        "This exists for BACnet only. Modbus and KNX devices are read only in NABE.")})
+        "Dette finnes bare for BACnet. Modbus, KNX og M-Bus er bare lesbare i NABE.",
+        "This exists for BACnet only. Modbus, KNX and M-Bus are read only in NABE.")})
 
 
 async def _app_for(address, via: Optional[str] = None):
     """The BACnet stack for an address, opened when it is needed. None while
     not connected at all. An adapter that cannot be bound (the port is taken on
     it, or it is gone) falls back to the main one, as before."""
-    if str(address).startswith(("mb:", "mr:", "ms:", "kx:")):
+    if str(address).startswith(IKKE_BACNET):
         raise ModbusUstottet()
     prim = state["app"]
     if prim is None:
@@ -2081,8 +2180,18 @@ async def _wait_registration(bacnet_app, timeout: float = 6.0) -> int:
     return -1
 
 
+START_LAS = asyncio.Lock()
+
+
 @app.post("/api/start")
 async def start_proxy(body: StartBody):
+    """Two windows that open at the same time both ask for this. The second waits, and finds it running: without the wait
+    it was told that some other program had the port, and that program was NABE."""
+    async with START_LAS:
+        return await _start_proxy(body)
+
+
+async def _start_proxy(body: StartBody):
     if state["app"] is not None:
         # Asking for another adapter makes it the main one. The others stay
         # up: devices already found keep being read through theirs.
@@ -2482,6 +2591,56 @@ async def berik_navn(bacnet_app, devices: List[Dict[str, Any]], timeout: float =
         await runde(igjen, max(timeout, 4.0), 3)
 
 
+async def _sok_fort(bacnet_app, hosts: List[str], thorough: bool, job=None) -> Optional[List[Dict[str, Any]]]:
+    """The quick search (nabe_sok): every address is asked at once and the answers are taken as they come.
+
+    The controllers that are known from before and stay silent get a second go through the ordinary socket: some answer
+    only to the port they are used to. None when the search could not get a socket at all."""
+    lokal = str(getattr(bacnet_app, "_nabe_local", "") or "").split("/")[0].split(":")[0]
+    if not lokal or any(not _plain_ip(h) for h in hosts):
+        return None
+    mine = set(hosts)
+    kjente = [str(d.get("address")) for st in SITES.values() for d in (st.get("enheter") or []) if str(d.get("address")) in mine]
+    stopp = threading.Event()
+
+    def meld(st):
+        if job is None:
+            return
+        job["phase"] = {"sok": t("søker", "searching"), "stille": t("spør de stille en gang til", "asking the silent ones again"), "navn": t("henter navn", "fetching names")}[st["fase"]]
+        job["total"], job["done"], job["found"] = st["total"], st["done"], len(st["funnet"])
+        if st["funnet"]:
+            job["devices"] = [dict(d) for d in _sorted_devices(dict(st["funnet"]))]
+
+    runder, maks = (3, 9) if thorough and len(hosts) <= 4096 else (2, 2)
+    startet = time.time()
+    try:
+        ut = await asyncio.get_event_loop().run_in_executor(None, lambda: nabe_sok.sok(
+            lokal, hosts, runder=runder, maks=maks, takt=600.0 if len(hosts) <= 4096 else 1500.0, taalmodig=thorough and len(hosts) <= 16,
+            kjente=kjente, stopp=stopp, meld=meld))
+    except asyncio.CancelledError:
+        stopp.set()
+        raise
+    except OSError:
+        return None
+    finally:
+        stopp.set()
+    funnet = ut["funnet"]
+    _trafikk_sok(ut, hosts, startet, lokal)
+    if job is not None:
+        job["bbmder"] = ut["bbmd"]
+    igjen = [a for a in dict.fromkeys(ut["avviste"] + (kjente if thorough else [])) if a not in funnet][:64]
+    if igjen:
+        if job is not None:
+            job["phase"] = t("spør kjente enheter en gang til", "asking known devices once more")
+        sem = asyncio.Semaphore(8)
+        for d in await asyncio.gather(*[probe_host_unicast(bacnet_app, a, 2.5, sem) for a in igjen]):
+            if d:
+                funnet[d["address"]] = d
+                if job is not None:
+                    job["devices"], job["found"] = [dict(x) for x in _sorted_devices(dict(funnet))], len(funnet)
+    return list(funnet.values())
+
+
 async def scan_unicast_sweep(bacnet_app, hosts: List[str],
                              per_host_timeout: float, concurrency: int,
                              thorough: bool = True, job=None,
@@ -2503,6 +2662,13 @@ async def scan_unicast_sweep(bacnet_app, hosts: List[str],
        silent probe means very little, and the fix for that is more
        attempts - not a longer wait on each one.
     """
+    if not plan_override and hosts:
+        fort = await _sok_fort(bacnet_app, hosts, thorough, job)
+        if fort is not None:
+            return fort, len(hosts)
+
+    # What follows asks through the stack itself, one request at a time per permit. It is what is left when the search
+    # cannot have a socket of its own.
     found: Dict[str, Dict[str, Any]] = {}
     pending = list(hosts)
 
@@ -2695,15 +2861,18 @@ async def _run_scan(job, body: "ScanBody", hosts: List[str], net, kort: Optional
             mode = "lokal" if _is_local(net, lokal_adresse) else "unicast_sweep"
         if mode == "lokal":
             job["phase"] = "who-is"
-            devices, broadcast_ip = await scan_broadcast(bacnet_app, net, body.timeout, only)
+            # Both at once: the call to everybody, for what stands behind routers, and the question to each address,
+            # for the ones that ignore a call and for the names.
+            rop = asyncio.create_task(scan_broadcast(bacnet_app, net, body.timeout, only))
+            try:
+                devices, _ = await scan_unicast_sweep(
+                    bacnet_app, (hosts or [])[:MAX_SWEEP_HOSTS], body.per_host_timeout, body.concurrency,
+                    thorough=body.thorough, job=job)
+                svarte, broadcast_ip = await rop
+            finally:
+                rop.cancel()
             seen = {d["address"] for d in devices}
-            rest = [h for h in (hosts or []) if h not in seen][:MAX_SWEEP_HOSTS]
-            # One quick pass for devices that ignore broadcasts. Locally an
-            # empty address costs one ARP timeout, not a VPN round trip.
-            more, _ = await scan_unicast_sweep(
-                bacnet_app, rest, body.per_host_timeout, body.concurrency,
-                thorough=False, job=job)
-            devices += more
+            devices += [d for d in svarte if d["address"] not in seen]
         elif mode == "unicast_sweep":
             devices, hosts_scanned = await scan_unicast_sweep(
                 bacnet_app, hosts, body.per_host_timeout, body.concurrency,
@@ -2736,6 +2905,9 @@ async def _run_scan(job, body: "ScanBody", hosts: List[str], net, kort: Optional
         "note": note,
         "bbmd_status": bbmd_status,
         "bdt": job.get("bdt"),
+        # Which of the devices repeat broadcasts for their building, and who the others are: through one of
+        # them the rest of the plant can be fetched, also what stands behind routers.
+        "bbmder": [{"address": a, "andre": list(p)[:64]} for a, p in (job.get("bbmder") or {}).items() if p],
         "via": {"ip": kort, "interface": (POOL.get(kort) or {}).get("interface") or _kort_navn(kort),
                 "cidr": lokal_adresse},
     }
@@ -2764,7 +2936,7 @@ async def scan_subnet(body: ScanBody):
     from a crash - so progress and cancel are part of the contract.
     """
     if state["app"] is None:
-        return {"status": "error", "error": t("Proxy er ikke startet. Kall /api/start først.", "Not connected. Call /api/start first.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     try:
         spec = body.subnet.strip()
         if body.mode == "bbmd" and spec.count(":") == 1:
@@ -2774,8 +2946,8 @@ async def scan_subnet(body: ScanBody):
             hosts = [f"{net.network_address}:{int(port)}"]
         else:
             hosts, net = parse_target(spec)
-    except Exception as e:
-        return {"status": "error", "error": t(f"Ugyldig subnet/IP-range: {e}", f"Invalid subnet/IP range: {e}")}
+    except Exception:
+        return {"status": "error", "error": _ikke_omraade(spec)}
     if body.mode == "bbmd" and (hosts is None or len(hosts) != 1):
         return {"status": "error",
                 "error": t("BBMD-modus tar én IP: adressen til byggets BBMD, "
@@ -2788,8 +2960,8 @@ async def scan_subnet(body: ScanBody):
     if sweep and (hosts is None or len(hosts) > MAX_SWEEP_HOSTS):
         return {
             "status": "error",
-            "error": t(f"Rangen er for stor for unicast-sweep ({net.num_addresses} adresser, "
-                       f"maks {MAX_SWEEP_HOSTS}). Bruk et mindre subnet.",
+            "error": t(f"Området er for stort til å spørre én og én adresse ({net.num_addresses} adresser, "
+                       f"høyst {MAX_SWEEP_HOSTS}). Bruk et mindre område.",
                        f"The range is too large for a unicast sweep ({net.num_addresses} addresses, "
                        f"max {MAX_SWEEP_HOSTS}). Use a smaller subnet."),
         }
@@ -2822,6 +2994,8 @@ class LoadPointsBody(BaseModel):
     # Prefetching reads devices the user has not asked for yet, so it yields
     # to any load they are actually waiting for.
     background: bool = False
+    # Everything from the device itself, also what is kept from before.
+    paa_nytt: bool = False
 
 
 class PollBody(BaseModel):
@@ -3012,7 +3186,7 @@ def _sorted_devices(found: Dict[str, Any]) -> List[Dict[str, Any]]:
 def _job_public(job: Dict[str, Any]) -> Dict[str, Any]:
     out = {k: job[k] for k in ("id", "kind", "status", "done", "total", "phase", "found", "result", "error")}
     # Available a second before the points are, so the wait can show it.
-    for k in ("counts", "identity", "devices"):
+    for k in ("counts", "identity", "devices", "annet"):
         if job.get(k):
             out[k] = job[k]
     return out
@@ -3031,9 +3205,9 @@ def job_cancel(job_id: str):
     job = JOBS.get(job_id)
     if not job:
         return {"status": "error", "error": t("Ukjent jobb", "Unknown job")}
-    t = job.get("task")
-    if t and not t.done():
-        t.cancel()
+    oppgave = job.get("task")                  # not "t": that is the word for translating, and an unknown job had nothing to say with
+    if oppgave and not oppgave.done():
+        oppgave.cancel()
     job["status"] = "cancelled"
     return _job_public(job)
 
@@ -3178,9 +3352,173 @@ PARTIAL_PUBLISH_SECONDS = 1.5
 PARTIAL_PUBLISH_EAGER = 2
 
 
+PUNKTMINNE = nabe_punktminne.Punktminne(DATA_DIR / "punktminne")
+
+
+async def _revisjon(bacnet_app, addr, device_objid: str) -> Tuple[Any, Optional[int], Optional[int]]:
+    """(database-revision, how many objects, largest answer it can send). None for what the device does not say."""
+    async def en(prop, indeks=None):
+        try:
+            v = await bc.read_retry(bacnet_app, addr, device_objid, prop, array_index=indeks, attempts=3, timeout=4.0)
+            return int(v)
+        except (*COMM_ERRORS, TypeError, ValueError):
+            return None
+    return tuple(await asyncio.gather(en("database-revision"), en("object-list", 0), en("max-apdu-length-accepted")))
+
+
+async def _les_ukeprogram(job, bacnet_app, addr, by_id: Dict[str, Dict[str, Any]], sched: List[str]) -> None:
+    """A schedule row showing "1" says nothing. What a technician needs is what it is on right now and when that changes, and both
+    come out of the weekly schedule, so it is read for the handful of schedule objects a controller has."""
+    job["phase"], job["done"], job["total"] = "ukeprogram", 0, len(sched)
+    for i, oid in enumerate(sched):
+        pt = by_id.get(oid)
+        if pt is None:
+            continue
+        try:
+            ws = await asyncio.wait_for(bacnet_app.read_property(addr, oid, "weekly-schedule"), timeout=8.0)
+            pt["weekly"] = bc.decode_weekly_schedule(ws)
+        except COMM_ERRORS:
+            pt["weekly"] = []
+        try:
+            # What it runs has the words for the values: 3 is "Komfort" there, and only 3 here.
+            pt["styrer"] = bc.ur_styrer(await asyncio.wait_for(bacnet_app.read_property(addr, oid, "list-of-object-property-references"), timeout=8.0))
+        except COMM_ERRORS:
+            pass
+        job["done"] = i + 1
+
+
+async def _les_arsaker(job, bacnet_app, addr, by_id: Dict[str, Dict[str, Any]]) -> None:
+    """The reason behind a fault or an alarm, for the few points that have one."""
+    flagget = [oid for oid, pt in by_id.items() if {"fault", "in-alarm"} & set(pt.get("status") or [])]
+    if not flagget:
+        return
+    job["phase"] = t("årsaker til feil", "reasons for faults")
+    try:
+        for oid, g in (await bc.read_flag_reasons(bacnet_app, addr, flagget)).items():
+            if oid in by_id:
+                by_id[oid].update(g)
+    except COMM_ERRORS:
+        pass
+
+
+async def _punkter_fra_minnet(job, bacnet_app, addr, device_objid: str, body: "LoadPointsBody", m: Dict[str, Any], gate) -> Optional[Dict[str, Any]]:
+    """The device has been read before: the list is shown at once from what it said then, and only the values are fetched.
+    None when it has been changed since, and then everything is read as if it were new."""
+    punkter = nabe_punktminne.som_punkter(m)
+    by_id = {p["objid"]: p for p in punkter}
+    ider = list(by_id)
+    evner = bc.caps_for(str(addr))
+    for k, v in (m.get("evner") or {}).items():
+        if evner.get(k) is None:
+            evner[k] = v
+    job["counts"], job["identity"] = m["typer"], dict(m.get("identitet") or {})
+    lest = [0]
+
+    def resultat(partial: bool) -> Dict[str, Any]:
+        return {"status": "done", "partial": partial, "minne": True, "address": body.address, "device_instance": body.device_instance,
+                "total_objects": m["antall"], "type_counts": m["typer"], "count": len(punkter), "verdier": lest[0],
+                "unread": sum(1 for p in punkter if p.get("unread")), "rpm": evner.get("rpm"), "identity": job.get("identity") or {}, "points": punkter}
+
+    job["result"] = resultat(True)
+    job["phase"], job["done"], job["total"] = "verdier", 0, len(ider)
+    raa: Dict[str, Dict[str, Any]] = {}
+    sist = [time.monotonic()]
+
+    def fyll() -> None:
+        for oid, v in list(raa.items()):
+            pt = by_id.get(oid)
+            if pt is None or not v or "present-value" not in v:
+                continue
+            verdi = v.get("present-value")
+            pt["value"] = bc.serialize(verdi)
+            pt["numeric"] = isinstance(verdi, (int, float)) and not isinstance(verdi, bool)
+            pt["status"] = bc.status_flags_to_list(v.get("status-flags"))
+            pt["status_lest"] = v.get("status-flags") is not None and not bc.is_error(v.get("status-flags"))
+            pt.pop("unread", None)
+            pt.pop("venter", None)
+        lest[0] = sum(1 for p in punkter if not p.get("unread"))
+
+    def framdrift(done, total) -> None:
+        job["done"], job["total"] = done, total
+        if time.monotonic() - sist[0] > .3:
+            sist[0] = time.monotonic()
+            fyll()
+            job["result"] = resultat(True)
+
+    # The question whether it is still the same device goes out together with the first values: on most days the answer is yes,
+    # and then nothing has been waited for.
+    sporsmal = asyncio.create_task(_revisjon(bacnet_app, addr, device_objid))
+    verdier = asyncio.create_task(bc.read_objects_bulk(bacnet_app, addr, ider, props=("present-value", "status-flags"),
+                                                       batch_size=bc.VERDI_BUNT, laert_som="bunt_verdi", progress=framdrift, out=raa, gate=gate))
+    try:
+        rev, antall, _apdu = await sporsmal
+        # No answer at all is a device that is away, not one that has been changed.
+        endret = (antall is not None and antall != m["antall"]) or (rev is not None and m.get("revisjon") is not None and rev != m["revisjon"])
+        if endret:
+            return None
+        await verdier
+    finally:
+        for o in (sporsmal, verdier):
+            if not o.done():
+                o.cancel()
+    fyll()
+    if not lest[0]:
+        return None                       # not one value: read it the long way, which also says what is wrong
+    job["result"] = resultat(True)
+    job["identity"] = {**(m.get("identitet") or {}), **await _read_identity(bacnet_app, addr, device_objid)}
+    uten = [o for o in ider if by_id[o].get("unread")]
+    if uten:
+        await bc.read_objects_bulk(bacnet_app, addr, uten[:400], props=("present-value", "status-flags"), batch_size=8, out=raa, gate=gate)
+        fyll()
+    sched = [o for o in ider if o.split(",")[0] == "schedule"]
+    if sched:
+        await _les_ukeprogram(job, bacnet_app, addr, by_id, sched)
+    for p in punkter:
+        p.pop("venter", None)            # what has not come by now is unread, not on its way
+    await _les_arsaker(job, bacnet_app, addr, by_id)
+    try:
+        _systemer_husk(body.address, body.device_instance, punkter)
+    except Exception:
+        _feil("_punkter_fra_minnet")
+    if time.time() - float(m.get("t") or 0) > nabe_punktminne.SJEKK_ETTER and not body.background:
+        asyncio.create_task(_se_over_minnet(bacnet_app, addr, body, m, rev))
+    return resultat(False)
+
+
+async def _se_over_minnet(bacnet_app, addr, body: "LoadPointsBody", m: Dict[str, Any], rev) -> None:
+    """Some controllers change a text without saying so. Once a day the names and descriptions are read through again while
+    nobody waits for it, and what was changed is right the next time."""
+    try:
+        await asyncio.sleep(4)
+        gate = _gate_for({"background": True})
+        ider = [p["objid"] for p in m["punkter"]]
+        raa = await bc.read_objects_bulk(bacnet_app, addr, ider, props=("object-name", "units"), gate=gate)
+        beskr = await bc.read_objects_bulk(bacnet_app, addr, ider, props=("description",), gate=gate)
+        for p in m["punkter"]:
+            v, b = raa.get(p["objid"]) or {}, beskr.get(p["objid"]) or {}
+            if v.get("object-name"):
+                p["name"] = bc.serialize(v["object-name"])
+            if v.get("units") is not None:
+                p["units"] = bc.serialize(v["units"])
+                p["unit_symbol"] = bc.unit_symbol(p["units"] if isinstance(p["units"], str) else None)
+            if b.get("description") is not None and not bc.is_error(b["description"]):
+                p["description"] = bc.serialize(b["description"])
+        PUNKTMINNE.lagre(body.address, body.device_instance, rev if rev is not None else m.get("revisjon"), m["antall"], m["typer"], m["punkter"], m.get("identitet"), m.get("evner"))
+    except asyncio.CancelledError:
+        raise
+    except COMM_ERRORS:
+        pass
+
+
 async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
     addr = device_address(body.address)
     device_objid = f"device,{body.device_instance}"
+    minne = None if body.include_all_types or body.paa_nytt else PUNKTMINNE.hent(body.address, body.device_instance)
+    if minne:
+        fort = await _punkter_fra_minnet(job, bacnet_app, addr, device_objid, body, minne, _gate_for(job))
+        if fort is not None:
+            return fort
+    revisjon = asyncio.create_task(_revisjon(bacnet_app, addr, device_objid))
 
     def list_progress(done, total):
         job["done"] = min(done, total)
@@ -3191,9 +3529,8 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
     objids = await bc.read_object_list(
         bacnet_app, addr, device_objid, progress=list_progress, gate=gate)
     if not objids:
-        raise RuntimeError(
-            "Enheten svarte ikke på objektlisten. Prøv igjen - over VPN "
-            "hender det at svaret går tapt.")
+        raise RuntimeError(t("Enheten svarte ikke på objektlisten. Prøv igjen, over VPN hender det at svaret går tapt.",
+                             "The device did not answer when asked for its objects. Try again, over a VPN an answer is sometimes lost."))
     job["phase"] = "punkter"
 
     # The object list already says what kind of controller this is, a second
@@ -3381,27 +3718,9 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
             # invented by us would be noise in the export.
             if isinstance(av, str) and isinstance(paa, str) and (av or paa):
                 pt["state_text"] = [av, paa]
-    # A schedule row showing "1" says nothing. What a technician needs is what
-    # it is on right now and when that changes, and both come out of the weekly
-    # schedule - so it is read here, in the same background pass, for the
-    # handful of schedule objects a controller has.
     sched = [o for o in wanted if o.split(",")[0] == "schedule"]
     if sched:
-        job["phase"] = "ukeprogram"
-        job["done"] = 0
-        job["total"] = len(sched)
-        for i, oid in enumerate(sched):
-            pt = by_id.get(oid)
-            if pt is None:
-                continue
-            try:
-                ws = await asyncio.wait_for(
-                    bacnet_app.read_property(addr, oid, "weekly-schedule"),
-                    timeout=8.0)
-                pt["weekly"] = bc.decode_weekly_schedule(ws)
-            except COMM_ERRORS:
-                pt["weekly"] = []
-            job["done"] = i + 1
+        await _les_ukeprogram(job, bacnet_app, addr, by_id, sched)
 
     for oid, vals in extra.items():
         pt = by_id.get(oid)
@@ -3410,17 +3729,14 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
         pt["description"] = bc.serialize(vals.get("description"))
         pt["status"] = bc.status_flags_to_list(vals.get("status-flags"))
 
-    # The reason behind a fault or an alarm, for the few points that have one.
-    flagget = [oid for oid, pt in by_id.items() if {"fault", "in-alarm"} & set(pt.get("status") or [])]
-    if flagget:
-        job["phase"] = t("årsaker til feil", "reasons for faults")
-        try:
-            for oid, g in (await bc.read_flag_reasons(bacnet_app, addr, flagget)).items():
-                if oid in by_id:
-                    by_id[oid].update(g)
-        except COMM_ERRORS:
-            pass
-
+    await _les_arsaker(job, bacnet_app, addr, by_id)
+    try:
+        rev, antall, _apdu = await revisjon
+        if not body.include_all_types and not any(p.get("unread") for p in points):
+            PUNKTMINNE.lagre(body.address, body.device_instance, rev, antall or len(objids), type_counts, points, job.get("identity"),
+                             {k: bc.caps_for(str(addr)).get(k) for k in ("rpm", "batch", "batch_props", "bunt_verdi")})
+    except Exception:
+        _feil("punktminne")
     return _points_result(partial=False)
 
 
@@ -3436,7 +3752,7 @@ async def device_flagg(body: FlaggBody):
     lest=false, and is never taken for "cleared"."""
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     ider = body.objids[:300]
     try:
@@ -3450,7 +3766,7 @@ async def device_flagg(body: FlaggBody):
         for oid, g in (await bc.read_flag_reasons(bacnet_app, addr, flagget)).items():
             ut[oid].update(g)
     except COMM_ERRORS as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": svarfeil(e)}
     return {"status": "done", "flagg": ut}
 
 
@@ -3461,9 +3777,11 @@ async def device_points(body: LoadPointsBody):
         return _modbus_points_job(body)
     if nkx.parse_address(body.address):
         return _knx_points_job(body)
+    if nmu.tolk_adresse(body.address):
+        return _mbus_points_job(body)
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
 
     job = _new_job("points")
     job["background"] = bool(body.background)
@@ -3518,19 +3836,24 @@ def job_promote(job_id: str):
 async def poll(body: PollBody):
     mb_targets = {a: o for a, o in body.targets.items() if a.startswith(("mb:", "mr:", "ms:"))}
     kx_targets = {a: o for a, o in body.targets.items() if a.startswith("kx:")}
-    targets = {a: o for a, o in body.targets.items() if not a.startswith(("mb:", "mr:", "ms:", "kx:"))}
+    mu_targets = {a: o for a, o in body.targets.items() if a.startswith("mu:")}
+    targets = {a: o for a, o in body.targets.items() if not a.startswith(IKKE_BACNET)}
+    mu_tider: Dict[str, Dict[str, float]] = {}
     out: Dict[str, Dict[str, Any]] = {}
     cov_ok: Dict[str, List[str]] = {}
     if mb_targets:
         out.update(await _modbus_poll(mb_targets))
     if kx_targets:
         out.update(await _knx_poll(kx_targets))
+    if mu_targets:
+        v, mu_tider = await _mbus_poll(mu_targets)
+        out.update(v)
     if not targets:
-        return {"status": "done", "ts": time.time(), "values": out, "tider": {a: _KNX_TIDER.get(a, {}) for a in out if a.startswith("kx:")},
+        return {"status": "done", "ts": time.time(), "values": out, "tider": {**{a: _KNX_TIDER.get(a, {}) for a in out if a.startswith("kx:")}, **mu_tider},
                 "cov": 0, "cov_stille": {}, "cov_ok": {}}
     bacnet_app = _require_app()
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
 
     async def one_device(ip: str, objids: List[str]):
         addr = device_address(ip)
@@ -3556,7 +3879,7 @@ async def poll(body: PollBody):
         out[ip].update(fra_cov)
 
     await asyncio.gather(*[one_device(ip, oids) for ip, oids in targets.items() if oids])
-    return {"status": "done", "ts": time.time(), "values": out, "tider": {a: _KNX_TIDER.get(a, {}) for a in out if a.startswith("kx:")},
+    return {"status": "done", "ts": time.time(), "values": out, "tider": {**{a: _KNX_TIDER.get(a, {}) for a in out if a.startswith("kx:")}, **mu_tider},
             "cov": sum(1 for c in COV.values() if c.get("ok") and c.get("har") and c.get("status") != "stille"),
             "cov_stille": _cov_stille_i(targets), "cov_ok": cov_ok}
 
@@ -3567,14 +3890,16 @@ async def object_detail(body: DetailBody):
         return _modbus_detail(body)
     if nkx.parse_address(body.address):
         return _knx_detail(body)
+    if nmu.tolk_adresse(body.address):
+        return _mbus_detail(body)
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     try:
         props = await bc.read_object_detail(bacnet_app, addr, body.objid)
     except COMM_ERRORS as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": svarfeil(e)}
     return {"status": "done", "objid": body.objid, "properties": props}
 
 
@@ -3583,12 +3908,12 @@ async def object_all(body: DetailBody):
     """Every property of one object, for «Alle egenskaper» in the inspector."""
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     try:
         d = await bc.read_object_all(bacnet_app, addr, body.objid)
     except COMM_ERRORS as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": svarfeil(e)}
     return {"status": "done", "objid": body.objid, **d}
 
 
@@ -3638,8 +3963,8 @@ async def _auto_release(addr: Address, objid: str, prop: str,
             log_write({
                 "address": ip, "objid": objid, "prop": prop, "priority": priority,
                 "action": "auto-release", "value": None, "status": "error",
-                "error": f"Ga opp etter {forsok} forsok over "
-                         f"{RELEASE_MAX_WAIT // 3600} timer - punktet kan fortsatt vaere tvunget",
+                "error": t(f"Ga opp etter {forsok} forsøk over {RELEASE_MAX_WAIT // 3600} timer. Punktet kan fortsatt være tvunget.",
+                           f"Gave up after {forsok} attempts over {RELEASE_MAX_WAIT // 3600} hours. The point may still be forced."),
                 "attempts": forsok,
             })
             print(f"ADVARSEL: klarte ikke frigi {ip} {objid} @pri {priority}")
@@ -3963,16 +4288,15 @@ async def get_mine(fersk: int = 0):
     switched off, or a rig on another wall of the building. So the device itself is
     asked, and only one that does not answer counts as out of reach. `fersk` asks
     again instead of using an answer from the last half minute."""
-    try:
-        kort = list_interfaces()
-    except Exception:
-        _feil("get_mine")
-        kort = []
-    ut = []
-    for o in mine_overstyringer():
-        o = dict(o)
-        o["naabar"] = naabar(str(o.get("address") or ""), kort) is not None
-        ut.append(o)
+    def veier() -> List[Dict[str, Any]]:
+        try:
+            kort = list_interfaces()
+        except Exception:
+            _feil("get_mine")
+            kort = []
+        return [{**o, "naabar": naabar(str(o.get("address") or ""), kort) is not None} for o in mine_overstyringer()]
+
+    ut = await asyncio.to_thread(veier)        # asking Windows for its routes takes a second, and everything else waited for it
     adresser = sorted({o["address"] for o in ut if o["naabar"]})
     if adresser:
         svar = await asyncio.gather(*[_svarer_adresse(a, 0.0 if fersk else 30.0) for a in adresser])
@@ -4117,13 +4441,12 @@ class TrendBody(BaseModel):
 async def device_schedules(body: SchedBody):
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     try:
-        objids = await bc.read_object_list(
-            bacnet_app, addr, f"device,{body.device_instance}")
+        objids = await bc.read_object_list(bacnet_app, addr, f"device,{body.device_instance}", krev_svar=True)
     except COMM_ERRORS as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": svarfeil(e)}
 
     sched = [o for o in objids if o.startswith("schedule,")]
     trends = [o for o in objids if o.startswith("trend-log")]
@@ -4146,16 +4469,16 @@ async def device_alarmvei(body: AlarmveiBody):
     event enrollments report through which class. Read only."""
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     try:
-        objids = await bc.read_object_list(bacnet_app, addr, f"device,{body.device_instance}")
+        objids = await bc.read_object_list(bacnet_app, addr, f"device,{body.device_instance}", krev_svar=True)
         klasser = [o for o in objids if o.startswith("notification-class,")]
         innm = [o for o in objids if o.startswith("event-enrollment,")]
         kilder = [o for o in objids if o.split(",")[0] in bc.ALARM_KILDER_TYPER] if body.punkter else []
         d = await bc.read_alarmvei(bacnet_app, addr, klasser, innm, kilder)
     except COMM_ERRORS as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": svarfeil(e)}
     return {"status": "done", "punkter_lest": bool(body.punkter), "antall_objekter": len(objids), **d}
 
 
@@ -4163,12 +4486,12 @@ async def device_alarmvei(body: AlarmveiBody):
 async def object_trendlog(body: TrendBody):
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     try:
         data = await bc.read_trend_log(bacnet_app, addr, body.objid, limit=body.limit)
     except COMM_ERRORS as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": svarfeil(e)}
     return {"status": "done", **data}
 
 
@@ -4182,7 +4505,7 @@ async def trend_kart(body: TrendKartBody):
     """Hvilket punkt hver trendlogg logger. Bare lesing."""
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     kart = {}
     for objid in body.objids[:60]:
@@ -4210,7 +4533,7 @@ async def schedule_write(body: SchedWriteBody):
         return {"status": "error", "error": t("Lesemodus er pa - skriving er blokkert.", "Read-only is on - writing is blocked.")}
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     try:
         res = await bc.write_weekly_schedule(bacnet_app, addr, body.objid, body.dager)
@@ -4244,12 +4567,12 @@ async def device_ede(body: EdeBody):
     """Egenskapene EDE har egne kolonner for. Det enheten ikke har, utelates."""
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     try:
         data = await bc.read_objects_bulk(bacnet_app, addr, body.objids[:400], props=list(EDE_PROPS), use_caps=False)
     except bc.COMM_ERRORS as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": svarfeil(e)}
     punkter = {}
     for oid, v in data.items():
         d = {}
@@ -4300,12 +4623,12 @@ async def schedule_detail(body: UrDetaljBody):
     """Unntak, gyldighetsperiode, standardverdi, kalendere og hva uret faktisk gjør de neste 14 dagene."""
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     try:
         d = await nur.les_detalj(bacnet_app, device_address(body.address), body.objid, body.kalendere, body.uke,
                                  bc.serialize, bc.COMM_ERRORS)
     except bc.COMM_ERRORS as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": svarfeil(e)}
     return {"status": "done", **d}
 
 
@@ -4320,7 +4643,7 @@ async def _ur_skriv(address: str, objid: str, prop: str, verdi: str, kjor):
         return {"status": "error", "error": t("Lesemodus er pa - skriving er blokkert.", "Read-only is on - writing is blocked.")}
     bacnet_app = await _app_for(address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     try:
         res = await kjor(bacnet_app, device_address(address))
     except bc.COMM_ERRORS as e:
@@ -4372,7 +4695,7 @@ async def points_forced(body: ForcedBody):
     """
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     if not body.objids:
         return {"status": "done", "forced": {}}
     addr = device_address(body.address)
@@ -4416,7 +4739,7 @@ async def device_clock(body: ClockBody):
         return {"status": "error", "error": t("Lesemodus er pa - skriving er blokkert.", "Read-only is on - writing is blocked.")}
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     addr = device_address(body.address)
     try:
         res = await bc.sync_clock(bacnet_app, addr)
@@ -4439,7 +4762,7 @@ async def device_clock(body: ClockBody):
 async def write(body: WriteBody):
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     if state["read_only"]:
         return {"status": "error", "error": t("Lesemodus er på - skriving er blokkert.", "Read-only is on - writing is blocked.")}
 
@@ -4531,15 +4854,33 @@ SITES: Dict[str, Any] = {}
 SITES_MAX = 200
 
 
+def _er_omraade(spec: str) -> bool:
+    try:
+        parse_target(spec)
+        return True
+    except ValueError:
+        return False
+
+
+def _skrivefeil(ranges: List[str], site: Dict[str, Any]) -> bool:
+    """A place nobody has been: nothing answered there, nobody has named it, and what it is called is not an address. It came of
+    a typing error in the scan field."""
+    return not site.get("enheter") and not site.get("navn") and not any(_er_omraade(r) for r in ranges)
+
+
 def _load_sites() -> None:
     if not SITES_FILE.exists():
         return
     try:
         data = json.loads(SITES_FILE.read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            SITES.update(data)
-    except (OSError, json.JSONDecodeError) as e:
+            SITES.update({k: s for k, s in data.items() if isinstance(s, dict) and not _skrivefeil(s.get("ranges") or k.split(" "), s)})
+    except (OSError, ValueError) as e:
         print(f"ADVARSEL: kunne ikke lese anleggsminnet: {e}")
+        try:                                 # the next one saved would have been the only one left: the file is put aside, not written over
+            os.replace(SITES_FILE, SITES_FILE.with_suffix(".skadet.json"))
+        except OSError:
+            pass
 
 
 def _save_sites() -> bool:
@@ -4628,10 +4969,13 @@ async def sites_record(body: SiteBody):
     """Remember a scan: which ranges, what answered, and when."""
     key = _site_key(body.ranges)
     if not key:
-        return {"status": "error", "error": t("Ingen omrader oppgitt", "No ranges given")}
+        return {"status": "error", "error": t("Ingen områder oppgitt", "No ranges given")}
     if all(r.strip().startswith("127.") for r in body.ranges if r.strip()):
         return {"status": "skip"}       # the simulator is not a plant to come back to
     if body.devices and all(_sim_adresse(d.get("address")) for d in body.devices):
+        return {"status": "skip"}
+
+    if key not in SITES and _skrivefeil(body.ranges, {"enheter": body.devices, "navn": body.name}):
         return {"status": "skip"}
 
     naa = time.time()
@@ -4950,12 +5294,64 @@ if not MINI:
     ki_start()
 
 
+# What is read when nobody is looking: the watch over pinned points and the recording. They take every kind of device. A gateway or a
+# converter can use its time, so each device is read by itself and waited for only so long; what comes after that is there the next time.
+MU_BAK_SEK = 900.0           # many meters run on a battery: a quarter of an hour between, when it is only the watch that asks
+_BUSS: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+
+async def _buss_verdier(adresse: str, objids: List[str], vent: float, hvem: str, trenger: bool = True) -> Optional[Dict[str, Any]]:
+    """The values of points on a Modbus, KNX or M-Bus device. Empty when it did not answer, None when it was not asked.
+
+    A KNX tunnel is opened only when somebody needs the value (`trenger`: a limit is set, or a recording runs). A gateway has few of them
+    and ETS may want one, so a point that is only pinned is read as long as the tunnel is open for something else."""
+    st = _BUSS.setdefault((hvem, adresse), {"jobb": None, "v": {}, "bom": 0, "sist": 0.0})
+    vil = set(objids)
+    # One that has not answered is left alone for a minute at a time: it may be switched off, or this PC is somewhere else now. A meter
+    # that does not answer holds the whole bus up while it is waited for, so there once is enough.
+    if st["bom"] >= (1 if adresse.startswith("mu:") else 3) and time.time() - st["sist"] < 60:
+        return {}
+    if adresse.startswith("kx:"):
+        parsed = nkx.parse_address(adresse)
+        tun = _KNX_ROR.get("%s:%d" % parsed) if parsed else None
+        if not trenger and not (tun is not None and tun.connected):
+            return None
+
+    async def les() -> None:
+        if adresse.startswith("mu:"):
+            h = _MU_LEST.get(adresse)
+            if hvem == "vakt" and h and time.time() - h["t"] < MU_BAK_SEK:
+                v = {p["objid"]: p["value"] for p in nmu.punkter(h["telegram"])}
+            else:
+                v = (await _mbus_poll({adresse: objids}))[0].get(adresse) or {}
+        elif adresse.startswith("kx:"):
+            brukt = tun.last_used if tun is not None else None
+            v = (await _knx_poll({adresse: objids})).get(adresse) or {}
+            if not trenger and brukt is not None:
+                tun.last_used = brukt                               # looking in does not count as using it
+        else:
+            v = (await _modbus_poll({adresse: objids})).get(adresse) or {}
+        st["v"] = {o: x for o, x in v.items() if o in vil}
+        st["bom"] = 0 if st["v"] else st["bom"] + 1
+
+    if st["jobb"] is None or st["jobb"].done():
+        st["sist"] = time.time()
+        st["jobb"] = asyncio.create_task(les())
+    jobb = st["jobb"]
+    await asyncio.wait({jobb}, timeout=vent)
+    if not jobb.done():
+        return {}
+    if jobb.cancelled() or jobb.exception() is not None:
+        return {}
+    return dict(st["v"])
+
+
 # A recording: the chosen points read on an interval, one CSV row each time,
 # written as it goes so a closed window or a power cut loses nothing. Only ever
 # reads. Semicolons and a decimal comma, which is what Excel wants here.
 OPPTAK_DIR = DATA_DIR / "opptak"
 OPPTAK: Dict[str, Any] = {"task": None, "fil": "", "punkter": [], "start": 0.0, "slutt": None,
-                          "intervall": 30, "rader": 0, "bom": 0}
+                          "intervall": 30, "rader": 0, "bom": 0, "ko": []}
 
 
 class OpptakBody(BaseModel):
@@ -4980,6 +5376,9 @@ async def _opptak_les() -> None:
     verdier: Dict[str, Dict[str, Any]] = {}
 
     async def en(ip: str, objids: List[str]) -> None:
+        if ip.startswith(IKKE_BACNET):
+            verdier[ip] = await _buss_verdier(ip, objids, max(3.0, min(10.0, OPPTAK["intervall"])), "opptak") or {}
+            return
         try:
             a = await _app_for(ip) if bacnet_app else None
             verdier[ip] = await bc.poll_values(a, device_address(ip), objids) if a else {}
@@ -4989,18 +5388,39 @@ async def _opptak_les() -> None:
     await asyncio.gather(*[en(ip, o) for ip, o in grupper.items()])
     celler = [_opptak_celle(verdier.get(p["address"], {}).get(p["objid"])) for p in OPPTAK["punkter"]]
     OPPTAK["bom"] += sum(1 for c in celler if c == "")
-    with open(OPPTAK["fil"], "a", encoding="utf-8", newline="") as f:
-        f.write(";".join([time.strftime("%Y-%m-%d %H:%M:%S")] + celler) + "\r\n")
+    OPPTAK["ko"].append(";".join([time.strftime("%Y-%m-%d %H:%M:%S")] + celler) + "\r\n")
     OPPTAK["rader"] += 1
+    _opptak_skriv()
+
+
+def _opptak_skriv(siste: bool = False) -> None:
+    """The rows out to the file. Excel lets nobody else write to a file it has open, and a look at the file used to end the recording
+    without a word. The rows wait here instead and go in when it is closed; at the end, in a file of their own if it never was."""
+    if not OPPTAK["ko"]:
+        return
+    fil = Path(OPPTAK["fil"])
+    for til in ([fil, fil.with_name(fil.stem + "-resten.csv")] if siste else [fil]):
+        try:
+            with open(til, "a", encoding="utf-8", newline="") as f:
+                f.write("".join(OPPTAK["ko"]))
+            OPPTAK["ko"].clear()
+            return
+        except OSError:
+            continue
 
 
 async def _opptak_lokke() -> None:
     try:
         while OPPTAK["slutt"] is None or time.time() < OPPTAK["slutt"]:
             t0 = time.time()
-            await _opptak_les()
+            try:
+                await _opptak_les()
+            except Exception:                    # one bad round is one row less, not the end of the night's recording
+                _feil("_opptak_les")
+                OPPTAK["bom"] += len(OPPTAK["punkter"])
             await asyncio.sleep(max(.2, OPPTAK["intervall"] - (time.time() - t0)))
     finally:
+        _opptak_skriv(siste=True)
         OPPTAK["task"] = None
 
 
@@ -5008,15 +5428,16 @@ async def _opptak_lokke() -> None:
 async def opptak_start(body: OpptakBody):
     if OPPTAK["task"]:
         return {"status": "error", "error": t("Et opptak går allerede", "A recording is already running")}
+    body.punkter = [p for p in body.punkter if p.get("address") and p.get("objid")]
     if not body.punkter or len(body.punkter) > 500:
         return {"status": "error", "error": t("Velg mellom 1 og 500 punkter", "Choose between 1 and 500 points")}
-    if _require_app() is None:
-        return {"status": "error", "error": t("Proxy er ikke startet.", "Not connected.")}
+    if _require_app() is None and not all(p["address"].startswith(IKKE_BACNET) for p in body.punkter):
+        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     OPPTAK_DIR.mkdir(parents=True, exist_ok=True)
     fil = OPPTAK_DIR / f"opptak-{time.strftime('%Y%m%d-%H%M%S')}.csv"
     navn = [(p.get("navn") or p["objid"]).replace(";", ",") + (f" ({p['enhet']})" if p.get("enhet") else "") for p in body.punkter]
     fil.write_text("\ufeff" + ";".join([t("Tid", "Time")] + navn) + "\r\n", encoding="utf-8", newline="")
-    OPPTAK.update(fil=str(fil), punkter=body.punkter, start=time.time(), rader=0, bom=0,
+    OPPTAK.update(fil=str(fil), punkter=body.punkter, start=time.time(), rader=0, bom=0, ko=[],
                   intervall=max(1, min(3600, body.intervall)),
                   slutt=time.time() + min(body.timer, 168) * 3600 if body.timer else None)
     OPPTAK["task"] = asyncio.create_task(_opptak_lokke())
@@ -5034,7 +5455,7 @@ async def opptak_stopp():
 @app.get("/api/opptak")
 async def opptak_status():
     return {"aktiv": bool(OPPTAK["task"]), "fil": OPPTAK["fil"], "punkter": len(OPPTAK["punkter"]), "rader": OPPTAK["rader"],
-            "bom": OPPTAK["bom"], "intervall": OPPTAK["intervall"], "varighet": int(time.time() - OPPTAK["start"]) if OPPTAK["start"] else 0}
+            "bom": OPPTAK["bom"], "venter": len(OPPTAK["ko"]), "intervall": OPPTAK["intervall"], "varighet": int(time.time() - OPPTAK["start"]) if OPPTAK["start"] else 0}
 
 
 # ------------------------------------------------------------- oscillation
@@ -5197,7 +5618,7 @@ def lag_xlsx(body: XlsxBody):
     """The sheets the page sends, as an Excel file. Nothing is kept here; the file goes straight back."""
     import nabe_xlsx
     if sum(len(a.get("rader") or []) for a in body.ark) > 400_000:
-        return JSONResponse({"status": "error", "error": "too many rows for one Excel file"}, status_code=413)
+        return JSONResponse({"status": "error", "error": t("For mange rader til én Excel-fil", "Too many rows for one Excel file")}, status_code=413)
     navn = re.sub(r"[^\w.\- ]", "_", body.filnavn or "nabe")[:80] or "nabe"
     return Response(nabe_xlsx.skriv_xlsx(body.ark),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -5545,7 +5966,7 @@ async def anleggsfil_inn(body: AnleggsfilBody):
     ranges = [str(r).strip()[:60] for r in s["ranges"][:40] if str(r).strip()]
     key = _site_key(ranges)
     if not key:
-        return {"status": "error", "error": t("Fila har ingen omrader", "The file has no ranges")}
+        return {"status": "error", "error": t("Fila har ingen områder", "The file has no ranges")}
     site = SITES.get(key) or {"forste": time.time(), "sist": time.time(), "ganger": 0, "navn": "", "ranges": ranges, "enheter": []}
     kjent = {(x.get("address"), x.get("device_instance")) for x in site.get("enheter") or []}
     nye = []
@@ -5589,9 +6010,9 @@ async def device_views(body: ViewsBody):
     addr = device_address(body.address)
     ut = {}
     try:
-        alle = await bc.read_object_list(bacnet_app, addr, f"device,{body.device_instance}")
-    except COMM_ERRORS:
-        alle = []
+        alle = await bc.read_object_list(bacnet_app, addr, f"device,{body.device_instance}", krev_svar=True)
+    except COMM_ERRORS as e:
+        return {"status": "error", "error": svarfeil(e)}
     for objid in [o for o in alle if str(o).startswith("structured-view,")][:150]:
         async def les(prop):
             try:
@@ -5835,7 +6256,7 @@ async def sync_notes():
 async def set_note(body: NoteBody):
     key = body.key.strip()
     if not key:
-        return {"status": "error", "error": t("Mangler nokkel.", "Missing key.")}
+        return {"status": "error", "error": t("Mangler nøkkel.", "Missing key.")}
     text = body.text.strip()
     if text:
         NOTES[key] = {"text": text, "updated": time.time()}
@@ -5860,43 +6281,52 @@ NO_CACHE = {"Cache-Control": "no-store, must-revalidate"}
 
 class PingBody(BaseModel):
     subnet: str
+    adresser: List[str] = []            # these, instead of every address in the range
     timeout_ms: int = 700
     concurrency: int = 60
 
 
-async def _ping_one(ip: str, timeout_ms: int, sem: asyncio.Semaphore) -> bool:
+async def _ping_svar(ip: str, timeout_ms: int, sem: asyncio.Semaphore) -> Tuple[bool, str]:
     """
-    One ICMP echo, through the OS ping command.
+    One ICMP echo, through the OS ping command: (it answered, the router that said there is no way there).
 
     Raw ICMP sockets need administrator rights on Windows, and this tool is
     meant to run as whoever is logged in. The OS ping binary already has the
     privilege, so shelling out is the option that works without asking the
     user to elevate anything.
+
+    The exit code is not enough. Windows counts "Destination net unreachable"
+    from a router on the way as a reply received and exits with 0, so an
+    address that does not exist looked alive. Only the target's own reply has
+    a TTL, in every language Windows speaks.
     """
     async with sem:
-        if os.name == "nt":
-            cmd = ["ping", "-n", "1", "-w", str(timeout_ms), ip]
-        else:
-            # -W is seconds on Linux, and it will not take a fraction.
-            cmd = ["ping", "-c", "1", "-W", str(max(1, timeout_ms // 1000)), ip]
+        nt = os.name == "nt"
+        # -W is seconds on Linux, and it will not take a fraction.
+        cmd = ["ping", "-n", "1", "-w", str(timeout_ms), ip] if nt else ["ping", "-c", "1", "-W", str(max(1, timeout_ms // 1000)), ip]
+        proc = None
         try:
             proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0,
-            )
+                *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if nt else 0)
             # The timeout is ping's own, but a hung process must not hold the
             # sweep - so there is a ceiling on top of it.
-            await asyncio.wait_for(proc.wait(), timeout=(timeout_ms / 1000) + 2)
-            return proc.returncode == 0
+            ut = (await asyncio.wait_for(proc.communicate(), timeout=(timeout_ms / 1000) + 2))[0].decode("latin-1")
+            if re.search(r"\bTTL=\d+", ut, re.I):
+                return True, ""
+            m = re.search(r"(\d{1,3}(?:\.\d{1,3}){3}):", ut)
+            return False, m.group(1) if m and m.group(1) != ip else ""
         except Exception:
             try:
-                proc.kill()
+                if proc is not None:
+                    proc.kill()
             except Exception:
                 pass
-            return False
+            return False, ""
 
+
+async def _ping_one(ip: str, timeout_ms: int, sem: asyncio.Semaphore) -> bool:
+    return (await _ping_svar(ip, timeout_ms, sem))[0]
 
 
 class WebBody(BaseModel):
@@ -5933,15 +6363,15 @@ async def webside(body: WebBody):
 
 async def _tjenester(ip: str) -> Dict[str, Any]:
     """
-    Does anything at all answer on this address?
+    Who is it, when it is not BACnet that answers?
 
-    Separates the two silences that look the same from a BACnet tool: a VPN
-    that lets web and Workbench through but not UDP 47808, and an address
-    that this PC simply cannot reach - the plant that is only reachable from
-    a remote desktop on the other side of the tunnel.
+    A PLC whose program does not run BACnet, a Niagara station, a web page, a
+    remote desktop: each says something about where to look next. Nothing at
+    all says that this PC does not reach the address, which is the plant you
+    can only get to from a machine on the other side of the tunnel.
     """
-    porter = {80: "nettside", 443: "nettside (https)", 4911: "Niagara Fox",
-              3011: "Niagara Fox", 3389: "fjernskrivebord", 22: "SSH"}
+    porter = {80: t("nettside", "web page"), 443: t("nettside", "web page"), 4911: "Niagara", 1911: "Niagara", 3011: "Niagara",
+              3389: t("fjernskrivebord", "remote desktop"), 22: "SSH", 502: "Modbus", 4840: "OPC UA", 48898: "TwinCAT"}
     host = ip.split(":")[0]
 
     async def prov(p):
@@ -5951,25 +6381,20 @@ async def _tjenester(ip: str) -> Dict[str, Any]:
             return p
         except Exception:
             return None
-    apne = [p for p in await asyncio.gather(*[prov(p) for p in porter]) if p]
-    if not apne:
-        return {"status": "feil", "detalj": t("Ingenting svarer på denne adressen", "Nothing answers at this address"),
-                "forklaring": t("Verken nettside, Workbench, fjernskrivebord eller BACnet svarer. "
-                                "Da slipper ikke VPN-en deg fram hit. Når du anlegget bare via "
-                                "fjernskrivebord til en maskin der ute, må NABE kjøre på den "
-                                "maskinen - bruk den portable utgaven.",
-                                "Neither web page, Workbench, remote desktop nor BACnet answers. "
-                                "The VPN does not let you through to here. If you reach the plant only "
-                                "by remote desktop to a machine out there, NABE has to run on that "
-                                "machine - use the portable edition.")}
+
+    async def hvem():
+        try:
+            return (await asyncio.wait_for(nabe_annet.hvem([host], str(kort_for(host) or "0.0.0.0")), timeout=8)).get(host) or []
+        except (OSError, ValueError, asyncio.TimeoutError):
+            return []
+    *apne, svar = await asyncio.gather(*[prov(p) for p in porter], hvem())
+    apne = [p for p in apne if p]
+    if not apne and not svar:
+        return {"status": "feil", "detalj": t("Ingenting svarer på denne adressen", "Nothing answers at this address"), "annet": [],
+                "forklaring": t("Verken nettside, PLS, Niagara eller fjernskrivebord. Når du bare anlegget via fjernskrivebord til en maskin der ute, må NABE kjøre på den maskinen. Bruk den portable utgaven.",
+                                "No web page, PLC, Niagara or remote desktop. If you only reach the plant by remote desktop to a machine out there, NABE has to run on that machine. Use the portable edition.")}
     navn = ", ".join(sorted({porter[p] for p in apne}))
-    return {"status": "advarsel", "detalj": t(f"Svarer på {navn}", f"Answers on {navn}"),
-            "forklaring": t("Adressen nås, men hvis BACnet over ikke svarte, slipper VPN-en "
-                            "trolig TCP men ikke UDP 47808. Be den som drifter VPN-en åpne "
-                            "UDP 47808 til dette nettet.",
-                            "The address can be reached, but if BACnet above did not answer, the VPN "
-                            "probably lets TCP through but not UDP 47808. Ask whoever runs the VPN to open "
-                            "UDP 47808 to this network.")}
+    return {"status": "advarsel", "annet": svar, "porter": apne, "detalj": t(f"Svarer på {navn}", f"Answers on {navn}") if navn else t("Svarer", "Answers"), "forklaring": ""}
 
 
 # ------------------------------------------------------------------- alarms
@@ -6185,9 +6610,12 @@ async def _vakt_les() -> None:
     nu = time.time()
 
     async def en(ip: str, oids: List[str]):
+        if ip.startswith(IKKE_BACNET):
+            regel = any(p["address"] == ip and any(p.get(k) is not None for k in ("lav", "hoy", "paa", "stille", "fart")) for p in VAKT["punkter"].values())
+            return ip, await _buss_verdier(ip, oids, max(3.0, VAKT_SEK * 0.8), "vakt", regel)
         a = await _app_for(ip)
         if a is None:
-            return ip, {}
+            return ip, None
         fra_cov, les = _cov_del(a, ip, oids)
         try:
             v = await asyncio.wait_for(bc.poll_values(a, device_address(ip), les),
@@ -6200,12 +6628,15 @@ async def _vakt_les() -> None:
 
     svar = await asyncio.gather(*[en(ip, o) for ip, o in grupper.items()], return_exceptions=True)
     manglet = 0
-    sett = set()
+    sett, ikke_spurt = set(), set()
     for r in svar:
         if not isinstance(r, tuple):
             manglet += 1
             continue
         ip, v = r
+        if v is None:
+            ikke_spurt.add(ip)
+            continue
         for k, p in VAKT["punkter"].items():
             if p["address"] != ip:
                 continue
@@ -6221,7 +6652,7 @@ async def _vakt_les() -> None:
             _vakt_ekstra(p, x, nu)
     # What did not answer is also asked about: it is how "not read for too long" is found
     for k, p in VAKT["punkter"].items():
-        if k not in sett:
+        if k not in sett and p["address"] not in ikke_spurt:
             _vakt_ekstra(p, None, nu)
     VAKT["bom"] += manglet
 
@@ -6613,7 +7044,7 @@ async def _vakt_lokke() -> None:
     while True:
         t0 = time.time()
         try:
-            if state["app"] is not None and VAKT["punkter"]:
+            if VAKT["punkter"]:
                 await _vakt_les()
                 if time.time() - VAKT["sist_lagret"] > 60:
                     _vakt_lagre()
@@ -7230,6 +7661,154 @@ TRAFIKK: "collections.deque" = collections.deque(maxlen=TRAFIKK_MAKS)
 _TRAFIKK_SEQ = [0]
 
 
+# ----------------------------------------------------------------- who answers, followed over time
+# The account is kept in nabe_kontakt. Every answer in the traffic log goes into it, and a device that has been left alone for a
+# while is asked for its state: one small read, nothing is written. Followed as long as it is open in NABE.
+KONTAKT = nabe_kontakt.Kontakt(DATA_DIR)
+
+
+class KontaktEnhet(BaseModel):
+    adr: str
+    navn: str = ""
+    instans: Optional[int] = None
+    gruppe: str = ""
+    nett: str = ""
+
+
+class KontaktBody(BaseModel):
+    enheter: List[KontaktEnhet]
+
+
+def _kontakt_kort(adr: str) -> str:
+    p = nm.parse_any(adr) if adr[:3] in ("mb:", "mr:", "ms:") else None
+    vert = (p or {}).get("host") or (nmu.tolk_adresse(adr) or {}).get("vert") or (nkx.parse_address(adr) or ("",))[0] if adr.startswith(IKKE_BACNET) else adr
+    try:
+        return str(_adapter_for(vert) or "") if vert else ""
+    except Exception:
+        return ""
+
+
+@app.post("/api/kontakt/folg")
+async def kontakt_folg(body: KontaktBody):
+    """The devices that are open now, with the plant and the network each belongs to."""
+    KONTAKT.folg([{"adr": e.adr, "navn": e.navn[:120], "instans": e.instans, "gruppe": e.gruppe, "nett": e.nett, "kort": _kontakt_kort(e.adr),
+                   "hvile": 1800 if e.adr.startswith("mu:") else 90 if e.adr.startswith(IKKE_BACNET) else 0} for e in body.enheter[:4000]], time.time())
+    return {"status": "done", "fulgt": len(KONTAKT.fulgt)}
+
+
+@app.get("/api/kontakt")
+async def kontakt(etter: int = 0):
+    """Which of them answer now, what those that do not have in common, and what has happened since the event numbered `etter`."""
+    naa = time.time()
+    return {"status": "done", "t": round(naa, 1), "enheter": KONTAKT.status(naa), "samlet": KONTAKT.samlet(naa), "logg": [x for x in KONTAKT.logg if x["nr"] > etter][-200:]}
+
+
+@app.get("/api/kontakt/historie")
+async def kontakt_historie(min: int = 60, adr: str = ""):
+    """One sign a minute for each device, oldest first: 0 not known, 1 answered, 2 some questions fell, 3 no answer."""
+    naa = time.time()
+    ut = {"status": "done", **KONTAKT.historie(naa, min)}
+    if adr:
+        ut["enheter"] = {adr: ut["enheter"].get(adr, "")}
+        ut["ms"] = KONTAKT.tider(adr, naa, min)
+    return ut
+
+
+async def _kontakt_spor(adr: str) -> None:
+    i = KONTAKT.fulgt.get(adr) or {}
+    t0 = time.perf_counter()
+    if adr.startswith("mu:"):
+        try:
+            await _mu_les(adr)                         # every half hour, and what it says is kept
+        except Exception:
+            pass
+        return
+    if adr.startswith("kx:"):
+        p = nkx.parse_address(adr)
+        KONTAKT.noter(adr, bool(p and await nkx.describe_hosts([p[0]], p[1], 2.0)), (time.perf_counter() - t0) * 1000, time.time())
+        return
+    if adr[:3] in ("mb:", "mr:", "ms:"):
+        p = nm.parse_any(adr)
+        if not p or adr.startswith("ms:"):
+            return                                     # a serial line is only listened to when somebody reads on it
+        var = _MB_KLIENTER.get(p["key"])
+        alene = var is None or var._writer is None
+        k = _mb_klient(p)
+        try:
+            await asyncio.wait_for(k.read_registers(p["unit"], "holding", 0, 1), 4)
+            hort = True
+        except nm.ModbusException as e:
+            hort = e.code not in (10, 11)              # the gateway answers for a unit it can not reach
+        except COMM_ERRORS:
+            hort = False
+        KONTAKT.noter(adr, hort, (time.perf_counter() - t0) * 1000, time.time())
+        if alene and not k._lock.locked():
+            await k.close()                            # opened for this one question: the gateway gets its connection back
+        return
+    a = await _app_for(adr)
+    if a is None:
+        return
+    try:
+        await asyncio.wait_for(a.read_property(device_address(adr), f"device,{4194303 if i.get('instans') is None else i['instans']}", "system-status"), 3.2)
+    except COMM_ERRORS:
+        pass                                           # the traffic log has noted how it went
+
+
+async def _kontakt_annet(adr: str) -> None:
+    """A device has gone quiet. Whether the box is dead or only its BACnet is the difference between a trip with a fuse and a trip with
+    a laptop, so its address is asked who it is: the makers' own hello, and a ping. Nothing in it is read or changed."""
+    p = nm.parse_any(adr) if adr[:3] in ("mb:", "mr:") else None
+    vert = str((p or {}).get("host") or (nkx.parse_address(adr) or ("",))[0] if adr.startswith(IKKE_BACNET) else adr).split(":")[0]
+    svar = "ingen"
+    try:
+        ipaddress.IPv4Address(vert)
+    except ValueError:
+        return
+    try:
+        l = (await asyncio.wait_for(nabe_annet.hvem([vert], str(kort_for(vert) or "0.0.0.0")), timeout=8)).get(vert) or []
+        svar = l[0]["slag"] if l else "ping" if await _ping_one(vert, 1200, asyncio.Semaphore(1)) else "ingen"
+    except (asyncio.TimeoutError, OSError):
+        svar = "ping" if await _ping_one(vert, 1200, asyncio.Semaphore(1)) else "ingen"
+    KONTAKT.funn(adr, svar, time.time())
+
+
+async def _kontakt_lokke() -> None:
+    oppgaver: set = set()
+    n = 0
+    while True:
+        await asyncio.sleep(0.33)
+        n += 1
+        try:
+            naa = time.time()
+            for adr in KONTAKT.forfall(naa):
+                o = asyncio.create_task(_kontakt_spor(adr))
+                oppgaver.add(o)
+                o.add_done_callback(oppgaver.discard)
+            if n % 9 == 0:
+                hos = KONTAKT.sjekk(naa)               # also keeps the account of what went together
+                if hos:
+                    o = asyncio.create_task(_kontakt_annet(hos))
+                    oppgaver.add(o)
+                    o.add_done_callback(oppgaver.discard)
+            if n % 900 == 0:
+                await asyncio.to_thread(KONTAKT.lagre, naa)
+        except Exception:
+            _feil("_kontakt_lokke")
+
+
+@app.on_event("startup")
+async def _start_kontakt() -> None:
+    BAKGRUNN.append(asyncio.get_running_loop().create_task(_kontakt_lokke()))
+
+
+@app.on_event("shutdown")
+async def _stopp_kontakt() -> None:
+    try:
+        KONTAKT.lagre(time.time())
+    except Exception:
+        _feil("_stopp_kontakt")
+
+
 def _trafikk_rad(apdu, t0: float, ms: float, svar: str, kode: str, kort: str = "") -> None:
     _TRAFIKK_SEQ[0] += 1
     tjeneste = type(apdu).__name__
@@ -7250,6 +7829,17 @@ def _trafikk_rad(apdu, t0: float, ms: float, svar: str, kode: str, kort: str = "
     })
 
 
+def _trafikk_sok(ut: Dict[str, Any], hosts: List[str], t0: float, kort: str) -> None:
+    """The quick search has a socket of its own, so what it did is told here: a line for what went out, and one for each that answered."""
+    def rad(til: str, obj: str, prop: str, ms: float, svar: str) -> None:
+        _TRAFIKK_SEQ[0] += 1
+        TRAFIKK.append({"n": _TRAFIKK_SEQ[0], "t": round(t0, 3), "til": til, "tjeneste": "ReadProperty", "obj": obj, "prop": prop, "ms": round(ms, 1), "svar": svar, "kode": "", "forsok": 1, "kort": kort})
+    if len(hosts) > 1:
+        rad(f"{hosts[0]} - {hosts[-1]}", t(f"søk, {ut.get('sendt', 0)} spørsmål", f"search, {ut.get('sendt', 0)} questions"), "", 0.0, "sendt")
+    for a in sorted(ut["funnet"], key=lambda a: [int(x) if x.isdigit() else 0 for x in re.split(r"[.:]", a)]):
+        rad(a, f"device,{ut['funnet'][a].get('device_instance')}", "object-name", (ut.get("tider") or {}).get(a, 0.0), "ok")
+
+
 def _trafikk_svar(x) -> tuple:
     """(svar, kode) for whatever a request ended with: an answer, or one of
     the error, reject and abort PDUs, which bacpypes3 may hand back either way."""
@@ -7264,16 +7854,23 @@ def _trafikk_svar(x) -> tuple:
     return "ok", ""
 
 
-def _trafikk_ferdig(apdu, t0: float, m0: float, forsok: int, fut, kort: str = "") -> None:
+def _trafikk_ferdig(apdu, t0: float, m0: float, forsok: int, fut, kort: str = "", runde: Optional[Dict[str, Any]] = None) -> None:
     ms = (time.perf_counter() - m0) * 1000
     if fut.cancelled():
-        svar, kode = "tidsgrense", ""
+        svar, kode = ("unodig" if runde and runde.get("ferdig") else "tidsgrense"), ""
     elif fut.exception() is not None:
         svar, kode = _trafikk_svar(fut.exception())
     else:
         svar, kode = _trafikk_svar(fut.result())
     _trafikk_rad(apdu, t0, ms, svar, kode, kort)
     TRAFIKK[-1]["forsok"] = forsok
+    if svar != "unodig":
+        # An error, a reject or an abort from the device is an answer. A timeout is not, and neither is a socket that said no.
+        horte = svar == "ok" or (svar == "feil" and ":" in kode) or svar == "avvist" or (svar == "avbrutt" and not re.search(r"time-?out|no-?response|tsm", kode, re.I))
+        # A read of forty values takes its time from a device in perfect health, and a scan keeps it busy. How quick it is, is told
+        # by the small questions.
+        liten = TRAFIKK[-1]["tjeneste"] == "ReadProperty" and not any(j["status"] == "running" and j["kind"] in ("scan", "points") for j in list(JOBS.values())[-6:])
+        KONTAKT.noter(TRAFIKK[-1]["til"], horte, ms if liten else 0.0, time.time())
 
 
 # ----------------------------------------------------------------- a storm
@@ -7402,12 +7999,12 @@ def _trafikk_installer(bacnet_app) -> None:
     kort = getattr(bacnet_app, "_nabe_ip", "")
 
     def request(apdu):
-        t0, m0, forsok = time.time(), time.perf_counter(), bc.FORSOK.get()
+        t0, m0, forsok, runde = time.time(), time.perf_counter(), bc.FORSOK.get(), bc.RUNDE.get()
         fut = orig(apdu)
         if fut.done() and not fut.cancelled() and fut.exception() is None and fut.result() is None:
             _trafikk_rad(apdu, t0, 0.0, "sendt", "", kort)        # unconfirmed: nothing comes back
         else:
-            fut.add_done_callback(lambda f: _trafikk_ferdig(apdu, t0, m0, forsok, f, kort))
+            fut.add_done_callback(lambda f: _trafikk_ferdig(apdu, t0, m0, forsok, f, kort, runde))
         return fut
     request._nabe_trafikk = True
     bacnet_app.request = request
@@ -7417,27 +8014,35 @@ def _trafikk_installer(bacnet_app) -> None:
 async def trafikk(etter: int = 0):
     rader = [r for r in TRAFIKK if r["n"] > etter][-2000:]
     per: Dict[str, List[float]] = {}
+    svarte: Dict[str, List[float]] = {}
     feil: Dict[str, int] = {}
+
+    def tider(l: List[float]) -> Dict[str, Any]:
+        # The response time is what the answers took. A request that timed out is counted as a fault, not as an 8 s answer.
+        l = sorted(l)
+        return {"svar": len(l), "svartid": round(sum(l) / len(l), 1) if l else None, "svar95": l[min(len(l) - 1, int(len(l) * 0.95))] if l else None}
     for r in TRAFIKK:
         # Silent addresses in a sweep are not devices with trouble: left out of the summary,
         # still in the log below for anyone who wants to see them.
-        if r["svar"] == "sendt" or str(r.get("obj", "")).endswith(",4194303"):
+        if r["svar"] in ("sendt", "unodig") or str(r.get("obj", "")).endswith(",4194303"):
             continue
         per.setdefault(r["til"], []).append(r["ms"])
         if r["svar"] != "ok":
             feil[r["til"]] = feil.get(r["til"], 0) + 1
+        else:
+            svarte.setdefault(r["til"], []).append(r["ms"])
     oppsummering = {}
     for til, ms in per.items():
         ms.sort()
         oppsummering[til] = {"antall": len(ms), "feil": feil.get(til, 0),
-                             "snitt": round(sum(ms) / len(ms), 1), "p95": ms[min(len(ms) - 1, int(len(ms) * 0.95))]}
+                             "snitt": round(sum(ms) / len(ms), 1), "p95": ms[min(len(ms) - 1, int(len(ms) * 0.95))], **tider(svarte.get(til, []))}
     # The same per adapter, since each has its own link and its own troubles.
     pk: Dict[str, List[float]] = {}
     pkf: Dict[str, int] = {}
     pks: Dict[str, List[float]] = {}
     for r in TRAFIKK:
         # A silent address in a sweep is the sweep working, not the adapter failing.
-        if r["svar"] == "sendt" or not r.get("kort") or str(r.get("obj", "")).endswith(",4194303"):
+        if r["svar"] in ("sendt", "unodig") or not r.get("kort") or str(r.get("obj", "")).endswith(",4194303"):
             continue
         pk.setdefault(r["kort"], []).append(r["ms"])
         if r["svar"] != "ok":
@@ -7447,11 +8052,9 @@ async def trafikk(etter: int = 0):
     kort = {}
     for k, ms in pk.items():
         ms.sort()
-        svar = pks.get(k) or []
-        # The response time is what the answers took. A request that timed out is counted as a fault, not as an 8 s answer.
         kort[k] = {"antall": len(ms), "feil": pkf.get(k, 0), "snitt": round(sum(ms) / len(ms), 1),
                    "p95": ms[min(len(ms) - 1, int(len(ms) * 0.95))],
-                   "svar": len(svar), "svartid": round(sum(svar) / len(svar), 1) if svar else None}
+                   **tider(pks.get(k) or [])}
     return {"status": "done", "seq": _TRAFIKK_SEQ[0], "rader": rader, "oppsummering": oppsummering, "kort": kort}
 
 
@@ -7867,7 +8470,7 @@ def _stotte_bygg(body: StotteBody) -> Dict[str, Any]:
     filer: List[tuple] = []          # (name, text, what it is)
     info = {"versjon": VERSJON, "mini": MINI, "tid": time.strftime("%Y-%m-%d %H:%M:%S"), "python": platform.python_version(),
             "system": platform.platform(), "oppetid_s": int(nu - STOTTE_START), "kun_lesing": state["read_only"],
-            "bacnet_port": BACNET_PORT, "kort": _kort_liste(), "protokoller": {"modbus": True, "knx": True}}
+            "bacnet_port": BACNET_PORT, "kort": _kort_liste(), "protokoller": {"modbus": True, "knx": True, "mbus": True}}
     filer.append(("info.json", json.dumps(info, ensure_ascii=False, indent=2), t("Versjon, system og nettkort", "Version, system and network adapters")))
     if body.merknad.strip():
         filer.append(("merknad.txt", body.merknad.strip()[:4000], t("Din beskrivelse av problemet", "Your description of the problem")))
@@ -7965,12 +8568,10 @@ def _brannmur_sjekk() -> Dict[str, Any]:
     return {"status": "advarsel",
             "detalj": t(f"{alias or 'Kortet'} er {kat or 'ukjent'}, og Python har ingen regel der",
                         f"{alias or 'The adapter'} is {kat or 'unknown'}, and Python has no rule there"),
-            "forklaring": t("Direkte svar slipper inn, men I-Am som kringkastes stoppes - "
-                            "Who-Is kan da gå glipp av enheter, mens sweep virker. "
-                            "Kjør dette i PowerShell som administrator for å åpne: ",
-                            "Direct replies get in, but broadcast I-Am is stopped - "
-                            "Who-Is can then miss devices, while a sweep works. "
-                            "Run this in PowerShell as administrator to open it: ") + kommando,
+            "forklaring": t("Svar som kommer rett til denne PC-en slipper inn. Svar som sendes til alle på nettet, stoppes. "
+                            "Skann finner enhetene likevel. Vil du åpne, kjør dette i PowerShell som administrator:",
+                            "Replies sent straight to this PC get in. Replies sent to everybody on the network are stopped. "
+                            "Scan finds the devices anyway. To open it, run this in PowerShell as administrator:"),
             "kommando": kommando}
 
 
@@ -8011,8 +8612,9 @@ async def diagnose(body: DiagnoseBody):
         if not lokal:
             return {"status": "feil", "detalj": t("Ingen forbindelse startet", "No connection started"),
                     "forklaring": t("Velg nettverkskort øverst til venstre og koble til.", "Pick an adapter at the top left and connect.")}
+        ip = re.sub(r":\d+$", "", ip)                              # a port says nothing about the way there
         try:
-            nett = ipaddress.ip_interface(lokal).network
+            nett = ipaddress.ip_interface(re.sub(r":\d+$", "", lokal)).network
             mal = ipaddress.ip_address(ip)
         except ValueError:
             return {"status": "ok", "detalj": t(f"Sender fra {lokal}", f"Sending from {lokal}"),
@@ -8059,7 +8661,11 @@ async def diagnose(body: DiagnoseBody):
 
     if steg == "ping":
         sem = asyncio.Semaphore(1)
-        svar = await _ping_one(ip, body.timeout_ms, sem)
+        svar, ruter = await _ping_svar(ip, body.timeout_ms, sem)
+        if ruter:
+            return {"status": "feil", "ruter": ruter, "detalj": t(f"{ruter} sier at det ikke finnes noen vei dit", f"{ruter} says there is no way there"),
+                    "forklaring": t("Svaret kom fra en ruter på veien, ikke fra adressen. Er VPN-en på, og er adressen riktig?",
+                                    "The answer came from a router on the way, not from the address. Is the VPN on, and is the address right?")}
         if svar:
             return {"status": "ok", "detalj": t(f"{ip} svarer på ping", f"{ip} answers ping"),
                     "forklaring": t("Adressen er i live og nås herfra.", "The address is alive and reachable from here.")}
@@ -8083,22 +8689,28 @@ async def diagnose(body: DiagnoseBody):
         except Exception as e:
             return {"status": "feil", "detalj": t("Oppslaget feilet", "The lookup failed"),
                     "forklaring": str(e)}
+        port = None
+        if not funn and re.fullmatch(r"[\d.]+", ip):
+            # Silent on 47808 is not the same as silent. Another port is a common reason, and quick to rule out.
+            try:
+                lokal = kort_for(ip) or "0.0.0.0"
+                port = next(iter(await asyncio.get_event_loop().run_in_executor(None, nabe_sok.andre_porter, lokal, ip)), None)
+                if port:
+                    funn = await probe_host_unicast(bacnet_app, f"{ip}:{port}", max(1.0, body.timeout_ms / 1000.0), sem)
+            except (OSError, ValueError):
+                pass
         if funn:
             navn = funn.get("object_name") or t("uten navn", "no name")
             lev = funn.get("vendor_name") or t("ukjent leverandør", "unknown vendor")
-            return {"status": "ok",
-                    "detalj": t(f"Enhet {funn.get('device_instance')} - {navn}", f"Device {funn.get('device_instance')} - {navn}"),
-                    "forklaring": t(f"{lev}. Den svarer på BACnet og kan leses.", f"{lev}. It answers BACnet and can be read."),
+            return {"status": "ok", "port": port,
+                    "detalj": t(f"Enhet {funn.get('device_instance')}, {navn}", f"Device {funn.get('device_instance')}, {navn}")
+                    + (t(f", på port {port}", f", on port {port}") if port else ""),
+                    "forklaring": t(f"{lev}. Den bruker UDP {port} og ikke 47808. Skriv {ip}:{port} når du skanner.", f"{lev}. It uses UDP {port} and not 47808. Write {ip}:{port} when you scan.") if port
+                    else t(f"{lev}. Den svarer på BACnet og kan leses.", f"{lev}. It answers BACnet and can be read."),
                     "enhet": funn}
         return {"status": "feil", "detalj": t(f"Ingen BACnet-svar fra {ip}", f"No BACnet answer from {ip}"),
-                "forklaring": t("Adressen svarer ikke på UDP 47808. Er det riktig "
-                                "IP? Bruker anlegget en annen BACnet-port? Sitter "
-                                "enheten bak en gateway, er det gatewayens IP du "
-                                "skal spørre, ikke enhetens.",
-                                "The address does not answer on UDP 47808. Is the IP "
-                                "right? Does the plant use another BACnet port? If "
-                                "the device sits behind a gateway, ask the gateway's "
-                                "IP, not the device's.")}
+                "forklaring": t("Spurt på 47808 og på de femten portene etter. Sitter enheten bak en gateway, er det gatewayens IP du skal spørre.",
+                                "Asked on 47808 and on the fifteen ports after it. If the device sits behind a gateway, ask the IP of the gateway.")}
 
     return {"status": "feil", "detalj": t("Ukjent steg", "Unknown step"), "forklaring": steg}
 
@@ -8117,14 +8729,7 @@ async def ping_range(body: PingBody):
 
     Read-only, and no BACnet traffic at all.
     """
-    try:
-        net = ipaddress.ip_network(body.subnet, strict=False)
-    except Exception as e:
-        return {"status": "error", "error": t(f"Ugyldig subnet/IP-range: {e}", f"Invalid subnet/IP range: {e}")}
-
-    hosts = [str(ip) for ip in net.hosts()] or [str(net.network_address)]
-    if len(hosts) > 1024:
-        return {"status": "error", "error": t("For stort område for ping (maks 1024 adresser)", "Too large a range for ping (max 1024 addresses)")}
+    hosts = [a for x in body.adresser[:1024] for a in adresser_i(x, 1)] if body.adresser else adresser_i(body.subnet, 1024)
 
     sem = asyncio.Semaphore(max(1, min(200, body.concurrency)))
     svar = await asyncio.gather(
@@ -8264,13 +8869,7 @@ async def modbus_test_slipp(body: ModbusSlipp):
 @app.post("/api/modbus/scan")
 async def modbus_scan(body: ModbusScanBody):
     """Find Modbus TCP servers in an address range, and the units behind them. Only reads."""
-    try:
-        hosts, _net = parse_target(body.subnet.strip())
-    except Exception as e:
-        return {"status": "error", "error": t(f"Ugyldig subnet/IP-range: {e}", f"Invalid subnet/IP range: {e}")}
-    hosts = [str(h) for h in hosts]
-    if len(hosts) > 2048:
-        return {"status": "error", "error": t("Maks 2048 adresser i en Modbus-skanning", "At most 2048 addresses in a Modbus scan")}
+    hosts = adresser_i(body.subnet.strip(), 2048)
     port = max(1, min(65535, body.port))
     _MB_NETTOPP_BRUKT.clear()
     job = _new_job("modbus-scan")
@@ -8499,10 +9098,14 @@ async def _modbus_poll(targets: Dict[str, List[str]]) -> Dict[str, Dict[str, Any
         want = set(objids)
         sel = [p for p in pts if nm.point_record(p)["objid"] in want]
         try:
+            t0 = time.perf_counter()
             out[address] = await nm.read_points(_mb_klient(parsed), unit, sel) if sel else {}
+            if sel:
+                KONTAKT.noter(address, bool(out[address]), (time.perf_counter() - t0) * 1000, time.time())
         except Exception:
             _feil("_modbus_poll")
             out[address] = {}
+            KONTAKT.noter(address, False, 0.0, time.time())
     await asyncio.gather(*[one(a, o) for a, o in targets.items()])
     return out
 
@@ -8519,6 +9122,252 @@ def _modbus_detail(body) -> Dict[str, Any]:
                 props["bit"] = p["bit"]
             return {"status": "done", "objid": body.objid, "properties": props}
     return {"status": "error", "error": t("Fant ikke punktet i registerkartet", "Point not found in the register map")}
+
+
+# ---------------------------------------------------------------- M-Bus
+# The energy meters, through a converter that puts the two wires on the network. Read only: nabe_mbus can make the three frames
+# that ask, and none that tell. A device is one meter, address mu:host:port/address, where the address is 1 to 250 or the eight
+# digits of its serial number. A meter is read when somebody looks at it and at most once a minute: many of them run on a battery
+# that is to last twelve years, and the wires have one master, which is somebody else's.
+_MU_KLIENTER: Dict[str, "nmu.MBusKlient"] = {}
+_MU_LEST: Dict[str, Dict[str, Any]] = {}              # address -> {"t": when, "telegram": what it said}
+MU_HVILE = float(os.environ.get("NABE_MU_HVILE") or 60)
+MU_LEDIG_SEK = 3.0                                     # the converter often has one connection to give, so it is not kept
+MU_KJENTE_FIL = DATA_DIR / "mbus_kjente.json"
+
+
+def _mu_sprak() -> int:
+    return 1 if SPRAAK_VAR.get() == "en" else 0
+
+
+def _mu_klient(p: Dict[str, Any]) -> "nmu.MBusKlient":
+    k = _MU_KLIENTER.get(p["key"])
+    if k is None:
+        k = _MU_KLIENTER[p["key"]] = nmu.MBusKlient(p["vert"], p["port"])
+    return k
+
+
+async def _mu_slipp(k: "nmu.MBusKlient") -> None:
+    """The line goes back to whoever owns it when nobody here has used it for a few seconds."""
+    await asyncio.sleep(MU_LEDIG_SEK)
+    if time.monotonic() - k.sist >= MU_LEDIG_SEK - 0.2 and not k.las.locked():
+        await k.lukk()
+
+
+async def _mu_les(adr: str, fersk: bool = False) -> Dict[str, Any]:
+    """What the meter says, from its last telegram when that is less than a minute old."""
+    p = nmu.tolk_adresse(adr)
+    if not p:
+        raise nmu.MBusFeil("address")
+    h = _MU_LEST.get(adr)
+    if h and time.time() - h["t"] < (5 if fersk else MU_HVILE):
+        return h["telegram"]
+    k = _mu_klient(p)
+    t0 = time.perf_counter()
+    try:
+        tele = await k.les(p["adr"])
+    except nmu.MBusFeil:
+        KONTAKT.noter(adr, False, 0.0, time.time())
+        raise
+    finally:
+        BAKGRUNN_MU.add(o := asyncio.create_task(_mu_slipp(k)))
+        o.add_done_callback(BAKGRUNN_MU.discard)
+    KONTAKT.noter(adr, True, (time.perf_counter() - t0) * 1000, time.time())
+    _MU_LEST[adr] = {"t": time.time(), "telegram": tele}
+    return tele
+
+
+BAKGRUNN_MU: set = set()
+
+
+def _mu_kjente() -> Dict[str, List[str]]:
+    try:
+        d = json.loads(MU_KJENTE_FIL.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _mu_husk(nokkel: str, adresser: Iterable[str]) -> None:
+    alle = _mu_kjente()
+    nye = sorted(set(alle.get(nokkel, [])) | set(adresser), key=lambda a: (len(a) > 3, int(a)))
+    if not nye or nye == alle.get(nokkel):
+        return
+    alle[nokkel] = nye
+    try:
+        tmp = MU_KJENTE_FIL.with_suffix(".tmp")
+        tmp.write_text(json.dumps(alle), encoding="utf-8")
+        os.replace(tmp, MU_KJENTE_FIL)
+    except OSError:
+        pass
+
+
+class MbusScanBody(BaseModel):
+    subnet: str
+    port: Optional[int] = None         # empty: the usual ports of a converter
+    fra: int = 1
+    til: int = 250
+    tid: float = 1.2                   # seconds a meter has to begin its answer. 300 baud needs more
+    sekundaer: bool = True             # look for the ones without an address of their own, by serial number
+
+
+@app.post("/api/mbus/scan")
+async def mbus_scan(body: MbusScanBody):
+    """Find M-Bus converters in an address range and the meters behind them. Only asks."""
+    hosts = adresser_i(body.subnet.strip(), 2048)
+    porter = [max(1, min(65535, body.port))] if body.port else list(nmu.PORTER)
+    spraak = _mu_sprak()
+    job = _new_job("mbus-scan")
+    job["phase"] = "tcp " + ", ".join(map(str, porter))
+    job["total"] = len(hosts)
+
+    async def run():
+        underveis: Dict[str, Dict[str, Any]] = {}
+        omformere: List[str] = []
+        try:
+            aapne = []
+            for port in porter:
+                aapne += [(h, port) for h in await nm.tcp_sweep(hosts, port, 0.6)]
+            job["done"], job["total"], job["phase"] = 0, len(aapne), t("målere", "meters")
+
+            async def en(vert: str, port: int):
+                p = {"vert": vert, "port": port, "key": f"mu:{vert}:{port}"}
+                k = _mu_klient(p)
+                k.tid = max(0.3, min(4.0, body.tid))
+                nokkel = f"{vert}:{port}"
+                kjent = [a for a in _mu_kjente().get(nokkel, [])]
+                sett: set = set()
+
+                def funnet(tele: Dict[str, Any]) -> None:
+                    d = nmu.enhet(vert, port, tele, spraak)
+                    if any(x.get("serienummer") == d["serienummer"] and x["vendor_name"] == d["vendor_name"] and x["ip"] == vert and x["port"] == port for x in underveis.values()):
+                        return
+                    sett.add(tele["adr"])
+                    _MU_LEST[d["address"]] = {"t": time.time(), "telegram": tele}
+                    KONTAKT.noter(d["address"], True, float(tele.get("svartid") or 0), time.time())
+                    underveis[d["address"]] = d
+                    job["devices"], job["found"] = list(underveis.values()), len(underveis)
+
+                def framdrift(slag: str, n: int, av: int) -> None:
+                    job["phase"] = t(f"{vert}: spør adresse {n}", f"{vert}: asking address {n}") if slag == "adresse" else t(f"{vert}: leter på serienummer {n}…", f"{vert}: looking by serial number {n}…").replace(" …", "…")
+                try:
+                    for a in kjent:                       # the ones that were here before come first
+                        job["phase"] = t(f"{vert}: de som er kjent fra før", f"{vert}: those known from before")
+                        try:
+                            tele = await k.les(a)
+                            tele["adr"] = a
+                            funnet(tele)
+                        except nmu.MBusFeil:
+                            pass
+                    if sett or await k.noen() or (body.port and len(hosts) == 1):
+                        omformere.append(nokkel)
+                        await k.skann([a for a in range(max(1, body.fra), min(250, body.til) + 1) if str(a) not in sett], funnet, framdrift, body.sekundaer)
+                except nmu.MBusFeil:
+                    pass
+                finally:
+                    _mu_husk(nokkel, sett)
+                    await k.lukk()
+                job["done"] += 1
+            await asyncio.gather(*[en(h, p) for h, p in aapne])
+            job["result"] = {"status": "done", "subnet": body.subnet, "mode": "mbus", "hosts_scanned": len(hosts), "open_hosts": omformere, "count": len(underveis), "devices": list(underveis.values()), "note": None}
+            job["status"] = "done"
+        except asyncio.CancelledError:
+            job["status"] = "cancelled"
+            raise
+        except Exception as e:
+            job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
+    job["task"] = asyncio.create_task(run())
+    return {"status": "started", "job_id": job["id"]}
+
+
+def _mbus_points_job(body) -> Dict[str, Any]:
+    job = _new_job("points")
+    job["phase"] = "mbus"
+    spraak = _mu_sprak()
+
+    async def run():
+        try:
+            tele = await _mu_les(body.address, bool(body.paa_nytt))
+            punkter = nmu.punkter(tele, spraak)
+            job["identity"] = {"model-name": nmu.MEDIUM.get(tele.get("medium"), ("Måler", "Meter"))[spraak], "firmware-revision": str(tele.get("versjon") or ""), "description": f"M-Bus {tele.get('nummer', '')}"}
+            counts: Dict[str, int] = {}
+            for r in punkter:
+                counts[r["type"]] = counts.get(r["type"], 0) + 1
+            job["counts"] = counts
+            job["result"] = {"status": "done", "partial": False, "address": body.address, "device_instance": body.device_instance, "total_objects": len(punkter), "type_counts": counts, "count": len(punkter), "unread": 0, "rpm": None,
+                             "identity": job["identity"], "points": punkter, "mbus": {"lest": _MU_LEST[body.address]["t"], "hvile": MU_HVILE, "medium": tele.get("medium"), "status": tele.get("status")}}
+            job["status"] = "done"
+        except asyncio.CancelledError:
+            job["status"] = "cancelled"
+            raise
+        except nmu.MBusFeil as e:
+            job["status"] = "error"
+            job["error"] = t("Måleren svarte ikke. Leser et annet anlegg på samme omformer nå, må det vente til det er ferdig", "The meter did not answer. If another system is reading on the same converter right now, this has to wait until it is done") if str(e) in ("no answer", "no data", "cut short") else t(f"M-Bus: {e}", f"M-Bus: {e}")
+        except Exception as e:
+            job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
+    job["task"] = asyncio.create_task(run())
+    return {"status": "started", "job_id": job["id"]}
+
+
+async def _mbus_poll(targets: Dict[str, List[str]]) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, float]]]:
+    """The values of the points asked for, and when each was read. One meter after the other: there is one pair of wires."""
+    ut: Dict[str, Dict[str, Any]] = {}
+    tider: Dict[str, Dict[str, float]] = {}
+    for a, objids in targets.items():
+        vil = set(objids)
+        try:
+            tele = await _mu_les(a)
+        except nmu.MBusFeil:
+            ut[a] = {}
+            continue
+        ut[a] = {p["objid"]: p["value"] for p in nmu.punkter(tele) if p["objid"] in vil}
+        tider[a] = {o: _MU_LEST[a]["t"] for o in ut[a]}
+    return ut, tider
+
+
+def _mbus_detail(body) -> Dict[str, Any]:
+    h = _MU_LEST.get(body.address)
+    for p in nmu.punkter(h["telegram"], _mu_sprak()) if h else []:
+        if p["objid"] == body.objid:
+            m = p["mbus"]
+            return {"status": "done", "objid": body.objid, "properties": {"object-name": p["name"], "description": p["description"], "units": p["units"], "present-value": p["value"], "serial-number": h["telegram"].get("nummer", ""),
+                                                                         "manufacturer": h["telegram"].get("produsent", ""), "storage-number": m.get("lager", 0), "tariff": m.get("tariff", 0), "read-at": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(h["t"]))}}
+    return {"status": "error", "error": t("Fant ikke verdien i telegrammet", "Did not find the value in the telegram")}
+
+
+# ---------------------------------------------------------------- what is there that does not speak BACnet
+class AnnetScanBody(BaseModel):
+    subnet: str = ""
+    adresser: List[str] = []           # these instead of a range
+
+
+@app.post("/api/annet/scan")
+async def annet_scan(body: AnnetScanBody):
+    """Ask each address who it is in the languages of Beckhoff, Niagara and OPC UA. One question each, nothing is logged in to."""
+    hosts = adresser_i(body.subnet.strip(), 1024) if body.subnet.strip() else [a for x in body.adresser[:1024] for a in adresser_i(x, 1)]
+    egne = {k["ip"] for k in list_interfaces()}                   # this PC may have TwinCAT or a station of its own
+    hosts = [h for h in hosts if h not in egne]
+    job = _new_job("annet-scan")
+    job["total"], job["phase"], job["annet"] = len(hosts), t("annet utstyr", "other equipment"), {}
+
+    async def run():
+        try:
+            def funnet(h: str, r: Dict[str, Any]) -> None:
+                job["annet"].setdefault(h, []).append(r)
+                job["found"] = len(job["annet"])
+
+            def framdrift(n: int, _av: int) -> None:
+                job["done"] = n
+            ut = await nabe_annet.hvem(hosts, str(kort_for(hosts[0]) or "0.0.0.0") if hosts else "0.0.0.0", funnet, framdrift)
+            job["result"] = {"status": "done", "annet": ut, "count": len(ut)}
+            job["status"] = "done"
+        except asyncio.CancelledError:
+            job["status"] = "cancelled"
+            raise
+        except Exception as e:
+            job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
+    job["task"] = asyncio.create_task(run())
+    return {"status": "started", "job_id": job["id"]}
 
 
 # ------------------------------------------------------------------ who made it, from its own web page
@@ -9024,13 +9873,7 @@ class KnxScanBody(BaseModel):
 @app.post("/api/knx/scan")
 async def knx_scan(body: KnxScanBody):
     """Find KNXnet/IP gateways in an address range with a description request. Connects to nothing."""
-    try:
-        hosts, _net = parse_target(body.subnet.strip())
-    except Exception as e:
-        return {"status": "error", "error": t(f"Ugyldig subnet/IP-range: {e}", f"Invalid subnet/IP range: {e}")}
-    hosts = [str(h) for h in hosts]
-    if len(hosts) > 4096:
-        return {"status": "error", "error": t("Maks 4096 adresser i en KNX-skanning", "At most 4096 addresses in a KNX scan")}
+    hosts = adresser_i(body.subnet.strip(), 4096)
     port = max(1, min(65535, body.port))
     job = _new_job("knx-scan")
     job["phase"] = f"udp {port}"
@@ -9107,8 +9950,10 @@ def _knx_punkter(address: str, tun: Optional["nkx.KnxTunnel"]) -> List[Dict[str,
                 verdi = _knx_verdi({"dpt": "", "name": ""}, tel)
                 tekst = t("Hørt på bussen, ikke i ETS-lista", "Heard on the bus, not in the ETS list")
                 if not kort:
-                    tekst += f" · {tel['raw'].hex(' ')}"
+                    tekst += f": {tel['raw'].hex(' ')}"
                 rec = nkx.point_for(ga, "", dpt if dpt[0] else (0, 0), tekst, verdi)
+                # How long it is says which kinds it can be, and who said it is the only other thing there is to know.
+                rec["knx"].update(lengde=0 if tel["small"] else len(tel["raw"]), fra=nkx.ia_text(tel["src"]))
                 if verdi is None:
                     rec["unread"] = True
                 else:

@@ -22,3 +22,30 @@ bog_profil.json
 nabu_maler/
 nabu_laert.json
 nabu_laert.ny
+
+# Kjøres NABE rett fra denne mappa, havner alt den husker her. Det er navn, adresser og verdier fra ekte bygg, og hører
+# aldri hjemme i et offentlig lager.
+arbeidsliste/
+igang/
+ki/
+ki.json
+knx/
+kontakt.json.gz
+laering/
+lokal.json
+mbus_kjente.json
+merker/
+mobil_logg.jsonl
+mobil_par.json
+modbus/
+modbus_enheter.json
+opptak/
+oppdatering/
+punktlogg/
+punktminne/
+regler.json
+sim/
+stotte/
+svar_historikk.json
+systemer.json
+.tmp-*

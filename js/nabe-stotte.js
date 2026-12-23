@@ -38,7 +38,7 @@
     }
     return rader.map((r) => r.map(celle).join(';')).join('\r\n');
   }
-  const KLIENT = ['flatMin', 'utenBevegelse', 'protBacnet', 'protModbus', 'protKnx', 'protSpor', 'grenseLyd', 'anSkjult', 'tema'];
+  const KLIENT = ['flatMin', 'utenBevegelse', 'protBacnet', 'protModbus', 'protKnx', 'sporProt', 'grenseLyd', 'anSkjult', 'tema'];
   function klient() {
     const p = (() => { try { return loadPrefs(); } catch { return {}; } })();
     const ut = {spraak: typeof SPRAAK !== 'undefined' ? SPRAAK : '', nabeVersjon: typeof NABE_VERSJON !== 'undefined' ? NABE_VERSJON : ''};
@@ -50,19 +50,19 @@
     const n = (S.devices || []).length;
     if (res) {
       lag.innerHTML = `<div class="gs-modal sp-modal st-modal"><div class="gs-head"><span class="gd-tittel">${T('Støttepakke', 'Support package')}</span>
-        <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
         <div class="sp-kropp"><p class="op-tekst">${T('Fila er laget. Den er ikke sendt noe sted.', 'The file is made. It has not been sent anywhere.')}</p>
-          <div class="st-fil"><code>${esc(res.fil)}</code><span class="sp-meta">${Math.max(1, Math.round(res.bytes / 1024))} kB · ${res.innhold.length} ${T('filer', 'files')}: ${esc(res.innhold.join(', '))}</span></div>
+          <div class="st-fil"><code>${esc(res.fil)}</code><span class="sp-meta">${Math.max(1, Math.round(res.bytes / 1024))} kB, ${res.innhold.length} ${T('filer', 'files')}: ${esc(res.innhold.join(', '))}</span></div>
           <div class="op-knapper"><button type="button" class="btn" data-st="kopier">${T('Kopier sti', 'Copy path')}</button>
             <button type="button" class="btn primary" data-st="vis">${T('Vis i Utforsker', 'Show in Explorer')}</button></div></div></div>`;
       lag._res = res;
       return;
     }
     lag.innerHTML = `<div class="gs-modal sp-modal st-modal"><div class="gs-head"><span class="gd-tittel">${T('Støttepakke', 'Support package')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp"><p class="op-tekst">${T('Samler det en annen trenger for å se på anlegget, i én fil. Du velger hva som er med. Ingenting sendes fra NABE.', 'Gathers what somebody else needs to look at the plant, in one file. You choose what goes in. Nothing is sent from NABE.')}</p>
         <div class="st-deler">${DELER().map(([k, t, f]) => `<label class="st-del"><input type="checkbox" data-del="${k}" ${valgt.has(k) ? 'checked' : ''}>
-          <span><b>${esc(t)}${k === 'enheter' ? ` <span class="sp-meta">(${n})</span>` : ''}</b><span class="sp-meta">${esc(f)}</span></span></label>`).join('')}</div>
+          <span><b>${esc(t)}${k === 'enheter' && n ? `, ${n} ${n === 1 ? T('enhet', 'device') : T('enheter', 'devices')}` : ''}</b><span class="sp-meta">${esc(f)}</span></span></label>`).join('')}</div>
         <label class="st-merknad">${T('Hva er problemet? (valgfritt)', 'What is the problem? (optional)')}<textarea id="stMerknad" class="field" rows="3" maxlength="4000"></textarea></label>
         <div class="sp-meta">${T('Med: IP-adresser og navn på enheter og punkter. Ikke med: passord, nøkler og verdier som er skrevet til anlegget. Se gjennom fila før du sender den.', 'Included: IP addresses and the names of devices and points. Not included: passwords, keys and values written to a plant. Look through the file before you send it.')}</div>
         <div class="op-knapper"><button type="button" class="btn primary" data-st="lag" ${valgt.size ? '' : 'disabled'}>${T('Lag fil', 'Make the file')}</button></div></div></div>`;

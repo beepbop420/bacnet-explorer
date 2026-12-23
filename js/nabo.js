@@ -595,8 +595,8 @@ function naboResultat() {
       if (r.normert === false) r.adv.push(T('Passer ikke normaliseringen, vanlig sti brukt', 'Does not fit the normalisation, plain path used'));
       // + and = are the old generator's own +01=360.001 format; Niagara escapes them and the import expects it.
       const rare = [...new Set((r.sti.match(/[^A-Za-z0-9_.$+=]/g) || []))];
-      if (rare.length) r.adv.push(T(`Niagara må escape ${rare.map(c => c === ' ' ? 'mellomrom' : c).join(' ')}`,
-                                    `Niagara has to escape ${rare.map(c => c === ' ' ? 'space' : c).join(' ')}`));
+      if (rare.length) r.adv.push(T(`Niagara skriver om ${rare.map(c => c === ' ' ? 'mellomrom' : c).join(' ')} med en kode`,
+                                    `Niagara writes ${rare.map(c => c === ' ' ? 'space' : c).join(' ')} as a code`));
       // A tag suggested from the description (nabo-fasit.js), when there is one.
       r.forslag = typeof naboForslag === 'function' && !r.rett.sti && !r.merke ? naboForslag(r) : null;
       rader.push(r);
@@ -620,9 +620,9 @@ function naboAnleggKilder() {
   for (const d of S.devices) {
     const pts = S.cache[d.address];
     if (!pts || !pts.length) continue;
-    if (d.protocol === 'modbus' || d.protocol === 'knx') continue;          // the files are for BACnet: a register or a group address has no object in them
+    if (!erBacnet(d)) continue;          // the files are for BACnet: a register or a group address has no object in them
     ut.push({id: 'a:' + d.address + ':' + d.device_instance, type: 'anlegg',
-             auto: String(d.object_name || d.device_instance), fil: d.address,
+             auto: String(d.object_name || (d.device_instance ?? '') || utenPrefiks(d.address)), fil: d.address,
              instans: d.device_instance, punkter: pts});
   }
   return ut;
@@ -765,8 +765,8 @@ async function leggTilFiler(filer) {
       NABO.kilder.push(k); n++; pkt += k.punkter.length;
     }
   }
-  if (n) toast(T(`${n} ${n === 1 ? 'enhet' : 'enheter'} lagt til fra EDE · ${pkt} punkter`,
-                 `${n} ${n === 1 ? 'device' : 'devices'} added from EDE · ${pkt} points`));
+  if (n) toast(T(`${n} ${n === 1 ? 'enhet' : 'enheter'} lagt til fra EDE, ${pkt} punkter`,
+                 `${n} ${n === 1 ? 'device' : 'devices'} added from EDE, ${pkt} points`));
   tegnNabo();
 }
 
@@ -940,7 +940,7 @@ function naboDiff(r) {
   const fasit = NABO.fasit;
   if (!fasit) return null;
   const nokkel = f => `${f[4]}:${f[5]}`;
-  const naa = r.rader.map(x => ({x, f: x.linje.split(';')}));
+  const naa = r.rader.map(x => ({x, f: utLinje(x).split(';')}));
   const gruppe = (liste, dev) => {
     const m = new Map();
     for (const e of liste) { const d = dev(e); if (!m.has(d)) m.set(d, new Map()); m.get(d).set(nokkel(e.f || e), e); }
@@ -982,6 +982,9 @@ function naboDiff(r) {
 }
 
 /* ------------------------------------------------------------ export */
+/* A row as it goes into the file: tabs in a description are blanks, and none hang at the end of a field. What is compared with an
+   earlier file is this, not what the controller wrote. */
+const utLinje = (x) => x.linje.replace(/[\t\v\f]+/g, ' ').replace(/ {2,}(?=\||;|$)/g, ' ');
 function stempel() {
   const n = new Date(), to = x => String(x).padStart(2, '0');
   return `${n.getFullYear()}-${to(n.getMonth() + 1)}-${to(n.getDate())} ${to(n.getHours())}${to(n.getMinutes())}${to(n.getSeconds())}`;
@@ -1022,13 +1025,13 @@ function eksporterVariabel(bare) {
   grupper.forEach(([e, rader]) => {
     const dev = e ? (e.includes('.') ? e.split('.').slice(1).join('.') : e) : '';
     const navn = ren([r.t.prefiks, 'Variabel', r.anlegg, tid, dev, bare ? 'endringer' : ''].filter(Boolean).join(' ') + '.csv');
-    naboLagre(navn, '\uFEFF' + rader.map(x => x.linje.replace(/[\t\v\f]+/g, ' ').replace(/ {2,}(?=\||;|$)/g, ' ')).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
+    naboLagre(navn, '\uFEFF' + rader.map(utLinje).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
   });
   if (typeof naboHuskFil === 'function') naboHuskFil();
   toast(T(`Variabel-fil laget: ${r.rader.length} punkter fra ${new Set(r.rader.map(x => x.kilde)).size} enheter`
-          + (feil ? ` · ${feil} med feil` : '') + ` → ${mappeNavn()}`,
+          + (feil ? `, ${feil} med feil` : '') + ` → ${mappeNavn()}`,
           `Variabel file made: ${r.rader.length} points from ${new Set(r.rader.map(x => x.kilde)).size} devices`
-          + (feil ? ` · ${feil} with errors` : '') + ` → ${mappeNavn()}`), !!feil);
+          + (feil ? `, ${feil} with errors` : '') + ` → ${mappeNavn()}`), !!feil);
   naboFigur('vink');
   const hus = $('naboHus');
   if (hus) { hus.classList.add('puff'); setTimeout(() => hus.classList.remove('puff'), 1600); }
@@ -1182,67 +1185,6 @@ function lukkNabo() {
   if (typeof nabeKlasse === 'function') setTimeout(() => nabeKlasse('vink', 1100), 180);
 }
 
-/* The start of the tags as parts you click: everything up to and including
-   the part you click is taken off every tag. NABO marks the parts all tags
-   share, and suggests them, but you decide. Saved per site. */
-function tegnKutt(r, o) {
-  const el = $('naboKutt');
-  if (!el) return;
-  const vanlige = r.rader.filter(x => !x.system);
-  if (!vanlige.length) { el.hidden = true; return; }
-  const kanSmart = vanlige.filter(x => smartNavn(x.navn)).length;
-  const haandTag = vanlige.filter(x => x.rett.sti !== undefined || x.rett.hale).length;
-  const haandLenke = haandTag
-    ? ` <button type="button" class="kutt-lenke" data-nullstill="1" title="${esc(T('Tar bort håndrettinger av taggen, så regelen virker. Beskrivelse, enhet, trend og alarm beholdes.', 'Takes off hand edits of the tag, so the rule applies. Description, unit, trend and alarm stay.'))}">${T(`Nullstill ${haandTag} håndrettede tagger`, `Reset ${haandTag} hand-edited tags`)}</button>` : '';
-  const kanHale = vanlige.filter(x => kompHale(x.stiRen, x.navn) !== x.stiRen).length;
-  const ordAnt = ordKart(o.ordliste).size;
-  // The PX family the site is drawn with decides the signal names.
-  const pxValg = `<label class="kutt-valg" title="${esc(T('PX-malene binder mot faste signalnavn, og hver familie har sine. Taggene følger familien du velger.', 'The PX templates bind to fixed signal names, and each family has its own. The tags follow the family you pick.'))}">PX
-      <select data-px class="kutt-px">${Object.entries(PX_MODULER).map(([k, m]) => `<option value="${k}"${k === o.pxModul ? ' selected' : ''}>${esc(m.navn)}</option>`).join('')}</select></label>`;
-  const ordLenke = `${pxValg} <button type="button" class="kutt-lenke" data-ordliste title="${esc(T('Hva endelsene heter i stasjonen, per komponenttype.', 'What the endings are called in the station, per kind of component.'))}">${T(`Ordliste (${ordAnt})`, `Word list (${ordAnt})`)}</button>`;
-  const ordPanel = NABO.ordApen ? `<div class="kutt-ord">
-      <span class="lite">${T(`Fra PX-familien ${esc(PX_MODULER[o.pxModul]?.navn || '')}:`, `From the PX family ${esc(PX_MODULER[o.pxModul]?.navn || '')}:`)}</span>
-      <pre class="kutt-modul">${esc(PX_MODULER[o.pxModul]?.liste || T('(ingenting)', '(nothing)'))}</pre>
-      <span class="lite">${T('Dine egne linjer, som kommer i tillegg og vinner:', 'Your own lines, added after and winning:')}</span>
-      <textarea id="naboOrd" spellcheck="false" rows="2" placeholder="JV: Feil=A, Drift=D">${esc(o.ordlisteEgen)}</textarea>
-      <span class="lite">${T('Én linje per komponenttype: bokstavene i koden (eller * for alle), kolon, og fra=til.', 'One line per kind of component: the letters of the code (or * for all), a colon, and from=to.')}
-        <button type="button" class="kutt-lenke" data-ordstd>${T('Tøm mine linjer', 'Clear my lines')}</button></span></div>` : '';
-  const haleValg = kanHale
-    ? `<label class="kutt-valg" title="${esc(T('Etter komponentkoden (RT601, JP400, OE500) står resten med understrek: RT601.SP_ADJ, JP400.TW_AUTO, SB500.I_tid.', 'After the component code (RT601, JP400, OE500) the rest goes with underscores: RT601.SP_ADJ, JP400.TW_AUTO, SB500.I_tid.'))}"><input type="checkbox" data-hale ${o.haleAuto ? 'checked' : ''}> ${T(`_ etter komponentkoden, som RT601.SP_ADJ (${kanHale})`, `_ after the component code, as in RT601.SP_ADJ (${kanHale})`)}</label>` : '';
-  const sbDel = typeof sbPanel === 'function' ? sbPanel(r, o, r.t) : '';
-  if (o.smart) {
-    const treff = vanlige.filter(x => x.smart).length;
-    el.hidden = false;
-    el.innerHTML = `<span class="kutt-tittel">${T('Taggen starter ved systemnummeret', 'Tags start at the system number')}</span>
-      <span class="kutt-info" style="margin-left:0">${T(`${treff} av ${vanlige.length} tagger`, `${treff} of ${vanlige.length} tags`)}${
-        treff < vanlige.length ? T(` · resten som før`, ` · the rest as before`) : ''}</span>
-      <span class="kutt-info">${haleValg}${ordLenke}<button type="button" class="kutt-lenke" data-smart="0">${T('Slå av', 'Turn off')}</button>${haandLenke}</span>${ordPanel}${sbDel}`;
-    return;
-  }
-  const eks = vanlige[0];
-  const deler = eks.grunn.split('.');
-  // What all tags share, but the suggestion stops after the controller's own
-  // path (the part with a slash, OS001/FCB) - the system number after it is
-  // the same on every point of a controller too, and must stay.
-  const felles = felleStart(vanlige);
-  const skr = deler.slice(0, felles).map(d => d.includes('/')).lastIndexOf(true);
-  const forslag = skr >= 0 ? skr + 1 : 0;
-  const n = Math.min(o.kuttN, deler.length - 1);
-  const berort = n ? vanlige.filter(x => x.grunn.split('.').length > n).length : 0;
-  el.hidden = false;
-  const vis = deler.slice(0, Math.min(deler.length - 1, Math.max(felles + 2, n + 2, 4)));
-  el.innerHTML = `<span class="kutt-tittel">${T('Fjern fra starten', 'Remove from the start')}</span>
-    <span class="kutt-deler" title="${esc(T('Klikk der du vil kutte. Alt til og med det leddet tas bort fra hver tagg.', 'Click where to cut. Everything up to and including that part is taken off every tag.'))}">${
-      vis.map((d, i) => `<button type="button" class="kutt-del${i < n ? ' bort' : ''}${i < forslag ? ' felles' : ''}" data-kutt="${i + 1}">${esc(d)}</button>`).join('<i>.</i>')
-    }<i>.</i><span class="kutt-rest">${esc(deler.slice(vis.length).join('.'))}</span></span>
-    <span class="kutt-info">${kanSmart >= vanlige.length * 0.5
-      ? `<button type="button" class="btn kutt-smart" data-smart="1" title="${esc(T('Finner det siste systemnummeret i hvert navn og starter taggen der, uansett hvor lang stien foran er.', 'Finds the last system number in each name and starts the tag there, however long the path in front is.'))}">${T(`Start ved systemnummeret (${kanSmart} av ${vanlige.length})`, `Start at the system number (${kanSmart} of ${vanlige.length})`)}</button>` : ''}${n
-      ? `${T(`${n} ledd tas bort fra ${berort} tagger`, `${n} parts taken off ${berort} tags`)} <button type="button" class="kutt-lenke" data-kutt="0">${T('Ikke fjern noe', 'Remove nothing')}</button>`
-      : forslag
-        ? `<button type="button" class="kutt-lenke" data-kutt="${forslag}">${T(`Fjern ${deler.slice(0, forslag).join('.')}.`, `Remove ${deler.slice(0, forslag).join('.')}.`)}</button>`
-        : T('Klikk et ledd for å kutte der', 'Click a part to cut there')}${haleValg}${ordLenke}${haandLenke}</span>${ordPanel}${sbDel}`;
-}
-
 /* Working out 7500 rows takes a tenth of a second or more, and most redraws (a tick, a filter, a search)
    change none of them. What is drawn therefore reuses the result until something that shapes it changes. */
 let RES = {nokkel: null, r: null};
@@ -1257,21 +1199,51 @@ function naboResultatVist() {
   return RES.r;
 }
 
-/* Only the rows that changed are replaced in the table. The first screenfuls are drawn, the rest as you scroll. */
-const SIDE = 150;
-let VIST_HTML = [], grense = SIDE, grenseNokkel = '';
+/* Only the rows that changed are replaced in the table. A screenful is drawn at once, so the page is there without waiting. The
+   rest is put in while the hand rests, far ahead of what is seen, so that the wheel never has to wait for a row. */
+const FORST = 45;
+let VIST_HTML = [], grense = FORST, grenseNokkel = '';
 function settRader(tbody, rader) {
   const barn = tbody.children;
   const mal = document.createElement('template');
+  // After a rule or a proposal the tags that are seen show what became of them: what goes out folds away, what comes in is lit.
+  const lys = NABO.lys && typeof nfMorf === 'function' && !bevegelseAv(), tab = lys && $('naboTabell').getBoundingClientRect(), endret = [];
+  const tagg = (tr) => { const td = tr && tr.querySelector('td[data-felt="sti"]'); return td && ![...td.children].some(e => e.tagName !== 'WBR') ? td : null; };
   for (let i = 0; i < rader.length; i++) {
     // A cell left open for editing is put back even when its value did not change.
     if (barn[i] && VIST_HTML[i] === rader[i] && !barn[i].querySelector('.nabo-rett-inn')) continue;
     mal.innerHTML = rader[i];
-    if (barn[i]) barn[i].replaceWith(mal.content.firstElementChild);
-    else tbody.append(mal.content.firstElementChild);
+    const ny = mal.content.firstElementChild;
+    if (barn[i]) {
+      if (lys && endret.length < 40) {
+        const f = tagg(barn[i]), t = tagg(ny), r = f && t && f.dataset.k === t.dataset.k && f.textContent !== t.textContent && barn[i].getBoundingClientRect();
+        if (r && r.bottom > tab.top && r.top < tab.bottom) endret.push([t, f.textContent, t.textContent]);
+      }
+      barn[i].replaceWith(ny);
+    } else tbody.append(ny);
   }
   while (barn.length > rader.length) tbody.lastElementChild.remove();
   VIST_HTML = rader;
+  endret.forEach(([td, f, t], i) => nfMorf(td, f, t, Math.min(i * 22, 420)));
+}
+
+let fyller = 0, rullet = -1e9;
+function naboFyll() {
+  fyller = 0;
+  const f = NABO.flere, tab = $('naboTabell');
+  if (!f || !tab || !f.tb.isConnected || f.fra >= f.vis.length || f.rader !== VIST_HTML || !tab.clientHeight) return;
+  const igjen = tab.scrollHeight - tab.scrollTop - tab.clientHeight, hviler = performance.now() - rullet > 140;
+  if (igjen > (hviler ? 7000 : 1400)) { if (!hviler) naboFyllPaa(170); return; }
+  const til = Math.min(f.vis.length, f.fra + (igjen < tab.clientHeight ? 45 : 24)), nye = f.lag(f.fra, til);
+  f.tb.insertAdjacentHTML('beforeend', nye.join(''));
+  VIST_HTML.push(...nye);
+  f.fra = grense = til;
+  naboFyllPaa(hviler ? 24 : 0);
+}
+// One at a time: after a picture while it is urgent, else when there is a moment to spare.
+function naboFyllPaa(ms = 0) {
+  if (fyller || !NABO.flere) return;
+  fyller = ms ? setTimeout(naboFyll, ms) : requestAnimationFrame(naboFyll);
 }
 
 function tegnNabo(helt) {
@@ -1285,50 +1257,14 @@ function tegnNabo(helt) {
       <header class="nabo-topp">
         <div class="nabo-merke"><span id="naboHusStor" title="NABO">${NABO_SVG}</span><span class="nabo-boble" id="naboBoble"></span><div><div class="nabo-ord">NABO</div>
           <div class="nabo-under">${T('Tagger til Niagara', 'Tags for Niagara')}</div></div></div>
-        <div class="nabo-eks"><span>${T('Slik blir det', 'What it becomes')}</span><code id="naboEks"></code></div>
         <div class="nabo-topp-knapper">
           <button class="btn" id="naboEde">${T('Lagre EDE-filer', 'Save EDE files')}</button>
           <button class="btn" id="naboTilBog" title="${T('Send det du har tagget videre til NABU, som lager bog-fil og bilder', 'Send what you have tagged on to NABU, which makes the bog file and pictures')}">${T('Videre til NABU', 'On to NABU')}</button>
           <button class="btn primary" id="naboVar">${T('Lag Variabel-fil', 'Make Variabel file')}</button>
         </div>
       </header>
-      <section class="nabo-oppsett">
-        <div class="nabo-pref" title="${T('Står i Variabel-fila og filnavnet, og holder rettingene dine samlet per anlegg', 'Goes in the Variabel file and its name, and keeps your edits together per site')}">
-          <span>${T('Anlegg', 'Site')} <i>${T('valgfritt', 'optional')}</i></span>
-          <div class="nabo-pref-felt bred">
-            <input class="field" id="naboAnlegg" autocomplete="off" placeholder="${T('Navn på anlegget', 'Name of the site')}">
-            <select class="field" id="naboAnleggMod" title="${T('Om anleggsnavnet skal stå først i taggen', 'Whether the site name goes first in the tag')}">
-              <option value="">${T('ikke i taggen', 'not in the tag')}</option>
-              <option value="tag">${T('først i taggen', 'first in the tag')}</option>
-            </select></div></div>
-        <div class="nabo-pref"><span>${T('Prefiks', 'Prefix')} <i>${T('valgfritt', 'optional')}</i></span>
-          <div class="nabo-pref-felt">
-            <input class="field" id="naboPrefiks" autocomplete="off" spellcheck="false" placeholder="${T('f.eks. 01', 'e.g. 01')}">
-            <select class="field" id="naboPrefMod" title="${T('Hvor prefikset brukes', 'Where the prefix is used')}">
-              <option value="device">${T('foran enhetsnavnet', 'before the device')}</option>
-              <option value="tag">${T('foran enhetsnavn og tag', 'before device and tag')}</option>
-              <option value="pre">${T('Prefiks-format +PRE=360.001', 'Prefix format +PRE=360.001')}</option>
-              <option value="ingen">${T('ikke i bruk', 'not used')}</option>
-            </select></div></div>
-        <details class="nabo-des"><summary>${T('Regler for taggene', 'Rules for the tags')}</summary>
-          <div class="nabo-regel-h">${T('Taggen', 'The tag')}</div>
-          <div class="nabo-kutt" id="naboKutt" hidden></div>
-          <div class="nabo-regel-h">${T('Fil og oppsett', 'File and setup')}</div>
-          <div class="nabo-regler">
-        <label class="kort"><span>${T('Trend hvert', 'Trend every')}</span><input class="field" id="naboTrend" autocomplete="off" spellcheck="false" placeholder="tt:mm:ss"></label>
-          <div class="nabo-avansert">
-            <label class="kort" title="${T('Citect-cluster. Brukes ikke i Niagara-taggene, bare lagret i oppsettfila.', 'Citect cluster. Not used in the Niagara tags, only kept in the settings file.')}"><span>Cluster <i>(Citect)</i></span><input class="field" id="naboCluster" autocomplete="off" spellcheck="false"></label>
-            <label class="nabo-sd-valg"><span>${T('Oppsettfil (.ini)', 'Settings file (.ini)')}</span><span class="nabo-ini">
-              <button type="button" class="btn" id="naboIniInn" title="${T('Hent prefiks, anlegg, trend og desimaler fra en Header-ini', 'Take prefix, site, trend and decimals from a header .ini')}">${T('Hent…', 'Load…')}</button>
-              <button type="button" class="btn" id="naboIniUt" title="${T('Lagre innstillingene som ini-fil, til en annen PC eller et annet prosjekt', 'Save the settings as an .ini file, for another PC or project')}">${T('Lagre', 'Save')}</button></span></label>
-            <label class="nabo-sd-valg"><span>${T('Normalisering', 'Normalisation')}</span>
-              <button type="button" class="btn" id="naboNormKnapp" title="${T('Regex, mal og TC2-koder. Trengs sjelden: punktum hele veien og unntakene dekker det meste.', 'Regex, template and TC2 codes. Rarely needed: dots all the way and the exceptions cover most.')}">${T('Åpne normalisering…', 'Open normalisation…')}</button></label>
-          </div>
-          <details class="nabo-des-mer"><summary>${T('Desimaler', 'Decimals')}</summary>
-          <div class="nabo-des-grid"></div></details></div>
-        </details>
-      </section>
       </div>
+      <section class="nf-regler" id="nfRegler" hidden>${typeof nfReglerHtml === 'function' ? nfReglerHtml() : ''}</section>
       <div class="nabo-kropp">
         <aside class="nabo-kilder">
           <div class="nabo-h">${T('Enheter', 'Devices')} <span id="naboAntK"></span></div>
@@ -1347,10 +1283,10 @@ function tegnNabo(helt) {
             </div>
             <input class="field" id="naboSok" type="search" placeholder="${T('Søk i radene', 'Search the rows')}" autocomplete="off" spellcheck="false">
             <div class="nabo-filter" role="tablist">
-              ${[['alle', T('Alle', 'All')], ['adv', T('Feil og advarsler', 'Problems')], ['rettet', T('Rettet', 'Edited')], ['forslag', T('Forslag', 'Suggestions')], ['alarm', 'Alarm'], ['trend', 'Trend']]
+              ${[['alle', T('Alle', 'All')], ['adv', T('Merknader', 'Remarks')], ['rettet', T('Rettet', 'Edited')], ['forslag', T('Forslag', 'Suggestions')], ['alarm', 'Alarm'], ['trend', 'Trend']]
                 .map(([k, l]) => `<button data-f="${k}" role="tab">${l}<em></em></button>`).join('')}
             </div>
-            <button class="btn" id="naboKolonner" type="button" aria-pressed="${RAAD.kolonner}" title="${T('Vis også navnet i anlegget, instans og desimaler', 'Also show the name in the plant, instance and decimals')}">${T('Alle kolonner', 'All columns')}</button>
+            <button class="btn" id="naboKolonner" type="button" aria-pressed="${RAAD.kolonner}" title="${T('Vis også navnet i anlegget, instans og desimaler', 'Also show the name in the plant, instance and decimals')}" aria-label="${T('Alle kolonner', 'All columns')}">${strek('kolonner')}</button>
             <button class="btn" id="naboErstattKnapp" title="${T('Søk og erstatt i tagger eller beskrivelser (Ctrl+H)', 'Find and replace in tags or descriptions (Ctrl+H)')}">${T('Erstatt…', 'Replace…')}</button>
           </div>
           <div class="nabo-like" id="naboLike" hidden></div>
@@ -1386,7 +1322,7 @@ function tegnNabo(helt) {
       </div>
       <footer class="nabo-fot">
         <div class="nabo-sum" id="naboSum"></div>
-        <span class="nabo-tips">${T('Klikk i en celle for å rette · Tab går nedover · Ctrl+Z angrer', 'Click a cell to edit · Tab moves down · Ctrl+Z undoes')}</span>
+        <span class="nabo-tips">${T('Klikk i en celle for å rette. Tab går nedover, Ctrl+Z angrer.', 'Click a cell to edit. Tab moves down, Ctrl+Z undoes.')}</span>
         <label class="nabo-mappe"><span>${T('Lagre i', 'Save in')}</span><select class="field" id="naboMappe"></select></label>
         <button class="nabo-vis" id="naboVis" hidden>${T('Åpne mappa', 'Open folder')}</button>
         <label class="nabo-per" title="${T('Gjelder Variabel-fila. EDE lagres alltid én per enhet.', 'Applies to the Variabel file. EDE is always one per device.')}"><input type="checkbox" id="naboPer"> ${T('Én fil per enhet', 'One file per device')}</label>
@@ -1408,23 +1344,10 @@ function tegnNabo(helt) {
 
   const grid = ov.querySelector('.nabo-des-grid');
   if (grid && !grid.childElementCount) {
-    grid.innerHTML = Object.keys(EU_STD).map(k => `<label><span>${esc(T(...EU_NAVN[k]))}</span>
+    grid.innerHTML = Object.keys(EU_STD).map(k => `<label><span>${esc(T(...EU_NAVN[k]).split(',')[0])}</span><small></small>
       <input class="field" type="number" min="0" max="6" data-eu="${k}"></label>`).join('');
   }
   grid?.querySelectorAll('[data-eu]').forEach(i => { if (document.activeElement !== i) i.value = o.eu[i.dataset.eu]; });
-
-  tegnKutt(r, o);
-
-  // One ordinary point and one SYSTEM point, so both halves of the tree show.
-  const topp = naboTopp(t, o);
-  const vanlig = r.rader.find(x => !x.system);
-  const system = r.rader.find(x => x.system);
-  const pre = o.prefMod === 'pre' && t.prefiks ? `+${t.prefiks}=` : '';
-  const dev = (vanlig || system || {}).enhetNavn || ((o.prefMod !== 'ingen' && t.prefiks ? t.prefiks + '.' : '') + 'OU001');
-  const tt = x => (topp ? topp + '.' : '') + x;
-  settRolig($('naboEks'), `<b>${esc(dev)}</b><span>${esc(vanlig ? vanlig.sti : tt(pre + 'VMS.639.001.RR001'))}</span>`
-    + `<span>${esc(system ? system.sti : tt('SYSTEM.OU001.HB.KV'))}</span>`);
-  $('naboEks').title = T('Device · et vanlig punkt · et SYSTEM-punkt', 'Device · an ordinary point · a SYSTEM point');
 
   // Devices
   const perKilde = new Map();
@@ -1434,23 +1357,25 @@ function tegnNabo(helt) {
     perKilde.set(x.kilde, a);
   }
   $('naboAntK').textContent = NABO.kilder.length;
+  const likt = new Map();
+  for (const k of NABO.kilder) if (k.type === 'anlegg') likt.set(k.auto, (likt.get(k.auto) || 0) + 1);
   const klisteHtml = NABO.kilder.length ? NABO.kilder.map(k => {
     const a = perKilde.get(k) || {n: 0, feil: 0, adv: 0};
     const navn = naboInnst().navn[devNokkel(k)] ?? k.auto;
-    return `<div class="nabo-k${k.av ? ' av' : ''}" data-id="${esc(k.id)}">
-      <input type="checkbox" class="nabo-k-med" ${k.av ? '' : 'checked'} title="${T('Ta med', 'Include')}">
+    const hale = k.type === 'anlegg' && likt.get(k.auto) > 1 && naboInnst().navn[devNokkel(k)] === undefined ? adrHale(k.fil) : '', sy = systemerAv(k.punkter);
+    return `<div class="nabo-k${k.av ? ' av' : ''}" data-id="${esc(k.id)}" data-nokkel="${esc(k.id)}">
+      <input type="checkbox" class="nabo-k-med" ${k.av ? '' : 'checked'} title="${T('Ta med', 'Include')}" aria-label="${esc(T('Ta med', 'Include') + ' ' + navn)}">
       <div class="nabo-k-tekst">
-        <input class="nabo-k-navn" value="${esc(navn)}" spellcheck="false" title="${esc(navn)} · ${T('Navnet enheten har i Niagara. Prefikset settes foran.', 'The device\u2019s name in Niagara. The prefix goes in front.')}">
-        <div class="nabo-k-meta"><span class="nabo-kilde-${k.type}">${k.type === 'ede' ? 'EDE' : T('Anlegg', 'Live')}</span>${
-          k.usikker && !(naboInnst().navn[devNokkel(k)]) ? `<span class="nabo-sjekk">${T('sjekk navnet', 'check the name')}</span>` : ''}
-          ${esc(k.type === 'ede' ? k.fil : k.fil)}${k.instans != null && k.instans !== '' ? ` · #${esc(k.instans)}` : ''}</div>
+        <div class="nabo-k-l1"><input class="nabo-k-navn" value="${esc(navn)}" spellcheck="false" title="${T('Navnet enheten får i Niagara. Prefikset settes foran.', 'The name the device gets in Niagara. The prefix goes in front.')}">${hale ? `<span class="dev-suff">${esc(hale)}</span>` : ''}</div>
+        <div class="nabo-k-meta">${k.usikker && !(naboInnst().navn[devNokkel(k)]) ? `<span class="nabo-sjekk">${T('sjekk navnet', 'check the name')}</span>` : ''}<span>${esc(k.fil)}</span>${k.instans != null && k.instans !== '' ? `<span>${esc(k.instans)}</span>` : ''}</div>
+        ${sy.length ? `<div class="nabo-k-sys">${systemTagger(sy)}</div>` : ''}
       </div>
-      <div class="nabo-k-tall"><b>${k.av ? k.punkter.length : a.n}</b>${a.feil ? `<i class="f" title="${T('Feil', 'Errors')}">▲ ${a.feil}</i>` : a.adv ? `<i class="a" title="${T('Advarsler', 'Warnings')}">◆ ${a.adv}</i>` : ''}</div>
-      ${k.type === 'ede' ? `<button class="nabo-k-fjern" title="${T('Fjern', 'Remove')}">✕</button>` : ''}
+      <div class="nabo-k-tall"><b>${k.av ? k.punkter.length : a.n}</b>${a.feil ? `<i class="f">${T(`${a.feil} feil`, `${a.feil} ${a.feil === 1 ? 'error' : 'errors'}`)}</i>` : a.adv ? `<i class="a">${T(`${a.adv} å se på`, `${a.adv} to check`)}</i>` : ''}</div>
+      ${k.type === 'ede' ? `<button type="button" class="nabo-k-fjern" title="${T('Fjern', 'Remove')}" aria-label="${T('Fjern', 'Remove')}">${strek('lukk')}</button>` : ''}
     </div>`;
   }).join('') : `<div class="nabo-tom">${T('Ingen enheter ennå.', 'No devices yet.')}</div>`;
   // Modbus and KNX have no place in these files: said once, so nobody looks for them
-  const ute = (S.devices || []).filter(d => (d.protocol === 'modbus' || d.protocol === 'knx') && (S.cache[d.address] || []).length).length;
+  const ute = (S.devices || []).filter(d => !erBacnet(d) && (S.cache[d.address] || []).length).length;
   const uteHtml = ute ? `<p class="nabo-k-ute">${T(`${ute} ${ute === 1 ? 'enhet' : 'enheter'} på Modbus eller KNX er ikke med. Filene gjelder BACnet.`, `${ute} ${ute === 1 ? 'device' : 'devices'} on Modbus or KNX left out. The files are for BACnet.`)}</p>` : '';
   if (!$('naboKliste').contains(document.activeElement)) settRolig($('naboKliste'), klisteHtml + uteHtml);
 
@@ -1468,7 +1393,7 @@ function tegnNabo(helt) {
                 forslag: r.rader.filter(x => x.forslag).length,
                 alarm: r.rader.filter(x => x.klasse).length, trend: r.rader.filter(x => x.trend).length};
   ov.querySelectorAll('.nabo-visning button').forEach(b => b.classList.toggle('sel', b.dataset.v === NABO.visning));
-  ov.querySelector('.nabo-verktoy').hidden = !NABO.kilder.length;
+  ov.querySelector('.nabo-verktoy').hidden = !NABO.kilder.length || NABO.visning === 'norm' || (NABO.visning === 'diff' && !NABO.fasit);
   ov.querySelector('.nabo-kropp').classList.toggle('tom', !NABO.kilder.length);
   ov.querySelector('.nabo-slipp').hidden = !NABO.kilder.length;
   ov.querySelector('.nabo-filter').hidden = NABO.visning !== 'var';
@@ -1493,7 +1418,7 @@ function tegnNabo(helt) {
   $('naboGlobalt').hidden = !andre.length;
   // A new search or filter starts at the top again; a tick or an edit keeps the place.
   const sok = JSON.stringify([NABO.visning, NABO.filter, q]);
-  if (sok !== grenseNokkel) { grenseNokkel = sok; grense = SIDE; const tb = $('naboTabell'); if (tb) tb.scrollTop = 0; }
+  if (sok !== grenseNokkel) { grenseNokkel = sok; grense = FORST; const tb = $('naboTabell'); if (tb) tb.scrollTop = 0; }
   const MAKS = grense;
   if (NABO.visning === 'diff') tegnDiff(r, q);
   else if (NABO.visning === 'norm') tegnNorm(r);
@@ -1512,8 +1437,8 @@ function tegnNabo(helt) {
       const fs = felt === 'sti' && NABO.filter === 'forslag' && x.forslag
         ? `<div class="nabo-fs ${x.forslag.sikker ? 'sikker' : 'mulig'}"><button type="button" data-bruk="${esc(x.key)}"
             title="${esc(T('Klikk for å bruke', 'Click to use'))}">→ ${somTag(x.forslag.tag)}</button>
-            <span>${x.forslag.sikker ? T('sikkert', 'certain') : T('mulig', 'possible')} · ${Math.round(x.forslag.s * 100)} % · «${esc(x.forslag.b)}»</span></div>` : '';
-      const innhold = foran + (ny !== null ? `<span class="gml">${somTag(tekst)}</span><span class="ny">${somTag(ny)}</span>` : somTag(tekst)) + fs;
+            <span>${x.forslag.sikker ? T('sikkert', 'certain') : T('mulig', 'possible')}, ${Math.round(x.forslag.s * 100)} %, «${esc(x.forslag.b)}»</span></div>` : '';
+      const innhold = foran + (ny !== null ? nfForskjell(tekst, ny) : somTag(tekst)) + fs;
       return `<td class="${cls}${egen ? ' egen' : ''}" data-felt="${felt}" data-k="${esc(x.key)}"
         title="${egen ? esc(T('Rettet for hånd. Automatisk: ', 'Edited by hand. Automatic: ') + (felt === 'sti' ? x.stiRen : x.auto[felt])) : T('Klikk for å rette', 'Click to edit')}">${innhold}</td>`;
     };
@@ -1521,15 +1446,16 @@ function tegnNabo(helt) {
     for (const y of vis) perEnhet.set(y.enhetNavn, (perEnhet.get(y.enhetNavn) || 0) + 1);
     const hodeHtml = r.rader.length ? `<tr><th class="velg"><input type="checkbox" id="naboVelgAlle" title="${T('Marker alle viste rader (Shift-klikk en rad markerer alt mellom)', 'Select every row shown (Shift-click a row selects everything between)')}"></th><th>Tag</th><th>${T('Navn i anlegget', 'Name in the plant')}</th><th>${T('Type', 'Type')}</th><th class="h">Inst</th><th>${T('Måleenhet', 'Unit')}</th>
       <th class="h" title="${T('Desimaler', 'Decimals')}">Des</th><th>Trend</th><th>Alarm</th><th>${T('Beskrivelse', 'Description')}</th><th></th></tr>` : '';
-    const rader = vis.slice(0, MAKS).flatMap((x, i, a) => {
+    const lagRader = (fra, til) => vis.slice(fra, til).flatMap((x, n) => {
+      const i = fra + n;
       // A heading where the device changes: the device field is said once,
       // not on every row, and clicking it ticks the whole device.
-      const hode = i === 0 || a[i - 1].enhetNavn !== x.enhetNavn
+      const hode = i === 0 || vis[i - 1].enhetNavn !== x.enhetNavn
         ? `<tr class="nabo-gruppe"><td colspan="12"><button class="nabo-gruppe-knapp" data-dev="${esc(x.enhetNavn)}"
             title="${T('Marker alle punktene på denne enheten', 'Tick every point on this device')}"><b>${esc(x.enhetNavn)}</b>
             <span>${perEnhet.get(x.enhetNavn)} ${T('variabler', 'variables')}</span></button></td></tr>` : '';
       const merk = x.feil.length ? 'feil' : x.adv.length ? 'adv' : '';
-      const hvorfor = [...x.feil, ...x.adv].join(' · ');
+      const hvorfor = [...x.feil, ...x.adv].join(', ');
       const rettet = Object.keys(x.rett).length;
       const valgt = NABO.valgt.has(x.key);
       const rad = `<tr class="${merk}${rettet ? ' rettet' : ''}${valgt ? ' valgt' : ''}">
@@ -1541,14 +1467,13 @@ function tegnNabo(helt) {
         ${x.type <= 2 ? celle(x, 'des', 'h', String(x.des)) : '<td></td>'}
         <td class="bryter${x.rett.trend !== undefined ? ' egen' : ''}" data-bryter="trend" data-k="${esc(x.key)}" title="${T('Klikk for å slå trend av eller på', 'Click to switch trend on or off')}">${x.trend ? `<span class="nabo-pa">${T('på', 'on')}</span>` : '<span class="nabo-av">–</span>'}</td>
         <td class="bryter${x.rett.klasse !== undefined ? ' egen' : ''}" data-bryter="klasse" data-k="${esc(x.key)}" title="${T('Klikk for å bytte alarmklasse: ingen, 1, 2, 3', 'Click to change the alarm class: none, 1, 2, 3')}">${x.klasse ? `<span class="nabo-kl">${x.klasse}</span>` : '<span class="nabo-av">–</span>'}</td>
-        ${celle(x, 'beskr', 'b', x.beskr, o.sdBeskr ? `<span class="nabo-sd">${x.sdKode}</span>` : '').replace('</td>', `${hvorfor ? `<span class="nabo-hvorfor">${x.feil.length ? '▲' : '◆'} ${esc(hvorfor)}</span>` : ''}</td>`)}
-        <td class="nabo-angre-c">${rettet ? `<button class="nabo-angre" data-k="${esc(x.key)}" title="${T('Tilbake til det automatiske', 'Back to the automatic value')}">↺</button>` : ''}</td></tr>`;
+        ${celle(x, 'beskr', 'b', x.beskr, o.sdBeskr ? `<span class="nabo-sd">${x.sdKode}</span>` : '').replace('</td>', `${hvorfor ? `<span class="nabo-hvorfor">${esc(hvorfor)}</span>` : ''}</td>`)}
+        <td class="nabo-angre-c">${rettet ? `<button class="nabo-angre" data-k="${esc(x.key)}" title="${T('Tilbake til det automatiske', 'Back to the automatic value')}" aria-label="${T('Tilbake til det automatiske', 'Back to the automatic value')}">${strek('tilbake')}</button>` : ''}</td></tr>`;
       return hode ? [hode, rad] : [rad];
     });
-    const fot = (vis.length > MAKS ? `<div class="nabo-mer">${T(`Viser ${MAKS} av ${vis.length}. Rull ned for flere.`, `Showing ${MAKS} of ${vis.length}. Scroll down for more.`)}</div>` : '')
-      + (!vis.length ? `<div class="nabo-tom">${T('Ingen rader passer.', 'No rows match.')}</div>` : '');
+    const rader = lagRader(0, MAKS);
+    const fot = !vis.length ? `<div class="nabo-tom">${T('Ingen rader passer.', 'No rows match.')}</div>` : '';
     const tab = $('naboTabell');
-    tab.dataset.flere = vis.length > MAKS ? '1' : '';
     if (r.rader.length) {
       // The table itself stays, so a redraw neither jumps nor flashes.
       if (!tab.querySelector(':scope > table.nabo-rettbar')) {
@@ -1560,9 +1485,12 @@ function tegnNabo(helt) {
       $('naboVelgAlle').checked = !!vis.length && vis.every(x => NABO.valgt.has(x.key));
       settRader(tab.querySelector('tbody'), rader);
       tab.querySelector('.nabo-etter').innerHTML = fot;
+      const foerste = !NABO.flere;
+      NABO.flere = {vis, rader, lag: lagRader, fra: Math.min(MAKS, vis.length), tb: tab.querySelector('tbody')};
+      naboFyllPaa(foerste ? 900 : 60);                    // not while the page is being built
     } else tab.innerHTML = `<label class="nabo-start" tabindex="0">${NABO_SVG}
         <b>${T('Slipp EDE-filene her', 'Drop the EDE files here')}</b>
-        <span>${T('eller', 'or')} <u>${T('velg filer', 'choose files')}</u> · ${T('_StateTexts og en Header-ini kan være med', '_StateTexts and a header .ini may come along')}</span>
+        <span>${T('eller', 'or')} <u>${T('velg filer', 'choose files')}</u>, ${T('_StateTexts og en Header-ini kan være med', '_StateTexts and a header .ini may come along')}</span>
         <small>${T('Enheter du har åpnet i NABE kommer med av seg selv.', 'Devices you have opened in NABE come along by themselves.')}</small>
         ${NABO.fasit ? `<small class="nabo-fasit-merk">${esc(T(`${NABO.fasit.fil} er lest inn som fasit (${NABO.fasit.rader.length} rader). Den sammenlignes med taggene når enhetene er her.`, `${NABO.fasit.fil} is read in as the answer sheet (${NABO.fasit.rader.length} rows). It is compared with the tags once the devices are here.`))}</small>` : ''}
         <input type="file" class="nabo-start-fil" accept=".csv,.txt,.ini" multiple hidden></label>`;
@@ -1579,9 +1507,9 @@ function tegnNabo(helt) {
   // still three, and the list on the left says so too.
   const enh = new Set(r.rader.map(x => x.kilde)).size;
   const avAlle = enh < NABO.kilder.length ? ` ${T('av', 'of')} ${NABO.kilder.length}` : '';
-  settRolig($('naboSum'), `<b>${r.rader.length}</b> ${T('variabler', 'variables')} · <b>${enh}</b>${avAlle} ${T(enh === 1 && !avAlle ? 'enhet' : 'enheter', enh === 1 && !avAlle ? 'device' : 'devices')}`
-    + (feil ? ` · <span class="f">${feil} ${T('med feil', 'with errors')}</span>` : '')
-    + (r.hoppet ? ` · <span title="${T('Kalendere, ukeplaner, trendlogger og andre typer blir ikke variabler', 'Calendars, schedules, trend logs and other types do not become variables')}">${r.hoppet} ${T('hoppet over', 'skipped')}</span>` : ''));
+  settRolig($('naboSum'), `<b>${r.rader.length}</b> ${T('variabler', 'variables')}, <b>${enh}</b>${avAlle} ${T(enh === 1 && !avAlle ? 'enhet' : 'enheter', enh === 1 && !avAlle ? 'device' : 'devices')}`
+    + (feil ? `, <span class="f">${feil} ${T('med feil', 'with errors')}</span>` : '')
+    + (r.hoppet ? `, <span title="${T('Kalendere, ukeplaner, trendlogger og andre typer blir ikke variabler', 'Calendars, schedules, trend logs and other types do not become variables')}">${r.hoppet} ${T('hoppet over', 'skipped')}</span>` : ''));
   tegnRaad(r);
   $('naboVar').disabled = !r.rader.length;
   $('naboEde').disabled = !NABO.kilder.some(k => !k.av);
@@ -1612,45 +1540,42 @@ function naboUnikeNavn() {
 function tegnDiff(r, q) {
   const el = $('naboTabell');
   if (!NABO.fasit) {
-    el.innerHTML = `<div class="nabo-tom stor">${NABO_SVG}<div>${T(
-      'Les inn Variabel-fila Niagara fikk sist, så viser NABO hva som er nytt, endret og borte siden da.',
-      'Read in the Variabel file Niagara got last time, and NABO shows what is new, changed and gone since.')}</div>
-      <button class="btn" id="naboFasitVelg">${T('Velg Variabel-fil', 'Choose Variabel file')}</button></div>`;
+    const sist = typeof sisteFil === 'function' ? sisteFil(r) : null;
+    el.innerHTML = `<div class="nabo-tom stor">${NABO_SVG}<b>${T('Hva er nytt siden sist?', 'What is new since last time?')}</b><p>${T(
+      'Gi NABO Variabel-fila Niagara fikk sist, så viser han hva som er nytt, endret og borte siden da.',
+      'Give NABO the Variabel file Niagara got last time, and he shows what is new, changed and gone since.')}</p>
+      <div class="nabo-tom-valg">${sist ? `<button type="button" class="btn primary" id="naboFasitSist">${T(`Fila fra ${sist.naar}`, `The file from ${sist.naar}`)}</button>` : ''}<button type="button" class="btn${sist ? '' : ' primary'}" id="naboFasitVelg">${T('Velg Variabel-fil', 'Choose Variabel file')}</button></div>
+      <small>${T('Du kan også slippe fila hvor som helst på siden.', 'You can also drop the file anywhere on the page.')}</small></div>`;
     $('naboFasitVelg').onclick = velgFasit;
+    if (sist) $('naboFasitSist').onclick = () => { NABO.fasit = sist; tegnNabo(); nfByggInn(); };
     return;
   }
   const d = naboDiff(r);
   const fremmed = !d.like && !d.endret.length && d.borte.length > 0;
   const treff = s => !q.length || q.every(w => s.toLowerCase().includes(w));
-  const endret = d.endret.filter(e => treff(e.x.sti + ' ' + e.x.beskr + ' ' + e.x.enhetNavn));
-  const nye = d.nye.filter(x => treff(x.sti + ' ' + x.beskr + ' ' + x.enhetNavn));
-  const borte = d.borte.filter(f => treff(f[3] + ' ' + f[10] + ' ' + f[2]));
-  const vis = (s, n) => s.length > n ? s.slice(0, n) : s;
-  el.innerHTML = `<div class="nabo-diff">
-    <div class="nabo-diff-hode">
-      <div><span class="nabo-diff-fil">${esc(NABO.fasit.fil)}</span>
-        <span class="nabo-diff-tall"><b class="ny">${d.nye.length}</b> ${T('nye', 'new')}
-          · <b class="endr">${d.endret.length}</b> ${T('endret', 'changed')}
-          · <b class="borte">${d.borte.length}</b> ${T('borte', 'gone')}
-          · <b>${d.like}</b> ${T('like', 'unchanged')}</span></div>
-      <button class="btn" id="naboFasitVelg">${T('Annen fil', 'Another file')}</button>
-      <button class="btn" id="naboBareEndr" ${d.nye.length + d.endret.length ? '' : 'disabled'}
-        title="${T('Bare radene som må importeres på nytt', 'Only the rows that need importing again')}">${T('Fil med bare nye og endrede', 'File with only new and changed')}</button>
-    </div>
-    ${fremmed ? `<div class="nabo-diff-fremmed"><i aria-hidden="true">▲</i> ${T('Ingen punkter i fila kjennes igjen. Den hører trolig til et annet anlegg.', 'No point in the file is recognised. It most likely belongs to another site.')}</div>` : ''}
-    ${d.omdopt.length ? `<div class="nabo-diff-omdopt">${d.omdopt.map(([a, b]) =>
-      `<span>${T('Enhetsnavn', 'Device name')} <s>${esc(a)}</s> → <b>${esc(b)}</b></span>`).join('')}</div>` : ''}
-    ${endret.length ? `<div class="nabo-diff-sek"><div class="nabo-diff-h endr">${T('Endret', 'Changed')} <em>${endret.length}</em></div>
-      ${vis(endret, 400).map(e => `<div class="nabo-diff-rad"><code>${esc(e.x.sti)}</code><span class="d">${esc(e.x.enhetNavn)}</span>
-        <div class="nabo-diff-felt">${e.diff.map(x => `<span><i>${esc(x.navn)}</i> <s>${esc(x.fra) || '–'}</s> → <b>${esc(x.til) || '–'}</b></span>`).join('')}</div></div>`).join('')}</div>` : ''}
-    ${nye.length ? `<div class="nabo-diff-sek"><div class="nabo-diff-h ny">${T('Nye', 'New')} <em>${nye.length}</em></div>
-      ${vis(nye, 400).map(x => `<div class="nabo-diff-rad"><code>${esc(x.sti)}</code><span class="d">${esc(x.enhetNavn)}</span><span class="b">${esc(x.beskr)}</span></div>`).join('')}</div>` : ''}
-    ${borte.length ? `<div class="nabo-diff-sek"><div class="nabo-diff-h borte">${T('Borte', 'Gone')} <em>${borte.length}</em></div>
-      ${vis(borte, 400).map(f => `<div class="nabo-diff-rad"><code>${esc(f[3])}</code><span class="d">${esc(f[2])}</span><span class="b">${esc(f[10])}</span></div>`).join('')}</div>` : ''}
-    ${!d.nye.length && !d.endret.length && !d.borte.length ? `<div class="nabo-tom">${T('Ingen forskjeller. Niagara har det samme som NABO ville skrevet.', 'No differences. Niagara has what NABO would write.')}</div>` : ''}
-  </div>`;
-  $('naboFasitVelg').onclick = velgFasit;
-  $('naboBareEndr').onclick = () => eksporterVariabel([...d.nye, ...d.endret.map(e => e.x)]);
+  const grupper = [['endret', T('Endret', 'Changed'), d.endret.filter(e => treff(e.x.sti + ' ' + e.x.beskr + ' ' + e.x.enhetNavn))],
+    ['nye', T('Nye', 'New'), d.nye.filter(x => treff(x.sti + ' ' + x.beskr + ' ' + x.enhetNavn))],
+    ['borte', T('Borte', 'Gone'), d.borte.filter(f => treff(f[3] + ' ' + f[10] + ' ' + f[2]))]];
+  if (!grupper.some(g => g[0] === NABO.diffVis && g[2].length)) NABO.diffVis = (grupper.find(g => g[2].length) || ['endret'])[0];
+  const [slag, , rader] = grupper.find(g => g[0] === NABO.diffVis), ingen = !d.nye.length && !d.endret.length && !d.borte.length, MAKS_D = 400;
+  const rad = slag === 'endret' ? (e) => `<tr><td class="t">${esc(e.x.sti)}<small>${esc(e.x.enhetNavn)}</small></td><td class="nd-hva">${e.diff.map(x => `<div><small>${esc(x.navn)}</small>${x.fra && x.til ? nfForskjell(x.fra, x.til) : `<span class="nf-fra">${esc(x.fra) || T('ingenting', 'nothing')}</span><span class="nf-til">${esc(x.til) || T('ingenting', 'nothing')}</span>`}</div>`).join('')}</td></tr>`
+    : slag === 'nye' ? (x) => `<tr><td class="t">${esc(x.sti)}<small>${esc(x.enhetNavn)}</small></td><td>${esc(x.beskr)}</td></tr>`
+      : (f) => `<tr><td class="t">${esc(f[3])}<small>${esc(f[2])}</small></td><td>${esc(f[10])}</td></tr>`;
+  settRolig(el, `<div class="nabo-diff">
+    <div class="nabo-diff-hode"><div class="faner" role="tablist">${grupper.map(([k, t, l]) => `<button type="button" role="tab" data-dv="${k}" aria-selected="${k === slag}" class="${k === slag ? 'sel' : ''}"${l.length ? '' : ' disabled'}>${t}<em>${l.length}</em></button>`).join('')}</div>
+      <span class="nabo-diff-fil">${esc(T(`mot ${NABO.fasit.fil}`, `against ${NABO.fasit.fil}`))}, ${T(`${d.like} er like`, `${d.like} are the same`)}</span>
+      <button type="button" class="btn" data-dannen="1">${T('Annen fil', 'Another file')}</button>
+      <button type="button" class="btn" data-dfil="1" ${d.nye.length + d.endret.length ? '' : 'disabled'} title="${T('Bare radene som må importeres på nytt', 'Only the rows that need importing again')}">${T('Fil med nye og endrede', 'File with new and changed')}</button></div>
+    ${fremmed ? `<p class="nabo-diff-fremmed">${T('Ingen punkter i fila kjennes igjen. Den hører trolig til et annet anlegg.', 'No point in the file is recognised. It most likely belongs to another site.')}</p>` : ''}
+    ${d.omdopt.length ? `<p class="nabo-diff-omdopt">${d.omdopt.map(([a, b]) => T(`${esc(a)} heter nå <b>${esc(b)}</b>`, `${esc(a)} is now <b>${esc(b)}</b>`)).join(', ')}</p>` : ''}
+    ${ingen ? `<div class="nabo-tom stor"><b>${T('Ingen forskjeller', 'No differences')}</b><p>${T('Niagara har det samme som NABO ville skrevet.', 'Niagara has what NABO would write.')}</p></div>`
+      : `<table class="nabo-difft" data-nokkel="${slag}"><thead><tr><th>Tag</th><th>${slag === 'endret' ? T('Hva som er endret', 'What has changed') : T('Beskrivelse', 'Description')}</th></tr></thead><tbody>${rader.slice(0, MAKS_D).map(rad).join('')}</tbody></table>${rader.length > MAKS_D ? `<div class="nabo-mer">${T(`Viser ${MAKS_D} av ${rader.length}. Søk for å finne resten.`, `Showing ${MAKS_D} of ${rader.length}. Search to find the rest.`)}</div>` : ''}`}</div>`);
+  el.querySelector('.nabo-diff').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.dv) { NABO.diffVis = b.dataset.dv; tegnNabo(); el.scrollTop = 0; if (window.nabeGlatt) nabeGlatt.bygg([...el.querySelectorAll('tbody tr')].slice(0, 26), 0, 11); }
+    else if (b.dataset.dannen) velgFasit();
+    else if (b.dataset.dfil) eksporterVariabel([...d.nye, ...d.endret.map(e => e.x)]);
+  };
 }
 
 function velgFasit() {
@@ -1671,8 +1596,9 @@ function tegnNorm(r) {
   if (!el.querySelector('.nabo-norm')) {
     el.innerHTML = `<div class="nabo-norm">
       <div class="nabo-norm-oppsett">
-        <button type="button" class="btn nabo-tilbake" id="naboNormTilbake">← ${T('Variabler', 'Variables')}</button>
-        <label class="nabo-bryter"><input type="checkbox" id="naboNormPaa"> <b>${T('Bruk normalisering', 'Use normalisation')}</b>
+        <button type="button" class="nf-tilbake" id="naboNormTilbake">${T('Regler', 'Rules')}</button>
+        <h2>${T('Normalisering', 'Normalisation')}</h2>
+        <label class="nabo-bryter"><input type="checkbox" class="bog-bryter" id="naboNormPaa"> <b>${T('Bruk normalisering', 'Use normalisation')}</b>
           <span>${T('Stien bygges fra regex-gruppene i stedet for å deles på _ og .', 'The path is built from the regex groups instead of splitting on _ and .')}</span></label>
         <label><span>Regex</span><textarea class="field" id="naboNormRe" rows="3" spellcheck="false"></textarea>
           <small id="naboNormFeil"></small></label>
@@ -1684,17 +1610,18 @@ function tegnNorm(r) {
       </div>
       <div class="nabo-norm-test" id="naboNormTest"></div>
     </div>`;
+    // The fields themselves, and not their names: what was typed just before the page was left is saved too
+    const [paa, re, mal, koder] = ['naboNormPaa', 'naboNormRe', 'naboNormMal', 'naboNormKoder'].map((id) => $(id));
     const lagre = () => {
-      lagreNabo({norm: {paa: $('naboNormPaa').checked, regex: $('naboNormRe').value,
-                        mal: $('naboNormMal').value, koder: $('naboNormKoder').value}});
+      lagreNabo({norm: {paa: paa.checked, regex: re.value, mal: mal.value, koder: koder.value}});
       tegnNabo();
     };
     let tid;
     const senere = () => { clearTimeout(tid); tid = setTimeout(lagre, 250); };
     $('naboNormPaa').onchange = lagre;
-    $('naboNormTilbake').onclick = () => { NABO.visning = 'var'; tegnNabo(); };
+    $('naboNormTilbake').onclick = () => nfGaaTil('regler');
     ['naboNormRe', 'naboNormMal', 'naboNormKoder'].forEach(id => $(id).addEventListener('input', senere));
-    $('naboNormStd').onclick = () => { lagreNabo({norm: Object.assign({}, NORM_STD, {paa: naboInnst().norm.paa})}); el.innerHTML = ''; tegnNabo(); };
+    $('naboNormStd').onclick = () => { clearTimeout(tid); lagreNabo({norm: Object.assign({}, NORM_STD, {paa: naboInnst().norm.paa})}); el.innerHTML = ''; tegnNabo(); };
     $('naboNormPaa').checked = o.norm.paa;
     $('naboNormRe').value = o.norm.regex;
     $('naboNormMal').value = o.norm.mal;
@@ -1712,7 +1639,7 @@ function tegnNorm(r) {
   $('naboNormTest').innerHTML = !navn.length
     ? `<div class="nabo-tom">${T('Legg til enheter for å prøve regexen på ekte navn.', 'Add devices to try the regex on real names.')}</div>`
     : `${hjelp}<div class="nabo-norm-sum"><b>${ok.length}</b> ${T('av', 'of')} ${navn.length} ${T('navn passer', 'names fit')}${
-        o.norm.paa ? '' : ` · <span>${T('ikke i bruk ennå', 'not in use yet')}</span>`}</div>
+        o.norm.paa ? '' : `, <span>${T('ikke i bruk ennå', 'not in use yet')}</span>`}</div>
       ${ok.length ? '' : '<i class="tom-norm" hidden></i>'}<table><thead><tr><th>${T('Navn', 'Name')}</th>${GR.map(g => `<th>${g}</th>`).join('')}<th>${T('Blir', 'Becomes')}</th></tr></thead>
       <tbody>${ok.slice(0, 200).map(x => `<tr><td class="t">${esc(x.n)}</td>${GR.map(g => `<td>${esc(x.r.g[g] ?? '')}</td>`).join('')}<td class="t blir">${esc(x.r.sti)}</td></tr>`).join('')}</tbody></table>
       ${ikke.length ? `<div class="nabo-diff-h borte">${T('Passer ikke', 'Does not fit')} <em>${ikke.length}</em></div>
@@ -2091,18 +2018,18 @@ function koblNabo(ov) {
   for (const [id, nokkel] of Object.entries(felt)) {
     $(id).addEventListener('input', (e) => senere(() => naboNyttNavn({[nokkel]: e.target.value.trim()}), id));
   }
-  $('naboNormKnapp').onclick = () => { NABO.visning = 'norm'; ov.querySelector('.nabo-des').open = false; tegnNabo(); };
   $('naboPrefMod').onchange = (e) => { lagreNabo({prefMod: e.target.value}); tegnNabo(); };
   $('naboAnleggMod').onchange = (e) => { lagreNabo({foranAnlegg: e.target.value === 'tag'}); tegnNabo(); };
-  const kutt = $('naboKutt');
-  kutt.addEventListener('click', (e) => {
-    if (e.target.closest('[data-ordliste]')) { NABO.ordApen = !NABO.ordApen; tegnNabo(); if (NABO.ordApen) $('naboOrd')?.focus(); return; }
+  const regler = $('nfRegler');
+  regler.addEventListener('click', (e) => {
     if (e.target.closest('[data-sbliste]')) { sbLagreListe(); return; }
-    if (e.target.closest('[data-ordstd]')) { lagreNabo({ordliste: ''}); tegnNabo(); return; }
-    const ha = e.target.closest('[data-hale]');
-    if (ha) { lagreAnlegg({haleAuto: ha.checked}); tegnNabo(); return; }
+    if (e.target.closest('[data-ordstd]')) { lagreNabo({ordliste: ''}); naboNaa(); return; }
+    const ha = e.target.closest('[data-halevalg]');
+    if (ha) { lagreAnlegg({haleAuto: ha.dataset.halevalg === '1'}); naboNaa(); return; }
+    const px = e.target.closest('[data-px]');
+    if (px) { lagreAnlegg({pxModul: px.dataset.px}); naboNaa(); return; }
     const sm = e.target.closest('[data-smart]');
-    if (sm) { lagreAnlegg({smart: sm.dataset.smart === '1'}); tegnNabo(); return; }
+    if (sm) { lagreAnlegg({smart: true}); naboNaa(); return; }
     if (e.target.closest('[data-nullstill]')) {
       const r = naboResultat();
       const ender = r.rader.filter(x => x.rett.sti !== undefined || x.rett.hale)
@@ -2110,27 +2037,22 @@ function koblNabo(ov) {
       NABO.angre = naboInnst().rett;
       settRett(ender);
       toast(T(`${ender.length / 2} tagger følger regelen igjen`, `${ender.length / 2} tags follow the rule again`));
-      tegnNabo();
+      naboNaa();
       return;
     }
+    // The part you click is where the tag begins: everything in front of it goes.
     const b = e.target.closest('[data-kutt]');
-    if (!b) return;
-    const n = Number(b.dataset.kutt);
-    // Clicking the last part already cut steps back one.
-    lagreAnlegg({kuttN: n === naboInnst().kuttN ? n - 1 : n});
-    tegnNabo();
+    if (b) { lagreAnlegg({kuttN: Number(b.dataset.kutt), smart: false}); naboNaa(); }
   });
-  kutt.addEventListener('change', (e) => {
-    if (e.target.id === 'naboOrd') { lagreNabo({ordliste: e.target.value}); tegnNabo(); }
-    if (e.target.matches('[data-px]')) { lagreAnlegg({pxModul: e.target.value}); tegnNabo(); }
+  regler.addEventListener('change', (e) => {
+    if (e.target.id === 'naboOrd') { lagreNabo({ordliste: e.target.value}); naboNaa(); }
     if (e.target.id === 'sbBygg') naboNyttNavn({prefiks: e.target.value.trim()});
-    if (e.target.matches('[data-sblaast]')) { lagreAnlegg({sbLaast: e.target.checked}); tegnNabo(); }
+    if (e.target.matches('[data-sblaast]')) { lagreAnlegg({sbLaast: e.target.checked}); naboNaa(); }
   });
-  kutt.addEventListener('mouseover', (e) => {
-    const b = e.target.closest('.kutt-del');
-    kutt.querySelectorAll('.kutt-del').forEach(x => x.classList.toggle('til', !!b && Number(x.dataset.kutt) <= Number(b.dataset.kutt)));
+  regler.addEventListener('mouseover', (e) => {
+    const b = e.target.closest('.nf-ledd');
+    regler.querySelectorAll('.nf-ledd').forEach(x => x.classList.toggle('til', !!b && Number(x.dataset.kutt) < Number(b.dataset.kutt)));
   });
-  kutt.addEventListener('mouseleave', () => kutt.querySelectorAll('.kutt-del').forEach(x => x.classList.remove('til')));
   $('naboTrend').addEventListener('change', (e) => {
     const v = e.target.value.trim();
     if (!/^\d\d:\d\d:\d\d$/.test(v)) { toast(T('Skriv tiden som tt:mm:ss', 'Write the time as hh:mm:ss'), true); e.target.value = naboInnst().trend; return; }
@@ -2245,8 +2167,7 @@ function koblNabo(ov) {
   if (!ov) return;
   ov.addEventListener('scroll', (e) => {
     const tab = e.target;
-    if (tab.id !== 'naboTabell' || !tab.dataset.flere || tab.scrollTop + tab.clientHeight < tab.scrollHeight - 600) return;
-    grense += SIDE; tegnNabo();
+    if (tab.id === 'naboTabell') { rullet = performance.now(); naboFyllPaa(); }
   }, true);
   const b = $('varBtn');
   if (b) b.onclick = () => aapneNabo();
@@ -2268,7 +2189,7 @@ function koblNabo(ov) {
 function naboSier(tekst) {
   const b = $('naboBoble');
   if (!b || $('naboOverlay').hidden) return;
-  b.textContent = tekst;
+  b.innerHTML = `${NABO_SVG}<span>${esc(tekst)}</span>`;
   b.classList.add('inne');
   clearTimeout(naboSier.t);
   naboSier.t = setTimeout(() => b.classList.remove('inne'), 3200);
@@ -2324,7 +2245,7 @@ function naboHusTittel() {
     if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
     if (document.querySelector('.gs-overlay:not([hidden])') || $('startskjerm')) return;
     e.preventDefault();
-    aapneNabo();
+    sideBytte(() => aapneNabo());
   });
 
   /* An EDE dropped anywhere on NABE goes next door: NABO opens with it. Only
@@ -2500,8 +2421,6 @@ function naboHusTittel() {
     clearTimeout(h._bank); h._bank = setTimeout(() => h.classList.remove('banke'), 380);
     if (bank.length >= 5) {
       bank = [];
-      const titt = $('naboTitt');
-      if (titt) { titt.classList.add('opp'); setTimeout(() => titt.classList.remove('opp'), 2600); }
       if (typeof nabeSier === 'function') nabeSier('Hvem banker?', 'skvatt');
       setTimeout(() => naboSier(T('Naboen.', 'The neighbour.')), 900);
     }

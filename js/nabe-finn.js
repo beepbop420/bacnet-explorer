@@ -45,7 +45,7 @@ function tegnForslag() {
   const naa = parseRanges($('rangeInput').value).sort().join(' ');
   boks.innerHTML = brikker.map(b => `
     <button type="button" class="omr-brikke${parseRanges(b.v).sort().join(' ') === naa ? ' valgt' : ''}"
-            data-v="${esc(b.v)}" title="${esc(b.tittel + ' · ' + T('dobbeltklikk for å skanne', 'double-click to scan'))}">
+            data-v="${esc(b.v)}" title="${esc(b.tittel + ', ' + T('dobbeltklikk for å skanne', 'double-click to scan'))}">
       <span class="omr-ip">${esc(b.v)}</span><span class="omr-merke">${esc(b.merke)}</span>
     </button>`).join('');
   // The first route is what an empty field most likely wants.

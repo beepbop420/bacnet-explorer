@@ -12,7 +12,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from nabu_sbanlegg import Anlegg, K, System, _kursord, _retur, kurser
-from nabu_sbmal import MOD, Side, _bytt, _felt_her, _lerret, _logg, _mal, _mellom, _skriv, _tekst, _ur, boks, felles_p, flytt, inkl, kloss, kort_nr, linje, rader
+from nabu_sbmal import INC, MOD, Side, _bytt, _felt_her, _lerret, _logg, _mal, _mellom, _skriv, _tekst, _ur, boks, felles_p, flytt, inkl, kloss, kort_nr, linje, rader
 
 YT, YR = 510.0, 580.0                                             # the supply and the return, the same in every template
 KURSNAVN = {"radiator": ("Radiatorer", "Radiatorkurs", "Radiator"), "gulvvarme": ("Gulvvarme", "Gulvvarmekurs", "Gulvvarme"), "ventilasjon": ("Ventilasjon", "Ventilasjonskurs", "Ventilasjon"), "gatevarme": ("Gatevarme", "Gatevarmekurs", "Gatevarme"),

@@ -21,9 +21,10 @@ Object.assign(DIA_INNHOLD, {
     'O: chmod 644 | chmod 644',
   ]},
   kartApnet: {pause: 900000, kans: 0.7, l: [
-    'Kartet. PC-en til venstre, anleggene til høyre, og kortene imellom. Slik ser jeg det. | The map. The PC on the left, the plants on the right, the adapters in between. That is how I see it.',
-    'Hver prikk er en enhet. Bjeller er alarm. Jeg bryr meg om bjellene. | Each dot is a device. Bells are alarms. I care about the bells.',
-    'Topologi. Det eneste kartet der alle veier faktisk fører et sted. | A topology map. The only map where every road actually leads somewhere.',
+    'Gata. Hvert hus er et anlegg, hvert vindu en enhet. Er det mørkt, er ingen hjemme. | The street. Every house is a plant, every window a device. If it is dark, nobody is home.',
+    'Jeg bor i midten. Kablene ligger under bakken, så ingen snubler. | I live in the middle. The cables are under the ground, so nobody trips.',
+    'Et vindu som blinker er en enhet som ikke får bestemt seg. | A window that flickers is a device that cannot make up its mind.',
+    'Bjeller er alarm. Jeg bryr meg om bjellene. | Bells are alarms. I care about the bells.',
     'O: topologi | topology',
   ]},
   trafikkApnet: {pause: 900000, kans: 0.7, l: [

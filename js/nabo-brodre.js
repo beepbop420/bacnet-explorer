@@ -237,8 +237,8 @@ if (typeof morse === 'function') {
       BROR.ko = []; BROR.skriver = false;
       const n = S.devices.length;
       if (typeof SK !== 'undefined' && SK.avbrutt) brorSkriv('^C', {holde: 1400});
-      else if (n) brorSkriv(n >= 5 ? `✓ ${n} I-Am · gg` : `✓ ${n} I-Am`, {holde: 1800});
-      else brorSkriv('0 I-Am · timeout', {fart: 35, holde: 2200});
+      else if (n) brorSkriv(n >= 5 ? `✓ ${n} I-Am, gg` : `✓ ${n} I-Am`, {holde: 1800});
+      else brorSkriv('0 I-Am, timeout', {fart: 35, holde: 2200});
     }
   }).observe(document.body, {attributes: true, attributeFilter: ['class']});
   // Every answer is a key under his hands.

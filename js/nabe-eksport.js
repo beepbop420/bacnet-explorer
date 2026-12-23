@@ -38,7 +38,7 @@
   }
 
   function alleEnheter() {
-    return S.devices.filter((d) => d.protocol !== 'knx' && d.protocol !== 'modbus' && (S.cache[d.address] || []).length);
+    return S.devices.filter((d) => erBacnet(d) && (S.cache[d.address] || []).length);
   }
 
   function lastNed(blob, navn) {
@@ -59,7 +59,7 @@
       const med = rows.filter((p) => !utelat.has(p.type));
       if (!med.length) continue;
       let ekstra = null;
-      if (valg.les && dev.protocol !== 'knx' && dev.protocol !== 'modbus') {
+      if (valg.les && erBacnet(dev)) {
         try {
           ekstra = await hentEkstra(dev, med, (i, tot) => si(T(`${dev.object_name || dev.address} (${n + 1}/${enheter.length}): leser ${i} av ${tot}…`, `${dev.object_name || dev.address} (${n + 1}/${enheter.length}): reading ${i} of ${tot}…`)));
         } catch { mislyktes++; }
@@ -83,17 +83,17 @@
   function aapne() {
     if (!S.activeDev && !alleEnheter().length) { toast(T('Les en enhet først', 'Read a device first'), true); return; }
     valg = Object.assign({}, STD, loadPrefs().ede || {}, {hele: !S.activeDev});
-    let lag = $('edeOverlay');
+    let lag = $('edeUtOverlay');          // sin egen: sammenligningen med en EDE-fil bor i edeOverlay, og mistet innmaten sin da eksporten lånte den
     if (!lag) {
       lag = document.createElement('div');
-      lag.id = 'edeOverlay'; lag.className = 'gs-overlay'; lag.setAttribute('role', 'dialog'); lag.setAttribute('aria-modal', 'true');
+      lag.id = 'edeUtOverlay'; lag.className = 'gs-overlay'; lag.setAttribute('role', 'dialog'); lag.setAttribute('aria-modal', 'true');
       document.body.appendChild(lag);
       lag.addEventListener('click', (e) => { if (e.target === lag || e.target.closest('.gs-close')) lag.hidden = true; });
     }
     const typer = [...new Set((valg.hele ? alleEnheter().flatMap((d) => S.cache[d.address]) : (S.cache[S.activeDev.address] || [])).map((p) => p.type))].sort();
     const hake = (k, tekst, under) => `<label class="ek-valg"><input type="checkbox" data-v="${k}" ${valg[k] ? 'checked' : ''}><span>${tekst}${under ? `<small>${under}</small>` : ''}</span></label>`;
     lag.innerHTML = `<div class="gs-modal" style="max-width:560px"><div class="gs-head"><span class="lk-tittel">${T('Eksporter EDE', 'Export EDE')}</span>
-        <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ek-innhold">
         <div class="ek-seg">
           <label><input type="radio" name="ekHva" value="en" ${valg.hele ? '' : 'checked'} ${S.activeDev ? '' : 'disabled'}> ${T('Denne enheten', 'This device')} <small>${S.activeDev ? T(`${actionRows().length} punkter`, `${actionRows().length} points`) : ''}</small></label>
@@ -107,7 +107,7 @@
         <details class="ek-typer"><summary>${T('Utelat objekttyper', 'Leave out object types')}</summary>
           ${typer.map((t) => `<label><input type="checkbox" data-type="${esc(t)}" ${valg.utelat.includes(t) ? 'checked' : ''}> ${esc(t)}</label>`).join('')}</details>
         <div class="ek-status" id="ekStatus"></div>
-        <div class="lk-handling"><button class="btn primary" id="ekKjor">${T('Eksporter', 'Export')}</button></div>
+        <div class="op-knapper"><button class="btn primary" id="ekKjor">${T('Eksporter', 'Export')}</button></div>
       </div></div>`;
     lag.hidden = false;
     lag.querySelectorAll('input[name="ekHva"]').forEach((r) => r.onchange = () => { valg.hele = r.value === 'hele'; });

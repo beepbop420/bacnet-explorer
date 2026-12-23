@@ -160,7 +160,7 @@
     // The frame is built once. Redrawing it every time the job reports back is what made the window stutter.
     if (!lag.querySelector('.op-modal')) {
       lag.innerHTML = `<div class="gs-modal op-modal"><div class="gs-head"><span class="gd-tittel">${T('Oppdatering', 'Update')}</span>
-        <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+        <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
         <div class="op-kropp"></div></div>`;
     }
     const holder = lag.querySelector('.op-kropp');

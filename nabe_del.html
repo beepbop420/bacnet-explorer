@@ -6,52 +6,38 @@
 <meta name="robots" content="noindex">
 <title>NABE, delt visning</title>
 <style>
-:root{--bg:#f6f6f4;--card:#fff;--line:#e3e2dd;--fg:#1d1d1b;--fg2:#55544f;--fg3:#8a8982;--acc:#1a5fb4;--err:#b3261e;--warn:#8a5a00;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
-@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#1f1f1d;--line:#33332f;--fg:#ecebe6;--fg2:#b5b4ad;--fg3:#85847d;--acc:#7fb0f0;--err:#ff8a80;--warn:#e0b050}}
+/* Det andre får se: samme kveld, samme gate og samme skrift som i NABE. Lenken gir bare lesing, og siden sier det med ord. */
+:root{color-scheme:dark light;--bg:#0a0f1e;--himmel:#141d3a;--flate:#141b30;--hev:#1e2842;--linje:rgba(186,204,250,.12);--fg:#f1f4fc;--fg2:#b7c3e0;--fg3:#8b9abf;--err:#ff8d7d;--warn:#f2c230;--hus:#1b2646;--hus2:#16203c;--vindu:#0f1730;--lys:#ffd98a}
+@media (prefers-color-scheme:light){:root{--bg:#ececea;--himmel:#dfe4ee;--flate:#fff;--hev:#f1f1ef;--linje:rgba(20,20,18,.11);--fg:#17181a;--fg2:#45474b;--fg3:#66686d;--err:#b81200;--warn:#7a5800;--hus:#d5d9e2;--hus2:#dfe2e9;--vindu:#c4cad6;--lys:#ffe9a8}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 0 40px}
-main{max-width:1040px;margin:0 auto;padding:20px 18px}
-header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:26px}
-header b.logo{font-size:13px;letter-spacing:.14em;font-weight:700}
-header h1{font-size:19px;font-weight:600;margin:0}
-header .les{font-size:12px;color:var(--fg3);border:1px solid var(--line);border-radius:99px;padding:2px 10px}
-header .fersk{margin-left:auto;font-size:12px;color:var(--fg3)}
-header .fersk.gammel{color:var(--warn)}
-section{margin-bottom:30px}
-h2{font-size:12px;font-weight:600;color:var(--fg2);text-transform:none;margin:0 0 12px;display:flex;gap:8px;align-items:baseline}
-h2 small{font:500 11px var(--mono);color:var(--fg3)}
-.na{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
-.na .enhet{font-size:12px;color:var(--fg3)}
-.na .punkt{font-size:17px;font-weight:600;margin:2px 0 2px;word-break:break-word}
-.na .beskr{font-size:13px;color:var(--fg2)}
-.na .verdi{font:600 34px var(--mono);margin-top:10px}
-.na .verdi small{font-size:15px;color:var(--fg3);font-weight:500;margin-left:6px}
-.gitter{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
-.kort{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:5px}
-.kort.alarm{border-color:var(--err)}
-.kort .topp{display:flex;align-items:baseline;gap:8px}
-.kort .topp b{font:600 14px var(--mono)}
-.kort .topp em{font-style:normal;font-size:11px;margin-left:auto;color:var(--err)}
-.kort .topp em.h{color:var(--warn);margin-left:8px}
-.kort .navn{font-size:12px;color:var(--fg3);min-height:16px;margin-bottom:8px}
-.kort .rad{display:flex;align-items:baseline;gap:8px;font-size:13px}
-.kort .rad i{font-style:normal;color:var(--fg3);flex:0 0 62px}
-.kort .rad b{font:500 12px var(--mono)}
-.kort .rad u{text-decoration:none;font:500 12px var(--mono);color:var(--acc)}
-.kort .sted{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:11px;color:var(--fg3)}
-.liste{background:var(--card);border:1px solid var(--line);border-radius:14px}
-.liste .r{display:flex;gap:12px;align-items:baseline;padding:10px 16px;border-top:1px solid var(--line);font-size:13px}
-.liste .r:first-child{border-top:0}
-.liste .r span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.liste .r small{color:var(--fg3);font-size:11px;flex:0 0 auto}
-.liste .r b{font:500 13px var(--mono);flex:0 0 auto}
-.liste .r.a b{color:var(--err)}
-.tom{color:var(--fg3);font-size:13px;padding:6px 2px}
-.slutt{text-align:center;padding:90px 20px;color:var(--fg2)}
+body{margin:0;min-height:100vh;background:linear-gradient(var(--himmel),var(--bg) 420px) var(--bg);color:var(--fg);font:15px/1.5 "Lexend","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:env(safe-area-inset-top) 0 48px}
+main{position:relative;max-width:1080px;margin:0 auto;padding:0 20px}
+header{position:relative;padding:44px 0 26px}
+header b.logo{display:block;margin-bottom:10px;font-size:14px;font-weight:600;color:var(--fg3)}
+header h1{margin:0;font-size:clamp(26px,5vw,36px);font-weight:600;line-height:1.15;letter-spacing:-.01em;overflow-wrap:anywhere}
+header p{margin:9px 0 0;font-size:14px;color:var(--fg2)} header p.gammel{color:var(--warn)}
+.gate{display:block;width:100%;height:auto;margin:0 0 -1px}.gate .h1{fill:var(--hus)}.gate .h2{fill:var(--hus2)}.gate .v{fill:var(--vindu)}.gate .l{fill:var(--lys)}
+section{margin-top:12px;padding:20px 22px 22px;border-radius:22px;background:var(--flate)}
+h2{display:flex;align-items:baseline;gap:8px;margin:0 0 14px;font-size:16px;font-weight:600} h2 small{font-size:14px;font-weight:400;color:var(--fg3)}
+.na .enhet,.na .beskr{font-size:14px;color:var(--fg3)} .na .punkt{margin-top:2px;font-size:18px;font-weight:600;overflow-wrap:anywhere} .na .beskr{color:var(--fg2)}
+.na .verdi{margin-top:12px;font-size:44px;font-weight:600;line-height:1;letter-spacing:-.02em} .na .verdi small{margin-left:7px;font-size:18px;font-weight:400;color:var(--fg3);letter-spacing:0}
+.gitter{display:grid;grid-template-columns:repeat(auto-fill,minmax(232px,1fr));gap:22px 34px}
+.kort{display:flex;flex-direction:column;min-width:0;padding-top:14px;border-top:1px solid var(--linje)}
+.kort .topp{display:flex;align-items:baseline;gap:9px} .kort .topp b{font-size:15px;font-weight:600} .kort .topp span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;color:var(--fg2)}
+.kort p{margin:2px 0 0;font-size:13px;color:var(--err)} .kort p.h{color:var(--warn)}
+.kort .rad{display:grid;grid-template-columns:76px auto 1fr;align-items:baseline;gap:8px;margin-top:6px;font-size:14px} .kort .rad i{font-style:normal;color:var(--fg3)} .kort .rad b{font-size:16px;font-weight:500} .kort .rad u{font-size:13px;color:var(--fg3);text-decoration:none}
+.kort .sted{margin-top:9px;font-size:13px;color:var(--fg3)}
+.liste .r{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:baseline;gap:18px;padding:10px 0;border-top:1px solid var(--linje);font-size:14px} .liste .r:first-child{border-top:0;padding-top:0}
+.liste .r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .liste .r small{font-size:13px;color:var(--fg3)} .liste .r b{font-weight:600;text-align:right} .liste .r.a b{color:var(--err)}
+.tom{margin:0;font-size:14px;color:var(--fg2)}
+.slutt{display:grid;gap:8px;place-content:center;min-height:52vh;text-align:center;color:var(--fg2)} .slutt b{font-size:22px;font-weight:600;color:var(--fg)}
+@media (max-width:560px){main{padding:0 12px} header{padding:34px 8px 22px} section{padding:18px 18px 20px} .liste .r{grid-template-columns:minmax(0,1fr) auto} .liste .r small{grid-row:2;grid-column:1}}
+@media (prefers-reduced-motion:no-preference){section{animation:inn .42s cubic-bezier(.22,1,.36,1) backwards} section:nth-of-type(2){animation-delay:.05s} section:nth-of-type(3){animation-delay:.1s} section:nth-of-type(n+4){animation-delay:.15s} main.staar section{animation:none} @keyframes inn{from{opacity:0;transform:translateY(12px)}}}
 </style>
 </head>
 <body>
 <main id="app"><div class="slutt">Henter visningen…</div></main>
+<script src="/m/skrift.js"></script>
 <script>
 'use strict';
 (function () {
@@ -59,11 +45,21 @@ h2 small{font:500 11px var(--mono);color:var(--fg3)}
   const app = document.getElementById('app');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const TYPER = [['ventilasjon', 'Ventilasjon'], ['varme', 'Varme'], ['kjoling', 'Kjøling']];
-  let ferdig = false;
+  let ferdig = false, sist = '';
+  // Gata øverst, tegnet likt hver gang, med lys i noen av vinduene.
+  const gate = () => {
+    let u = '', x = 0, n = 11; const r = () => (n = (n * 73 + 41) % 101) / 101;
+    for (const [w, h, t] of [[96, 52, 0], [70, 78, 1], [118, 44, 0], [82, 66, 1], [104, 50, 0], [64, 84, 1], [126, 46, 0], [76, 70, 1], [98, 54, 0], [68, 80, 1], [110, 48, 0], [60, 72, 1]]) {
+      const y = 100 - h; u += `<path class="${t ? 'h2' : 'h1'}" d="M${x} 100V${y}${t ? `h${w}` : `l${w / 2} -13 ${w / 2} 13`}V100z"/>`;
+      for (let i = 0; i < Math.floor((h - 12) / 17); i++) for (let j = 0; j < Math.floor((w - 10) / 15); j++) u += `<rect class="${r() > .72 ? 'l' : 'v'}" x="${x + 8 + j * 15}" y="${y + 11 + i * 17}" width="9" height="10" rx="2"/>`;
+      x += w + 3;
+    }
+    return `<svg class="gate" viewBox="0 0 ${x} 100" aria-hidden="true">${u}</svg>`;
+  };
+  const hode = (navn, under, gammel) => `<header><b class="logo">NABE</b><h1>${esc(navn)}</h1><p${gammel ? ' class="gammel"' : ''}>${esc(under)}</p></header>${gate()}`;
 
   function kort(k) {
-    return `<div class="kort${k.alarm ? ' alarm' : ''}"><div class="topp"><b>${esc(k.id)}</b>${k.alarm ? `<em>${esc(k.alarm)} i alarm</em>` : ''}${k.haand ? `<em class="h">${esc(k.haand)} i hånd</em>` : ''}</div>
-      <div class="navn">${esc(k.navn)}</div>
+    return `<div class="kort"><div class="topp"><b>${esc(k.id)}</b><span>${esc(k.navn)}</span></div>${k.alarm ? `<p>${esc(k.alarm)} i alarm</p>` : ''}${k.haand ? `<p class="h">${esc(k.haand)} i hånd</p>` : ''}
       ${(k.tall || []).map(([n, v, sp]) => `<div class="rad"><i>${esc(n)}</i><b>${esc(v)}</b>${sp ? `<u>${esc(sp)}</u>` : ''}</div>`).join('')}
       <div class="sted">${esc(k.enhet)}</div></div>`;
   }
@@ -71,15 +67,15 @@ h2 small{font:500 11px var(--mono);color:var(--fg3)}
   function tegn(d) {
     const s = d.snap;
     if (!s) {
-      app.innerHTML = `<header><b class="logo">NABE</b><h1>${esc(d.navn || 'Delt visning')}</h1><span class="les">bare lesing</span></header><div class="slutt">Avsenderen har ikke sendt noe ennå.</div>`;
+      app.innerHTML = hode(d.navn || 'Delt visning', 'Bare lesing') + '<div class="slutt"><b>Ikke noe her ennå</b>Det kommer når avsenderen åpner noe i NABE.</div>';
       return;
     }
     const gamle = !d.fil && d.alder_s != null && d.alder_s > 30;
-    const fersk = d.fil ? 'Øyeblikksbilde fra ' + d.fil + '. Oppdateres ikke.' : d.alder_s == null ? '' : gamle ? `Stille i ${d.alder_s} s. Avsenderen kan ha lukket vinduet.` : `Oppdatert for ${d.alder_s} s siden`;
+    const fersk = d.fil ? 'Øyeblikksbilde fra ' + d.fil + '. Oppdateres ikke.' : d.alder_s == null ? '' : gamle ? `Stille i ${d.alder_s} s. Avsenderen kan ha lukket vinduet.` : `Oppdatert for ${d.alder_s} s siden.`;
     const a = s.aktiv;
-    let ut = `<header><b class="logo">NABE</b><h1>${esc(s.navn || d.navn || 'Delt visning')}</h1><span class="les">bare lesing</span><span class="fersk${gamle ? ' gammel' : ''}">${esc(fersk)}</span></header>`;
+    let ut = hode(s.navn || d.navn || 'Delt visning', ['Bare lesing.', fersk].filter(Boolean).join(' '), gamle);
     if (a && a.enhet) {
-      ut += `<section><h2>Avsenderen ser på nå</h2><div class="na"><div class="enhet">${esc(a.enhet)}${a.punkter ? ` · ${esc(a.punkter)} punkter` : ''}${a.alarmer ? ` · ${esc(a.alarmer)} i alarm` : ''}</div>`;
+      ut += `<section><h2>Avsenderen ser på nå</h2><div class="na"><div class="enhet">${esc(a.enhet)}${a.punkter ? `, ${esc(a.punkter)} punkter` : ''}${a.alarmer ? `, ${esc(a.alarmer)} i alarm` : ''}</div>`;
       if (a.punkt) ut += `<div class="punkt">${esc(a.punkt.navn)}</div><div class="beskr">${esc(a.punkt.beskr || '')}</div><div class="verdi">${esc(a.punkt.verdi)}<small>${esc(a.punkt.enhet || '')}</small></div>`;
       ut += '</div></section>';
     }
@@ -88,10 +84,14 @@ h2 small{font:500 11px var(--mono);color:var(--fg3)}
       ut += TYPER.filter(([t]) => ks.some((k) => k.type === t)).map(([t, n]) => `<section><h2>${n}<small>${ks.filter((k) => k.type === t).length}</small></h2><div class="gitter">${ks.filter((k) => k.type === t).map(kort).join('')}</div></section>`).join('');
     }
     ut += `<section><h2>Alarmer<small>${(s.alarmer || []).length}</small></h2>` + ((s.alarmer || []).length
-      ? `<div class="liste">${s.alarmer.map((x) => `<div class="r a"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}</small><b>${esc(x.verdi)}</b></div>`).join('')}</div>` : '<div class="tom">Ingen alarmer i det som er lest.</div>') + '</section>';
+      ? `<div class="liste">${s.alarmer.map((x) => `<div class="r a"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}</small><b>${esc(x.verdi)}</b></div>`).join('')}</div>` : '<p class="tom">Ingen alarmer i det som er lest.</p>') + '</section>';
     if ((s.fest || []).length) {
       ut += `<section><h2>Festede punkter<small>${s.fest.length}</small></h2><div class="liste">${s.fest.map((x) => `<div class="r"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}</small><b>${esc(x.verdi)}${x.e ? ' ' + esc(x.e) : ''}</b></div>`).join('')}</div></section>`;
     }
+    // Samme bilde som sist, bare eldre: da byttes bare linja som sier hvor gammelt det er.
+    const merke = JSON.stringify(s), linje = app.querySelector('header p');
+    if (merke === sist && linje) { const ny = ['Bare lesing.', fersk].filter(Boolean).join(' '); if (linje.textContent !== ny) linje.textContent = ny; linje.className = gamle ? 'gammel' : ''; return; }
+    app.classList.toggle('staar', !!sist); sist = merke;
     app.innerHTML = ut;
   }
 
@@ -99,7 +99,7 @@ h2 small{font:500 11px var(--mono);color:var(--fg3)}
     if (ferdig || document.hidden) return;
     try {
       const r = await fetch(`/d/${encodeURIComponent(token)}/state`, {cache: 'no-store'});
-      if (!r.ok) { ferdig = true; app.innerHTML = '<div class="slutt"><b>Delingen er avsluttet.</b><br>Be avsenderen om en ny lenke.</div>'; return; }
+      if (!r.ok) { ferdig = true; app.innerHTML = '<div class="slutt"><b>Delingen er avsluttet</b>Be avsenderen om en ny lenke.</div>'; return; }
       tegn(await r.json());
     } catch (e) { /* nettet blunket: neste runde prøver igjen */ }
   }

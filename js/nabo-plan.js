@@ -114,23 +114,20 @@ function planHtml() {
   const p = PLAN.planer[PLAN.aktiv];
   const planer = [...new Set(rom.map(r => r.plan))];
   const faner = PLAN.planer.map((q, i) => `<button type="button" role="tab" class="${i === PLAN.aktiv ? 'sel' : ''}" data-planfane="${i}">${esc(T('Plan ', 'Floor ') + q.plan)}</button>`).join('');
-  const topp = `<div class="bog-sider" role="tablist">${faner}<label class="btn plan-ny">${T('Legg til planbilde', 'Add a plan picture')}<input type="file" accept="image/*" multiple hidden data-planfil="1"></label></div>`;
+  const ny = (tekst, klasse = '') => `<label class="btn plan-ny${klasse}" tabindex="0">${tekst}<input type="file" accept="image/*" multiple hidden data-planfil="1"></label>`;
   if (!p) {
-    return `${topp}<div class="plan-tom"><b>${T('Slipp et planbilde her', 'Drop a plan picture here')}</b>
-      <p>${T(`NABU foreslår hvor de ${rom.length} rommene skal stå. Du flytter det som ikke stemmer.`, `NABU suggests where the ${rom.length} rooms go. You move what is wrong.`)}</p></div>`;
+    return `<div class="plan-tom"><div class="nabo-tom stor">${NABU_SVG}<b>${T('Slipp en plantegning her', 'Drop a floor plan here')}</b>
+      <p>${T(`NABU foreslår hvor de ${rom.length} rommene skal stå. Du drar det som ikke stemmer.`, `NABU suggests where the ${rom.length} rooms go. You drag what is wrong.`)}</p>
+      <div class="nabo-tom-valg">${ny(T('Velg bilde', 'Choose a picture'), ' primary')}</div><small>${T('PNG eller JPG, ett bilde per etasje.', 'PNG or JPG, one picture per floor.')}</small></div></div>`;
   }
   const mine = rom.filter(r => r.plan === p.plan);
   const uplassert = p.mark.filter(m => !m.plassert);
-  const rader = `<div class="plan-rad">
-      <label>${T('Hvilken etasje', 'Which floor')}
-        <select data-planetasje="1">${planer.map(x => `<option value="${esc(x)}"${x === p.plan ? ' selected' : ''}>${esc(T('Plan ', 'Floor ') + x)} · ${rom.filter(r => r.plan === x).length}</option>`).join('')}</select></label>
-      <button type="button" class="btn" data-planforeslaa="1">${T('Foreslå på nytt', 'Suggest again')}</button>
-      <button type="button" class="btn" data-planfjern="1">${T('Fjern', 'Remove')}</button></div>
-    <p class="bog-merk">${p.funnet === mine.length
-      ? T(`NABU fant ${p.funnet} rom i bildet, like mange som i romlista. Rekkefølgen er gjettet, så sjekk at numrene står riktig.`, `NABU found ${p.funnet} rooms in the picture, as many as in the room list. The order is a guess, so check the numbers.`)
-      : T(`NABU fant ${p.funnet} rom i bildet, romlista har ${mine.length}. Rommene tas i leserekkefølge, så flytt det som står feil.`, `NABU found ${p.funnet} rooms in the picture, the room list has ${mine.length}. Rooms are taken in reading order, so move what is wrong.`)}</p>`;
-  return `${topp}${rader}<div class="plan-scene" data-planscene="1"></div>
-    <div class="plan-uplassert">${uplassert.length ? `<b>${T('Ikke plassert', 'Not placed')}</b>${uplassert.map(m => `<button type="button" class="btn" data-planplasser="${esc(m.rom)}">${esc(m.rom)}</button>`).join('')}` : ''}</div>`;
+  const etasje = `<select class="field" data-planetasje="1" aria-label="${T('Hvilken etasje', 'Which floor')}">${planer.map(x => `<option value="${esc(x)}"${x === p.plan ? ' selected' : ''}>${esc(T('Plan ', 'Floor ') + x)} (${rom.filter(r => r.plan === x).length} ${T('rom', 'rooms')})</option>`).join('')}</select>`;
+  const topp = `<div class="plan-linje"><div class="faner" role="tablist">${faner}</div>${etasje}<button type="button" class="btn" data-planforeslaa="1">${T('Foreslå på nytt', 'Suggest again')}</button><button type="button" class="btn" data-planfjern="1">${T('Fjern', 'Remove')}</button>${ny(T('Legg til', 'Add'))}</div>`;
+  const merknad = p.funnet === mine.length ? T(`${p.funnet} rom i bildet og i romlista. Rekkefølgen er gjettet, så sjekk at numrene står riktig.`, `${p.funnet} rooms in the picture and in the room list. The order is a guess, so check that the numbers are right.`)
+    : T(`${p.funnet} rom i bildet, ${mine.length} i romlista. De er tatt i leserekkefølge, så dra det som står feil.`, `${p.funnet} rooms in the picture, ${mine.length} in the room list. They are taken in reading order, so drag what is wrong.`);
+  return `${topp}<div class="plan-flate"><div class="plan-scene" data-planscene="1"></div></div>
+    <div class="plan-fot"><p>${merknad}</p>${uplassert.length ? `<div class="plan-uplassert"><b>${T('Ikke plassert', 'Not placed')}</b>${uplassert.map(m => `<button type="button" data-planplasser="${esc(m.rom)}">${esc(m.rom)}</button>`).join('')}</div>` : ''}</div>`;
 }
 
 function planScene(el) {
@@ -201,12 +198,22 @@ function planEndre(e) {
 
 /* A marker follows the pointer by changing its own position only. Nothing else is drawn again until it is let go. */
 function planDra(e) {
-  const mk = e.target.closest('.plan-mark');
-  if (!mk) return;
-  const scene = mk.parentElement, p = PLAN.planer[PLAN.aktiv], m = p.mark.find(x => x.rom === mk.dataset.rom);
-  if (!m) return;
-  e.preventDefault();
-  mk.setPointerCapture(e.pointerId);
+  const mk = e.target.closest('.plan-mark'), brikke = e.target.closest('[data-planplasser]'), p = PLAN.planer[PLAN.aktiv];
+  if (mk) { const m = p.mark.find(x => x.rom === mk.dataset.rom); if (m) { e.preventDefault(); planFoelg(mk, m, e.pointerId); } return; }
+  if (!brikke) return;
+  // A room that has no place yet is dragged from the line under the drawing straight to where it is.
+  const m = p.mark.find(x => x.rom === brikke.dataset.planplasser), x0 = e.clientX, y0 = e.clientY; if (!m) return;
+  const av = () => { window.removeEventListener('pointermove', dra); window.removeEventListener('pointerup', av); };
+  const dra = (v) => {
+    if (Math.hypot(v.clientX - x0, v.clientY - y0) < 5) return;
+    av(); m.plassert = true; m.x = 0.5; m.y = 0.98; planTegn(true);
+    const ny = [...PLAN.rot.querySelectorAll('.plan-mark')].find(k => k.dataset.rom === m.rom); if (ny) planFoelg(ny, m, v.pointerId, v);
+  };
+  window.addEventListener('pointermove', dra); window.addEventListener('pointerup', av);
+}
+function planFoelg(mk, m, id, naa) {
+  const scene = mk.parentElement;
+  mk.setPointerCapture(id);
   mk.classList.add('dras');
   const flytt = (ev) => {
     const r = scene.getBoundingClientRect();
@@ -220,6 +227,7 @@ function planDra(e) {
     if (!m.sikker) { m.sikker = true; mk.classList.add('sikker'); mk.title = T('Flyttet av deg', 'Moved by you'); }
   };
   mk.addEventListener('pointermove', flytt); mk.addEventListener('pointerup', slipp); mk.addEventListener('pointercancel', slipp);
+  if (naa) flytt(naa);
 }
 function planTast(e) {
   const mk = e.target.closest('.plan-mark');

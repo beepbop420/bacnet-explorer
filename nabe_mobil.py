@@ -21,6 +21,7 @@ kan testes uten nett.
 """
 import asyncio
 import collections
+import contextvars
 import shutil
 import ipaddress
 import hashlib
@@ -794,8 +795,17 @@ MANIFEST = {
 
 def lag_app():
     from fastapi import FastAPI, Request
-    from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+    from fastapi.responses import HTMLResponse, JSONResponse as _Json, RedirectResponse, Response
     from fastapi.middleware.gzip import GZipMiddleware
+    import nabe_engelsk
+
+    engelsk: "contextvars.ContextVar[bool]" = contextvars.ContextVar("mobil_engelsk", default=False)
+
+    class JSONResponse(_Json):
+        """What went wrong, in the language the phone is in."""
+
+        def render(self, content) -> bytes:
+            return super().render(nabe_engelsk.svar(content) if engelsk.get() else content)
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     # Punktlister og logoer går over mobilnettet: komprimert er de en brøkdel så store
@@ -809,6 +819,7 @@ def lag_app():
         ip = request.client.host if request.client else ""
         if ip:
             M.setdefault("nadd", {})[ip] = time.time()
+        engelsk.set(request.headers.get("x-sprak") == "en")
         return await kall_neste(request)
 
     def gi_enhet(r, token):
@@ -823,7 +834,7 @@ def lag_app():
         r.headers["X-Content-Type-Options"] = "nosniff"
         r.headers["Referrer-Policy"] = "no-referrer"
         r.headers["X-Frame-Options"] = "DENY"
-        r.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'"
+        r.headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'"
         return r
 
     def sett_cookie(r, token):
@@ -859,6 +870,13 @@ def lag_app():
     @app.get("/m/lev.js")
     def lev_js():
         return hode(Response(content=(HER / "js" / "nabe-lev.js").read_text(encoding="utf-8"), media_type="application/javascript"))
+
+    # Skriften ligger i appen selv, for et lukket nett har ingen å hente den fra.
+    @app.get("/m/skrift.js")
+    def skrift_js():
+        r = hode(Response(content=(HER / "js" / "nabe-skrift.js").read_text(encoding="utf-8"), media_type="application/javascript"))
+        r.headers["Cache-Control"] = "public, max-age=86400"
+        return r
 
     @app.get("/m/lev-logo.js")
     def lev_logo_js():

@@ -12,7 +12,7 @@
 
 (function regler() {
   const FLAGG = ['in-alarm', 'fault', 'overridden', 'out-of-service'];
-  const PROTOKOLL = ['bacnet', 'modbus', 'knx'];
+  const PROTOKOLL = ['bacnet', 'modbus', 'knx', 'mbus'];
   const REGEL_FELT = ['id', 'aktiv', 'tittel', 'hvorfor', 'sjekk', 'prio', 'minst', 'per_enhet', 'naar'];
   const NAAR_FELT = ['navn', 'beskrivelse', 'type', 'enhet', 'verdi', 'tilstand', 'status', 'ikke_status', 'enhetsnavn', 'leverandor', 'protokoll'];
   const OPERATORER = ['<', '>', '<=', '>=', '=', '!=', 'mellom', 'utenfor'];
@@ -132,7 +132,7 @@
       const c = r.c, rader = [];
       let n = 0;
       for (const d of devices || []) {
-        const prot = d.protocol === 'modbus' || d.protocol === 'knx' ? d.protocol : 'bacnet';
+        const prot = protAv(d);
         if (c.protokoll && !c.protokoll.includes(prot)) continue;
         if (c.enhetsnavn && !c.enhetsnavn.test(String(d.object_name || ''))) continue;
         if (c.leverandor && !c.leverandor.test(String(lev(d) || ''))) continue;
@@ -140,7 +140,7 @@
         if (!treff.length || (r.perEnhet && treff.length < r.perEnhet)) continue;
         n += treff.length;
         const p = treff[0];
-        rader.push({ip: d.address, navn: d.object_name || d.address, tekst: `${treff.length} ${treff.length === 1 ? T('treff', 'match') : T('treff', 'matches')} · ${p.name || p.objid}${typeof p.value === 'number' ? ' = ' + p.value : p.value ? ' = ' + p.value : ''}`, objid: p.objid, antall: treff.length});
+        rader.push({ip: d.address, navn: navnPaaEnhet(d), tekst: `${treff.length} ${treff.length === 1 ? T('treff', 'match') : T('treff', 'matches')}, ${p.name || p.objid}${p.value === null || p.value === undefined || p.value === '' ? '' : ' = ' + verdiOrd(p)}`, objid: p.objid, antall: treff.length});
       }
       if (n < r.minst) continue;
       const fyll = (s) => String(s).replace(/\{n\}/g, n).replace(/\{enheter\}/g, rader.length);

@@ -46,7 +46,7 @@
   }
 
   etter('pollTick', async () => {
-    if (!S.live || !S.activeDev || opptatt || Date.now() - sist < 20000) return;
+    if (!S.live || !S.activeDev || !erBacnet(S.activeDev) || opptatt || Date.now() - sist < 20000) return;      // flags are a BACnet thing
     opptatt = true;
     sist = Date.now();
     try { await oppdater(); } catch { /* the next round tries again */ } finally { opptatt = false; }

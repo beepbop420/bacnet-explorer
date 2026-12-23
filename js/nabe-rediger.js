@@ -26,7 +26,7 @@
     const typer = ['u16', 's16', 'u32', 's32', 'f32', 'u64', 'bool'].map(x => `<option${x === d['data-type'] ? ' selected' : ''}>${x}</option>`).join('');
     const ordrer = ['ABCD', 'CDAB', 'BADC', 'DCBA'].map(x => `<option${x === d['word-order'] ? ' selected' : ''}>${x}</option>`).join('');
     lag.innerHTML = `<div class="gs-modal dlg-modal rd-modal"><div class="gs-head"><span class="gd-tittel">${T('Rediger punkt', 'Edit point')}</span>
-      <button class="gs-close" style="margin-left:auto"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
+      <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
         <div class="sp-meta">${knx ? esc(d['group-address'] || '') : esc((d['modbus-function'] || '') + ' ' + (d['modbus-address'] ?? ''))}</div>
         ${felt('rdNavn', T('Navn', 'Name'), d['object-name'] || p.name)}

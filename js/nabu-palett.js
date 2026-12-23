@@ -7,7 +7,9 @@
 function nnPalettHtml() {
   const gr = BOG.svar.palett || [], sok = (NN.palSok || '').toLowerCase(), modul = gr[0] ? gr[0].ting[0].bilde.split('/symbols/')[0] : '';
   if (!gr.length) return '';
-  const k = (id, bilde, navn) => `<button type="button" draggable="true" data-symbol="${esc(id)}" title="${esc(navn)}"><img data-sym="${esc(bilde)}" alt=""><span>${esc(navn)}</span></button>`;
+  // A long compound is split where its parts meet, not wherever the tile ends.
+  const delt = (n) => esc(n).replace(/([a-zæøå]{6,})(tank|kar|ventil|veksler|pumpe|måler|føler)(?![a-zæøå])/gi, '$1&shy;$2');
+  const k = (id, bilde, navn) => `<button type="button" draggable="true" data-symbol="${esc(id)}" title="${esc(navn)}"><img data-sym="${esc(bilde)}" alt=""><span>${delt(navn)}</span></button>`;
   let inn;
   if (sok) {
     const t = gr.flatMap(g => g.ting).filter(x => (x.navn + ' ' + x.en).toLowerCase().includes(sok)).map(x => k(x.id, x.bilde, T(x.navn, x.en)));

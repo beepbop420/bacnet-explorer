@@ -133,7 +133,7 @@ function parseEDE(text) {
   // The header is the first line naming the mandatory EDE columns; anything
   // before it is free-form project commentary.
   let hi = lines.findIndex(l => /object-name/i.test(l) && /object-type/i.test(l));
-  if (hi < 0) return {error: 'Fant ikke EDE-kolonneoverskriften (object-name / object-type).'};
+  if (hi < 0) return {error: T('Fant ikke EDE-kolonneoverskriften (object-name / object-type).', 'Could not find the EDE column header (object-name / object-type).')};
 
   const head = splitCsvLine(lines[hi]).map(h => h.trim().toLowerCase());
   const col = n => head.findIndex(h => h === n || h.startsWith(n));
@@ -143,7 +143,7 @@ function parseEDE(text) {
   const iDesc = col('description');
   const iDev  = col('device obj');
   if (iName < 0 || iType < 0 || iInst < 0) {
-    return {error: 'EDE-filen mangler object-name, object-type eller object-instance.'};
+    return {error: T('EDE-filen mangler object-name, object-type eller object-instance.', 'The EDE file has no object-name, object-type or object-instance.')};
   }
 
   const rows = [];
@@ -176,7 +176,7 @@ function compareEDE(edeRows) {
   for (const [objid, r] of ede) {
     const p = live.get(objid);
     if (!p) { missing.push(r); continue; }
-    if ((p.name || '').trim() !== r.name.trim()) renamed.push({objid, ede: r.name, live: p.name || ''});
+    if ((p.name || '').trim() !== r.name.trim()) renamed.push({objid, ede: r.name, live: p.name || '', beskr: p.description || ''});
     else same++;
   }
   for (const [objid, p] of live) if (!ede.has(objid)) extra.push(p);
@@ -192,19 +192,19 @@ function renderEdeResult(r, filename) {
     : '';
 
   $('edeMeta').textContent =
-    T(`${esc(filename)} · ${r.edeCount} punkter i fil · ${r.liveCount} i anlegg · ${r.same} like`, `${esc(filename)} · ${r.edeCount} points in the file · ${r.liveCount} in the plant · ${r.same} the same`);
+    T(`${filename} mot ${navnPaaEnhet(S.activeDev)}. ${r.edeCount} punkter i fila, ${r.liveCount} i enheten, ${r.same} like.`, `${filename} against ${navnPaaEnhet(S.activeDev)}. ${r.edeCount} points in the file, ${r.liveCount} in the device, ${r.same} the same.`);
 
   $('edeBody').innerHTML =
     (r.missing.length || r.renamed.length || r.extra.length
       ? ''
-      : `<div class="gs-empty">${T('Ingen avvik: filen stemmer med anlegget.', 'No differences: the file matches the plant.')}</div>`)
-    + sec(T('Mangler i anlegget', 'Missing in the plant'), r.missing,
+      : `<div class="gs-empty">${T('Ingen avvik. Fila stemmer med enheten.', 'No differences. The file matches the device.')}</div>`)
+    + sec(T('Mangler i enheten', 'Missing in the device'), r.missing,
         x => `<div class="ede-row"><code>${esc(x.objid)}</code><span>${esc(x.name)}</span>
               <em>${esc(x.description)}</em></div>`, 'bad')
-    + sec('Ulikt navn', r.renamed,
+    + sec(T('Ulikt navn', 'Different name'), r.renamed,
         x => `<div class="ede-row"><code>${esc(x.objid)}</code>
-              <span><s>${esc(x.ede)}</s> → ${esc(x.live)}</span><em>fil → anlegg</em></div>`, 'warn')
-    + sec('Finnes bare i anlegget', r.extra,
+              <span><s>${esc(x.ede)}</s> → ${esc(x.live)}</span><em>${esc(x.beskr)}</em></div>`, 'warn')
+    + sec(T('Finnes bare i enheten', 'Only in the device'), r.extra,
         x => `<div class="ede-row"><code>${esc(x.objid)}</code><span>${esc(x.name || '')}</span>
               <em>${esc(x.description || '')}</em></div>`, 'info');
 
@@ -213,7 +213,7 @@ function renderEdeResult(r, filename) {
 function closeEde() { $('edeOverlay').hidden = true; }
 
 function startEdeCompare() {
-  if (!S.activeDev || !S.points.length) { toast('Åpne en enhet først', true); return; }
+  if (!S.activeDev || !S.points.length) { toast(T('Åpne en enhet først', 'Open a device first'), true); return; }
   $('edeFile').value = '';
   $('edeFile').click();
 }
@@ -224,7 +224,7 @@ async function onEdeFile(ev) {
   const text = await f.text();
   const parsed = parseEDE(text);
   if (parsed.error) { toast(parsed.error, true); return; }
-  if (!parsed.rows.length) { toast('Fant ingen punkter i filen', true); return; }
+  if (!parsed.rows.length) { toast(T('Fant ingen punkter i fila', 'Found no points in the file'), true); return; }
   renderEdeResult(compareEDE(parsed.rows), f.name);
 }
 
@@ -252,20 +252,6 @@ function buildStateTexts(rows) {
     ref.set(p.objid, sett.get(k));
   });
   return {tabell, ref};
-}
-
-function exportEDE() {
-  const dev = S.activeDev;
-  if (!dev) return;
-  const rows = actionRows();
-  const {filer, st} = byggEde(dev, rows);
-  // Chrome drops downloads fired in the same tick as a popup burst.
-  filer.forEach(([tekst, navn], i) =>
-    setTimeout(() => downloadText(tekst, navn, false), i * 350));
-
-  toast(T(`${rows.length} punkter eksportert som EDE i ${filer.length} filer`, `${rows.length} points exported as EDE in ${filer.length} files`)
-    + (st.tabell.length ? T(` · ${st.tabell.length} tilstandslister`, ` · ${st.tabell.length} state lists`) : '')
-    + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : ''));
 }
 
 /* Filene for én enhet: EDE, tilstandstekster og de to oppslagstabellene. Punktene får enhetens egen instans og sine egne
