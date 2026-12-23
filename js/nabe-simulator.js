@@ -72,18 +72,19 @@
     koble();
   }
 
+  const erOving = () => !!window.nabeOving && window.nabeOving.navn().includes(sim.navn);
   function kjorer() {
+    const egen = erOving(), n = (sim.enheter || []).length;
     const rader = (sim.enheter || []).map(e => `<tr><td class="mono">${esc(e.address)}</td><td>${esc(e.navn || '')}</td>
-      <td class="sp-meta">${esc(e.original || '')}</td><td class="t">${e.punkter}</td></tr>`).join('');
-    return `<div><div class="sim-h">${T('Simulatoren går', 'The simulator is running')}, ${esc(sim.navn || '')}</div>
-      <div class="sp-meta">${T(`${(sim.enheter || []).length} enheter. Navn, beskrivelser og verdier er fra anlegget som ble lest`,
-                              `${(sim.enheter || []).length} devices. Names, descriptions and values are from the site that was read`)}</div></div>
-      <div class="sim-omr"><span>${paaNett() ? T('Svarer på nettverket:', 'Answering on the network:') : T('Skann', 'Scan')} <code>${esc(sim.omrade || '')}</code></span>
-        <button type="button" class="btn primary" data-sim="skann">${paaNett() ? T('Legg inn i lista', 'Add to the list') : T('Skann simulatoren', 'Scan the simulator')}</button></div>
-      ${styring()}
-      <div class="sp-rull"><table class="sp-tab"><thead><tr><th>${T('Adresse', 'Address')}</th><th>${T('Navn', 'Name')}</th>
-        <th>${T('Fra', 'From')}</th><th class="t">${T('Punkter', 'Points')}</th></tr></thead><tbody>${rader}</tbody></table></div>
-      <div class="sim-knapper"><button type="button" class="btn" data-sim="stopp">${T('Stopp simulatoren', 'Stop the simulator')}</button></div>`;
+      ${egen ? '' : `<td class="sp-meta">${esc(e.original || '')}</td>`}<td class="t">${e.punkter}</td></tr>`).join('');
+    // Two things are asked of a simulator that runs: look at it, and stop it. The rest is a fold away.
+    return `<div><div class="sim-h">${esc(sim.navn || T('Simulatoren', 'The simulator'))} ${T('går på denne PC-en', 'is running on this PC')}</div>
+      <div class="sp-meta">${egen ? esc(window.nabeOving.om()) : T(`${n} enheter. Navn, beskrivelser og verdier er fra anlegget som ble lest.`, `${n} devices. Names, descriptions and values are from the site that was read.`)}</div></div>
+      <div class="sim-omr"><span>${paaNett() ? T('Svarer på nettverket:', 'Answering on the network:') : T('Adresser', 'Addresses')} ${esc(sim.omrade || '')}</span>
+        <span class="sim-knapper"><button type="button" class="btn" data-sim="stopp">${T('Stopp', 'Stop')}</button><button type="button" class="btn primary" data-sim="skann">${paaNett() ? T('Legg inn i lista', 'Add to the list') : T('Skann', 'Scan')}</button></span></div>
+      <details class="sim-mer"><summary>${T('Styr verdiene', 'Control the values')}</summary><div>${styring()}</div></details>
+      <details class="sim-mer"><summary>${T('Enhetene', 'The devices')} <small>${n}</small></summary><div><table class="sp-tab"><thead><tr><th>${T('Adresse', 'Address')}</th><th>${T('Navn', 'Name')}</th>
+        ${egen ? '' : `<th>${T('Fra', 'From')}</th>`}<th class="t">${T('Punkter', 'Points')}</th></tr></thead><tbody>${rader}</tbody></table></div></details>`;
   }
 
   const PROFILER = () => [['', T('Vanlig (litt bevegelse)', 'Normal (moves a little)')], ['fast', T('Fast verdi', 'Fixed value')], ['sinus', T('Svinger', 'Swings')],
@@ -101,12 +102,11 @@
     const styrte = Object.entries(s.punkter || {}).map(([k, p]) => {
       const [a, o] = k.split('|');
       const hva = [p.profil ? (PROFILER().find(x => x[0] === p.profil) || [])[1] : '', p.tilstand === 'alarm' ? T('alarm', 'alarm') : p.tilstand === 'feil' ? T('feil', 'fault') : ''].filter(Boolean).join(', ');
-      return `<div class="sim-lagret"><span>${esc((punkt(a, o) || {}).name || o)}</span><span class="sp-meta">${esc(a)}, ${esc(hva)}</span>
+      return `<div class="sim-lagret"><span>${esc((punkt(a, o) || {}).name || o)}</span><span class="sp-meta">${esc(adrVis(a))}, ${esc(hva)}</span>
         <button type="button" class="btn" style="margin-left:auto" data-sim="normal" data-k="${esc(k)}">${T('Tilbake til vanlig', 'Back to normal')}</button></div>`;
     }).join('');
     const enheter = (sim.enheter || []).map(e => `<option value="${esc(e.address)}">${esc(e.navn || e.address)}</option>`).join('');
-    return `<div class="sim-h">${T('Styr simulatoren', 'Control the simulator')}</div>
-      <div class="ur-rad"><label class="ur-felt">${T('Tidsfaktor', 'Speed')}<select class="field" id="simFart">${[1, 5, 20, 60].map(f => `<option value="${f}"${(s.fart || 1) === f ? ' selected' : ''}>${f}×</option>`).join('')}</select></label>
+    return `<div class="ur-rad"><label class="ur-felt">${T('Tidsfaktor', 'Speed')}<select class="field" id="simFart">${[1, 5, 20, 60].map(f => `<option value="${f}"${(s.fart || 1) === f ? ' selected' : ''}>${f}×</option>`).join('')}</select></label>
         <label class="ur-felt">${T('Utetemperatur °C', 'Outdoor °C')}<input class="field ur-verdi" id="simUte" inputmode="decimal" placeholder="${T('Følger døgnet', 'Follows the day')}" value="${s.ute ?? ''}"></label></div>
       <div class="ur-rad"><label class="ur-felt">${T('Enhet', 'Device')}<select class="field" id="simEnhet">${enheter}</select></label>
         <label class="ur-felt">${T('Punkt', 'Point')}<input class="field" id="simPunkt" list="simPunkter" placeholder="${T('Navn eller analog-input,1', 'Name or analog-input,1')}" spellcheck="false"><datalist id="simPunkter"></datalist></label></div>
@@ -183,25 +183,32 @@
     const fraLest = l.length
       ? `${l.map(d => `<label class="sim-rad"><input type="checkbox" data-ip="${esc(d.address)}" checked>
           <span>${esc(d.object_name || String(d.device_instance))}</span>
-          <span class="sp-meta">${esc(d.address)}, ${S.cache[d.address].length} ${T('punkter', 'points')}</span></label>`).join('')}
+          <span class="sp-meta">${esc(adrVis(d.address))}, ${S.cache[d.address].length} ${T('punkter', 'points')}</span></label>`).join('')}
         <label class="sim-felt"><span>${T('Navn', 'Name')}</span><input id="simNavn" class="field" style="width:240px" value="${esc(l[0].object_name || '')}"></label>
         <label class="sim-felt"><span>${T('La sløyfer pendle (RT og SB)', 'Let loops hunt (RT and SB)')}</span><input type="checkbox" id="simPend"></label>
         ${nettFelt()}
         <div class="sim-knapper"><button type="button" class="btn primary" data-sim="start">${T('Start simulator', 'Start simulator')}</button></div>`
       : `<p class="op-tekst">${T('Les en enhet først, så kan den simuleres. Eller start en lagret simulering under.', 'Read a device first and it can be simulated. Or start a saved one below.')}</p>`;
-    const lagret = (sim.filer || []).length
-      ? (sim.filer || []).map(f => `<div class="sim-lagret"><span>${esc(f.navn || f.fil)}</span>
+    // The practice building stands first by itself, and is made anew every time.
+    const filer = (sim.filer || []).filter(f => !window.nabeOving || !window.nabeOving.navn().includes(f.navn));
+    const lagret = filer.length
+      ? filer.map(f => `<div class="sim-lagret"><span>${esc(f.navn || f.fil)}</span>
           <span class="sp-meta">${f.enheter} ${T('enheter', 'devices')}, ${f.punkter} ${T('punkter', 'points')}, ${esc(dato(f.t))}</span>
           <span style="margin-left:auto;display:flex;gap:6px"><button type="button" class="btn" data-sim="fil" data-fil="${esc(f.fil)}">${T('Start', 'Start')}</button>
-          <button type="button" class="btn" data-sim="slett" data-fil="${esc(f.fil)}" title="${T('Slett', 'Delete')}">✕</button></span></div>`).join('')
+          <button type="button" class="btn" data-sim="slett" data-fil="${esc(f.fil)}" data-navn="${esc(f.navn || f.fil)}" title="${T('Slett', 'Delete')}">✕</button></span></div>`).join('')
       : `<p class="op-tekst">${T('Ingen lagrede simuleringer ennå. Hver simulering du starter lagres her.', 'No saved simulations yet. Every simulation you start is saved here.')}</p>`;
-    return `<div class="sim-h">${T('Fra enhetene du har lest', 'From the devices you have read')}</div>${fraLest}
+    const oving = window.nabeOving ? `<div class="sim-h">${esc(window.nabeOving.navn()[0])}</div><p class="op-tekst">${esc(window.nabeOving.om())}</p>
+      <div class="sim-knapper"><button type="button" class="btn${l.length ? '' : ' primary'}" data-sim="oving">${T('Start', 'Start')}</button></div>` : '';
+    return `${oving}<div class="sim-h">${T('Fra enhetene du har lest', 'From the devices you have read')}</div>${fraLest}
       <div class="sim-h">${T('Lagrede simuleringer', 'Saved simulations')}</div>${lagret}`;
   }
 
+  // The adapter NABE was on before the simulator came with its own.
+  let foer = '';
   async function start(body) {
+    if (S.localAddr && !String(S.localAddr).startsWith('127.')) foer = String(S.localAddr).split(/[/:]/)[0];
     const r = await api('/api/sim/start', body);
-    if (r.status !== 'done') { toast(r.error || T('Fikk ikke startet simulatoren', 'Could not start the simulator'), true); return; }
+    if (r.status !== 'done') { toast(r.error || T('Fikk ikke startet simulatoren', 'Could not start the simulator'), true); return false; }
     await hent();
     // The loopback is an adapter now; the page has to know it.
     if (typeof loadInterfaces === 'function') await loadInterfaces();
@@ -209,10 +216,26 @@
     sim.styr = {};
     toast(T(`Simulatoren går: ${(r.enheter || []).length} enheter på ${r.omrade}`, `The simulator is running: ${(r.enheter || []).length} devices on ${r.omrade}`));
     tegn();
+    return true;
+  }
+
+  /* The practice building (nabe-oving.js): fresh every time, so the copy from the last time goes first. Then it is scanned like any other. */
+  async function startOving(navn, enheter) {
+    await hent();
+    if (sim.kjorer && navn.includes(sim.navn)) { skann(); return; }
+    if (sim.kjorer) {
+      if (!await nabeBekreft(T(`Simulatoren går allerede med ${sim.navn}. Stoppe den og starte ${navn[0]}?`, `The simulator is already running ${sim.navn}. Stop it and start ${navn[0]}?`))) return;
+      await stopp();
+    }
+    for (const f of (sim.filer || []).filter(f => navn.includes(f.navn))) await api('/api/sim/slett', {fil: f.fil});
+    if (await start({navn: navn[0], enheter, pendling: false})) skann();
   }
 
   async function stopp() {
+    const omr = sim.omrade, ri = $('rangeInput');
     await api('/api/sim/stopp', {});
+    // The range was the simulator's, and there is nobody there now.
+    if (omr && ri.value.trim() === omr) { ri.value = ''; savePrefs({range: ''}); ri.dispatchEvent(new Event('input', {bubbles: true})); }
     // What was found there goes with it.
     const igjen = S.devices.filter(d => !erSim(d.address));
     if (!igjen.length) clearDiscovery();
@@ -220,6 +243,9 @@
     await hent();
     if (typeof loadInterfaces === 'function') await loadInterfaces();
     await refreshStatus();
+    // Back to the adapter the PC is really on.
+    const k = kort.find(x => x.ip === foer) || kort[0];
+    if (k && (!S.connected || String(S.localAddr || '').startsWith('127.'))) await connectTo(k.cidr || k.ip, {quiet: true});
     toast(T('Simulatoren er stoppet', 'The simulator is stopped'));
     tegn();
   }
@@ -256,7 +282,14 @@
       if (!enheter.length) { toast(T('Velg minst én enhet', 'Choose at least one device'), true); return; }
       await start({navn: $('simNavn')?.value.trim() || '', enheter, pendling: !!$('simPend')?.checked, ...nettBody()});
     } else if (hva === 'fil') await start({fil: k.dataset.fil, pendling: false});
-    else if (hva === 'slett') { await api('/api/sim/slett', {fil: k.dataset.fil}); await hent(); tegn(); }
+    else if (hva === 'oving') { lag.hidden = true; await window.nabeOving.start(); }
+    else if (hva === 'slett') {
+      // Often the only thing left of a visit: what was read there, and it is on this PC only.
+      if (!await nabeBekreft(T(`Slette «${k.dataset.navn}»? Det lagrede anlegget finnes bare på denne PC-en.`, `Delete “${k.dataset.navn}”? The saved site exists on this PC only.`), {ok: T('Slett', 'Delete')})) return;
+      const r = await api('/api/sim/slett', {fil: k.dataset.fil});
+      if (r.status === 'error') toast(r.error, true);
+      await hent(); tegn();
+    }
     else if (hva === 'stopp') await stopp();
     else if (hva === 'bruk') await bruk();
     else if (hva === 'normal') {
@@ -270,7 +303,7 @@
   }, true);
 
   window.aapneSimulator = async () => { await hent(); tegn(); lag.hidden = false; };
-  window.nabeSimulator = {bygg, tolkKurve};      // for the self-test
+  window.nabeSimulator = {bygg, tolkKurve, startOving};
   if ($('simBtn')) $('simBtn').onclick = () => { closeMenus(); window.aapneSimulator(); };
 
   // What the server says is running, now and whenever the page asks it for its status.

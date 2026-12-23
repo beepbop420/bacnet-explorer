@@ -23,8 +23,8 @@ const T = (nb0, en0) => {
    nabe-meny.js and nabe-tilgang.js fell back to Norwegian text for good. */
 window.T = T;
 // Demovideoen ligger ved utgivelsen den ble laget til, ikke i pakken. Språket velges i klikket, så et bytte etter at lenken er tegnet teller.
-const DEMO_URL = 'https://github.com/beepbop420/bacnet-explorer/releases/download/v2.53/nabe-demo-';
-document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('.demo-lenke'); if (a) a.href = DEMO_URL + T('no', 'en') + '.mp4'; });
+// Somebody with no plant within reach has one on this PC (nabe-oving.js).
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-oving]'); if (a && window.nabeOving) { if (typeof closeMenus === 'function') closeMenus(); window.nabeOving.start(); } });
 // The modules add to the core functions (scan, the device list, a poll) by
 // name, so each one wraps whatever is there by then. Buttons call the global
 // by name too (() => runScan()), so they always get the newest wrapping.
@@ -549,7 +549,11 @@ function aapneValg(anker, valg, naa, velg) {
   (pop.querySelector('.sel') || knapper[0]).focus();
 }
 
-function toast(msg, isErr) {
+/* vei: one way back, {ord, gjor}, offered for as long as the message stands. Ctrl+Z takes it too. */
+let TOAST_VEI = null;
+const tilbakeVei = () => { const v = TOAST_VEI; if (!v) return false; TOAST_VEI = null; clearTimeout(toastTimer); document.querySelector('.toast')?.remove(); v.gjor(); return true; };
+document.addEventListener('keydown', (e) => { if (TOAST_VEI && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); tilbakeVei(); } });
+function toast(msg, isErr, vei) {
   let el = document.querySelector('.toast');
   if (el && el.hasAttribute('aria-hidden')) { el.remove(); el = null; }        // on its way out: the next one is a new one
   if (!el) {
@@ -560,13 +564,17 @@ function toast(msg, isErr) {
     el.setAttribute('aria-live', 'polite');
     document.body.appendChild(el);
   }
-  el.className = 'toast' + (isErr ? ' err' : '');
+  el.className = 'toast' + (isErr ? ' err' : '') + (vei ? ' med-vei' : '');
   el.textContent = msg;
+  TOAST_VEI = vei || null;
+  if (vei) { const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-vei'; b.textContent = vei.ord || T('Angre', 'Undo'); b.title = 'Ctrl+Z'; b.onclick = tilbakeVei; el.append(b); }
   // Above the bar for what is picked, never on top of it.
   const bar = ['selBar', 'naboMarkert', 'naboLike'].map(id => $(id)).find(b => b && !b.hidden && b.getClientRects().length);
   el.style.bottom = bar ? `${Math.round(innerHeight - bar.getBoundingClientRect().top + 12)}px` : '';
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (window.nabeGlatt ? window.nabeGlatt.ut(el) : el.remove()), 3200);
+  const gaa = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => { TOAST_VEI = null; if (window.nabeGlatt) window.nabeGlatt.ut(el); else el.remove(); }, vei ? 8000 : 3200); };
+  // It does not go while the pointer is on its way to the button.
+  el.onmouseenter = vei ? () => clearTimeout(toastTimer) : null; el.onmouseleave = vei ? gaa : null;
+  gaa();
 }
 /* ny: en funksjon som tegner samme melding på nytt. Den brukes når språket byttes, så ikke halve linjen blir stående på det gamle språket. */
 let STATUS_NY = null;
@@ -579,8 +587,10 @@ function visTall(v, des) {
   if (typeof v !== 'number' || !isFinite(v)) return String(v ?? '');
   const a = Math.abs(v), n = des ?? (a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : 3);
   const s = des === undefined ? Number(v.toFixed(n)).toString() : v.toFixed(n);
-  return (SPRAAK === 'en' ? s : s.replace('.', ',')).replace(/^-/, '\u2212');
+  return (SPRAAK === 'en' ? s : s.replace('.', ',')).replace(/^-(?=0([.,]0*)?$)/, '').replace(/^-/, '\u2212');
 }
+// A value as it is said, not as it is stored: a temperature always with one decimal, so that 21,0 stands beside 22,5.
+const tallMed = (v, u) => (typeof v === 'number' && isFinite(v) && /^(°C|°F|K)$/.test(u || '') ? visTall(v, 1) : fmtVal(typeof v === 'number' ? Math.round(v * 100) / 100 : v).t);
 /* Det minste og det største i en serie. Math.min(...serie) legger hele serien på stabelen, og en trendlogg på et par hundre tusen
    målinger får ikke plass der: da krasjet kurven i stedet for å bli tegnet. */
 function minMaks(l) {
@@ -659,7 +669,8 @@ const wkey = (ip, objid) => ip + '|' + objid;
    revisit the same buildings and retyping the CIDR every visit is pure
    friction. */
 function rememberRange(range) {
-  if (!range) return;
+  // The simulator is not a place to come back to: its addresses answer only while it runs.
+  if (!range || (S.sim && S.sim.kjorer && range === S.sim.omrade)) return;
   const list = (loadPrefs().ranges || []).filter(r => r !== range);
   list.unshift(range);
   savePrefs({ranges: list.slice(0, 8)});
@@ -698,8 +709,10 @@ const MAIN_MIN = 430;   // keep the points table usable
    list, without overwriting the user's saved preference. */
 function clampPanes() {
   const prefs = loadPrefs();
-  let dev = prefs.wDevices || PANE_DEFAULT.devices;
-  let side = prefs.wSide || PANE_DEFAULT.side;
+  // On a laptop both give way before the table does: from their full width at 1600 down to 252 and 276 at 1360. Somebody who has pulled them has them as they are.
+  const trang = Math.max(0, Math.min(1, (1600 - window.innerWidth) / 240));
+  let dev = prefs.wDevices || Math.round(PANE_DEFAULT.devices - 48 * trang);
+  let side = prefs.wSide || Math.round(PANE_DEFAULT.side - 124 * trang);
   const avail = window.innerWidth - 10; // two splitters
 
   let over = (dev + side + MAIN_MIN) - avail;
@@ -900,7 +913,7 @@ async function refreshStatus() {
 /* How much room there is in the middle. It is not the window that decides: the list and the inspector may be there or not. */
 {
   const midten = document.querySelector('.pane-main');
-  if (midten) new ResizeObserver(([e]) => { const b = e.contentRect.width; if (!b) return; midten.classList.toggle('smal', b < 760); midten.classList.toggle('trang', b < 470); }).observe(midten);
+  if (midten) new ResizeObserver(([e]) => { const b = e.contentRect.width; if (!b) return; midten.classList.toggle('smal', b < 760); midten.classList.toggle('en-linje', b >= 680); midten.classList.toggle('trang', b < 470); }).observe(midten);
 }
 
 /* The table that was put off while the drawing lay over it. */
@@ -933,11 +946,23 @@ function slippEnheten() {
   status('');                                    // what the line says about the device that was open is about nothing now
 }
 
+/* Taken out of the list, with the way back in the message. What was read of them is kept, so they stand there again as they were. */
+function fjernEnheter(borte, msg, etterpaa) {
+  const adr = new Set(borte.map(d => d.address)), akt = S.activeDev && adr.has(S.activeDev.address) ? S.activeDev.address : '';
+  const vis = () => { renderDevices(); if (etterpaa) etterpaa(); };
+  S.devices = S.devices.filter(d => !adr.has(d.address));
+  if (akt) slippEnheten();
+  vis();
+  toast(msg, false, {gjor: () => { const her = new Set(S.devices.map(d => d.address)); S.devices = S.devices.concat(borte.filter(d => !her.has(d.address))); vis(); if (akt && !S.activeDev) selectDevice(akt); }});
+}
+
 /* Switching interface invalidates everything discovered through the old one. */
 function clearDiscovery() {
   S.devices = []; S.activeDev = null; S.points = [];
   S.selected = null; S.detail = null; S.pointIndex = new Map();
   S.selHist = []; S.snapshot = null; S.sel.clear();
+  // What the line at the bottom says was about what is gone.
+  status('');
   renderDevices(); renderCtx(); renderPoints(); renderInspector();
 }
 
@@ -1657,20 +1682,19 @@ function presenceTag(d) {
    nothing at all when the device is healthy, so the quiet cards stay quiet. */
 function devStatus(d) {
   const pts = S.cache[d.address];
-  if (pts) {
-    const c = flagCounts(pts);
-    const feil = (c['in-alarm'] || 0) + (c['fault'] || 0);
-    const over = (c['overridden'] || 0) + (c['out-of-service'] || 0);
-    // Named as the plant line names them: an alarm is not a fault.
-    const alarm = c['in-alarm'] || 0, fault = c['fault'] || 0;
-    // Said as two things: an alarm is the process, a fault is a point the device cannot trust.
-    const ord = alarm && fault ? T(`${alarm} alarm, ${fault} feil`, `${alarm} alarm, ${fault} faulty`)
-      : alarm ? T(`${alarm} i alarm`, `${alarm} in alarm`) : T(`${fault} feil`, `${fault} faulty`);
-    if (feil) return `<em class="dev-st ${alarm ? 'bad' : 'feil'}" title="${alarm} ${T('i alarm', 'in alarm')}, ${fault} ${T('med feil', 'with a fault')}">${ord}</em>`;
-    if (over) return `<em class="dev-st warn" title="${over} ${T('punkter overstyrt eller ute av drift', 'points overridden or out of service')}">${over} ${T('overstyrt', 'overridden')}</em>`;
-    return '';
-  }
-  return PRE.jobs.has(d.address) ? `<em class="dev-st">${T('leser…', 'reading…')}</em>` : '';
+  return pts ? statusOrd(flagCounts(pts)) : PRE.jobs.has(d.address) ? `<em class="dev-st">${T('leser…', 'reading…')}</em>` : '';
+}
+function statusOrd(c) {
+  const feil = (c['in-alarm'] || 0) + (c['fault'] || 0);
+  const over = (c['overridden'] || 0) + (c['out-of-service'] || 0);
+  // Named as the plant line names them: an alarm is not a fault.
+  const alarm = c['in-alarm'] || 0, fault = c['fault'] || 0;
+  // Said as two things: an alarm is the process, a fault is a point the device cannot trust.
+  // Where the list is narrow the bell stands for the word, so that the name keeps its room.
+  const ord = [alarm ? `<span class="dev-al"><i class="bjelle" aria-hidden="true"></i>${alarm}<span class="dev-ord"> ${fault ? 'alarm' : T('i alarm', 'in alarm')}</span></span>` : '', fault ? `${fault} ${T('feil', 'faulty')}` : ''].filter(Boolean).join(', ');
+  if (feil) return `<em class="dev-st ${alarm ? 'bad' : 'feil'}" title="${alarm} ${T('i alarm', 'in alarm')}, ${fault} ${T('med feil', 'with a fault')}">${ord}</em>`;
+  if (over) return `<em class="dev-st warn" title="${over} ${T('punkter overstyrt eller ute av drift', 'points overridden or out of service')}">${over} ${T('overstyrt', 'overridden')}</em>`;
+  return '';
 }
 
 /* Hvem som var stille sist lista ble tegnet. */
@@ -1778,6 +1802,15 @@ function gruppeFor(d) {
 /* What NABE talks to a device in. A new bus is a line here, and the letters its addresses begin with. */
 const PROT_RANG = {bacnet: 0, modbus: 1, knx: 2, mbus: 3};
 const PROT_NAVN = {bacnet: 'BACnet', modbus: 'Modbus', knx: 'KNX', mbus: 'M-Bus'};
+// An address as a person says it: without the program's own prefix, and without the port where it is the usual one.
+const adrVis = (a) => utenPrefiks(a).replace(/^(\d+\.\d+\.\d+\.\d+):(?:502|3671|10001)(?=\/|$)/, '$1');
+// Where a device on another bus is: the address, and the unit behind it.
+const bussAdr = (d) => (d.serial === true ? `${d.ip} ${d.port} baud` : `${d.ip}:${d.port}`) + (d.protocol === 'knx' || d.unit === undefined || d.unit === null ? '' : T(`, enhet ${d.unit}`, `, unit ${d.unit}`));
+const BUSS_PROP = {'modbus-function': ['Registertype', 'Register type'], 'modbus-address': ['Adresse', 'Address'], 'data-type': ['Type', 'Type'], scale: ['Skala', 'Scale'],
+  offset: ['Forskyvning', 'Offset'], 'word-order': ['Ordrekkefølge', 'Word order'], bit: ['Bit', 'Bit'], 'group-address': ['Gruppeadresse', 'Group address'], 'datapoint-type': ['Datapunkttype', 'Datapoint type'],
+  'last-telegram': ['Siste telegram', 'Last telegram'], 'last-kind': ['Telegram', 'Telegram'], 'last-source': ['Sendt av', 'Sent by'], raw: ['Rådata', 'Raw data'], 'serial-number': ['Serienummer', 'Serial number'],
+  manufacturer: ['Produsent', 'Manufacturer'], 'storage-number': ['Lager', 'Storage'], tariff: ['Tariff', 'Tariff'], 'read-at': ['Lest', 'Read']};
+const BUSS_VERDI = {holding: ['holding-register', 'holding register'], input: ['input-register', 'input register'], discrete: ['discrete input', 'discrete input'], write: ['skriving', 'write'], response: ['svar', 'response']};
 function protAv(d) { return d && d.protocol && PROT_NAVN[d.protocol] ? d.protocol : 'bacnet'; }
 function erBacnet(d) { return protAv(d) === 'bacnet'; }
 const IKKE_BACNET = /^(mb|mr|ms|kx|mu):/;
@@ -1861,7 +1894,7 @@ function renderDevices() {
         <li>Trykk <b>Skann</b>. Nettverkskortet velges selv.</li>
         <li>Enhetene glir inn her etter hvert som de svarer.</li>
       </ol>
-      <a class="demo-lenke" href="${DEMO_URL}no.mp4" target="_blank" rel="noopener">Last ned en kort demo (9 MB)</a>
+      <p class="guide-oving">${T('Ingen anlegg i nærheten?', 'No plant within reach?')} <button type="button" class="demo-lenke" data-oving="1">${T('Prøv øvingsbygget', 'Try the practice building')}</button></p>
     </div>`;
     return;
   }
@@ -1897,18 +1930,20 @@ function renderDevices() {
       : (BORTE_FOER.has(d.address) ? ' tilbake' : '');
     if (erBorte) BORTE_NAA.add(d.address);
     const lest = S.cache[d.address] ? ' lest' : '';
+    // Which bus it is on stands beside the address. The maker is said without it, and not at all where it is only the bus over again.
+    const levOrd = v.label.replace(/^(Modbus|M-Bus), /, '');
     return `<button class="dev p-${protAv(d)}${sel}${ny}${laster}${borte}${lest}${st ? ' st-' + st : ''}" data-ip="${esc(d.address)}" style="--vc:${v.color}${frem}">
       <span class="dev-l1">
         <span class="dev-name"${egetNavn(d) ? ` title="${esc(T(`Heter ${d.object_name || '–'} i enheten`, `Called ${d.object_name || '–'} in the device`))}"` : ''}>${esc(enhNavn(d) || '–')}${navnTall.get(enhNavn(d)) > 1 ? `<span class="dev-suff" title="${esc(T('Flere enheter heter det samme. Adressen skiller dem.', 'Several devices share this name. The address tells them apart.'))}">${esc(adrHale(d.address))}</span>` : ''}</span>
+        ${noteFor(d) ? `<span class="dev-note" title="${esc(noteFor(d))}" role="img" aria-label="${T('har notat', 'has a note')}">${strek('notat')}</span>` : ''}
         ${devStatus(d)}
       </span>
       <span class="dev-l2">
         <span class="dev-ip">${esc(d.serial === true ? d.ip + ' ' + d.port + ' baud' : !erBacnet(d) ? (d.object_name === d.ip ? T('port ', 'port ') + d.port : d.ip + ':' + d.port) : d.address)}</span>
         <span class="dev-id${dup ? ' dup' : ''}"${dup ? ` title="${T('Flere enheter svarer på denne ID-en', 'Several devices answer to this ID')}"` : ''}>${d.protocol === 'modbus' ? (d.serial === true ? 'RTU ' : d.address.startsWith('mr:') ? 'RTU ' : 'MB ') + d.unit : d.protocol === 'knx' ? 'KNX' : d.protocol === 'mbus' ? (String(d.unit).length > 3 ? T('serienr.', 'serial') : 'adr. ' + esc(d.unit)) : esc(d.device_instance ?? '?')}</span>
-        ${gruppert ? '' : `<span class="dev-lev">${levLogo(v.label, v.color)}</span>`}
+        ${gruppert || levOrd === PROT_NAVN[protAv(d)] ? '' : `<span class="dev-lev" title="${esc(levOrd)}">${levLogo(levOrd, v.color)}</span>`}
         ${kortChip(d)}
         ${presenceTag(d)}
-        ${noteFor(d) ? `<span class="dev-note" title="${esc(noteFor(d))}" role="img" aria-label="${T('har notat', 'has a note')}">${strek('notat')}</span>` : ''}
         ${S.cache[d.address] ? (S.cache[d.address].length
             ? `<em class="dev-pkt">${S.cache[d.address].length} pkt</em>`
             : `<em class="dev-pkt" title="${esc(T('Enheten svarte, men har ingen objekter med verdi. Slå på «alle objekttyper» under Filter for å se det den har.', 'The device answered, but has no objects with a value. Turn on "all object types" under Filter to see what it has.'))}">${T('ingen punkter', 'no points')}</em>`) : ''}
@@ -1975,8 +2010,6 @@ function renderDevices() {
         const fra = boks && (gi === 0 || rekke[gi - 1].prot !== g.prot) ? `<div class="prot-kropp fold${skjulte.has('prot:' + g.prot) ? ' av' : ''}"><div class="vgroup-inner">` : '';
         const til = boks && (gi === rekke.length - 1 || rekke[gi + 1].prot !== g.prot) ? '</div></div>' : '';
         const av = skjulte.has(g.v.label);
-        const feil = g.enheter.filter(d => devState(d.address) === 'bad').length;
-        const adv = g.enheter.filter(d => devState(d.address) === 'warn').length;
         // Under a heading of its own bus, a group that is only the name of that bus (Modbus, KNX) has nothing more to say
         const likt = flereProt && akse !== 'range' && g.prot !== 'bacnet' && (g.v.label === PROT_NAVN[g.prot] || alene(g));
         return `${skille}${fra}<div class="vgroup${av && !likt ? ' av' : ''}${likt ? ' uten-hode' : ''}" style="--vc:${g.v.color}">
@@ -1985,8 +2018,7 @@ function renderDevices() {
             <span class="vgroup-name${akse === 'range' ? ' nett' : ''}"${g.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + g.v.grunn)}"` : ''}>${akse === 'range' ? esc(nettNavn(g.v.label) || g.v.label) : akse === 'system' ? esc(g.v.label) : (flereProt && g.prot !== 'bacnet' ? esc(g.v.label.replace(/^(Modbus|M-Bus), /, '')) : levLogo(g.v.label, g.v.color))}</span>
             ${akse === 'range' ? `<span class="vgroup-edit" role="button" tabindex="0" data-navngi="${esc(g.v.label)}" title="${esc(T('Gi anlegget et navn', 'Name this site'))}" aria-label="${esc(T('Gi anlegget et navn', 'Name this site'))}">${IKON_BLYANT}</span>` : ''}
             ${akse === 'range' ? nettMeta(g) : ''}
-            ${feil && av ? `<em class="dev-flag bad" title="${esc(T(`${feil} enheter med feil`, `${feil} devices with faults`))}">${feil} ${esc(T('feil', 'fault'))}</em>` : ''}
-            ${adv && av ? `<em class="dev-flag warn" title="${esc(T(`${adv} enheter med overstyringer`, `${adv} devices with overrides`))}">${adv} ${esc(T('overstyrt', 'overridden'))}</em>` : ''}
+            ${av ? gruppeStatus(g.enheter) : ''}
             <span class="vgroup-n">${g.enheter.length}</span>
             <span class="vgroup-chev">⌃</span>
           </button>
@@ -2128,8 +2160,15 @@ function navngiNett(label, head) {
 /* A big network with more than one maker is split by maker inside it - a
    line, not another heading you have to open. A small one is not: four
    cards need no sections, and their colour already says the maker. */
-/* The few letters that fit on the folded strip. */
-const stripeNavn = (navn, n = 4) => String(navn).replace(/^Modbus, /, '').slice(0, n).trim().toUpperCase();
+/* The few letters that fit on the folded strip. A name that is short already, or has a short one (JCI), is not cut. */
+const stripeNavn = (navn, n = 4) => { const k = String(LEV_KORT[navn] || navn).replace(/^(Modbus|M-Bus), /, ''); return (k.length <= n + 1 ? k : k.slice(0, n)).trim().toUpperCase(); };
+
+/* Folded, a heading says what its rows would have said, added up. */
+function gruppeStatus(enheter) {
+  const sum = {};
+  for (const d of enheter) { const c = S.cache[d.address] ? flagCounts(S.cache[d.address]) : {}; for (const f in c) sum[f] = (sum[f] || 0) + c[f]; }
+  return statusOrd(sum);
+}
 
 function nettInnhold(g, kort) {
   // Inside one network: first by bus (BACnet, Modbus, KNX), then by maker, and every sub-group can be closed
@@ -2151,7 +2190,7 @@ function nettInnhold(g, kort) {
       const av = skjulte.has(nokkel);
       const navn = flereProt && u.prot !== 'bacnet' && u.v.label === PROT_NAVN[u.prot] ? PROT_NAVN[u.prot] : u.v.label.replace(/^Modbus, /, '');
       return `<button type="button" class="vsub vsub-knapp${av ? ' av' : ''}" style="--vc:${u.v.color}" data-vendor="${esc(nokkel)}" data-kort="${esc(stripeNavn(u.v.label))}" data-n="${u.enheter.length}" aria-expanded="${!av}"${u.v.grunn ? ` title="${esc(T('Gruppert slik fordi ', 'Grouped like this because ') + u.v.grunn)}"` : ''}>`
-        + `${flereProt ? `<i class="vsub-prikk p-${u.prot}"></i>` : ''}<span class="vsub-navn">${u.prot === 'bacnet' ? levLogo(u.v.label, u.v.color) : esc(navn)}</span><span class="vsub-n">${u.enheter.length}</span><b class="prot-chev">⌃</b></button>`
+        + `${flereProt ? `<i class="vsub-prikk p-${u.prot}"></i>` : ''}<span class="vsub-navn">${u.prot === 'bacnet' ? levLogo(u.v.label, u.v.color) : esc(navn)}</span>${av ? gruppeStatus(u.enheter) : ''}<span class="vsub-n">${u.enheter.length}</span><b class="prot-chev">⌃</b></button>`
         + `<div class="vsub-kropp fold${av ? ' av' : ''}"><div class="vgroup-inner">${u.enheter.map(kort).join('')}</div></div>`;
     }).join('');
 }
@@ -3150,7 +3189,11 @@ const FLAGS = {
   'overridden':    {get label() { return T('overstyrte', 'overridden'); },      kort: 'overstyrt', cls: 'warn'},
   'out-of-service':{get label() { return T('ute av drift', 'out of service'); }, kort: 'ute av drift', cls: 'warn'},
 };
-const hasFlag = (p, f) => !!(p.status && p.status.includes(f));
+/* In alarm is one thing in the whole program: the flag the device sets, or an alarm point that stands. Most PLCs never set the flag, and
+   then the drawing rang while the list beside it said that all was well. The other flags are only ever the device's own. */
+const alarmSignal = (p) => !!window.nabeSkjema && window.nabeSkjema.staarIAlarm(p);
+const hasFlag = (p, f) => !!(p.status && p.status.includes(f)) || (f === 'in-alarm' && alarmSignal(p));
+const flaggene = (p) => (alarmSignal(p) && !(p.status || []).includes('in-alarm') ? ['in-alarm', ...(p.status || [])] : p.status || []);
 
 /* An alarm and a fault are not the same thing, and a table that paints them alike
    says "something is wrong" about both. An alarm is the process: a value the
@@ -3190,6 +3233,13 @@ function flaggArsak(p) {
   }
   return '';
 }
+/* «SD2T Romtemperatur»: which alarm class it is in and whether it has a trend, and then what it is. The code is for the SD system, so it
+   stands back, and in a narrow table it stands down. The whole text is in the tooltip. */
+const SD_KODE = /^(SD[0-9A-Z]{2})\s+(?=\S)/;
+function beskrHtml(t) {
+  const m = SD_KODE.exec(t);
+  return m ? `<span class="sd-kode">${esc(m[1])} </span>${esc(t.slice(m[0].length))}` : esc(t);
+}
 function flaggTag(p) {
   const t = flaggArsak(p);
   return t ? ` <small class="flagg-arsak ${flaggKlasse(p)}">${esc(t)}</small>` : '';
@@ -3197,10 +3247,7 @@ function flaggTag(p) {
 
 function flagCounts(points) {
   const out = {};
-  for (const p of points) {
-    if (!p.status) continue;
-    for (const f of p.status) if (FLAGS[f]) out[f] = (out[f] || 0) + 1;
-  }
+  for (const p of points) for (const f of flaggene(p)) if (FLAGS[f]) out[f] = (out[f] || 0) + 1;
   return out;
 }
 
@@ -3227,7 +3274,10 @@ function commonNamePrefix(points) {
   // worse than not trimming at all.
   const kutt = Math.max(pre.lastIndexOf('/'), pre.lastIndexOf('.'));
   if (kutt < 2) return '';
-  return pre.slice(0, kutt + 1);
+  pre = pre.slice(0, kutt + 1);
+  // 360.002 is one number with a point in it. Cut in the middle, «360.» stood over the table and «002-RT401» in it.
+  if (/(^|\D)\d{3}\.$/.test(pre) && navn.some((n) => /^\d{2,4}(?!\d)/.test(n.slice(pre.length)))) pre = pre.replace(/\d{3}\.$/, '');
+  return pre.length > 2 ? pre : '';
 }
 
 function shortName(p) {
@@ -5183,6 +5233,7 @@ function commands() {
   add('Handling', 'Ukeprogram: vis og rediger', () => { closeCmd(); $('schBtn').click(); }, {when: harEnhet});
 
   add('Anlegg', 'Koble til på nytt', () => $('reconnBtn').click());
+  add('Anlegg', 'Prøv øvingsbygget', () => { closeCmd(); window.nabeOving.start(); }, {undertekst: () => window.nabeOving.om()});
   add('Anlegg', 'Bytt BACnet-port…', async () => {
     closeCmd();
     const p = await nabeSpor(T('Hvilken UDP-port skal NABE bruke? 47808 er standard. Tomt felt velger en ledig.', 'Which UDP port should NABE use? 47808 is the standard. An empty field picks a free one.'), '');
@@ -5420,7 +5471,9 @@ function stateTextFor(p) {
 
 function hayFor(p) {
   if (p._hay === undefined) {
-    p._hay = ((p.name || '') + ' ' + (p.description || '') + ' ' + p.objid + ' '
+    // The number that stands in the table is what people have in front of them, so a register is found by 40012, HR 40012 and HR40012.
+    const m = p.modbus || p.knx ? punktMerke(p) : '';
+    p._hay = ((p.name || '') + ' ' + (p.description || '') + ' ' + p.objid + ' ' + (m && m + ' ' + m.replace(' ', '') + ' ')
               + (Array.isArray(p.state_text) ? p.state_text.join(' ') : '')).toLowerCase();
   }
   return p._hay;
@@ -5561,9 +5614,14 @@ function isDiff(p) {
    picker calls it, the table's own headings are left exactly as they were. */
 /* A Modbus register the way a technician writes it: HR 40012, IR 30001, CO 1, DI 10001. The number is the Modicon one, which is
    what register lists and Niagara use; the address in the device is one lower. */
+const MB_SLAG = {holding: ['HR', 40001, 'holding-register'], input: ['IR', 30001, 'input-register'], coil: ['CO', 1, 'coil'], discrete: ['DI', 10001, 'discrete input']};
+// What a point is called where it is, on its own bus: the register, the group address or the object.
+const punktMerke = (p) => { const m = p.modbus && (MB_SLAG[p.modbus.function] || [p.modbus.function, 0]); return m ? `${m[0]} ${m[1] + p.modbus.address}` : p.knx ? `GA ${p.knx.ga}` : `${shortType(p.type)} ${p.instance}`; };
+// What it is called where there is room for one name. A register nobody has named goes by its number, the same everywhere.
+const punktNavn = (p) => (p.modbus && /^(HR|IR|CO|DI)\d+$/.test(p.name || '') ? punktMerke(p) : p.name || p.objid);
 function modbusCelle(p) {
   const f = p.modbus.function, a = p.modbus.address;
-  const [kort, grunn, navn] = {holding: ['HR', 40001, 'holding-register'], input: ['IR', 30001, 'input-register'], coil: ['CO', 1, 'coil'], discrete: ['DI', 10001, 'discrete input']}[f] || [f, 0, f];
+  const [kort, grunn, navn] = MB_SLAG[f] || [f, 0, f];
   return `<span class="type-tag ${TYPE_CLASS[p.type] || ''}" title="${esc(`${navn} ${a}`)}">${kort}</span><span class="inst" title="${esc(T(`Adresse ${a} i enheten`, `Address ${a} in the device`))}">${grunn + a}</span>`;
 }
 
@@ -5573,12 +5631,12 @@ const COLS = [
      : p.modbus ? modbusCelle(p)
      : `<span class="type-tag ${TYPE_CLASS[p.type] || ''}">${shortType(p.type)}</span><span class="inst">${p.instance}</span>`},
   {k: 'name', label: 'Tag', menu: 'Tag', cls: 'c-name', col: '',
-   attrs: p => ` title="${esc(p.name || '')}"`,
+   attrs: p => ` title="${esc(p.name ? punktNavn(p) : '')}"`,
    cell: p => (window.nabeRegister && (nabeRegister.raa(p) || nabeRegister.raaKnx(p)) ? `<span class="uten-navn">${T('uten navn', 'no name')}</span>` : esc(shortName(p) || '–')) + (renderPoints.beskr ? '' : flaggTag(p)) + (window.nabeKurve ? window.nabeKurve.merke(p) : '')},
   {k: 'description', label: 'Beskrivelse', menu: 'Beskrivelse', cls: 'c-desc', col: '',
    attrs: p => ` title="${esc(p.description || '')}"`,
    // Why it is in alarm is about what it measures, and there is room for it here.
-   cell: p => esc((window.nabeRegister && nabeRegister.tekst(p)) ?? (p.description || '')) + flaggTag(p)},
+   cell: p => beskrHtml((window.nabeRegister && nabeRegister.tekst(p)) ?? (p.description || '')) + flaggTag(p)},
   {k: 'value', label: 'Verdi', menu: 'Verdi', cls: 'c-val', col: 'w-val',
    extraCls: p => fmtVal(p.value).c + (p.unread ? ' unread' : '') + (p.sist && Date.now() / 1000 - p.sist > 3600 ? ' gammel' : '')
      + (typeof rarVerdi === 'function' && rarVerdi(p) ? ' rar' : '')
@@ -5749,8 +5807,10 @@ function tegnVisninger() {
   });
   pop.querySelectorAll('[data-slett]').forEach(x => x.onclick = e => {
     e.stopPropagation();
-    slettVisning(x.dataset.slett);
+    const foer = hentVisninger(), navn = x.dataset.slett;
+    slettVisning(navn);
     tegnVisninger();
+    toast(T(`Visningen «${navn}» er slettet`, `The view “${navn}” is deleted`), false, {gjor: () => { savePrefs({visninger: foer}); tegnVisninger(); }});
   });
   const lagre = $('visLagre');
   if (lagre) lagre.onclick = async () => {
@@ -5784,7 +5844,7 @@ function feilVisning(ip, tittel, detalj) {
     '<div class="empty feilrute">'
     + `<div class="feil-tittel">${esc(tittel)}</div>`
     + `<div class="feil-detalj">${esc(detalj || '')}</div>`
-    + `<div class="feil-adr">${esc(ip)}</div>`
+    + `<div class="feil-adr">${esc(adrVis(ip))}</div>`
     + '<div class="feil-knapper">'
     + '<button class="btn primary" id="feilRetry">Prøv igjen</button>'
     + '<button class="btn" id="feilTilbake">Velg en annen enhet</button>'
@@ -5921,7 +5981,7 @@ function apneRadmeny(vedX, vedY) {
 
   // At the pointer when it was asked for with the mouse, else under the row. Over it when there is no room under.
   const wr = wrap.getBoundingClientRect(), rr = tr ? tr.getBoundingClientRect() : wr;
-  visMeny(p.name || p.objid, punktHandlinger(p), vedX ?? wr.left + 38, vedY ?? rr.bottom + 2, vedY ?? rr.top - 2);
+  visMeny(punktNavn(p), punktHandlinger(p), vedX ?? wr.left + 38, vedY ?? rr.bottom + 2, vedY ?? rr.top - 2);
 }
 /* The menu under the right button, the same wherever it is asked for. What cannot be done now stands there, but quiet. */
 function visMeny(tittel, valg, x, y, over = y) {
@@ -6397,15 +6457,18 @@ function renderPoints() {
   const FORSTE_BIT = 160, BIT = 320;
   const body = rows.slice(0, FORSTE_BIT).map(radHtml).join('');
 
-  // The tag gets the room it needs and the description the rest: two equal halves left one half empty and cut the other.
+  // The tag gets the room it needs and the description the rest: two equal halves left one half empty and cut the other. Where there is
+  // not room for both, neither takes more than half unless the other has no use for it.
   let navnB = 0;
   if (showDesc && cols.some(c => c.k === 'name') && cols.some(c => c.k === 'description')) {
     const m = renderPoints.maal || (renderPoints.maal = document.createElement('canvas').getContext('2d'));
     m.font = '400 12.5px Lexend, "Segoe UI", sans-serif';
     // Some names far longer than the rest do not decide for all of them: they are read in full in the inspector.
-    const l = rows.slice(0, 3000).map(p => shortName(p) || '').sort((x, y) => x.length - y.length), maal = (n) => m.measureText(n || '').width;
-    const vil = Math.max(maal(l[Math.floor(l.length * .9)]), maal(l[Math.floor(l.length * .88)])) + 34;
-    navnB = Math.round(Math.max(150, Math.min(vil, (plass - 290) * .5)));
+    const vil = (f) => { const l = rows.slice(0, 3000).map(f).sort((x, y) => x.length - y.length), maal = (n) => m.measureText(n || '').width; return Math.max(maal(l[Math.floor(l.length * .9)]), maal(l[Math.floor(l.length * .88)])) + 34; };
+    const vilN = vil(p => shortName(p) || '');
+    m.font = '500 13px Lexend, "Segoe UI", sans-serif';
+    const fri = plass - (plass < 760 ? 280 : 308), vilB = vil(p => (plass < 760 ? (p.description || '').replace(SD_KODE, '') : p.description || ''));
+    navnB = Math.round(Math.max(150, Math.min(vilN, Math.max(fri * .5, fri - vilB))));
   }
   const colgroup = '<colgroup><col class="w-act">'
     + cols.map(c => `<col${c.col ? ` class="${c.col}"` : ''}${navnB && c.k === 'name' ? ` style="width:${navnB}px"` : ''}>`).join('') + '</colgroup>';
@@ -6730,6 +6793,7 @@ function openGlobal() {
   renderGlobal();
 }
 function closeGlobal() { $('gsOverlay').hidden = true; }
+const gsAdr = (d) => adrVis(d.address) + (erBacnet(d) ? `, ${d.device_instance ?? '?'}` : '');
 /* The hands stay on the keys: down and up walk the hits, Enter opens the one marked. The first is marked as soon as something is typed. */
 let GS_VALG = -1;
 function gsMerk(i, rull) {
@@ -6808,7 +6872,7 @@ function renderGlobal() {
       : `<div class="gs-hint">${T(`Skriv for å søke i ${punkter} punkter. Navn, beskrivelse og objekt-ID; flere ord må alle treffe.`, `Type to search ${punkter} points. Name, description and object ID; several words must all match.`)}</div>`
         + gsAnleggHtml(gsAnlegg([])) + [...per].map(([nett, enheter]) => `<div class="gs-nett">${esc(nett)}</div>`
           + enheter.map(d => `<button class="gs-enhet" data-ip="${esc(d.address)}"><span>${esc(navnPaaEnhet(d))}</span>`
-            + `<small>${esc(d.address)}, ${esc(d.device_instance ?? '?')}</small>`
+            + `<small>${esc(gsAdr(d))}</small>`
             + `<small>${S.cache[d.address] ? T(`${S.cache[d.address].length} pkt`, `${S.cache[d.address].length} pts`) : T('ikke lest', 'not read')}</small></button>`).join('')).join('');
     box.querySelectorAll('.gs-enhet:not(.gs-anlegg):not(.gs-rom)').forEach(b => b.onclick = () => gsInn(b, b.dataset.ip));
     gsKobleAnlegg(box); gsMerk(-1);
@@ -6827,7 +6891,7 @@ function renderGlobal() {
     .sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, x]) => x);
   const anl = S.gsFlag ? '' : gsAnleggHtml(gsAnlegg(ord)), enh = enheter.length ? `<div class="gs-nett">${T('Enheter', 'Devices')}</div>`
       + enheter.map(d => `<button class="gs-enhet" data-ip="${esc(d.address)}"><span>${esc(navnPaaEnhet(d))}</span>`
-        + `<small>${esc(d.address)}, ${esc(d.device_instance ?? '?')}</small>`
+        + `<small>${esc(gsAdr(d))}</small>`
         + `<small>${S.cache[d.address] ? T(`${S.cache[d.address].length} pkt`, `${S.cache[d.address].length} pts`) : T('ikke lest', 'not read')}</small></button>`).join('') : '';
   // The name, the address or the ID of a device typed in full means that device, so Enter goes there.
   const hel = term.trim().toLowerCase(), enhFoerst = hel.length > 1 && enheter.some(d => enhNavn(d).toLowerCase().includes(hel) || utenPrefiks(d.address) === hel || String(d.device_instance) === hel);
@@ -6850,10 +6914,10 @@ function renderGlobal() {
     const v = fmtVal(h.p.value);
     return `<button class="gs-row" data-i="${i}">
       <span class="gs-dev" title="${esc(h.dev ? String(h.dev.device_instance) : '')}">${gsLys(h.dev ? (enhNavn(h.dev) || h.dev.device_instance) : '?', lyse)}</span>
-      <span class="gs-name">${gsLys(h.p.name || h.p.objid, lyse)}</span>
+      <span class="gs-name">${gsLys(punktNavn(h.p), lyse)}</span>
       <span class="gs-desc">${gsLys(h.p.description || '', lyse)}</span>
       <span class="gs-val ${v.c}">${esc(verdiOrd(h.p))}</span>
-      <span class="gs-ip">${esc(h.ip)}</span>
+      <span class="gs-ip" title="${esc(adrVis(h.ip))}">${esc(adrVis(h.ip))}</span>
     </button>`;
   }).join('');
 
@@ -7133,7 +7197,7 @@ function renderDeviceSummary() {
     </div>
     <div class="sect"><div class="sect-head">${T('Punktene', 'The points')}</div>
       <div class="sum-grid">
-        ${Object.entries(FLAGS).filter(([f]) => flagg[f]).map(([f, m]) =>
+        ${Object.entries(FLAGS).filter(([f]) => flagg[f] && f !== 'in-alarm').map(([f, m]) =>
           `<div class="sum-card ${m.cls === 'bad' ? 'alarm' : 'over'}"><b>${flagg[f]}</b><span>${esc(m.label)}</span></div>`).join('')}
         ${cards}
       </div>
@@ -7226,7 +7290,10 @@ function renderInspector() {
 
   // A log has no value of its own, and a schedule says when it changes next.
   const uten = /^(trend-log|notification-class|device|file|program|structured-view)/.test(p.type);
-  const skip = new Set(['object-name', 'present-value', 'description', 'units_symbol', 'priority-array']);
+  const skip = new Set(['object-name', 'present-value', 'description', 'units_symbol', 'priority-array']), bac = erBacnet(S.activeDev || {});
+  // A BACnet property has a name in the standard, and is called by it. The names on the other buses are only the program's own, so there
+  // it is said in words, and the unit that stands by the value is not said again.
+  if (!bac) skip.add('units');
   // Controllers report "no limit" as ±MAX_FLOAT; printing 3.4028e+38 as a
   // min/max just adds noise, so drop those rows.
   const isFloatSentinel = x => typeof x === 'number' && Math.abs(x) > 1e37;
@@ -7235,10 +7302,11 @@ function renderInspector() {
     if (Array.isArray(val)) val = val.length ? val.join(', ') : '–';
     if (typeof val === 'boolean') val = val ? T('ja', 'yes') : T('nei', 'no');
     if (typeof val === 'number') val = propTall(val);
-    return `<dt>${esc(k)}</dt><dd${radAttr(k, d[k])}>${esc(val === null || val === '' ? '–' : val)}</dd>`;
+    if (!bac && BUSS_VERDI[val]) val = T(BUSS_VERDI[val][0], BUSS_VERDI[val][1]);
+    return `<dt>${esc(!bac && BUSS_PROP[k] ? T(BUSS_PROP[k][0], BUSS_PROP[k][1]) : k)}</dt><dd${radAttr(k, d[k])}>${esc(val === null || val === '' ? '–' : val)}</dd>`;
   }).join('');
   // Navn og beskrivelse står i overskriften, men er egenskaper som alle andre og kan endres her.
-  const navnRader = rows ? [['object-name', p.name], ['description', p.description]].filter(([, v]) => typeof v === 'string')
+  const navnRader = rows && bac ? [['object-name', p.name], ['description', p.description]].filter(([, v]) => typeof v === 'string')
     .map(([k, v]) => `<dt>${esc(k)}</dt><dd${radAttr(k, v)}>${esc(v === '' ? '–' : v)}</dd>`).join('') : '';
 
   const propsBody = rows ? `<dl class="kv">${navnRader}${rows}</dl>`
@@ -7273,22 +7341,24 @@ function renderInspector() {
   const innKey = (S.activeDev ? S.activeDev.address : '') + '|' + S.selected;
   const sammePunkt = el._innKey === innKey && el.firstElementChild && el.querySelector('.insp-title');
   el._innKey = innKey;
+  // A register nobody has named is called by its number, as it is in the table.
+  const navn = punktNavn(p), navnlos = navn !== (p.name || p.objid);
   const innHtml = `
     <div class="insp-title">
-      <span>${esc(p.name || p.objid)}</span>
-      <button class="cp" data-cp="${esc(p.name || p.objid)}" title="${T('Kopier taggen', 'Copy the tag')}">${strek('kopi')}</button>
+      <span>${esc(navn)}</span>
+      <button class="cp" data-cp="${esc(navn)}" title="${T('Kopier taggen', 'Copy the tag')}">${strek('kopi')}</button>
     </div>
-    <div class="insp-sub">${esc(p.description || '')}</div>
+    <div class="insp-sub">${esc(navnlos ? T('uten navn', 'no name') : p.description || '')}</div>
     ${uten ? '' : `<div class="insp-val${p.writable ? ' adjustable' : ''}" aria-live="off"${
       p.writable ? ` title="${T('Kommanderbart punkt: kan skrives', 'Commandable point: can be written')}"` : ''
       } data-rull="${kanRulle(shown) ? '1' : ''}">${
       esc(shown)}<small>${esc(under)}</small></div>`}
     ${alarmHtml}
     ${maalerHtml(p)}
-    <div class="insp-sub" style="padding-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-      <span class="type-tag ${TYPE_CLASS[p.type] || ''}">${esc(p.type)}</span>
-      <code style="font-family:var(--mono);font-size:10px;color:var(--fg-3)">#${p.instance}, ${esc(S.activeDev.address)}</code>
-      <button class="cp" data-cp="${esc(p.objid)}" title="${T('Kopier objekt-ID', 'Copy the object ID')}">${strek('kopi')}</button>
+    <div class="insp-sub insp-adr">${bac ? `<span class="type-tag ${TYPE_CLASS[p.type] || ''}">${esc(p.type)}</span>
+      <span class="insp-hvor"><code>#${p.instance}, ${esc(S.activeDev.address)}</code><button class="cp" data-cp="${esc(p.objid)}" title="${T('Kopier objekt-ID', 'Copy the object ID')}">${strek('kopi')}</button></span>`
+      : `${navnlos || p.mbus || (p.knx && p.name === p.knx.ga) ? '' : `<span class="insp-hvor"><code>${esc(punktMerke(p))}</code><button class="cp" data-cp="${esc(punktMerke(p))}" title="${T('Kopier adressen', 'Copy the address')}">${strek('kopi')}</button></span>`}
+      <span class="insp-hvor"><code>${esc(bussAdr(S.activeDev))}</code></span>`}
     </div>
     ${window.nabeKurve ? window.nabeKurve.forPunkt(p) : ''}
     ${trendBlock(p)}
@@ -7381,7 +7451,7 @@ const LAAST_PROP = new Set(['object-identifier', 'object-type', 'property-list',
 /* A property as it is read: seven figures is all a controller has behind a number, and the rest is the sum of the conversion. */
 const propTall = (v) => (Number.isInteger(v) ? String(v) : (SPRAAK === 'en' ? String(Number(v.toPrecision(7))) : String(Number(v.toPrecision(7))).replace('.', ','))).replace(/^-/, '\u2212');
 function radAttr(k, v) {
-  if (S.readOnly || LAAST_PROP.has(k) || !(v === null || v === undefined || ['string', 'number', 'boolean'].includes(typeof v))) return '';
+  if (S.readOnly || !erBacnet(S.activeDev || {}) || LAAST_PROP.has(k) || !(v === null || v === undefined || ['string', 'number', 'boolean'].includes(typeof v))) return '';
   return ` class="red" tabindex="0" title="${esc(T('Klikk for å endre', 'Click to change'))}" data-prop="${esc(k)}" data-raw="${esc(JSON.stringify(v === undefined ? null : v))}"`;
 }
 function startRediger(dd) {
@@ -7711,7 +7781,7 @@ function eksporterLogg(d) {
    Uten dette maa man aapne to punkter etter hverandre og huske det ene. */
 function finnSettpunkt(p) {
   if (!p || !p.name || !S.pointIndex) return null;
-  const sp = settpunktParFor([...S.pointIndex.values()]).get(p);
+  const sp = settpunktParFor(S.points.length === S.pointIndex.size ? S.points : [...S.pointIndex.values()]).get(p);
   return sp && typeof sp.value === 'number' && kanVaereSettpunkt(p, sp) ? sp : null;
 }
 /* The names say that the two belong together; the numbers must agree. 19 ppm is not a target for CO2, 500 degrees not for a
@@ -7744,10 +7814,12 @@ const _spNorm = s => String(s || '').toLowerCase().replace(/[^a-z0-9æøå]/g, '
    to punkter som passer like godt hoppes over, det er bedre enn aa gjette.
    Foerst nøyaktig samme navn, saa (for AktSp mot AktTemp) et punkt som
    begynner likt og har samme enhet, hvis det bare er ett. */
-let _spCache = null;
+/* Kept with the list it was worked out from, and with nothing else. It used to be kept by how many points there were and what the first
+   and the last were called, and room controllers are made alike by the dozen: then the setpoints of one were shown under the name of the next. */
+const _spCache = new WeakMap();
 function settpunktParFor(liste) {
-  if (_spCache && _spCache.liste.length === liste.length
-      && _spCache.nokkel === (liste[0] && liste[0].objid) + '|' + (liste[liste.length - 1] && liste[liste.length - 1].objid)) return _spCache.par;
+  const kjent = _spCache.get(liste), siste = liste[liste.length - 1];
+  if (kjent && kjent.n === liste.length && kjent.forste === liste[0] && kjent.siste === siste) return kjent.par;
   const par = new Map(), sps = [], mal = new Map(), alle = [];
   for (const q of liste) {
     if (!q || !q.name) continue;
@@ -7764,7 +7836,7 @@ function settpunktParFor(liste) {
     if (!kand.length && b.length >= 2) kand = alle.filter(q => _spNorm(q.name).startsWith(b) && q.units === sp.units);
     if (kand.length === 1 && !par.has(kand[0])) par.set(kand[0], sp);
   }
-  _spCache = {liste, par, nokkel: (liste[0] && liste[0].objid) + '|' + (liste[liste.length - 1] && liste[liste.length - 1].objid)};
+  _spCache.set(liste, {n: liste.length, forste: liste[0], siste, par});
   return par;
 }
 
@@ -7970,7 +8042,7 @@ async function showWriteLog() {
     return `<div class="wl-rad${ok ? '' : ' feil'}">
       <span class="wl-tid">${new Date(e.ts * 1000).toLocaleTimeString(lokal, {hour: '2-digit', minute: '2-digit'})}</span>
       <span class="wl-hva ${e.action === 'write' ? 'skriv' : 'frigi'}">${esc(hva(e))}</span>
-      <span class="wl-pkt" title="${esc(e.objid)}">${esc(pn || e.objid)}<small>${esc(navn(e.address) || e.address)}</small></span>
+      <span class="wl-pkt" title="${esc(adrVis(e.objid))}">${esc(pn || adrVis(e.objid))}<small>${esc(navn(e.address) || adrVis(e.address))}</small></span>
       <span class="wl-pri">pri ${esc(String(e.priority ?? '–'))}</span>
       <span class="wl-ver">${e.action === 'write' ? `${esc(vist(e, e.before))} <i>→</i> <b>${esc(vist(e, e.value))}</b>` : ''}</span>
       <span class="wl-st" title="${esc(e.error || '')}">${ok ? '' : esc(T('feilet', 'failed'))}</span>
@@ -9714,7 +9786,7 @@ const ORDBOK = {
      these are the fragments as they actually reach the DOM, not the
      sentences as they read in the source. */
   'Kom i gang': 'Getting started',
-  'Last ned en kort demo (9 MB)': 'Download a short demo (9 MB)',
+  'Prøv øvingsbygget': 'Try the practice building',
   'ikke fra NABE': 'not from NABE',
   'Uten system': 'No system',
   'Står fortsatt overstyrt av deg': 'Still overridden by you',
@@ -9985,7 +10057,6 @@ const ORDBOK = {
   'Ingen lagret ennå': 'None saved yet',
   'Ingen skrivinger logget': 'No writes logged',
   'Loggen er tom': 'The log is empty',
-  'Enheten har ingen skjema-objekter.': 'The device has no schedule objects.',
   'ingen skift i dag': 'no periods today',
   'Velg et punkt først': 'Pick a point first',
   'Åpne en enhet først': 'Open a device first',

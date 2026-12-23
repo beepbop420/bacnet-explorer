@@ -28,9 +28,10 @@ async function fyllAlarmer() {
   const boks = document.getElementById('alarmSect');
   const d = S.activeDev;
   if (!boks || !d) return;
-  // KNX and Modbus have no alarm list to ask for, and their points carry no status flags: the box would only say nothing was found.
-  if (!erBacnet(d)) { boks.hidden = true; return; }
-  let data = ALARM_CACHE[d.address];
+  // KNX, Modbus and M-Bus have no alarm list to ask for: there the alarm points are what there is, and the box is there when one stands.
+  const harListe = erBacnet(d);
+  if (!harListe && !(S.points || []).some((p) => hasFlag(p, 'in-alarm'))) { boks.hidden = true; return; }
+  let data = harListe ? ALARM_CACHE[d.address] : {t: Date.now(), r: {status: 'ingen'}};
   if (!data || Date.now() - data.t > 60000) {
     try {
       const r = await api('/api/device/alarms', {address: d.address});
@@ -44,7 +45,7 @@ async function fyllAlarmer() {
   const alle = new Map();
   for (const a of (listeOk ? r.alarmer || [] : [])) alle.set(a.objid, Object.assign({kilde: 'liste'}, a));
   for (const p of S.points || []) {
-    const f = (p.status || []).filter(x => x === 'in-alarm' || x === 'fault');
+    const f = flaggene(p).filter(x => x === 'in-alarm' || x === 'fault');
     if (!f.length) continue;
     // The list says "normal, not acknowledged" while the flag says the point is in
     // alarm or fault right now: the flag is the present, the list is what it remembers.
@@ -53,7 +54,7 @@ async function fyllAlarmer() {
       if (a.tilstand === 'normal') a.tilstand = f.includes('fault') ? 'fault' : 'in-alarm';
       continue;
     }
-    alle.set(p.objid, {objid: p.objid, tilstand: f.includes('fault') ? 'fault' : 'in-alarm', ukvittert: [], kilde: 'flagg'});
+    alle.set(p.objid, {objid: p.objid, tilstand: f.includes('fault') ? 'fault' : 'in-alarm', ukvittert: [], kilde: (p.status || []).some(x => x === 'in-alarm' || x === 'fault') ? 'flagg' : 'punkt'});
   }
   const alt = [...alle.values()];
   // What stands in alarm now, what is faulty, and what has come back to normal without
@@ -65,9 +66,10 @@ async function fyllAlarmer() {
   const venter = alt.filter(a => erNormal(a) && (a.ukvittert || []).length);
   const lest = (S.points || []).length > 0 && S.points.every(p => p.status_lest === true);
   boks.hidden = false;
-  const kildeTekst = listeOk
-    ? T('Fra enhetens alarmliste og punktenes statusflagg.', 'From the device’s alarm list and the points’ status flags.')
-    : T('Enheten svarer ikke på alarmforespørsel, så dette er fra punktenes statusflagg.', 'The device does not answer the alarm request, so this is from the points’ status flags.');
+  const kildeTekst = !harListe || (alt.length && alt.every(a => a.kilde === 'punkt'))
+    ? T('Alarmpunkter som står på. Enheten har ikke satt alarmflagg på dem.', 'Alarm points that are on. The device has set no alarm flag on them.')
+    : listeOk ? T('Fra enhetens alarmliste, statusflaggene og alarmpunktene.', 'From the device’s alarm list, the status flags and the alarm points.')
+    : T('Enheten svarer ikke på alarmforespørsel. Dette er fra statusflaggene og alarmpunktene.', 'The device does not answer the alarm request. This is from the status flags and the alarm points.');
   if (!alt.length) {
     boks.innerHTML = `<div class="sect-head">${T('Aktive alarmer', 'Active alarms')} <span class="count">0</span></div>`
       + `<div class="alarm-tom">${lest
@@ -77,14 +79,16 @@ async function fyllAlarmer() {
     if (lest && listeOk) nabeSier(T('Ingen alarmer, verken i lista eller i flaggene. Mistenkelig.', 'No alarms, in the list or the flags. Suspicious.'), 'skvatt', 'ingen-alarm:' + d.address);
     return;
   }
-  const navn = oid => (S.pointIndex && S.pointIndex.get(oid)?.name) || oid;
+  // The words first, as on the home and over the drawing, and the tag under them.
+  const navn = oid => { const p = S.pointIndex && S.pointIndex.get(oid); if (!p) return `<b>${esc(oid)}</b>`; const n = window.nabeSkjema ? window.nabeSkjema.alarmNavn(p) : p.name || oid; return `<b>${esc(n)}</b>${p.name && p.name !== n ? `<small>${esc(p.name)}</small>` : ''}`; };
   const tilstand = t => ({'in-alarm': T('i alarm', 'in alarm'), fault: T('feil', 'fault')}[t] || t);
   const rad = a => `
-      <button class="alarm-rad" data-o="${esc(a.objid)}" title="${esc(a.kilde === 'flagg'
+      <button class="alarm-rad${erFeil(a) || erNormal(a) ? '' : ' staar'}" data-o="${esc(a.objid)}" title="${esc(a.kilde === 'flagg'
         ? T('Statusflagget står i alarm eller feil. Ikke i enhetens alarmliste.', 'The status flag is in alarm or fault. Not in the device’s alarm list.')
+        : a.kilde === 'punkt' ? T('Alarmpunktet står på. Enheten har ikke satt alarmflagg.', 'The alarm point is on. The device has set no alarm flag.')
         : T('Fra enhetens alarmliste', 'From the device’s alarm list'))}">
-        <span class="alarm-navn">${esc(navn(a.objid))}</span>
-        <span class="alarm-til ${erFeil(a) ? 'bad' : erNormal(a) ? '' : 'warn'}">${esc(tilstand(a.tilstand))}</span>
+        <span class="alarm-navn">${navn(a.objid)}</span>
+        ${a.tilstand === 'in-alarm' ? '' : `<span class="alarm-til ${erFeil(a) ? 'bad' : erNormal(a) ? '' : 'warn'}">${esc(tilstand(a.tilstand))}</span>`}
         ${(a.ukvittert || []).length ? `<span class="alarm-ukv" title="${esc(a.ukvittert.join(', '))}">${T('ukvittert', 'unacked')}</span>` : ''}
       </button>`;
   // Alarms first and open. Faults and returned-to-normal are folded away when there are
@@ -206,6 +210,21 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.70': [
+    ['Øvingsbygget: et lite kontorbygg som bare finnes på PC-en din, med rom, aggregater, varmekurser og et par feil å finne. Fint for å bli kjent, eller for å vise NABE til noen', 'The practice building: a small office block that exists on your PC only, with rooms, air handling units, heating circuits and a couple of faults to find. Good for getting to know NABE, or for showing it to somebody'],
+    ['Alarm betyr det samme overalt. Mange regulatorer setter aldri alarmflagg, så nå teller NABE også alarmpunktene som står på: i enhetslista, i tabellen, på forsiden og i tegningen', 'An alarm means the same everywhere. Many controllers never set the alarm flag, so NABE now counts the alarm points that are on as well: in the device list, the table, the front page and the drawing'],
+    ['Trykk på «i alarm» på forsiden, så får du en liste over det som står, med navn, system og enhet. Et trykk til, og du er på punktet', 'Press “in alarm” on the front page for a list of what stands, with its name, system and device. One more press and you are on the point'],
+    ['Over tegningen står det med ord hva som er i alarm, også fellesfeil som ikke hører til noen del av den', 'Over the drawing it says in words what is in alarm, common faults that belong to no part of it included'],
+    ['En kurs som er skrevet på to måter i anlegget, «ventilasjon» og «ventilasjonskurs», tegnes som én, med både tur og retur', 'A circuit that is written in two ways in the plant is drawn as one, with both flow and return'],
+    ['Bedre plass på bærbar: flere rader i tabellen, sidefelt som gir etter, og dialoger som bruker hele høyden', 'More room on a laptop: more rows in the table, side panels that give way, and dialogs that use the whole height'],
+    ['Modbus, KNX og M-Bus er sagt med ord. Et register heter HR 40012 både i tabellen, i inspektøren og i søket, og en enhet som ikke svarer, sier hvorfor', 'Modbus, KNX and M-Bus are said in words. A register is called HR 40012 in the table, the inspector and the search, and a device that does not answer says why'],
+    ['Angre med ett trykk eller Ctrl+Z når du tar en enhet ut av lista, lukker et anlegg eller sletter en visning. Og meldingene nederst ligger ikke lenger bak dialogene', 'Undo with one press or Ctrl+Z when you take a device out of the list, close a plant or delete a view. And the messages at the bottom no longer lie behind the dialogs'],
+    ['Rettet: avvik fra settpunkt kunne blande to like regulatorer, så verdiene til den ene sto under navnet til den andre', 'Fixed: deviation from setpoint could mix up two controllers that are alike, so the values of one stood under the name of the other'],
+    ['Rettet: en celle du skriver i i NABO blir stående når lista tegnes på nytt', 'Fixed: a cell you are writing in in NABO stays when the list is drawn again'],
+    ['Rettet: ga du ett Modbus-register navn, sto enheten med hundre punkter der de fleste var uleste. Og en som ikke svarte, så ut som en enhet uten punkter', 'Fixed: naming one Modbus register left the device with a hundred points, most of them unread. And one that did not answer looked like a device without points'],
+    ['Rettet: i en sammenslått enhetsliste tok en ustabil enhet fem linjer. Nå er det et tegn, og en bjelle på enheter og grupper som har alarm', 'Fixed: in a folded device list an unsteady device took five lines. Now it is a sign, and a bell on the devices and groups in alarm'],
+    ['Rettet: simulatoren rydder etter seg når du stopper den, og stopper selv når NABE lukkes', 'Fixed: the simulator tidies up after itself when you stop it, and stops by itself when NABE closes'],
+  ],
   '2.69': [
     ['Ny drakt: anlegget er et hus. Hvert vindu er et rom, viftene på taket går når de går i anlegget, og rørene under bakken har fargen til vannet i dem', 'A new look: the plant is a house. Every window is a room, the fans on the roof turn when they run in the plant, and the pipes under the ground have the colour of the water in them'],
     ['Topologi er en gate: hvert hus er et anlegg, hvert vindu en enhet. Faller en ut, slukker vinduet, og tidslinja viser når det skjedde', 'Topology is a street: every house is a site, every window a device. When one drops out its window goes dark, and the time line shows when it happened'],
@@ -1182,6 +1201,8 @@ async function visStartskjerm(igjen = false) {
         <span class="ss-rad-tekst"><span class="ss-rad-navn">${T('Skann', 'Scan')} ${esc(t.omr)}</span><span class="ss-rad-meta">${t.n} ${t.n === 1 ? T('adresse', 'address') : T('adresser', 'addresses')}<span class="ss-via"></span></span></span></button>`;
     if (t.type === 'nett') return `<button type="button" class="ss-rad" role="option" aria-selected="false" data-v="${esc(t.v)}" title="${esc(t.tittel)}"><i class="ss-tegn nett"></i>
         <span class="ss-rad-tekst"><span class="ss-rad-navn">${esc(t.v)}</span><span class="ss-rad-meta">${esc(t.merke)}, ${esc(t.kort)}</span></span></button>`;
+    if (t.type === 'oving') return `<button type="button" class="ss-rad" role="option" aria-selected="false" data-ov="1"><i class="ss-tegn hus"></i>
+        <span class="ss-rad-tekst"><span class="ss-rad-navn">${esc(window.nabeOving.navn()[0])}</span><span class="ss-rad-meta">${esc(window.nabeOving.om())}</span></span></button>`;
     const s = t.sted;
     if (t.type === 'enhet') return `<button type="button" class="ss-rad" role="option" aria-selected="false" data-sted="${esc(s.key)}" data-enhet="${esc(t.enhet.address)}"><i class="ss-tegn enhet"></i>
         <span class="ss-rad-tekst"><span class="ss-rad-navn">${sok.merk(t.enhet.object_name || t.enhet.address, q)}</span><span class="ss-rad-meta">${T('enhet i', 'device in')} ${esc(s.navn)}, ${sok.merk(t.enhet.address, q)}</span></span></button>`;
@@ -1209,6 +1230,11 @@ async function visStartskjerm(igjen = false) {
     else if (!treff.length && !andre.length) html = `<div class="ss-tom">${q ? T('Skriv hele adressen, eller et område som 10.75.1.0/24.', 'Type the whole address, or a range like 10.75.1.0/24.') : T('Ingen anlegg ennå. Skriv en IP-adresse eller et område.', 'No sites yet. Type an IP address or a range.')}</div>`;
     else html = treff.map(t => radHtml(t, q)).join('');
     if (andre.length) html += `<div class="ss-under-hode">${T('Nett denne PC-en står på', 'Networks this PC is on')}</div>` + andre.slice(0, 4).map(b => radHtml({type: 'nett', ...b}, q)).join('');
+    // Nobody has been anywhere yet, or somebody is asking for something to practise on.
+    if (window.nabeOving && (q ? /^(øv|ov|pra|prø|pro|demo|sim|test)/i.test(q) : !steder.length)) {
+      if (q && treff[0] && treff[0].type === 'ingen') html = '';
+      html += `<div class="ss-under-hode">${T('Til å øve på', 'To practise on')}</div>${radHtml({type: 'oving'}, q)}`;
+    }
     morfInn(liste, html);
     const r = rader(), i = q ? 0 : Math.max(0, r.findIndex(x => fast && (x.dataset.k || x.dataset.v || x.dataset.enhet) === fast));
     marker(i, !!q);
@@ -1245,6 +1271,7 @@ async function visStartskjerm(igjen = false) {
   };
   async function velg(b, e) {
     if (b.dataset.v) { skann(b.dataset.v); return; }
+    if (b.dataset.ov) { if (typeof AN !== 'undefined') AN.avlyst = true; if (typeof stoppAutoSkann === 'function') stoppAutoSkann(); lukk(); window.nabeOving.start(); return; }
     if (b.dataset.enhet) { const s = steder.find(x => x.key === b.dataset.sted); if (s) aapneEnhet(s, b.dataset.enhet); return; }
     const k = b.dataset.k, paa = (x) => e && e.target.closest && e.target.closest(x);
     // Naming and forgetting live on the row: shown when you point at it, and never a scan.

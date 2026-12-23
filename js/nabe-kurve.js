@@ -211,6 +211,8 @@
   /* Om et punkt skal ha kurve er som regel bestemt i programmet, så valget om å sette den opp selv ligger nederst og stille. */
   function nederst(p) {
     if (!S.activeDev || !p || !/^analog/.test(p.type)) return '';
+    // A curve is made of temperatures, and nobody makes one of a meter or of a number that has no name yet.
+    if (p.mbus || (p.unit_symbol && !/^(°C|°F|K)$/.test(p.unit_symbol)) || (window.nabeRegister && (window.nabeRegister.raa(p) || window.nabeRegister.raaKnx(p)))) return '';
     const k = kurver(S.points, S.activeDev.address);
     if (k.liste.some((x) => x.ider.includes(p.objid) || x.maal.has(p.objid))) return '';
     return `<div class="sect ku-sect ku-stille"><button type="button" class="ku-knapp" data-kuoppsett="">${T('Sett opp utekompensering', 'Set up weather compensation')}</button></div>`;

@@ -27,7 +27,7 @@
       <div class="sp-kropp">
         <div class="mb-sek"><div class="mb-tittel">${T('Finn målere', 'Find meters')}</div>
           <p class="sp-meta">${T('Adressen er omformeren som setter målerbussen på nettet. Uten port prøves 10001, 4001 og 2001. Står det en SD-sentral og leser på samme omformer, kan svarene krasje mens du leter.', 'The address is the converter that puts the meter bus on the network. With no port, 10001, 4001 and 2001 are tried. If an SD system is reading on the same converter, the answers can collide while you search.')}</p>
-          <div class="mu-felt"><label class="mu-omr">${T('IP eller område', 'IP or range')}<input class="field" id="muOmr" value="${esc(sist.omr || ($('rangeInput') ? $('rangeInput').value.split(/[\s,;]+/)[0] : ''))}" placeholder="10.0.0.20" spellcheck="false"></label>
+          <div class="mu-felt"><label class="mu-omr">${T('IP eller område', 'IP or range')}<input class="field" id="muOmr" value="${esc(sist.omr || forsteOmraade())}" placeholder="10.0.0.20" spellcheck="false"></label>
             <label>${T('Port', 'Port')}<input class="field" id="muPort" value="${esc(sist.port)}" placeholder="${T('vanlige', 'usual')}" inputmode="numeric"></label>
             <label>${T('Adresser', 'Addresses')}<input class="field" id="muAdr" value="${sist.fra}-${sist.til}" spellcheck="false"></label>
             <label>${T('Hastighet', 'Speed')}<select class="field" id="muBaud"><option value="2400"${sist.baud === 2400 ? ' selected' : ''}>2400 baud</option><option value="300"${sist.baud === 300 ? ' selected' : ''}>300 baud</option></select></label>

@@ -374,9 +374,19 @@
     el.hidden = !flere;
     if (!flere) return;
     if (filter !== 'alle' && !tall[filter]) filter = 'alle';
-    el.classList.toggle('mange', PROT.filter(([p]) => tall[p]).length > 3);
-    el.innerHTML = [['alle', T('Alle', 'All'), S.devices.length], ...PROT.filter(([p]) => tall[p]).map(([p, n]) => [p, n, tall[p]])]
+    const mange = PROT.filter(([p]) => tall[p]).length > 3;
+    const html = [['alle', T('Alle', 'All'), S.devices.length], ...PROT.filter(([p]) => tall[p]).map(([p, n]) => [p, n, tall[p]])]
       .map(([id, navn, n]) => `<button type="button" data-filter="${id}" class="${filter === id ? 'sel' : ''}" aria-pressed="${filter === id}">${id === 'alle' ? '' : '<i></i>'}${esc(navn)} <em>${n}</em></button>`).join('');
+    const hvor = `${window.innerWidth}|${loadPrefs().wDevices || ''}|${el.offsetParent ? 1 : 0}`;
+    if (el._html === html && el._hvor === hvor) return;
+    el._html = html; el._hvor = hvor;
+    el.classList.toggle('mange', mange); el.classList.remove('to-rader');
+    el.innerHTML = html;
+    // The numbers stand on the headings below too. Where they do not fit on one line with the names, the names have it. All four buses on a
+    // narrow list are two lines whatever is done: then three and two, not four and one.
+    const brekker = () => el.lastElementChild.offsetTop > el.firstElementChild.offsetTop + 4;
+    if (!mange && brekker()) el.classList.add('mange');
+    if (brekker()) el.classList.add('to-rader');
   };
   document.addEventListener('click', (e) => {
     const b = e.target.closest('#protFilter [data-filter]');
@@ -482,11 +492,7 @@
       ...(/^\d+(\.\d+){3}$/.test(webAdr(d) || '') ? [rad(T('Sjekk forbindelsen', 'Check the connection'), () => diagApne(webAdr(d), true))] : []),
       rad(T('Kopier adresse', 'Copy address'), () => kopier(webAdr(d))),
       rad(T('Åpne i nettleser', 'Open in browser'), () => aapneWeb(d)),
-      rad(T('Fjern fra lista', 'Remove from the list'), () => {
-        S.devices = S.devices.filter(x => x.address !== d.address);
-        if (S.activeDev && S.activeDev.address === d.address) slippEnheten();
-        renderDevices();
-      }),
+      rad(T('Fjern fra lista', 'Remove from the list'), () => fjernEnheter([d], T(`${enhNavn(d) || adrVis(d.address)} er tatt ut av lista`, `${enhNavn(d) || adrVis(d.address)} is taken out of the list`))),
     ];
     return [...felles, ...(egne.length ? [{sep: true}, ...egne] : []), ...lev, ...slutt];
   }

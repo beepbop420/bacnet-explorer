@@ -181,11 +181,14 @@
     });
   }
 
+  const TOMT = () => T('Ingen trendlogger på enhetene som er lest. Følg punkter med ☆ og slå på Live, så kommer kurvene deres her.', 'No trend logs on the devices read. Watch points with ☆ and turn Live on, and their curves come here.');
   function tegnListe() {
     if (!aapen()) return;
+    // With no logs at all there is nothing to search in, tick or choose a period for: then only that is said.
+    const tomt = !KU.leter && !KU.kilder.size && !KU.stumme, modal = lag.querySelector('.ks-modal');
+    if (modal.classList.contains('tomt') !== tomt) { modal.classList.toggle('tomt', tomt); tegnGraf(); }
     $('ksStatus').textContent = KU.leter || (KU.stumme ? T(`${KU.stumme} ${KU.stumme === 1 ? 'enhet' : 'enheter'} svarte ikke, så loggene der er ikke med.`, `${KU.stumme} ${KU.stumme === 1 ? 'device' : 'devices'} did not answer, so the logs there are missing.`)
-      : KU.kilder.size ? '' : T('Ingen trendlogger på enhetene som er lest. Følg punkter med ☆ og slå på Live for å se dem her.',
-      'No trend logs on the devices read. Watch points with ☆ and turn Live on to see them here.'));
+      : KU.kilder.size ? '' : TOMT());
     const alle = [...KU.kilder.values()].filter((k) => !KU.sok || `${k.navn} ${k.beskr} ${enhetsNavn(k.ip)} ${k.ip}`.toLowerCase().includes(KU.sok));
     const per = new Map();
     for (const k of alle) (per.get(k.ip) || per.set(k.ip, []).get(k.ip)).push(k);
@@ -285,7 +288,7 @@
     if (!u) {
       tegnet = null; forrige.clear();
       el.innerHTML = `<div class="ks-tom">${KU.valgt.length && !feil ? `<span class="spin"></span> ${T('Leser loggene…', 'Reading the logs…')}`
-        : T('Huk av én eller flere logger til venstre.', 'Tick one or more logs on the left.')}</div>`;
+        : KU.leter ? '' : KU.kilder.size ? T('Huk av én eller flere logger til venstre.', 'Tick one or more logs on the left.') : TOMT()}</div>`;
       $('ksTegn').innerHTML = feil;
       return;
     }

@@ -104,7 +104,7 @@
     const b = $('sbKontakt'); if (!b) return;
     const l = K.samlet, ust = Object.values(K.enheter).filter((e) => e.s === 'ustabil' || e.s === 'treg').length, kjent = Object.values(K.enheter).filter((e) => e.s !== 'ukjent').length;
     const h = l.length ? `${tegn('borte')}<span>${esc(l.length === 1 ? `${problem(l[0]).kort}, ${varighet(naa() - l[0].siden)}` : T(`${l.reduce((n, x) => n + x.antall, 0)} svarer ikke`, `${l.reduce((n, x) => n + x.antall, 0)} do not answer`))}</span>`
-      : ust ? `${tegn('ustabil')}<span>${T(`${ust} ustabil${ust === 1 ? '' : 'e'}`, `${ust} unsteady`)}</span>` : kjent ? `<span>${T('Alle svarer', 'All answer')}</span>` : '';
+      : ust ? `${tegn('ustabil')}<span>${T(`${ust} ustabil${ust === 1 ? '' : 'e'}`, `${ust} unsteady`)}</span>` : kjent && S.devices.length ? `<span>${T('Alle svarer', 'All answer')}</span>` : '';
     b.hidden = !h; b.classList.toggle('galt', !!l.length); if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; }
     b.title = l.length ? l.map((x) => { const p = problem(x); return `${p.kort}, ${p.lang}. ${p.raad}`; }).join('\n') : T('Hvem som svarer nå. Trykk for å se det i gata.', 'Who answers now. Press to see it in the street.');
   }

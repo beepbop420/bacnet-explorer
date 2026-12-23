@@ -388,7 +388,6 @@ setInterval(() => {
     const d = (S.devices || []).find(x => x.address === ip);
     return d ? (d.object_name || String(d.device_instance)) : ip;
   };
-  const tall = (v) => fmtVal(Math.round(v * 100) / 100).t;
 
   function rader() {
     const alle = settpunktAvvik(S.cache);
@@ -409,9 +408,9 @@ setInterval(() => {
       return `<tr data-ip="${esc(x.ip)}" data-o="${esc(x.p.objid)}" title="${esc((x.p.name || x.p.objid) + ' / ' + (x.sp.name || ''))}">
         <td><div class="sp-navn">${esc(x.p.name || x.p.objid)}</div>
             <div class="sp-meta">${esc(enhetNavn(x.ip))}${alder(x.ip) ? ', ' + esc(alder(x.ip)) : ''}${skjev ? ', ' + esc(T('verdiene ligger langt fra hverandre, sjekk enhet', 'values far apart, check the unit')) : ''}</div></td>
-        <td class="t">${esc(tall(x.p.value))} ${u}</td>
-        <td class="t">${esc(tall(x.sp.value))} ${u}</td>
-        <td class="t sp-avvik${x.rel >= 0.1 ? ' stor' : ''}">${x.avvik > 0 ? '+' : ''}${esc(tall(x.avvik))} ${u}</td></tr>`;
+        <td class="t">${esc(tallMed(x.p.value, x.p.unit_symbol))} ${u}</td>
+        <td class="t">${esc(tallMed(x.sp.value, x.p.unit_symbol))} ${u}</td>
+        <td class="t sp-avvik${x.rel >= 0.1 ? ' stor' : ''}">${x.avvik > 0 ? '+' : ''}${esc(tallMed(x.avvik, x.p.unit_symbol))} ${u}</td></tr>`;
     }).join('');
   }
   function tegn() {

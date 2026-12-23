@@ -139,8 +139,7 @@
     const c = d.address in S.cache ? flagCounts(S.cache[d.address]) : null;
     // Alarms are a count on the device and no state of their own: a controller that only has alarms is otherwise fine,
     // and the alarms are a small mark beside it. Fault, override and silence are the states that colour a device.
-    // Many controllers set no alarm flag: the alarm points that read active count too, as on the plant page.
-    d._alm = c ? (c['in-alarm'] || 0) || (window.nabeSkjema ? window.nabeSkjema.alarmSignaler(S.cache[d.address]) : 0) : 0;
+    d._alm = c ? c['in-alarm'] || 0 : 0;
     return BORTE_NAA.has(d.address) ? 'stille' : c && c['fault'] ? 'feil' : c && (c['overridden'] || c['out-of-service']) ? 'over' : 'ok';
   }
   const GLYF = {
@@ -192,7 +191,7 @@
     const pts = S.cache[d.address], c = pts ? flagCounts(pts) : null, p = protAv(d), g = gruppeFor(d), nett = p === 'bacnet' && window.nabeNett ? window.nabeNett.nettAv(d.address) : null, mstp = nett && window.nabeNett.erMstp(nett.mac), s = tilstand(d);
     // Close up there is room for what it looks after: what is wrong first, then its systems with the number each is known by.
     const KO = window.nabeKontakt, st = KT.tid !== null ? foer(d.address) : KO ? KO.stand(d.address) : 'ok', kt = ['borte', 'ustabil', 'treg'].includes(st) ? st : '';
-    const sys = anleggene().filter((k) => k.ip === d.address), galt = pts ? pts.filter((q) => (q.status || []).some((f) => f === 'in-alarm' || f === 'fault')).slice(0, 4).map((q) => [q.description || q.name, '', (q.status || []).includes('in-alarm') ? 'alarm' : 'feil']) : [];
+    const sys = anleggene().filter((k) => k.ip === d.address), galt = pts ? pts.filter((q) => flaggKlasse(q)).slice(0, 4).map((q) => [q.description || q.name, '', hasFlag(q, 'in-alarm') ? 'alarm' : 'feil']) : [];
     const linjer = [...galt, ...sys.sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand) || String(a.id).localeCompare(String(b.id), 'no', {numeric: true})).slice(0, 9).map((k) => [[k.id, k.navn].filter(Boolean).join(' '), k.hoved ? `${visTall(k.hoved.v, 1)} °C` : k.drift ? (k.gaar ? T('i drift', 'running') : T('står', 'stopped')) : '', k.alarm ? 'alarm' : k.haand ? 'over' : ''])];
     const stat = teltTekst(d, c);
     return {id: d.address, navn: enhNavn(d) || kort0(d.address), kort: kortnavn(d), nr: p === 'mbus' || p === 'modbus' ? '#' + String(d.unit ?? '').slice(-4) : ipSuff(d), adr: kort0(d.address), lev: levAv(d) || slag(d).t, farge: FARGEN[g.color] || g.color || '#9aa6c0', prot: p, kt, stille: kt === 'borte' || (KT.tid === null && s === 'stille' && !kt), ukjent: KT.tid !== null && st === 'ukjent', feil: s === 'feil', over: s === 'over', alarm: d._alm,
@@ -587,7 +586,7 @@
     else if (t === 'ruter') velg('r:' + n.dataset.ruter, true);
     else if (t === 'anleggsside') { lukk(); $('brandLink').click(); if (window.nabeHjem && new Set(S.devices.map((d) => d._range)).size > 1) { window.nabeHjem.tilstand.anlegg = n.dataset.key.split(' ')[0]; window.nabeHjem.oppdater(); } }
     else if (t === 'skann') leggTil(n.dataset.key, n.dataset.modus);
-    else if (t === 'fjern') { const omr = n.dataset.key.split(' '); S.devices = S.devices.filter(d => !omr.includes(d._range)); renderDevices(); tegn(); velg(''); }
+    else if (t === 'fjern') { const omr = n.dataset.key.split(' '), l = S.devices.filter(d => omr.includes(d._range)); velg(''); fjernEnheter(l, T(`Anlegget er lukket, ${l.length} ${l.length === 1 ? 'enhet' : 'enheter'}`, `The plant is closed, ${l.length} ${l.length === 1 ? 'device' : 'devices'}`), () => { if (!lag.hidden) tegn(); }); }
     else if (t === 'aapne-e') aapneEnhet(n.dataset.adr);
     else if (t === 'les-e') { delete S.cache[n.dataset.adr]; lukk(); selectDevice(n.dataset.adr, {force: true}); }
     else if (t === 'web-e') {

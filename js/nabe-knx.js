@@ -39,18 +39,20 @@
   }
   let klar = false;
 
+  // A list the program made is stored under the address of the gateway. Here it is said what it is.
+  const pentNavn = (n) => { const m = /^Egen kx:(.+)$/.exec(n || ''); return m ? T(`Navngitt her, ${m[1]}`, `Named here, ${m[1]}`) : n; };
   let kxPortSist = 3671;
   function tegn() {
     const enheter = gatewayer();
     const heleNavn = (lister.find(k => k.id === tilordning['*']) || {}).name;
     const valg = (adr) => `<option value="">${adr !== '*' && heleNavn ? esc(T('Hele anlegget: ' + heleNavn, 'Whole plant: ' + heleNavn)) : T('Ingen (hørt på bussen)', 'None (heard on the bus)')}</option>`
-      + lister.map(k => `<option value="${esc(k.id)}"${tilordning[adr] === k.id ? ' selected' : ''}>${esc(k.name)} (${k.points})</option>`).join('');
+      + lister.map(k => `<option value="${esc(k.id)}"${tilordning[adr] === k.id ? ' selected' : ''}>${esc(pentNavn(k.name))} (${k.points})</option>`).join('');
     lag.innerHTML = `<div class="gs-modal sp-modal mb-modal"><div class="gs-head"><span class="gd-tittel">KNX</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
         <div class="mb-sek"><div class="mb-tittel">${T('Skann etter KNX-gatewayer', 'Scan for KNX gateways')}</div>
           <div class="sp-meta">${T('Finner KNXnet/IP-gatewayer på UDP 3671 med en beskrivelsesforespørsel. Kobler ikke til noe.', 'Finds KNXnet/IP gateways on UDP 3671 with a description request. Connects to nothing.')}</div>
-          <div class="mb-rad"><input class="field" id="kxOmraade" placeholder="10.0.0.0/24" value="${esc(localStorage.getItem('nabe.kxOmraade') || ($('rangeInput') ? $('rangeInput').value.split(/[\\s,;]+/)[0] : ''))}" spellcheck="false">
+          <div class="mb-rad"><input class="field" id="kxOmraade" placeholder="10.0.0.0/24" value="${esc(localStorage.getItem('nabe.kxOmraade') || forsteOmraade())}" spellcheck="false">
             <input class="field mb-port" id="kxPort" value="${kxPortSist}" inputmode="numeric" aria-label="Port">
             <button type="button" class="btn primary" data-kx="skann"${opptatt ? ' disabled' : ''}>${opptatt ? T('Skanner…', 'Scanning…') : T('Skann', 'Scan')}</button>
             <button type="button" class="btn" data-kx="routing"${opptatt ? ' disabled' : ''} title="${esc(T('Lytter på routing-gruppen 224.0.23.12 uten å ta en tunnel fra noen gateway. Krever at PC-en står på samme nett som en KNX-ruter. Virker ikke over VPN.', 'Listens to the routing group 224.0.23.12 without taking a tunnel from any gateway. Needs the PC to be on the same network as a KNX router. Does not work over VPN.'))}">${T('Lytt på routing', 'Listen to routing')}</button></div>
@@ -66,7 +68,7 @@
         <div class="mb-sek"><div class="mb-tittel">${T('ETS-lister', 'ETS lists')} <span class="sp-meta">${lister.length || ''}</span></div>
           ${lister.length ? `<div class="mb-rad"><label class="sp-meta" for="kxHele" style="flex:none">${T('Brukes av alle gatewayer', 'Used by every gateway')}</label><select class="field mb-kart" id="kxHele" data-adr="*" title="${esc(T('Én ETS-fil dekker hele anlegget. Gatewayene bruker denne, med mindre en av dem er gitt en egen i lista over', 'One ETS file covers the whole plant. The gateways use this one, unless one of them has been given its own in the table above'))}">${valg('*')}</select></div>` : ''}
           <div class="sp-meta">${T('Gruppeadressene fra ETS gir punktene navn og datapunkttype. Importer prosjektfilen (.knxproj, uten passord) eller CSV-eksporten av gruppeadresser.', 'The group addresses from ETS give the points a name and a datapoint type. Import the project file (.knxproj, no password) or the CSV export of group addresses.')}</div>
-          ${lister.length ? `<table class="sp-tab"><tbody>${lister.map(k => `<tr><td>${esc(k.name)}</td><td class="sp-meta">${k.points} ${T('gruppeadresser', 'group addresses')}</td>
+          ${lister.length ? `<table class="sp-tab"><tbody>${lister.map(k => `<tr><td>${esc(pentNavn(k.name))}</td><td class="sp-meta">${k.points} ${T('gruppeadresser', 'group addresses')}</td>
             <td class="mb-knapper"><button type="button" class="btn" data-kx="last" data-id="${esc(k.id)}" title="${esc(T('Last ned lista som CSV, med endringene du har gjort i appen', 'Download the list as CSV, with the changes you made in the app'))}">${T('Last ned', 'Download')}</button>
               <button type="button" class="btn" data-kx="oppdater" data-id="${esc(k.id)}" title="${esc(T('Velg en ny versjon av filen. Navn du har endret selv i appen beholdes, og du får se hva som er nytt.', 'Pick a new version of the file. Names you changed yourself in the app are kept, and you see what is new.'))}">${T('Oppdater…', 'Update…')}</button>
               <button type="button" class="btn" data-kx="slett" data-id="${esc(k.id)}">${T('Slett', 'Delete')}</button></td></tr>`).join('')}</tbody></table>` : ''}
@@ -279,7 +281,7 @@
     i.click();
   }
   const listeId = (adr) => tilordning[adr] || tilordning['*'] || '';
-  const listeNavn = (adr) => { const l = lister.find(x => x.id === listeId(adr)); return l ? l.name : ''; };
+  const listeNavn = (adr) => { const l = lister.find(x => x.id === listeId(adr)); return l ? /^Egen kx:/.test(l.name) ? T('navngitt her', 'named here') : l.name : ''; };
   window.nabeKnxHjelp = {lastNed, lesAlle, monitor: (adr) => aapneMonitor(adr), listeNavn, klar: () => klar, listeId, harListe: (adr) => !!listeId(adr), importer: velgFilFor, routing: lyttRouting, importFil};
   hentLister().then(() => { klar = true; if (window.renderDevices) renderDevices(); });
 

@@ -51,6 +51,9 @@
       alarm: k.alarm, haand: k.haand, gaar: k.gaar, drift: k.drift, fart: k.fart, deler: k.deler, rom: k.rom, alder: alder(k.ip), gjv: k.gjv, samtidig: k.samtidig, folere: k.folere, stille: !!window.nabeKontakt && window.nabeKontakt.borte(k.ip),
     }));
   });
+  /* What stands in alarm, point by point. Most of them belong to a card. The rest (a common alarm, a system nothing is drawn of) are known by their controller. */
+  const alarmene = enGang(() => S.devices.flatMap((d) => (S.cache[d.address] || []).filter((p) => hasFlag(p, 'in-alarm')).map((p) => ({ip: d.address, p, sys: window.nabeSkjema ? window.nabeSkjema.tolkPunkt(p).sys : ''}))));
+  const alarmHer = (ips) => (ips ? alarmene().filter((a) => ips.has(a.ip)) : alarmene());
   const fmtT = (v) => visTall(v, Math.abs(v) >= 100 ? 0 : 1);
   const lesAv = () => {
     const med = S.devices.filter((d) => S.cache[d.address] || (typeof skalForhaandsleses === 'function' ? skalForhaandsleses(d) : true));
@@ -71,7 +74,7 @@
 
   /* Several plants open: the street they stand in, and under it one line for each. */
   function oversikt(alle, liste) {
-    const antAlarm = alle.reduce((n, k) => n + k.alarm, 0), antHaand = alle.reduce((n, k) => n + k.haand, 0), les = lesAv(), M = window.nabeModerne, MA = window.nabeMaaler, rommene = M ? M.rom() : [];
+    const antAlarm = alarmene().length, antHaand = alle.reduce((n, k) => n + k.haand, 0), les = lesAv(), M = window.nabeModerne, MA = window.nabeMaaler, rommene = M ? M.rom() : [];
     const deler = [`<span>${liste.length} ${T('anlegg', 'sites')}</span>`, `<span>${alle.length} ${T(alle.length === 1 ? 'system' : 'systemer', 'systems')}</span>`];
     if (antAlarm) deler.push(`<span>${antAlarm} ${T('i alarm', 'in alarm')}</span>`);
     if (antHaand) deler.push(`<span>${antHaand} ${T('i hånd', 'in hand')}</span>`);
@@ -79,7 +82,7 @@
     const hode = `<div class="hj-hode"><div class="hj-topprad"><div class="hj-overskrift"><h2>${T('Alle anlegg', 'All sites')}</h2><p class="hj-ord">${deler.join('')}</p></div></div></div>${window.nabeGata && window.nabeKart ? '<div class="al-gate" data-levende="gate"></div>' : ''}`;
     const rader = liste.map((r) => {
       const enheter = stedEnheter(r), ips = new Set(enheter.map((d) => d.address)), sys = alle.filter((k) => ips.has(k.ip)), rom = rommene.filter((x) => ips.has(x.ip)).length, maal = MA ? MA.maalere(ips).length : 0;
-      const alarm = sys.reduce((n, k) => n + k.alarm, 0), haand = sys.reduce((n, k) => n + k.haand, 0), galt = sys.filter((k) => funn(k).length).length, lest = enheter.filter((d) => S.cache[d.address]).length, borte = window.nabeKontakt ? enheter.filter((d) => window.nabeKontakt.borte(d.address)).length : 0;
+      const alarm = alarmHer(ips).length, haand = sys.reduce((n, k) => n + k.haand, 0), galt = sys.filter((k) => funn(k).length).length, lest = enheter.filter((d) => S.cache[d.address]).length, borte = window.nabeKontakt ? enheter.filter((d) => window.nabeKontakt.borte(d.address)).length : 0;
       const hva = [sys.length ? `${sys.length} ${sys.length === 1 ? T('system', 'system') : T('systemer', 'systems')}` : '', rom ? `${rom} ${T('rom', rom === 1 ? 'room' : 'rooms')}` : '', maal ? `${maal} ${maal === 1 ? T('måler', 'meter') : T('målere', 'meters')}` : ''].filter(Boolean).join(', ');
       return `<button type="button" class="hj-rad al-linje" data-anlegg="${esc(r)}"><span class="hj-r-hvem"><b class="hj-r-id">${esc(stedNavn(r))}</b><span class="hj-r-navn">${enheter.length} ${enheter.length === 1 ? T('enhet', 'device') : T('enheter', 'devices')}${stedNavn(r) !== r ? `, ${esc(r)}` : ''}</span></span>
         <span class="al-hva">${lest < enheter.length ? T(`leser, ${lest} av ${enheter.length}`, `reading, ${lest} of ${enheter.length}`) : hva}</span>
@@ -170,17 +173,17 @@
       ${rest.map(([n, v, sp]) => `<span class="ov-rad"><i>${esc(n)}</i><b>${esc(v)}</b>${sp ? `<u>${esc(sp)}</u>` : ''}</span>`).join('')}
       ${k.gjv && !k.gjv.lav ? `<span class="ov-rad"><i>${T('Gjenvinner', 'Recovery')}</i><b>${k.gjv.pst} %</b></span>` : ''}
       ${funn(k).map((f) => `<span class="hj-funn" title="${esc(f.tittel)}">${esc(f.lang)}</span>`).join('')}
-      <span class="hj-fot"><span class="hj-merk">${handlinger}</span><span class="hj-sted">${flereEnheter ? esc(k.enhet) : ''}</span>${k.alder !== null && k.alder > HJ.eldre ? `<span class="hj-alder">${esc(alderTekst(k.alder))}</span>` : ''}</span></button>`;
+      <span class="hj-fot"><span class="hj-merk">${handlinger}</span><span class="hj-sted">${flereEnheter && k.enhet !== k.id ? esc(k.enhet) : ''}</span>${k.alder !== null && k.alder > HJ.eldre ? `<span class="hj-alder">${esc(alderTekst(k.alder))}</span>` : ''}</span></button>`;
   }
   function rad(k, flereEnheter) {
     const h = k.hoved, h2 = k.hoved2;
     const gammel = k.alder !== null && k.alder > GAMMEL_S && k.alder > HJ.eldre;
     const celle = (x, del) => x ? `<span class="hj-r-v"><i>${esc(x.n)}</i>${stor(k, x, del)}${x.sp !== null ? `<u>${esc(maalTekst(x))}</u>` : ''}</span>` : '<span class="hj-r-v"></span>';
     return `<button type="button" class="hj-rad${k.stille ? ' stille' : ''}${k.alarm ? ' alarm' : ''}${gammel ? ' gammel' : ''}" data-key="${esc(k.key)}" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}">
-      ${window.nabeBygget ? window.nabeBygget.symbol(k) : ''}<span class="hj-r-hvem"><b class="hj-r-id">${esc(k.id)}</b><span class="hj-r-navn">${esc(tekstLinje(k))}</span></span>
+      ${window.nabeBygget ? window.nabeBygget.symbol(k) : ''}<span class="hj-r-hvem"><b class="hj-r-id">${esc(k.id)}</b><span class="hj-r-navn">${esc(tekstLinje(k))}${flereEnheter && k.enhet !== k.id ? `<span class="hj-r-paa">${tekstLinje(k) ? ', ' : ''}${esc(k.enhet)}</span>` : ''}</span></span>
       ${celle(h, '')}${celle(h2, '|2')}
       <span class="hj-r-st">${k.alarm ? `<em class="a"><i class="bjelle" aria-hidden="true"></i> ${k.alarm} ${T('i alarm', 'in alarm')}</em>` : ''}${k.haand ? `<em class="h">${k.haand} ${T('i hånd', 'in hand')}</em>` : ''}</span>
-      <span class="hj-r-sted">${flereEnheter ? `<span>${esc(k.enhet)}</span>` : ''}${k.alder !== null && k.alder > HJ.eldre ? `<span class="hj-r-alder">${esc(alderTekst(k.alder))}</span>` : ''}</span></button>`;
+      <span class="hj-r-sted">${flereEnheter && k.enhet !== k.id ? `<span>${esc(k.enhet)}</span>` : ''}${k.alder !== null && k.alder > HJ.eldre ? `<span class="hj-r-alder">${esc(alderTekst(k.alder))}</span>` : ''}</span></button>`;
   }
 
   /* ------------------------------------------------------------- the page */
@@ -227,7 +230,9 @@
     const flereEnheter = new Set(alle.map((k) => k.ip)).size > 1;
     const treff = (k) => (!HJ.filter || (HJ.filter === 'alarm' ? k.alarm > 0 : k.haand > 0));
     const visning = HJ.visning || (alle.length > 18 ? 'liste' : 'kort');
-    const antAlarm = alle.reduce((n, k) => n + k.alarm, 0), antHaand = alle.reduce((n, k) => n + k.haand, 0);
+    const staar = alarmHer(ips), antAlarm = staar.length, antHaand = alle.reduce((n, k) => n + k.haand, 0);
+    // The last alarm went while only the alarms were shown: then there is nothing to choose between, and the page shows everything again.
+    if ((HJ.filter === 'alarm' && !antAlarm) || (HJ.filter === 'haand' && !antHaand)) HJ.filter = '';
     const sys = alle.length;
 
     // The head: the name with what can be done beside it, then one sentence. The age is said here once, and in a row only when
@@ -249,7 +254,7 @@
     if (les.lest) deler.push(paaNytt ? `<span class="hj-igjen gaar">${T('Leser på nytt', 'Reading again')}</span>` : `<button type="button" class="hj-igjen${eldst !== null && eldst > GAMMEL_S ? ' gammel' : ''}" data-lesigjen="1">${T('Les på nytt', 'Read again')}</button>`);
     const overskrift = ips
       ? `<button type="button" class="al-tilbake" data-anlegg="">${T('Alle anlegg', 'All sites')}</button><h2>${esc(stedNavn(HJ.anlegg))}</h2>`
-      : `<h2><button type="button" class="hj-navnknapp" data-rediger="1" title="${esc(T('Gi anlegget et navn', 'Give the plant a name'))}">${esc(tittel())}</button>${tittel() === (typeof asNokkel === 'function' ? asNokkel().split(' ').join(', ') : '') ? `<button type="button" class="hj-gi" data-rediger="1">${esc(T('Gi navn', 'Name it'))}</button>` : ''}</h2>`;
+      : simNavn() ? `<h2>${esc(simNavn())}</h2>` : `<h2><button type="button" class="hj-navnknapp" data-rediger="1" title="${esc(T('Gi anlegget et navn', 'Give the plant a name'))}">${esc(tittel())}</button>${tittel() === (typeof asNokkel === 'function' ? asNokkel().split(' ').join(', ') : '') ? `<button type="button" class="hj-gi" data-rediger="1">${esc(T('Gi navn', 'Name it'))}</button>` : ''}</h2>`;
     const harBygg = !!bygg && (sys > 0 || rommene.length > 0 || les.leser), byggAv = byggSkjult();
     HJ.bygg = harBygg && !byggAv ? {navn: HJ.anlegg || (typeof asNokkel === 'function' ? asNokkel() : '') || 'nabe', rom: rommene, sy: alle, ute} : null;
     // What the windows say. Only what the rooms of this plant have, and only when there is something to choose between.
@@ -273,11 +278,20 @@
 
     // What needs a hand: first, before anything is sorted into groups.
     const trenger = alle.filter((k) => k.alarm || k.haand || funn(k).length).sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand) || NORSK.compare(a.id, b.id) || NORSK.compare(a.ip, b.ip));
-    const idTall = new Map(); alle.forEach((k) => idTall.set(k.id, (idTall.get(k.id) || 0) + 1));
     const KO = window.nabeKontakt, tause = KO ? KO.tilstand.samlet.filter((x) => !ips || x.enheter.some((a) => ips.has(a))) : [];
     const tausH = tause.map((x) => { const p = KO.problem(x); return `<button type="button" class="hj-chip taus" data-taus="${esc(`${x.hva}|${x.id}|${x.gruppe}`)}" title="${esc(p.raad)}">${KO.tegn('borte')}<b>${esc(p.kort)}</b><em>${esc(p.lang)}</em><small></small></button>`; }).join('');
-    const opp = (trenger.length || tause.length) && !HJ.filter
-      ? `<div class="hj-opp"><h3 class="hj-opp-t">${T('Trenger oppmerksomhet', 'Needs attention')}</h3><div class="hj-opp-liste">${tausH}${trenger.slice(0, 8).map((k) => `<button type="button" class="hj-chip${k.alarm ? ' a' : ' h'}" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}">${k.alarm ? bjelle : k.haand ? '<i class="hj-haand" aria-hidden="true">H</i>' : '<i class="hj-lupe" aria-hidden="true"></i>'}<b>${esc(k.id)}</b><em>${k.alarm ? `${k.alarm} ${T('i alarm', 'in alarm')}` : k.haand ? `${k.haand} ${T('i hånd', 'in hand')}` : esc(funn(k)[0].kort)}</em><small>${flereEnheter ? esc(k.enhet) : ''}</small></button>`).join('')}</div>${trenger.length > 8 ? `<p class="hj-opp-mer">${T(`og ${trenger.length - 8} til`, `and ${trenger.length - 8} more`)}</p>` : ''}</div>` : '';
+    // The alarms no card has: a common alarm, a system nothing is drawn of. Their controller is named, and opens with just those points.
+    const paaKort = new Map(), paaEnhet = new Map(); alle.forEach((k) => paaKort.set(k.ip, (paaKort.get(k.ip) || 0) + k.alarm)); staar.forEach((a) => paaEnhet.set(a.ip, (paaEnhet.get(a.ip) || 0) + 1));
+    const loese = [...paaEnhet].map(([ip, n]) => ({ip, n: n - (paaKort.get(ip) || 0)})).filter((x) => x.n > 0);
+    const chip = (kl, attr, tegn, hvem, hva, hvor) => `<button type="button" class="hj-chip ${kl}" ${attr}>${tegn}<b>${esc(hvem)}</b><em>${hva}</em><small>${esc(hvor)}</small></button>`;
+    const chips = [...trenger.map((k) => [k.alarm, chip(k.alarm ? 'a' : 'h', `data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}"`, k.alarm ? bjelle : k.haand ? '<i class="hj-haand" aria-hidden="true">H</i>' : '<i class="hj-lupe" aria-hidden="true"></i>', k.id,
+      k.alarm ? `${k.alarm} ${T('i alarm', 'in alarm')}` : k.haand ? `${k.haand} ${T('i hånd', 'in hand')}` : esc(funn(k)[0].kort), flereEnheter && k.enhet !== k.id ? k.enhet : '')]),
+    ...loese.map((x) => [x.n, chip('a', `data-alarmer="${esc(x.ip)}"`, bjelle, merke(x.ip), `${x.n} ${T('i alarm', 'in alarm')}`, '')])].sort((a, b) => b[0] - a[0]).map(([, h]) => h);
+    const opp = (chips.length || tause.length) && !HJ.filter
+      ? `<div class="hj-opp"><h3 class="hj-opp-t">${T('Trenger oppmerksomhet', 'Needs attention')}</h3><div class="hj-opp-liste">${tausH}${chips.slice(0, 8).join('')}</div>${chips.length > 8 ? `<p class="hj-opp-mer">${T(`og ${chips.length - 8} til`, `and ${chips.length - 8} more`)}</p>` : ''}</div>` : '';
+    // Only the alarms are asked for: first what stands, point by point, and then the systems it stands in.
+    const alarmListe = HJ.filter !== 'alarm' ? '' : `<div class="hj-gruppe hj-alarmer"><div class="hj-ghode"><h3>${T('I alarm nå', 'In alarm now')}<small>${antAlarm}</small></h3></div><div class="hj-liste">${staar.slice().sort((a, b) => NORSK.compare(a.sys || 'å', b.sys || 'å') || NORSK.compare(a.ip, b.ip)).slice(0, 60).map(({ip, p, sys: nr}) =>
+      `<button type="button" class="hj-alarm" data-alarmpunkt="${esc(ip)}" data-o="${esc(p.objid)}" title="${esc(p.name || p.objid)}">${bjelle}<b>${esc(window.nabeSkjema.alarmNavn(p))}</b><span>${esc(nr)}</span><span>${esc(merke(ip))}</span><i>${typeof p.value === 'number' ? esc(`${visTall(p.value)} ${p.unit_symbol || ''}`) : ''}</i></button>`).join('')}</div>${antAlarm > 60 ? `<p class="hj-opp-mer">${T(`og ${antAlarm - 60} til`, `and ${antAlarm - 60} more`)}</p>` : ''}</div>`;
 
     // The groups.
     const GRUPPER = [['ventilasjon', T('Ventilasjon', 'Ventilation')], ['varme', T('Varme', 'Heating')], ['kjoling', T('Kjøling', 'Cooling')]];
@@ -299,8 +313,8 @@
     }).join('') + (window.nabeMaaler && !HJ.filter ? window.nabeMaaler.gruppe(ips, alle, HJ.lukket.has('maaler'), visning) : '') + (window.nabeModerne && !HJ.filter ? window.nabeModerne.romvegg('', HJ.lukket.has('rom'), ips, HJ.visning || (alle.length > 18 || rommene.length > 40 ? 'liste' : 'kort')) : '')
       + (window.nabeMaaler && !HJ.filter ? window.nabeMaaler.andre(ips, new Set([...alle.map((k) => k.ip), ...rommene.map((r) => r.ip), ...maalerne.map((m) => m.ip)]), HJ.lukket.has('andre')) : '');
 
-    let midt = grupper;
-    if (!alle.length && !grupper) {
+    let midt = alarmListe + grupper;
+    if (!alle.length && !grupper && !alarmListe) {
       // Nothing the names can be drawn from (yet).
       if (les.leser) {
         midt = `<div class="hj-skjelett" aria-hidden="true">${'<span class="hj-sk"><i></i><i></i><i></i></span>'.repeat(3)}</div>`;
@@ -309,7 +323,7 @@
       } else {
         midt = `<div class="hj-ingen"><b>${T('Fant ingen aggregater eller varmekurser i navnene.', 'Found no air handling units or heating circuits in the names.')}</b><span>${T('Åpne en enhet i listen til venstre, eller søk i hele anlegget med Ctrl F.', 'Open a device in the list on the left, or search the whole plant with Ctrl F.')}</span></div>`;
       }
-    } else if (!vist && !grupper) {
+    } else if (!vist && !grupper && !alarmListe) {
       midt = `<div class="hj-ingen"><b>${T('Ingen systemer passer.', 'No systems match.')}</b><span>${T('Fjern søket eller filteret for å se alle.', 'Clear the search or the filter to see all.')}</span></div>`;
     }
 
@@ -408,6 +422,10 @@
     if (!rot) return;
     const ta = e.target.closest('[data-taus]');
     if (ta) { const [hva, id, gruppe] = ta.dataset.taus.split('|'); if (typeof aapneKart === 'function') aapneKart().then(() => window.nabeKart.visProblem({hva, id, gruppe})); return; }
+    const ap = e.target.closest('[data-alarmpunkt]');
+    if (ap) { const {alarmpunkt: ip, o} = ap.dataset; window.nabeVei.enhet(ap, ip, () => gaaTilPunkt(ip, o)); return; }
+    const ae = e.target.closest('[data-alarmer]');
+    if (ae) { aapneAlarmer(ae, ae.dataset.alarmer); return; }
     const kortEl = e.target.closest('.hj-kort, .hj-rad, .hj-chip');
     if (kortEl && window.nabeSkjema) { window.nabeSkjema.aapneKort(kortEl); return; }
     const al = e.target.closest('[data-anlegg]');
@@ -440,6 +458,14 @@
     if (by) { try { localStorage.setItem('nabe_bygg_skjult', by.dataset.bygg === 'skjul' ? '1' : '0'); } catch { /* private window */ } stokk(() => { gjemt = null; renderPoints(); }); return; }
     if (e.target.closest('[data-lesigjen]')) { lesAnleggetIgjen(); oppdater(); return; }
     if (e.target.closest('[data-rediger]')) giNavn(rot);
+  });
+
+  /* A controller with nothing but its alarms showing. They are in no drawing, so it is the table that has them. */
+  const aapneAlarmer = (el, ip) => window.nabeVei.enhet(el, ip, () => {
+    if (!S.activeDev || S.activeDev.address !== ip) return;
+    window.nabeSkjema.visTabell();
+    S.filters.q = ''; $('q').value = '';
+    settFlaggfilter('in-alarm');
   });
 
   /* Naming the plant, in place: the heading turns into a field. */

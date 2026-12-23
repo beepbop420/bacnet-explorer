@@ -319,6 +319,8 @@ function naarKort(ts) {
   return d.toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'no', {day: 'numeric', month: 'short'});
 }
 
+// The first range in the field, for the windows that search on their own. A name or half an address is not a range, and is not offered as one.
+const forsteOmraade = () => { const x = ($('rangeInput') ? $('rangeInput').value : '').trim().split(/[\s,;]+/)[0]; return /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2}|-\d{1,3}(\.\d{1,3}){0,3})?$/.test(x) ? x : ''; };
 function erIpTekst(s) { return /^[\d.\/\-\s,;*xX]+$/.test(s); }
 
 function treffAnlegg(q) {

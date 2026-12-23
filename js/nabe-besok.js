@@ -31,7 +31,7 @@
       const pts = S.cache[d.address];
       if (!pts) continue;
       const p = {};
-      for (const x of pts) p[x.objid] = [x.name || '', rund(x.value), (x.status || []).join(','), x.unit || ''];
+      for (const x of pts) p[x.objid] = [x.name || '', rund(x.value), (hasFlag(x, 'in-alarm') && !(x.status || []).includes('in-alarm') ? ['alarmpunkt', ...(x.status || [])] : x.status || []).join(','), x.unit || ''];
       enheter[d.address] = {n: d.object_name || '', i: d.device_instance ?? null, p};
     }
     return {t: Date.now() / 1000, key: asNokkel(), navn: asNavn(), enheter};
@@ -62,8 +62,10 @@
         if (!g) continue;
         const rad = {ip, enhet: e.n || ip, objid, navn: navn || objid, fra: g[1], til: verdi, u: enhet || ''};
         const foer = new Set(String(g[2] || '').split(',')), naa = new Set(String(st || '').split(','));
-        if (naa.has('in-alarm') && !foer.has('in-alarm')) ut.alarmNy.push(rad);
-        if (!naa.has('in-alarm') && foer.has('in-alarm')) ut.alarmBorte.push(rad);
+        // The device's own flag, or an alarm point that is on. A record from before 2.70 has no word for the latter: with the same value it stood then too.
+        const iNaa = naa.has('in-alarm') || naa.has('alarmpunkt'), iFoer = foer.has('in-alarm') || foer.has('alarmpunkt') || (naa.has('alarmpunkt') && g[1] === verdi);
+        if (iNaa && !iFoer) ut.alarmNy.push(rad);
+        if (!iNaa && iFoer) ut.alarmBorte.push(rad);
         if (naa.has('fault') && !foer.has('fault')) ut.feilNy.push(rad);
         if (naa.has('overridden') && !foer.has('overridden')) ut.overNy.push(rad);
         if (!naa.has('overridden') && foer.has('overridden')) ut.overBorte.push(rad);
@@ -86,13 +88,13 @@
   ];
 
   const naar = (t) => {
-    const d = new Date(t * 1000);
-    const dager = Math.round((Date.now() - d) / 86400000);
+    const d = new Date(t * 1000), midnatt = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+    // Days as the calendar has them: this morning is today, and last night is yesterday however few hours ago it was.
+    const dager = Math.round((midnatt(new Date()) - midnatt(d)) / 86400000), kl = d.toLocaleTimeString('no', {hour: '2-digit', minute: '2-digit'});
     const dato = d.toLocaleDateString(T('no', 'en-GB'), {day: 'numeric', month: 'short', year: 'numeric'});
-    return dager < 1 ? T('i dag', 'today') + ' ' + d.toLocaleTimeString('no', {hour: '2-digit', minute: '2-digit'})
-      : `${dato} (${dager} ${T(dager === 1 ? 'dag siden' : 'dager siden', dager === 1 ? 'day ago' : 'days ago')})`;
+    return dager < 1 ? T(`i dag ${kl}`, `today ${kl}`) : dager === 1 ? T(`i går ${kl}`, `yesterday ${kl}`) : T(`${dato}, for ${dager} dager siden`, `${dato}, ${dager} days ago`);
   };
-  const vis = (v, u) => v == null ? '–' : (typeof v === 'number' ? fmtVal(v).t : v === 'active' ? T('på', 'on') : v === 'inactive' ? T('av', 'off') : String(v)) + (u ? ' ' + u : '');
+  const vis = (v, u) => v == null ? '–' : (typeof v === 'number' ? tallMed(v, u) : v === 'active' ? T('på', 'on') : v === 'inactive' ? T('av', 'off') : String(v)) + (u ? ' ' + u : '');
 
   /* ------------------------------------------------------------- keeping */
   async function lagre() {
@@ -156,7 +158,7 @@
         <div class="bs-del"><div class="bs-tittel ${kl}"><span>${esc(tittel)}</span><b>${diff[k].length}</b></div>
         ${diff[k].slice(0, 80).map(r => `<button type="button" class="bs-rad" data-ip="${esc(r.ip)}" data-o="${esc(r.objid || '')}">
           <span class="bs-enhet">${esc(r.enhet)}</span><span class="bs-navn">${esc(r.navn || '')}</span>
-          <span class="bs-verdi">${r.objid ? (k === 'verdi' ? `${esc(vis(r.fra, ''))} → <b>${esc(vis(r.til, r.u))}</b>` : esc(vis(r.til, r.u))) : esc(r.ip)}</span></button>`).join('')}
+          <span class="bs-verdi">${r.objid ? (k === 'verdi' ? `${esc(vis(r.fra, ''))} → <b>${esc(vis(r.til, r.u))}</b>` : esc(vis(r.til, r.u))) : esc(adrVis(r.ip))}</span></button>`).join('')}
         ${diff[k].length > 80 ? `<div class="bs-mer">+ ${diff[k].length - 80}</div>` : ''}</div>`).join('');
     lag.innerHTML = `<div class="gs-modal sp-modal"><div class="gs-head"><span class="gd-tittel">${T('Siden sist', 'Since last visit')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
@@ -275,7 +277,7 @@
     const klokker = siteWarnings().filter(s => s.nokkel === 'klokke').flatMap(s => s.rader.map(r => [r.navn || r.id, r.adresse, r.tekst]));
     const avvik = settpunktAvvik(S.cache).sort((a, b) => b.rel - a.rel).slice(0, 15)
       .map(a => [navnPaaEnhet(a.ip), a.p.name || a.p.objid,
-                 `${fmtVal(a.p.value).t} ${T('mot', 'against')} ${fmtVal(a.sp.value).t} ${a.p.unit_symbol || ''}`.trim()]);
+                 `${tallMed(a.p.value, a.p.unit_symbol)} ${T('mot', 'against')} ${tallMed(a.sp.value, a.p.unit_symbol)} ${a.p.unit_symbol || ''}`.trim()]);
     const notater = S.devices.map(d => [navnPaaEnhet(d), d.address, noteFor(d)]).filter(x => x[2]);
     const diff = BES.forrige && !BES.kilde ? besokDiff(BES.forrige, BES.naa || besokNaa(), false) : null;
     return {t, flagg, klokker, avvik, notater, diff};

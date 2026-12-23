@@ -68,13 +68,15 @@
       valg($('trEnhet'), T('Alle enheter', 'All devices'), enheter, fEnhet);
       valg($('trTjeneste'), T('Alle tjenester', 'All services'), tjenester, fTjeneste);
     }
+    // Known by the name the rest of the program uses, with the address beside it.
+    const navnene = new Map(S.devices.map((d) => [d.address, enhNavn(d)])), hvem = (ip) => navnene.get(ip) || '';
     // Who is asked, how often, and how fast the answer comes. The slowest and the ones that fail first.
-    const sumRad = (navn, o, klasse = '') => `<tr class="${klasse}"><td>${esc(navn)}</td><td class="t">${heltall(o.antall)}</td>
+    const sumRad = (navn, o, klasse = '', under = '') => `<tr class="${klasse}"><td>${esc(navn)}${under ? `<span class="sp-meta"> ${esc(under)}</span>` : ''}</td><td class="t">${heltall(o.antall)}</td>
         <td class="t${o.feil ? ' tr-feil-tall' : ''}">${o.feil ? heltall(o.feil) : T('ingen', 'none')}</td><td class="t">${ms(o.svartid)}</td><td class="t">${ms(o.svar95)}</td></tr>`;
     const kortRader = Object.entries(perKort).map(([ip, o]) => sumRad(kortNavn(ip), o, 'tr-sum-kort'));
     const enhetRader = Object.entries(oppsummering)
       .sort((a, b) => b[1].feil - a[1].feil || (b[1].svartid || 0) - (a[1].svartid || 0)).slice(0, 5)
-      .map(([ip, o]) => sumRad(ip, o));
+      .map(([ip, o]) => sumRad(hvem(ip) || ip, o, '', hvem(ip) ? ip : ''));
     const sum = (kortRader.length > 1 ? kortRader.join('') : '') + enhetRader.join('');
     $('trSum').innerHTML = sum ? `<table class="sp-tab tr-sum-tab"><thead><tr><th>${T('Nettkort og enheter', 'Adapters and devices')}</th><th class="t">${T('Spørsmål', 'Requests')}</th><th class="t">${T('Uten svar', 'No answer')}</th><th class="t">${T('Svarer på', 'Answers in')}</th><th class="t">${T('95 av 100 innen', '95 of 100 within')}</th></tr></thead><tbody>${sum}</tbody></table>`
       : `<div class="sp-meta">${T('Ingen trafikk ennå.', 'No traffic yet.')}</div>`;
@@ -82,7 +84,7 @@
     $('trAnt').textContent = T(`${alle.length} av ${rader.length}`, `${alle.length} of ${rader.length}`);
     const flere = kortFlere();
     $('trRader').innerHTML = alle.slice(-300).reverse().map(r => `<tr>
-      <td class="tr-mono">${esc(tid(r.t))}</td><td>${esc(r.til)}${flere && r.kort ? `<div class="sp-meta">${T('via', 'via')} ${esc(kortNavn(r.kort))}</div>` : ''}</td><td>${esc(r.tjeneste)}</td>
+      <td class="tr-mono">${esc(tid(r.t))}</td><td>${esc(hvem(r.til) || r.til)}${hvem(r.til) || (flere && r.kort) ? `<div class="sp-meta">${esc([hvem(r.til) ? r.til : '', flere && r.kort ? `${T('via', 'via')} ${kortNavn(r.kort)}` : ''].filter(Boolean).join(', '))}</div>` : ''}</td><td>${esc(r.tjeneste)}</td>
       <td>${esc(r.obj)}${r.prop ? `<span class="sp-meta"> ${esc(r.prop)}</span>` : ''}</td>
       <td class="t">${r.svar === 'sendt' ? '' : ms(r.ms)}</td>
       <td class="${['ok', 'sendt', 'unodig'].includes(r.svar) ? 'sp-meta' : 'tr-ugreit'}">${esc(SVAR[r.svar] || r.svar)}</td>

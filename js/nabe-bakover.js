@@ -199,9 +199,11 @@
   function tegnRader() {
     const el = $('bkListe');
     if (!el || !data) return;
+    // With nothing followed there is nothing to export and nothing to look through.
+    lag.querySelector('.bak-knapper').hidden = lag.querySelector('.bak-fot').hidden = !data.serier.length;
     if (!data.serier.length) {
-      el.innerHTML = `<p class="op-tekst">${T('Ingen punkter følges ennå. Fest punkter med ☆ eller mellomrom, så begynner NABE å ta dem opp av seg selv.',
-                                'No points are followed yet. Pin points with ☆ or space and NABE starts recording them by itself.')}</p>`;
+      el.innerHTML = `<div class="fo-tom">${T('Ingen punkter følges ennå. Fest punkter med ☆ eller mellomrom, så begynner NABE å ta dem opp av seg selv.',
+                                'No points are followed yet. Pin points with ☆ or space and NABE starts recording them by itself.')}</div>`;
       return;
     }
     const n = data.serier.map(s => s.address + '|' + s.objid).join(';');

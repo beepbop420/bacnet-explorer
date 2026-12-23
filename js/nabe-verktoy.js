@@ -34,7 +34,8 @@ async function kortvakt() {
 
   const bundetIp = String(S.localAddr || '').split(/[/:]/)[0];
   const bundetBorte = borte.some(g => g.ip === bundetIp);
-  const bundetTilbake = nye.some(i => i.ip === bundetIp);
+  // The simulator brings its own adapter: it has come, and not come back.
+  const bundetTilbake = nye.some(i => i.ip === bundetIp && !i.ip.startsWith('127.'));
   const omr = parseRanges($('rangeInput').value)[0];
 
   if (bundetBorte || bundetTilbake) {
@@ -58,7 +59,7 @@ async function kortvakt() {
     }
     return;
   }
-  if (nye.length) {
+  if (nye.some(i => !i.ip.startsWith('127.'))) {
     const navn = nye.map(i => i.interface).join(', ');
     // A new adapter is used by itself, for the addresses routed through it.
     nabeSier(T(`Ny forbindelse: ${navn}. Brukes der adressene rutes dit.`, `New connection: ${navn}. Used where addresses are routed to it.`), 'skvatt');

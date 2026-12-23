@@ -35,6 +35,10 @@ og på delesiden. Den er ikke pynt: hvert vindu, hver vifte og hvert rør er noe
 17. Når flere heter det samme, står det som skiller dem ved siden av navnet. Har brukeren gitt enheten et eget navn, vises det overalt,
     og enhetens eget navn står på enhetssiden (`enhNavn`, `navnPaaEnhet`).
 18. Svarer en enhet ikke, sier NABE hva adressen fortsatt svarer på, og hvor man skal se. «Svarer ikke» alene er ikke nok.
+19. «I alarm» betyr ett i hele programmet: flagget enheten setter, eller et alarmpunkt som står på. Spør med `hasFlag(p, 'in-alarm')`,
+    aldri rett i `p.status`. En vakt uten ord for hvilken vei den går (frost, filter, strømning) påstås ikke å være i alarm.
+20. Et tall som teller noe, fører til en liste over nettopp det. «14 i alarm» er 14 punkter, og alle kan åpnes derfra.
+21. En tom side sier hva som skal til for å få noe på den, eller lar deg velge det der. «Åpne en enhet først» er en blindvei.
 
 ## Bevegelse
 
@@ -66,6 +70,8 @@ Bevegelse forteller hva som skjedde. Kan den fjernes uten at noe blir borte, ska
 - Ingenting på arket får bygge seg opp. Ellers skrives tegningen ut halvferdig.
 - En komponent nevnes én gang, og en kolonne ingen har noe i skrives ikke ut.
 - Minste vindu er 960 x 600. Alt nytt prøves der og på 1366 x 768, ikke bare på en stor skjerm.
+- En bærbar med 150 % har 1280 x 720. Der gir sidefeltene etter før tabellen (`clampPanes`), dialogen bruker høyden, og hodet på en
+  enhet er to linjer.
 
 ## Så den er rask
 

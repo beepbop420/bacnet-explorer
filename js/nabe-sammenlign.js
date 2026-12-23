@@ -109,11 +109,11 @@
     const d = b.value - a.value;
     return esc((d > 0 ? '+' : '') + fmtVal(Math.abs(d) >= 100 ? Math.round(d) : Number(d.toPrecision(3))).t);
   };
-  const navn = (r) => `<span class="cmp-navn">${r.sys ? `<s>${esc(r.sys)}</s>` : ''}${esc(r.hale || '')}</span>`;
+  const navn = (r) => { const p = r.a || r.p, reg = p && p.modbus && punktNavn(p) !== p.name ? punktNavn(p) : ''; return `<span class="cmp-navn">${r.sys ? `<s>${esc(r.sys)}</s>` : ''}${esc(reg || r.hale || '')}</span>`; };
   const rad = (r, side) => {
     if (r.n) return `<div class="cmp-rad cmp-helt">${navn(r)}<span class="cmp-v">${side ? '' : esc(T(tall(r.n, 'punkt', 'punkter'), tall(r.n, 'point', 'points')))}</span><span class="cmp-v">${side ? esc(T(tall(r.n, 'punkt', 'punkter'), tall(r.n, 'point', 'points'))) : ''}</span><span></span></div>`;
     const p = r.a || r.p;
-    return `<button type="button" class="cmp-rad" data-ip="${esc(r.ip)}" data-o="${esc(p.objid)}" title="${esc([p.name, p.description].filter(Boolean).join('\n'))}">${navn(r)}`
+    return `<button type="button" class="cmp-rad" data-ip="${esc(r.ip)}" data-o="${esc(p.objid)}" title="${esc([punktNavn(p), p.description].filter(Boolean).join('\n'))}">${navn(r)}`
       + `<span class="cmp-v">${r.a ? verdi(r.a) : side ? '' : verdi(p)}</span><span class="cmp-v">${r.b ? verdi(r.b) : side ? verdi(p) : ''}</span>`
       + `<span class="cmp-merke">${r.a ? forskjell(r.a, r.b) : ''}</span></button>`;
   };

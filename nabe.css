@@ -51,6 +51,7 @@
   --pil:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
   --kryss:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Cpath d='m2.5 2.5 7 7M9.5 2.5l-7 7'/%3E%3C/svg%3E");
   --lupe:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='5.2'/%3E%3Cpath d='m12 12 4 4'/%3E%3C/svg%3E");
+  --hus:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 15.5V6.5a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 1 11 6.5v9M11 9h2.5A1.5 1.5 0 0 1 15 10.5v5M1.8 15.5h14.4M5.8 8h2.4M5.8 11h2.4'/%3E%3C/svg%3E");
   --boks:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='5' width='13' height='8' rx='1.8'/%3E%3Cpath d='M5.5 5V3M9 5V3M12.5 5V3M5.5 15v-2M9 15v-2M12.5 15v-2'/%3E%3C/svg%3E");
   --nett:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6.2' y='2' width='5.6' height='4.4' rx='1.3'/%3E%3Crect x='1.8' y='11.6' width='5.6' height='4.4' rx='1.3'/%3E%3Crect x='10.6' y='11.6' width='5.6' height='4.4' rx='1.3'/%3E%3Cpath d='M9 6.4V9M4.6 11.6V9h8.8v2.6'/%3E%3C/svg%3E");
   --hake:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.6 6.3 2.4 2.4 4.4-5'/%3E%3C/svg%3E");
@@ -94,8 +95,6 @@ body.uten-bevegelse{--mot-rask:0ms;--mot:0ms;--mot-rolig:0ms;--vf-t1:0ms;--vf-t2
 :root[data-theme="light"] .dup-warn.severe{background:rgba(216,20,0,.07);border-bottom-color:rgba(216,20,0,.28)}
 /* Chip tints: measured on white, .10 left the red chip at 4.41:1. Lighter
    tint, more contrast for the number on it. */
-:root[data-theme="light"] .dev-flag.bad{background:#fdeeec}
-:root[data-theme="light"] .dev-flag.warn{background:#faf3e2}
 :root[data-theme="light"] .dev-seen.borte{background:rgba(138,100,0,.07)}
 /* Brand colours do not survive a white background as text: Schneider lands at
    2.09:1, WAGO at 2.12, Tridium at 2.43. So in light mode the vendor name is
@@ -559,20 +558,6 @@ select.field{cursor:pointer}
    steps back rather than saying it twice at full strength. */
 .vgroup .vendor i{display:none}
 
-/* Counts of what is wrong inside a device, shown on the device itself.
-   Deliberately quiet: a number in a tinted chip, no icon, nothing round. */
-.dev-flag{
-  flex:0 0 auto;font-style:normal;font-size:var(--s1);font-family:var(--mono);
-  padding:0 4px;border-radius:var(--r-sm);line-height:15px;
-}
-/* Opaque, not a tint: on the selected row the tinted version sat on the blue
-   selection fill and dropped to 4.29:1. A chip that means the same thing
-   should read the same whichever row it is on. */
-.dev-flag.bad{color:var(--err);background:#1a1114}
-.dev-flag.warn{color:var(--warn);background:#1a1610}
-/* Two counts side by side read as one number if they are too close - the
-   tinted backgrounds separate them, but not at 3px. */
-.dev-flag + .dev-flag{margin-left:5px}
 
 /* Site-level faults. Collapsed to one line by default — five drifted clocks
    expanded pushed the device list off screen. The accent bar follows the
@@ -1110,7 +1095,6 @@ body.dense table{font-size:var(--s1)}
   color:var(--fg-3);background:var(--raised);
 }
 .dev-seen.borte{color:var(--warn);background:color-mix(in srgb,var(--warn) 14%,transparent)}
-.dev-seen + .dev-flag{margin-left:5px}
 
 .spin{
   width:11px;height:11px;border:1.5px solid #2c343f;border-top-color:var(--accent);
@@ -2233,7 +2217,8 @@ tbody tr.picked > td:first-child::before{
 .guide b{color:var(--fg-2)}
 .demo-lenke{display:inline-block;margin-top:14px;font-size:var(--s2);color:var(--fg-2);text-decoration:underline;text-underline-offset:3px}
 
-.toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:50}
+/* What it says is as a rule about what was just done in a dialog, so it lies over the dialogs, not under them. */
+.toast{position:fixed;bottom:34px;left:50%;transform:translateX(-50%);z-index:9997}
 .toast.err{border-color:color-mix(in srgb,var(--err) 40%,var(--line));color:var(--err-fg)}
 
 /* ================================================================ Lillebø
@@ -2818,9 +2803,6 @@ body.uten-bevegelse .nabo-term,body.uten-bevegelse .nabo-pakke,body.uten-bevegel
 .vgroup-head:hover{background:var(--raised)}
 .vgroup-bar{flex:0 0 6px;height:6px;align-self:center;border-radius:50%;opacity:.8}
 .vgroup-n{background:transparent;padding:0}
-.vgroup-head .dev-flag{background:transparent;padding:0}
-.vgroup-head .dev-flag.bad{color:var(--err)}
-.vgroup-head .dev-flag.warn{color:var(--warn)}
 .scanbox .field{background:var(--sunken);border-color:var(--line-2);color:var(--fg)}
 .pane-devices{flex-basis:var(--w-devices,300px)}
 
@@ -3804,12 +3786,11 @@ html.mini .ki-gruppe,html.mini .sb-oppd{display:none !important}
    with deuteranopia, protanopia and tritanopia (CIE76 on the simulated colours). The old
    red, yellow and green came to 16 and 9 for the first two; these are 40 to 67. */
 
-:root[data-fargesyn] .dev-flag.bad,:root[data-fargesyn] .dev-flag.warn{background:none}
-:root[data-former] .dev-st.bad::before,:root[data-former] .vgroup-head .dev-flag.bad::before,:root[data-former] .as-tall.bad::before,
+:root[data-former] .dev-st.bad::before,:root[data-former] .as-tall.bad::before,
 :root[data-former] .alarm-til.warn::before{content:'';display:inline-block;width:.95em;height:.95em;margin-right:4px;vertical-align:-.12em;background:currentColor;-webkit-mask:var(--bjelle) center/contain no-repeat;mask:var(--bjelle) center/contain no-repeat}
 :root[data-former] .dev-st.feil::before,:root[data-former] .as-tall.feil::before,
 :root[data-former] .ctx-stat[data-flag="fault"]::before,:root[data-former] .alarm-til.bad::before{content:'◆ '}
-:root[data-former] .dev-st.warn::before,:root[data-former] .vgroup-head .dev-flag.warn::before,:root[data-former] .as-tall.warn::before,
+:root[data-former] .dev-st.warn::before,:root[data-former] .as-tall.warn::before,
 :root[data-former] .ctx-stat[data-flag="overridden"]::before,:root[data-former] .ctx-stat[data-flag="out-of-service"]::before{content:'■ '}
 
 .syn-prov{display:flex;gap:14px;padding:6px 2px 2px;font-size:var(--s2)}
@@ -6468,6 +6449,9 @@ input[type=checkbox].bog-bryter:active::before{width:21px} input[type=checkbox].
 
 /* ---- a message: comes up from the bottom, one at a time. */
 .toast.err{padding-left:20px;box-shadow:var(--vf-h3),inset 3px 0 0 var(--err);overflow:hidden}
+:root:not([data-theme="light"]) .toast{background:color-mix(in srgb,var(--raised) 88%,var(--fg))} :root:not([data-theme="light"]) .toast-vei{background:color-mix(in srgb,var(--raised) 72%,var(--fg))} :root:not([data-theme="light"]) .toast-vei:hover{background:color-mix(in srgb,var(--raised) 60%,var(--fg))}
+.toast.med-vei{display:flex;align-items:center;gap:16px;padding:9px 9px 9px 18px}
+.toast-vei{flex:0 0 auto;height:32px;padding:0 14px;border:0;border-radius:11px;background:var(--raised);color:var(--fg);font:500 var(--s3)/1 var(--sans);cursor:pointer;transition:background-color var(--vf-t1),transform var(--vf-t2) var(--vf-inn)} .toast-vei:hover{background:var(--hover)} .toast-vei:active{transform:scale(.95)}
 .toast{padding:13px 18px;border:0;border-radius:var(--vf-r3);background:var(--panel);color:var(--fg);box-shadow:var(--vf-h3);backdrop-filter:none;font:400 var(--s3)/1.45 var(--sans)}
 
 /* ---- tables: air instead of lines, and a hand under the row you point at. */
@@ -6548,19 +6532,19 @@ body.side-nabo .topbar #naboHus,body.side-bog .topbar #bogHus{color:var(--fg)}
 .prot-filter button{flex:1 1 auto;justify-content:center;gap:5px;height:28px;padding:0 6px;border:0;border-radius:10px;background:none;color:var(--fg-3);font:400 var(--s2)/1 var(--sans);white-space:nowrap}
 .prot-filter button:hover{color:var(--fg)}
 .prot-filter button.sel{background:var(--raised);color:var(--fg);font-weight:500;box-shadow:var(--vf-knapp)}
-.prot-filter.mange em{display:none}
+.prot-filter.mange em{display:none} .prot-filter.to-rader:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr)}
 .prot-filter button em{font:400 var(--s2)/1 var(--sans);color:var(--fg-3)}
 /* What answers in another language than BACnet: the same row as a device, without anything to open in it. */
 .dev-annet{display:grid;gap:3px;width:100%;padding:9px 12px 10px 15px;border:0;border-radius:14px;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background-color var(--vf-t1)}
 .dev-annet:hover{background:var(--raised)} .dev-annet .dev-name{font:500 var(--s3)/1.35 var(--sans);color:var(--fg-2)} .dev-annet .dev-l2{display:flex;flex-wrap:wrap;justify-content:flex-start} .dev-annet .dev-l2 *{margin:0}
 .prot-skille.p-annet,.dev-annet.nett-til{margin-top:14px} .nett-til u{text-underline-offset:3px;color:var(--fg)}
-.pane-devices.smal .dev-annet,.pane-devices.smal .p-annet,.pane-devices.smal .prot-filter{display:none}
+.pane-devices.smal .dev-annet,.pane-devices.smal .p-annet,.pane-devices.smal .prot-filter,.pane-devices.smal .dev-hint{display:none}
 #devList{padding:0 10px 18px 10px}
 .vgroup{margin-top:10px}
 .vgroup-head{gap:9px;min-height:38px;padding:0 10px;border-radius:var(--vf-r2);background:var(--panel);font:500 var(--s3)/1 var(--sans);color:var(--fg)}
-.vgroup-n,.vgroup-head .dev-flag{font:400 var(--s2)/1 var(--sans);color:var(--fg-3)}
+.vgroup-n{font:400 var(--s2)/1 var(--sans);color:var(--fg-3)} .vsub-knapp .vsub-navn{margin-right:auto} .vsub-knapp .vsub-n{margin-left:0} :is(.vgroup-head,.vsub-knapp) .dev-st{line-height:1}
 .vgroup-chev,.prot-chev{font-size:0;width:12px;height:12px;padding:0;background:currentColor;opacity:.75;-webkit-mask:var(--pil) center/12px no-repeat;mask:var(--pil) center/12px no-repeat;transform:rotate(180deg)}
-.vgroup.av .vgroup-chev{transform:none}
+.vgroup.av .vgroup-chev,button:is(.prot-skille,.vsub-knapp)[aria-expanded=false] .prot-chev{transform:none}
 /* The maker's colour is one line down the whole group, not a mark on every card. */
 .vgroup-bar,:root.levfarge .vgroup-bar{display:none}
 /* A maker without a mark of its own is written, in the same ink as the marks. */
@@ -6577,23 +6561,28 @@ body.side-nabo .topbar #naboHus,body.side-bog .topbar #bogHus{color:var(--fg)}
 #devList .dev.sel,#devList .dev.sel:hover{background:var(--accent-dim);box-shadow:none}
 .dev .dev-name{font:500 var(--s3)/1.35 var(--sans)}
 .dev-suff{margin-left:6px;font:400 var(--s2)/1 var(--sans);color:var(--fg-3)}
-.dev-l2{gap:4px 12px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
+.dev-lev{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .vsub-kropp .dev-lev{display:none}
+.dev-l2{flex-wrap:wrap;gap:2px 12px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
 .dev .dev-ip,.dev .dev-id{font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
 .dev .dev-id::before{content:none}
 .dev-kort{padding:0;border:0;border-radius:0;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
-.dev-pkt{font:400 var(--s2)/1.4 var(--sans)}
+/* The number of points keeps its place at the right end of the line. What there is no room for goes under it. */
+.dev-pkt{order:1;font:400 var(--s2)/1.4 var(--sans)} .dev-kort{order:2} .dev-l2:has(.dev-kort) .dev-seen{order:0}
 .dev-l3{margin-top:0}
-.systags{gap:2px 12px}
+.systags{gap:2px 10px}
 .systag{padding:0;border:0;border-radius:0;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
-.systag b{font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3);margin-right:2px}
-.dev-st{font:500 var(--s2)/1.35 var(--sans)}
+.systag b{font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3);margin-right:0}
+.dev-st{font:500 var(--s2)/1.35 var(--sans)} .dev-st .bjelle{display:none;margin-right:4px}
+@media (max-width:1280px){:root:not([data-former]) .dev-st .bjelle{display:inline-block} .dev-al .dev-ord{display:none}}
 .dev-note,.dev .dev-note{padding:0;border:0;font:400 var(--s2)/1.35 var(--sans);color:var(--accent)}
 .vsub{padding:12px 8px 4px;font:400 var(--s2)/1.3 var(--sans)}
 .vsub::before{display:none}
 /* Folded to a strip: only the end of the address, and the line. */
 .pane-devices.smal #devList .dev>.dev-l1,.pane-devices.smal #devList .dev>.dev-l2,.pane-devices.smal #devList .dev>.dev-l3{display:none}
 .pane-devices.smal #devList{padding:0 6px 16px}
-.pane-devices.smal .vgroup-inner{padding-left:6px}
+@media (min-width:761px){.pane-devices.smal{margin-right:12px}}
+.pane-devices.smal #devList :is(.vgroup.av>.vgroup-head,.vsub-knapp.av){position:relative} .pane-devices.smal #devList :is(.vgroup.av>.vgroup-head,.vsub-knapp.av):has(>.dev-st.bad)::before{content:'';display:block;position:absolute;right:3px;bottom:8px;width:10px;height:11px;background:var(--err);-webkit-mask:var(--bjelle) center/contain no-repeat;mask:var(--bjelle) center/contain no-repeat}
+.pane-devices.smal .vgroup-inner{padding-left:6px} .pane-devices.smal #devList .vsub-knapp{padding-inline:0} .pane-devices.smal .vgroup-inner .vgroup-inner{padding-left:0} .pane-devices.smal .vgroup-inner .vgroup-inner::before{display:none}
 .pane-devices.smal .vgroup-inner::before{left:0}
 .pane-devices.smal .vgroup-head{min-height:0;padding:8px 0 4px;justify-content:center}
 .pane-devices.smal .liste-smal-btn{margin:0 auto}
@@ -6602,13 +6591,17 @@ body.side-nabo .topbar #naboHus,body.side-bog .topbar #bogHus{color:var(--fg)}
 .pane-devices.smal #devList .dev:not(.sel){background:none}
 .pane-devices.smal #devList .dev:not(.sel):hover{background:var(--raised)}
 .pane-devices.smal #devList .dev>.dev-smal{font:500 var(--s3)/1 var(--sans)}
+/* So is one that does not answer, or answers now and then: its sign before the number. The words are a hand over it away. */
+.pane-devices.smal #devList .dev{position:relative} .pane-devices.smal #devList .dev>.dev-kt{position:absolute;left:2px;top:50%;width:13px;height:13px;margin:-6.5px 0 0;padding:0;overflow:hidden;font-size:0;line-height:0} .pane-devices.smal #devList .dev>.dev-kt>span{display:none} .pane-devices.smal #devList .dev>.dev-kt svg{width:13px;height:13px;margin:0}
+/* An alarm is seen with the list folded too: the bell beside the number. */
+.pane-devices.smal #devList .dev:has(.dev-al)>.dev-smal::after{content:'';display:inline-block;width:10px;height:11px;margin:0 -13px 0 3px;vertical-align:-.5px;background:var(--err);-webkit-mask:var(--bjelle) center/contain no-repeat;mask:var(--bjelle) center/contain no-repeat}
 
 /* ---- the status line */
 .statusbar.sb-ny,:root[data-theme="light"] .statusbar.sb-ny{height:36px;flex-basis:36px;padding:0 14px;border-top:0;background:none;backdrop-filter:none;font:400 var(--s2)/1 var(--sans);color:var(--fg-3)}
 .statusbar.sb-ny>*{padding:0 10px}
 .statusbar.sb-ny .sb-grense{border-left:0}
 .statusbar b{font-weight:500;color:var(--fg-2)}
-.statusbar.sb-ny :is(.sb-live,.conn,.conn code,.sb-vers,#sbAlarm,#sbMsg){font:400 var(--s2)/1 var(--sans)}
+.statusbar.sb-ny :is(.sb-live,.conn,.conn code,.sb-vers,#sbAlarm,#sbMsg){font:400 var(--s2)/1 var(--sans)} .statusbar.sb-ny #sbMsg{display:block;align-self:center;height:auto;line-height:1.4;white-space:nowrap}
 .sb-live{border-radius:6px}
 
 /* ---- what they say. In the free stretch of the top line, as big as the line it holds. */
@@ -6656,6 +6649,8 @@ html::view-transition-group(vei-nabe){z-index:9;animation:none} html::view-trans
 .ctx-tittel{gap:0;flex:1 1 auto}
 .ctx-linje{display:flex;align-items:baseline;min-width:0} .ctx-linje .ctx-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .ctx-linje .ctx-gi{flex:none;vertical-align:baseline}
 .ctx-sti{margin:0 0 6px}
+/* The start every name shares is about the table, and stands there only. */
+.ctx-bar .ctx-prefix{flex:0 0 auto;max-width:230px;padding:0;border:0;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)} body.viser-skjema .ctx-prefix{display:none}
 .ctx-sti-a{gap:6px;margin:0;padding:0;border-radius:4px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
 .ctx-sti-a:is(:hover,:focus-visible){background:none;color:var(--fg)}
 .ctx-sti-a svg{width:10px;height:10px}
@@ -6680,10 +6675,16 @@ html::view-transition-group(vei-nabe){z-index:9;animation:none} html::view-trans
 .filterbar .sk-bryter{margin-right:10px}
 /* A narrow pane: the search shares a line with the switch, and what is done with the table gets the next one. */
 .pane-main.smal .filterbar:not(.i-skjema) #q{flex:1 1 calc(100% - 200px);max-width:none}
-.pane-main.trang .filterbar{padding-inline:22px 12px} .pane-main.trang .filterbar .btn:not(.btn-icon){padding:0 7px} .pane-main.trang .filterbar #typeSel{flex:0 1 88px;min-width:64px;padding-left:8px}
+/* With no drawing to choose there is room for all of it on one line. */
+.pane-main.smal.en-linje .filterbar:not(.i-skjema):has(>.sk-bryter[hidden]) #q{flex:1 1 130px}
+.pane-main.trang .filterbar{gap:4px 1px;padding-inline:20px 10px} .pane-main.trang .filterbar .btn:not(.btn-icon){padding:0 6px} .pane-main.trang .filterbar #typeSel{flex:0 1 90px;min-width:86px;padding-left:8px}
 /* A window that is not high belongs to the table. What the device is has one line, with the most asked for first, and the rest is a pull away. */
 @media (max-height:820px){
   .ctx-bar .ctx-name{font-size:var(--s5)}
+  .ctx-bar{padding:16px 28px 12px} .ctx-tittel{display:flex;flex-flow:row wrap;align-items:baseline;column-gap:18px} .ctx-tittel>*{flex:0 0 100%;min-width:0} .ctx-tittel>.ctx-sti{flex:0 1 auto;max-width:34%;margin:0} .ctx-tittel>.ctx-linje{flex:1 1 0}
+  .ctx-sti-a{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* The switch right under leads to the same drawings. */
+  .ctx-tittel>.ctx-sys{display:none}
   .ctx-under,.ctx-sys{flex-wrap:nowrap;margin:8px -8px 0 -4px;padding:2px 24px 2px 4px;overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,transparent,#000 4px,#000 calc(100% - 26px),transparent)}
   .ctx-under{gap:10px 24px} .ctx-under>*,.ctx-sys>*{flex:none;order:4}
   .ctx-under>.tf:has(.vendor){order:1} .ctx-under>.tf:has(.ctx-ip){order:2} .ctx-under>.ctx-ingen,.ctx-under>.ctx-tilst{order:3} .ctx-sys>span{order:0}
@@ -6708,7 +6709,10 @@ body:is([data-aktiv-prot=knx],[data-aktiv-prot=mbus]) #liveValg{display:none}
 #ctxBar:has(>.ctx-empty){display:none}
 /* ---- the points */
 #pointsWrap col.w-val{width:132px} #pointsWrap col.w-unit{width:50px} #pointsWrap col.w-obj{width:100px}
-#pointsWrap.cramped col.w-obj{width:38px} #pointsWrap.cramped col.w-val{width:64px}
+/* A narrow table: what the point is gets the room the numbers do not need. */
+.pane-main.smal #pointsWrap:not(.cramped) col.w-val{width:104px}
+#pointsWrap.cramped thead th.c-obj{font-size:0} #pointsWrap.cramped thead th.c-obj::before{content:'Obj';font:500 var(--s2)/1 var(--sans)}
+#pointsWrap.cramped td.c-obj{text-overflow:clip} #pointsWrap.cramped col.w-obj{width:38px} #pointsWrap.cramped col.w-val{width:64px}
 #pointsWrap thead th{background:var(--panel);height:40px}
 #pointsWrap thead th.c-val{text-align:right}
 #pointsWrap tbody tr{height:var(--row);border-bottom:1px solid var(--line-soft)}
@@ -6718,6 +6722,7 @@ body:is([data-aktiv-prot=knx],[data-aktiv-prot=mbus]) #liveValg{display:none}
 td.c-name,.desc-primary td.c-name{font:400 var(--s2)/1.2 var(--sans);letter-spacing:.005em}
 td.c-desc,.desc-primary td.c-desc{font:400 var(--s3)/1.2 var(--sans)}
 .desc-primary td.c-desc{font-weight:500}
+.sd-kode{font-weight:400;color:var(--fg-3)} .pane-main.smal .sd-kode{display:none}
 td.c-val{font:600 var(--s3)/1.2 var(--sans)}
 td.c-unit{font:400 var(--s2)/1.2 var(--sans);color:var(--fg-3)}
 td.c-obj,td.c-obj .inst,.type-tag{font:400 var(--s2)/1.2 var(--sans);color:var(--fg-3)}
@@ -6732,7 +6737,7 @@ tbody tr.sel td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .uten-navn{color:var(--fg-3);font-style:normal;opacity:.75}
 #pointsWrap col.w-sist{width:72px} td.c-sist{font:400 var(--s2)/1.2 var(--sans);color:var(--fg-3);text-align:right} #pointsWrap thead th.c-sist{text-align:right}
 .rg-sect{margin:14px 20px 6px;padding:12px 14px 8px;border-radius:14px;background:var(--sunken)} .rg-sect h4{margin:0 0 4px;font:500 var(--s2)/1.4 var(--sans);color:var(--fg-2)}
-.rg-rad{display:grid;grid-template-columns:minmax(64px,auto) minmax(0,1fr) auto;align-items:center;gap:12px;min-height:38px;border-top:1px solid var(--line-soft);font:400 var(--s2)/1.4 var(--sans);color:var(--fg-2)} .rg-rad:first-of-type{border-top:0} .rg-rad b{font:600 var(--s3)/1.3 var(--sans);color:var(--fg)} .rg-rad .btn{height:28px;min-height:28px;padding:0 11px;font-size:var(--s2)}
+.rg-rad{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 12px;min-height:44px;padding:6px 0;border-top:1px solid var(--line-soft);font:400 var(--s2)/1.4 var(--sans);color:var(--fg-2)} .rg-rad:first-of-type{border-top:0} .rg-rad b{font:600 var(--s3)/1.3 var(--sans);color:var(--fg)} .rg-rad b,.rg-rad span{grid-column:1} .rg-rad .btn{grid-column:2;grid-row:1/span 2;height:28px;min-height:28px;padding:0 11px;font-size:var(--s2)}
 
 /* ---- the one you chose */
 .pane-side .pane-head{padding:0 14px 0 20px}
@@ -6746,6 +6751,7 @@ tbody tr.sel td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .insp-val{padding:12px 20px 2px;font:500 var(--s7)/1.1 var(--sans);letter-spacing:-.022em}
 .insp-val small{margin-left:6px;font:400 var(--s3)/1 var(--sans);letter-spacing:0}
 .insp-sub code{font:400 var(--s2)/1.5 var(--sans)!important;color:var(--fg-3)}
+.insp-adr{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-height:28px;padding-top:6px} .insp-hvor{display:inline-flex;align-items:center;gap:4px;min-width:0;max-width:100%} .insp-hvor code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .insp-sub .type-tag{font:400 var(--s2)/1.5 var(--sans)}
 .insp-maaler{margin:8px 20px 4px}
 .cp{width:30px;height:30px;border:0;border-radius:10px;display:inline-grid;place-items:center;color:var(--fg-3)}
@@ -6772,7 +6778,7 @@ tbody tr.sel td:first-child{box-shadow:inset 2px 0 0 var(--accent)}
 .sum-card.alarm b,.sum-card.alarm span{color:var(--err)} .sum-card.over b,.sum-card.over span{color:var(--warn)}
 .alarm-liste{padding:0 12px 10px}
 .alarm-rad{padding:9px 10px;border-radius:12px;font:400 var(--s2)/1.4 var(--sans)}
-.alarm-navn,.alarm-til{font:400 var(--s2)/1.4 var(--sans)}
+.alarm-navn,.alarm-til{font:400 var(--s2)/1.4 var(--sans)} .alarm-navn{white-space:normal} .alarm-navn b{display:block;font:500 var(--s2)/1.4 var(--sans);color:var(--fg)} .alarm-navn small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 var(--s1)/1.4 var(--sans);color:var(--fg-3)}
 .alarm-kilde{padding:6px 8px 2px;font:400 var(--s2)/1.5 var(--sans)}
 .alarm-tom{padding:0 20px 16px;font:400 var(--s2)/1.5 var(--sans)}
 .alarm-ukv{border:0;padding:0;color:var(--fg-3)}
@@ -6862,6 +6868,9 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 .gr-mer{display:grid;gap:8px} .gr-mer-h{display:none} .gr-mer label{display:grid;grid-template-columns:1fr 74px 46px;gap:10px;align-items:center} .gr-mer input[type=text]{height:34px;text-align:right} .gr-mer .gr-enhet{font-style:normal;color:var(--fg-3)} .gr-lyd{display:flex;align-items:center;gap:9px;cursor:pointer} .gr-pop .sp-meta{font:400 var(--s1)/1.5 var(--sans)} .gr-knapper{display:flex;justify-content:flex-end;gap:8px}
 /* On is said by the word and by its weight. Green is not a state here. */
 #pointsWrap td.val-on,.watch-val.val-on,.gs-val.val-on{color:var(--fg)} #pointsWrap td.val-off,.watch-val.val-off,.gs-val.val-off{color:var(--fg-2);font-weight:500}
+.alarm-tom .alarm-kilde{padding:4px 0 0}
+/* A narrow side panel: one kind of point on each line, name and number together. */
+@media (max-width:1360px){.insp .sum-grid,#inspBody .sum-grid,.sum-grid{grid-template-columns:minmax(0,1fr)}}
 /* =====================================================================================================================
    THE PLANT: the page you come to. One sheet. The name and one sentence, the building, what needs a hand, and then the systems
    as a list to read down. Everything stands on the same left edge, and space and a thin line are what keeps things apart.
@@ -6911,6 +6920,8 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
   font:400 var(--s2)/1.45 var(--sans);transition:opacity var(--vf-t2),transform var(--vf-t2) var(--vf-inn)}
 :root:not([data-theme="light"]) .by-tips{background:#f1f4fc;color:#17213a}
 .by-tips.vis{opacity:1}
+/* The rest of the circuits, where there are more than a picture can hold. */
+.by-flere{position:absolute;left:0;bottom:2px;z-index:2;height:28px;padding:0;border:0;border-bottom:1px solid var(--line-2);border-radius:0;background:none;color:var(--fg);font:400 var(--s3)/1 var(--sans);cursor:pointer} .by-flere:is(:hover,:focus-visible){border-bottom-color:var(--fg);background:none} .by-flere[hidden]{display:none}
 .by-tips b{font:600 var(--s3)/1.4 var(--sans)} .by-tips small{font:400 var(--s2)/1.4 var(--sans);opacity:.72}
 
 /* What needs a hand: a short list in columns, the sign first, then who and what. */
@@ -6954,6 +6965,11 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 /* The hand under the row: the same soft corner as everything else, a little outside the text. */
 .hj-rad::before{content:'';position:absolute;inset:1px -12px;border-radius:12px;background:var(--raised);opacity:0;transition:opacity var(--vf-t1);z-index:-1}
 .hj-liste{isolation:isolate}
+/* What stands in alarm, one line each: the bell, what it is, which system, and where. */
+.hj-alarmer .hj-ghode h3{display:flex;align-items:baseline;gap:10px;margin:0;font:600 var(--s4)/1.4 var(--sans);color:var(--fg)} .hj-alarmer .hj-ghode h3 small{font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
+.hj-alarm{position:relative;display:grid;grid-template-columns:22px minmax(0,2.2fr) minmax(70px,.5fr) minmax(0,1fr) auto;gap:0 18px;align-items:center;width:100%;min-height:46px;padding:6px 0;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;background:none;font:400 var(--s3)/1.4 var(--sans);color:var(--fg-3);text-align:left}
+.hj-alarm b{font:500 var(--s3)/1.4 var(--sans);color:var(--fg)} .hj-alarm b,.hj-alarm span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .hj-alarm i:not(.bjelle){font-style:normal;color:var(--fg);font-variant-numeric:tabular-nums} .hj-alarm .bjelle{color:var(--err)}
+.hj-alarm::before{content:'';position:absolute;inset:1px -12px;border-radius:12px;background:var(--raised);opacity:0;transition:opacity var(--vf-t1);z-index:-1} .hj-alarm:is(:hover,:focus-visible)::before{opacity:1} .hj-alarm:is(:hover,:focus-visible){background:none}
 .hj-rad:is(:hover,:focus-visible,.pekt)::before{opacity:1}
 .hj-rad:is(:hover,:focus-visible){background:none}
 .hj-rad.alarm{box-shadow:none}
@@ -6965,6 +6981,8 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 .hj-r-v .hj-tall{font:500 var(--s5)/1.25 var(--sans);letter-spacing:-.01em;color:var(--fg)}
 .hj-r-v .hj-tall small{margin-left:4px;font:400 var(--s2)/1 var(--sans);letter-spacing:0;color:var(--fg-3)}
 .hj-r-v u{font:400 var(--s2)/1.4 var(--sans);text-decoration:none;color:var(--fg-3)}
+/* Four systems called 360.001 are told apart by where they are. Without room for a column of its own, that is said under the number. */
+.hj-r-paa{display:none}
 .hj-r-sted{font:400 var(--s2)/1.45 var(--sans);color:var(--fg-3);text-align:right}
 .hj-r-alder,.hj-rad.gammel .hj-r-sted .hj-r-alder,.hj-kort.gammel .hj-alder{color:var(--warn)}
 .hj-rad.gammel .hj-r-sted{color:var(--fg-3)}
@@ -7076,7 +7094,7 @@ body:not(.uten-bevegelse) .hj-kort:active{scale:.984;transition-duration:70ms} b
 .ls-rad.leser em,.ls-rad.feilet em{font-weight:500}
 .ls-igjen{right:0;height:30px;padding:0 12px;border:0;border-radius:10px;background:var(--raised);font:500 var(--s2)/30px var(--sans)}
 .ls-strek{background:var(--accent)}
-@media (max-width:1280px){.hj-rad{grid-template-columns:22px minmax(140px,1.3fr) minmax(190px,1.1fr) minmax(130px,.8fr) minmax(80px,.5fr)}.hj-r-sted{display:none}.empty.tom-hjem{padding:24px 24px 48px}}
+@media (max-width:1280px){.hj-rad{grid-template-columns:22px minmax(140px,1.3fr) minmax(190px,1.1fr) minmax(130px,.8fr) minmax(80px,.5fr)}.hj-r-sted{display:none} .hj-r-paa{display:inline}.empty.tom-hjem{padding:24px 24px 48px}}
 @media (max-width:1100px){.hj-rad{grid-template-columns:22px minmax(120px,1.2fr) minmax(170px,1fr) minmax(120px,.8fr)}.hj-r-st{display:none}}
 @media (prefers-reduced-motion:reduce){:root:not(.med-bevegelse) .by-tegn *{animation:none!important}}
 body.uten-bevegelse .by-tegn *{animation:none!important}
@@ -7133,7 +7151,7 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 @media (max-width:760px){.gs-modal .cmp-rad{grid-template-columns:minmax(0,1fr) 88px 88px;gap:10px} .cmp-merke{display:none}}
 .cmp-mot,.cmp-bare{font:400 var(--s2)/1.4 var(--sans)}
 .cmp-bare{gap:9px}
-.gs-row{grid-template-columns:minmax(90px,.7fr) minmax(0,1.2fr) minmax(0,1.2fr) 100px 96px;gap:14px}
+.gs-row{grid-template-columns:minmax(90px,.7fr) minmax(0,1.2fr) minmax(0,1.2fr) 100px 104px;gap:14px} .gs-ip{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gs-name{color:var(--fg);font-weight:500} .gs-val{font-weight:600}
 .gs-eks{height:28px;padding:0 11px;border-radius:10px;font:500 var(--s2)/1 var(--sans)}
 .gs-chips{padding:12px 24px 2px;gap:8px}
@@ -7242,6 +7260,22 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 /* The write log: when, what, from what to what. */
 .wl-modal.wl-modal{width:min(920px,95vw);max-width:none} .wl-tittel{font:600 var(--s5)/1.3 var(--sans)} .wl-feiltall{font-weight:500;color:var(--err)} .wl-dag{padding:20px 0 6px;font:600 var(--s3)/1.4 var(--sans)} .wl-dag:first-child{padding-top:0}
 .wl-rad{display:grid;grid-template-columns:52px 84px minmax(0,1fr) 96px minmax(150px,auto) 60px;gap:16px;align-items:center;min-height:44px;border-top:1px solid var(--line-soft);font:400 var(--s3)/1.4 var(--sans)} .wl-dag+.wl-rad{border-top:0} .wl-tid,.wl-pri,.wl-hva{font-size:var(--s2);color:var(--fg-3);font-variant-numeric:tabular-nums} .wl-hva.skriv{color:var(--fg)} .wl-pkt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500} .wl-pkt small{margin-left:10px;font:400 var(--s2)/1 var(--sans);color:var(--fg-3)} .wl-ver{text-align:right;color:var(--fg-2);white-space:nowrap} .wl-ver i{margin:0 5px;font-style:normal;color:var(--fg-3)} .wl-ver b{font-weight:600;color:var(--fg)} .wl-st{text-align:right;font-size:var(--s2);color:var(--err)}
+/* Which device the commissioning protocol is for. */
+.ig-velg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;overflow:auto;max-height:min(56vh,520px);padding:2px}
+/* A laptop with the text at 150 % has 640 to 720 px of height. There the dialog is worth more than the air around it, and what is long in it gets what is left. */
+@media (max-height:820px){
+  .gs-overlay{padding-top:clamp(12px,3vh,24px)}
+  .gs-overlay .gs-modal:not(.ur-modal,.nabo-modal,.dlg-modal){max-height:calc(100vh - 2*clamp(12px,3vh,24px))}
+  .gs-overlay .sp-rull{max-height:none;flex:1 1 auto;min-height:120px}
+}
+/* The simulator: what it plays, stop and scan, and the rest folded. */
+.sim-kropp{gap:16px} .sim-h{font:600 var(--s4)/1.4 var(--sans);color:var(--fg)} .sim-omr{font:400 var(--s3)/1.4 var(--sans);color:var(--fg-2)} .sim-rad,.sim-felt,.sim-lagret{font:400 var(--s3)/1.4 var(--sans)}
+.sim-mer{border-top:1px solid var(--line)} .sim-mer>summary{display:flex;align-items:center;gap:9px;padding:13px 0;font:500 var(--s3)/1.4 var(--sans);color:var(--fg);list-style:none;cursor:pointer} .sim-mer>summary::-webkit-details-marker{display:none} .sim-mer>summary small{font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
+.sim-mer>summary::after{content:'';width:12px;height:12px;margin-left:auto;background:var(--fg-3);-webkit-mask:var(--pil) center/12px no-repeat;mask:var(--pil) center/12px no-repeat;transition:rotate var(--vf-t2) var(--vf-inn)} .sim-mer[open]>summary::after{rotate:180deg}
+.sim-mer>div{display:flex;flex-direction:column;gap:14px;padding:2px 0 16px} .sim-omr+.sim-mer{margin-top:4px} .sim-mer+.sim-mer{margin-top:-16px}
+.ks-modal.gs-modal.tomt{height:min(300px,60vh)} .ks-modal.tomt .ks-side,.ks-modal.tomt .ks-verktoy,.ks-modal.tomt .ks-tegn{display:none}
+/* The traffic log: who it was is worth the width. */
+.tr-modal .sp-tab{table-layout:auto} .tr-modal .tr-sum-tab td:first-child{width:46%} .tr-modal .sp-tab td{overflow:visible;text-overflow:clip} .tr-modal .sp-tab td .sp-meta{white-space:nowrap}
 
 /* =====================================================================================================================
    MENUS AND SMALL WINDOWS
@@ -7361,7 +7395,7 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 /* A lit window for the ones that answer, the same as in the street under it. */
 .ss-rad.hjemme .ss-naar::before{content:'';display:inline-block;width:11px;height:13px;margin-right:8px;border-radius:3px;background:#ffcf73;box-shadow:0 0 0 2.5px #2a3a60;vertical-align:-2px}
 .ss-tegn{width:18px;height:18px;background:var(--fg-3);-webkit-mask:var(--m) center/18px no-repeat;mask:var(--m) center/18px no-repeat}
-.ss-tegn.nett{--m:var(--nett)} .ss-tegn.sok{--m:var(--lupe);background:var(--fg)} .ss-tegn.enhet{--m:var(--boks)}
+.ss-tegn.nett{--m:var(--nett)} .ss-tegn.sok{--m:var(--lupe);background:var(--fg)} .ss-tegn.enhet{--m:var(--boks)} .ss-tegn.hus{--m:var(--hus)}
 .ss-hake{width:18px;height:18px;margin:0;border-radius:6px;box-shadow:inset 0 0 0 1.5px var(--line-2);background:var(--panel);opacity:0;transition:opacity var(--vf-t1)}
 .ss-rad:is(:hover,[aria-selected="true"]) .ss-hake,.ss-liste.valg .ss-hake{opacity:1}
 .ss-hake::after{content:'';display:block;width:18px;height:18px;background:var(--paa-accent);-webkit-mask:var(--hake) center/12px no-repeat;mask:var(--hake) center/12px no-repeat;opacity:0;border:0;transform:none}
@@ -7480,7 +7514,7 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .tp-sum{display:flex;align-items:center;gap:16px;margin:0 0 22px} .tp-sum .tp-tekst b{font:600 var(--s6)/1.25 var(--sans);letter-spacing:-.015em} .tp-sum .tp-tekst small{font:400 var(--s3)/1.5 var(--sans)}
 .tp-lys{display:grid;place-items:center;width:20px;height:20px} .tp-lys .tp-gl{width:15px;height:15px} .tp-lys.stor{width:34px;height:34px} .tp-lys.stor .tp-gl{width:28px;height:28px}
 .tp-srader{border-top:1px solid var(--line)} .tp-sh{margin:34px 0 10px;font:600 var(--s4)/1.4 var(--sans)}
-.tp-srad{display:grid;grid-template-columns:20px minmax(0,1.5fr) minmax(0,1fr) auto;align-items:center;gap:18px;width:100%;min-height:60px;margin:0;padding:8px 0;border:0;border-bottom:1px solid var(--line-soft);background:none;text-align:left;color:var(--fg);position:relative;isolation:isolate}
+.tp-srad{display:grid;grid-template-columns:20px minmax(0,1.5fr) minmax(0,.8fr) minmax(0,.9fr);align-items:center;gap:18px;width:100%;min-height:60px;margin:0;padding:8px 0;border:0;border-bottom:1px solid var(--line-soft);background:none;text-align:left;color:var(--fg);position:relative;isolation:isolate}
 /* The devices of a plant under it, lower and quieter than the plant itself. */
 .tp-erad{min-height:46px;padding:5px 0} .tp-erad b{font-weight:500} .tp-erad .tp-sstat{color:var(--fg-3)} .tp-srader>.tp-srad:not(.tp-erad)+.tp-erad{margin-top:0} .tp-erad+.tp-srad:not(.tp-erad){margin-top:22px}
 .tp-srad::before{content:'';position:absolute;inset:1px -12px;border-radius:12px;background:var(--raised);opacity:0;transition:opacity var(--vf-t1);z-index:-1} .tp-srad:is(:hover,:focus-visible,.valgt)::before{opacity:1}
@@ -7511,6 +7545,10 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .sk-lerret,.skjema .sk-lerret{flex:none;padding:0;border:0;border-radius:0;background:none;overflow-x:auto;overflow-y:hidden}
 .sk-lerret svg{display:block;width:100%;height:auto}
 .skjema,#skjemaWrap{gap:0;padding:0}
+/* What the bells in the drawing mean, in words. */
+.sk-alarmer{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 24px;padding:12px 28px 14px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)} .sk-alarmer[hidden]{display:none}
+.sk-alarmer button{display:inline-flex;align-items:baseline;gap:8px;min-height:28px;padding:4px 0;border:0;background:none;color:var(--fg);font:400 var(--s3)/1.4 var(--sans);text-align:left} .sk-alarmer .bjelle{align-self:center;color:var(--err)} .sk-alarmer b{font-weight:500} .sk-alarmer small{font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
+.sk-alarmer button:is(:hover,:focus-visible){background:none} .sk-alarmer button:is(:hover,:focus-visible) b{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
 .sk-under-tegning{display:flex;flex-direction:column;gap:26px;padding:26px 28px 40px} .sk-under-tegning:empty{display:none}
 .tg-h0{stop-color:var(--tg-h0)} .tg-h1{stop-color:var(--tg-h1)} .tg-h2{stop-color:var(--tg-h2)}
 .tg-as1{fill:var(--tg-as1)} .tg-as2{fill:var(--tg-as2)} .tg-hus{fill:var(--tg-hus)} .tg-jord{fill:var(--tg-jord)} .tg-tak{fill:var(--tg-tak)} .tg-fot{fill:var(--tg-ytre)}
@@ -7563,8 +7601,9 @@ body.viser-skjema .sk-linje{visibility:visible}
 .sk-tegnet{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:-6px 0 -8px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)} .sk-tegnet .sk-velger{margin:0}
 /* The tags it is made of, to read down. */
 .sk-tagger{padding:0;border:0;border-radius:0;background:none;box-shadow:none} .sk-tagger>summary{padding:0 0 4px;font:600 var(--s4)/1.4 var(--sans);color:var(--fg);list-style:none;cursor:pointer} .sk-tagger>summary::-webkit-details-marker{display:none} .sk-tagger>summary::before{content:none} .sk-tagger>summary::after{content:'';display:inline-block;width:12px;height:12px;margin-left:9px;background:var(--fg-3);-webkit-mask:var(--pil) center/12px no-repeat;mask:var(--pil) center/12px no-repeat;vertical-align:-1px;transition:rotate var(--vf-t2) var(--vf-inn)} .sk-tagger:not([open])>summary::after{rotate:-90deg} .sk-tagger>summary small{margin-left:8px;font:400 var(--s3)/1 var(--sans);color:var(--fg-3)}
-.sk-taggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:18px 40px;margin-top:8px} .sk-tagt{padding:0 0 6px;border-bottom:1px solid var(--line);font:500 var(--s2)/1.4 var(--sans);color:var(--fg-2)}
-.sk-tagrad{display:grid;grid-template-columns:minmax(70px,.7fr) minmax(0,1.4fr) auto 26px;align-items:center;gap:12px;width:100%;min-height:34px;padding:0;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;background:none;text-align:left;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-2)} .sk-tagrad:hover{background:none;color:var(--fg)} .sk-tagrad b{font:500 var(--s3)/1.4 var(--sans);color:var(--fg);overflow:hidden;text-overflow:ellipsis} .sk-tagrad span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-tagrad em{font:600 var(--s3)/1.4 var(--sans);font-style:normal;color:var(--fg);text-align:right} .sk-tagrad u{text-decoration:none;color:var(--fg-3);text-align:right}
+/* The columns of a group are the same for all its rows, so names stand under names and values under values. */
+.sk-taggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:18px 40px;margin-top:8px} .sk-tagkol{display:grid;grid-template-columns:fit-content(150px) minmax(0,1fr) auto minmax(0,max-content);column-gap:14px;align-content:start} .sk-tagt{grid-column:1/-1;padding:0 0 6px;border-bottom:1px solid var(--line);font:500 var(--s2)/1.4 var(--sans);color:var(--fg-2)}
+.sk-tagrad{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:center;width:100%;min-height:34px;padding:0;border:0;border-bottom:1px solid var(--line-soft);border-radius:0;background:none;text-align:left;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-2)} .sk-tagrad:hover{background:none;color:var(--fg)} .sk-tagrad b{font:500 var(--s3)/1.4 var(--sans);color:var(--fg);overflow:hidden;text-overflow:ellipsis} .sk-tagrad span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sk-tagrad em{font:600 var(--s3)/1.4 var(--sans);font-style:normal;color:var(--fg);text-align:right} .sk-tagrad u{text-decoration:none;color:var(--fg-3);text-align:right}
 .sk-rest{gap:8px} .sk-rest-t{font:600 var(--s4)/1.4 var(--sans);color:var(--fg)} .sk-brikke{height:32px;padding:0 12px;border:0;border-radius:11px;background:var(--raised);font:400 var(--s2)/1 var(--sans);color:var(--fg-2);align-items:center} .sk-brikke b{font-weight:500} .sk-brikke span{font:600 var(--s2)/1 var(--sans);color:var(--fg)} .sk-brikke i{font:400 var(--s2)/1 var(--sans)} .sk-fot{font:400 var(--s2)/1.55 var(--sans);max-width:86ch}
 #skjemaWrap{background:var(--panel)}
 :root{--tg-brann:#d9513f} .tg-varsel{fill:var(--warn)}
@@ -7668,9 +7707,10 @@ body.viser-skjema .sk-linje{visibility:visible}
 .nabo-k-l1{grid-area:1/2;display:flex;align-items:baseline;min-width:0;width:fit-content;max-width:100%;margin-left:-5px} .nabo-k-l1 .dev-suff{margin-left:1px}
 .nf .nabo-k-navn{field-sizing:content;min-width:0;max-width:100%;height:20px;margin:0;padding:0 5px;border:0;border-radius:6px;background:none;box-shadow:none;font:500 var(--s3)/1.35 var(--sans);color:var(--fg)}
 .nf .nabo-k-navn:hover{background:var(--hover)} .nf .nabo-k-navn:focus{background:var(--sunken);box-shadow:0 0 0 1px var(--accent-edge)}
-.nf .nabo-k-meta{grid-area:2/2} .nabo-k-sys{grid-area:3/2/auto/-1} .nf .nabo-k-meta,.nabo-k-sys{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:3px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
+/* What there is to see to stands at the end of the second line, and takes no room from the name over it. */
+.nf .nabo-k-meta{grid-area:2/2/auto/-1} .nf .nabo-k:has(.nabo-k-tall i) .nabo-k-meta{padding-right:76px} .nabo-k-kalt{grid-area:3/2/auto/-1;margin-top:3px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .nabo-k-sys{grid-area:4/2/auto/-1} .nf .nabo-k-meta,.nabo-k-sys{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:3px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
 .nf .nabo-k-tall b{grid-area:1/3;justify-self:end;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
-.nf .nabo-k-tall i{grid-area:2/3;justify-self:end;font:400 var(--s2)/1.4 var(--sans);font-style:normal;color:var(--fg-2)} .nf .nabo-k-tall i.f{color:var(--err-fg);font-weight:500}
+.nf .nabo-k-tall i{grid-area:2/2/auto/-1;justify-self:end;align-self:start;margin-top:3px;font:400 var(--s2)/1.4 var(--sans);font-style:normal;color:var(--fg-2)} .nf .nabo-k-tall i.f{color:var(--err-fg);font-weight:500}
 .nf .nabo-k.av .nabo-k-tekst,.nf .nabo-k.av .nabo-k-tall{opacity:.5}
 .nf .nabo-k-meta span:first-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nf .nabo-k-fjern{display:grid;place-items:center;right:8px;top:auto;bottom:8px;width:24px;height:24px;border:0;border-radius:8px;background:none;color:var(--fg-3);opacity:0;transition:opacity var(--vf-t2)} .nabo-k-fjern .strek{width:13px;height:13px}
@@ -7801,6 +7841,8 @@ del.nf-bort{display:inline-block;max-width:calc(var(--n)*1.1);overflow:hidden;ve
 :root.sidebytte::view-transition-old(ark-topp),:root.sidebytte::view-transition-old(ark-bunn){animation:none;opacity:0} :root.sidebytte::view-transition-new(ark-topp),:root.sidebytte::view-transition-new(ark-bunn){animation:none;opacity:1}
 @keyframes sb-ut{to{opacity:0}} @keyframes sb-inn{from{opacity:0}}
 .nf .nabo-forh{container-type:inline-size} @container (max-width:840px){.nf .nabo-filter em{display:none}} @media (max-width:1180px){#nfKilde span{display:none}}
+/* On a laptop the tag gets the width: the unit is known from its first letters, and a system from its number. */
+@media (max-width:1360px){.nabo-k-sys .systag{font-size:0} .nabo-k-sys .systag b{font-size:var(--s2)} .nf .nabo-k:has(.nabo-k-tall i) .nabo-k-meta{padding-right:0} .nf .nabo-k-tall i{grid-area:4/2/auto/-1} .nf .nabo-tabell th:not(.velg),.nf .nabo-tabell td:not(.velg){padding-inline:8px} .nf .nabo-tabell td.t{min-width:200px} .nf .nabo-tabell tbody td.u{max-width:92px;overflow:hidden;text-overflow:ellipsis}}
 
 /* ---- NABU: the pages in the middle on the same three surfaces. What is drawn in there is the station's own look, all around it
    is ours. */
@@ -8044,3 +8086,7 @@ body.leter .pane-main>:is(.ctx-bar,.filterbar,#filterChips,#pointsWrap){visibili
 #devList .tomt-skann{padding:14px 16px;font:400 var(--s2)/1.5 var(--sans)} #devList .tomt-steg li{grid-template-columns:18px minmax(0,1fr);padding:7px 0} #devList .tomt-steg span{grid-column:2} #devList .tomt-knapper{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
 .le-scene.hviler .le-sum{flex:0 1 520px} .le-spill{flex:1 1 100%;pointer-events:auto} .le-spill:empty{display:none}
 .le-spill .tunnel{align-items:flex-start;gap:8px;width:max-content;max-width:100%;margin-top:22px;padding:14px 16px 12px;border-radius:var(--vf-r3);background:rgba(20,27,48,.82);box-shadow:var(--vf-h2)} .le-spill .tunnel-topp{align-items:flex-start} .le-spill .tunnel-tekst,.le-spill .tunnel-hint{font:400 var(--s2)/1.5 var(--sans);color:#a9b7d8} .le-spill .tunnel-lerret{border:0;border-radius:11px;background:#0f162b}
+/* Somewhere to go for somebody with no plant within reach. */
+.le-oving{flex:1 1 100%;margin:14px 0 0;font:400 var(--s3)/1.5 var(--sans);color:rgba(212,222,243,.8);pointer-events:auto} .le-oving[hidden]{display:none}
+.le-oving button{padding:0;border:0;background:none;color:#fff;font:500 var(--s3)/1.5 var(--sans);text-decoration:underline;text-decoration-color:rgba(255,255,255,.4);text-underline-offset:4px;cursor:pointer} .le-oving button:is(:hover,:focus-visible){text-decoration-color:#fff}
+.guide-oving{margin:14px 0 0;font:400 var(--s2)/1.6 var(--sans);color:var(--fg-3)} button.demo-lenke{padding:0;border:0;background:none;font:400 var(--s2)/1.6 var(--sans);color:var(--fg);cursor:pointer} .guide-oving button.demo-lenke{margin:0}

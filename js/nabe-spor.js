@@ -148,7 +148,7 @@
       <div class="sp-liste" style="margin-top:8px">${rader.slice(0, 40).map(({p, r}) => `<button type="button" class="sp-rad" data-ip="${esc(S.activeDev.address)}" data-objid="${esc(p.objid)}"><b>${esc(r.tag)}</b><span>${esc(p.name || p.objid)}, ${esc(r.hvorfor)}</span></button>`).join('')}</div>`;
   }
   function punktSvar(p) {
-    const fl = (p.status || []).filter(f => FLAGS[f]).map(f => FLAGS[f].label);
+    const fl = flaggene(p).filter(f => FLAGS[f]).map(f => FLAGS[f].label);
     return `<div class="sp-kilde"><small>${esc(S.activeDev?.object_name || '')}</small><b>${esc(p.name || p.objid)}</b>${esc(p.description || T('Ingen beskrivelse.', 'No description.'))}</div>
       <p>${esc(p.objid)}, ${T('verdi', 'value')} ${esc(String(p.value ?? '–'))}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''}, ${p.writable ? T('skrivbart', 'writable') : T('kun lesing', 'read only')}${fl.length ? ', ' + esc(fl.join(', ')) : ''}</p>`;
   }

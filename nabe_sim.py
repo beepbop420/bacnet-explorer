@@ -2,7 +2,7 @@ r"""
 NABE simulator: a scanned site, run as BACnet devices on this PC.
 
     python nabe_sim.py anlegg.json [--fra=2] [--pendling] [--periode=120]
-                       [--nett=10.0.0.5/24 --port=47809] [--pluss=900000]
+                       [--nett=10.0.0.5/24 --port=47809] [--pluss=900000] [--eier=PID]
 
 The file is a snapshot of devices NABE has read: names, descriptions, units,
 values, state texts. Each device is started on its own loopback address
@@ -21,15 +21,19 @@ room sensor (RT) and the valve (SB) of every loop swing together, which is
 what the hunting detector is for.
 
 When every device is up, <file>.klar is written with the address each one got.
-The process runs until it is stopped (NABE stops it, or Ctrl+C).
+The process runs until it is stopped (NABE stops it, or Ctrl+C). With --eier it
+also stops when that process is gone, so a NABE that was killed leaves nothing
+behind on the addresses.
 """
 import asyncio
 import json
 import math
+import os
 import random
 import re
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import bacnet_core  # noqa: F401  (keeps the UDP socket alive on Windows)
@@ -73,6 +77,13 @@ def enhet(tekst):
 
 def tall(v, standard=0.0):
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else standard
+
+
+def revisjon(d):
+    """The number a controller counts up when its objects change. Here it follows from what they are called, so another
+    simulation at the same address is not taken for the one that was there before."""
+    hva = [[p.get("objid"), p.get("name"), p.get("description"), p.get("units"), p.get("state_text")] for p in d.get("punkter") or []]
+    return zlib.crc32(json.dumps(hva, ensure_ascii=False, default=str).encode("utf-8")) & 0x7FFFFFFF
 
 
 def lag_objekt(p):
@@ -340,6 +351,28 @@ class Enhet:
                 pass
 
 
+def lever(pid):
+    """Is the process there still? In doubt, yes."""
+    try:
+        if sys.platform != "win32":
+            os.kill(pid, 0)
+            return True
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype = ctypes.c_void_p
+        h = k.OpenProcess(0x00100000, False, pid)            # SYNCHRONIZE: enough to ask whether it has ended
+        if not h:
+            return ctypes.get_last_error() == 5              # access denied: somebody is there
+        try:
+            return k.WaitForSingleObject(ctypes.c_void_p(h), 0) != 0
+        finally:
+            k.CloseHandle(ctypes.c_void_p(h))
+    except ProcessLookupError:
+        return False
+    except Exception:
+        return True
+
+
 async def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -357,6 +390,7 @@ async def main():
     nett = valg.get("--nett")
     port = int(valg.get("--port", 47809))
     pluss = int(valg.get("--pluss", 0))
+    eier = int(valg.get("--eier", 0))
     for i, d in enumerate(enheter):
         if nett:
             vert, maske = str(nett).split("/")
@@ -375,7 +409,7 @@ async def main():
         dev = DeviceObject(objectIdentifier=("device", instans),
                            objectName=navnet,
                            vendorIdentifier=int(d.get("vendor_id") or 999), maxApduLengthAccepted=1476,
-                           segmentationSupported="noSegmentation",
+                           segmentationSupported="noSegmentation", databaseRevision=revisjon(d),
                            vendorName=d.get("vendor_name") or "NABE Simulator")
         app = SimApp(dev, IPv4Address(binding))
         e = Enhet(app, d, "--pendling" in valg, periode)
@@ -399,6 +433,8 @@ async def main():
     while True:
         await asyncio.sleep(1)
         n += 1
+        if eier and n % 3 == 0 and not lever(eier):
+            return 0
         try:
             m = styrfil.stat().st_mtime_ns
             if m != lest:

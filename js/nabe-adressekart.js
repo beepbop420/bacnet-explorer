@@ -1,9 +1,10 @@
-/* NABE - the search, seen: one small square for each address.
+/* NABE - the search, seen: one small window for each address.
 
    A range is a street of addresses, and most of them have nobody home. While they are asked, the squares go from light to
    grey, and the one that answers takes the colour of its maker. So it is plain how far the search has come, where in the
    range the controllers sit, and that something is happening. When it is over the ones that answered are left standing for a
-   moment, and then the map folds away. More than 256 addresses share the squares between them. */
+   moment, and then the map folds away. More than 256 addresses share the squares between them, and a handful share the whole width:
+   seven small squares in seven colours looked like seven lamps that said something was wrong. */
 'use strict';
 
 (function adressekart() {
@@ -39,7 +40,8 @@
     let n = 0;
     const deler = omraader.map((o) => { const a = adresser(o); if (!a) return null; const d = {omr: o, fra: a[0], n: a[1], ved: n, spurt: 0, runde: 0, fase: ''}; n += a[1]; return d; }).filter(Boolean);
     const k = Math.max(1, Math.ceil(n / MAKS)), celler = Math.ceil(n / k);
-    A = {deler, n, k, funn: new Map(), t0: performance.now(), slutt: 0, celler, rader: Math.ceil(celler / KOL)};
+    const kol = Math.min(KOL, celler), sx = Math.min(56, KOL * STEG / kol);
+    A = {deler, n, k, funn: new Map(), t0: performance.now(), slutt: 0, celler, rader: Math.ceil(celler / KOL), kol, sx, bx: sx - (STEG - STR)};
     rot.hidden = false; rot.classList.remove('bort');
     rot.style.setProperty('--h', `${(celler > 1 ? A.rader * STEG : 0) + 26}px`);
     lerret.style.display = celler > 1 ? '' : 'none';
@@ -71,7 +73,7 @@
   // Counted in the list, not here: Modbus and KNX come in the same list.
   function si() {
     if (!A) return;
-    const n = S.devices.length, [b, s] = tekst.children;
+    const n = Math.max(S.devices.length, A.funn.size), [b, s] = tekst.children;
     b.textContent = n ? T(`${n} ${n === 1 ? 'enhet' : 'enheter'}`, `${n} ${n === 1 ? 'device' : 'devices'}`) : A.slutt ? T('Ingen svarte', 'Nobody answered') : T('Ingen svar ennå', 'No answer yet');
     const d = A.deler.find((x) => x.andel < 1) || A.deler[A.deler.length - 1];
     s.textContent = A.slutt ? T(`${A.sek} s`, `${A.sek} s`) : d ? (d.runde <= 1 ? T(`spør ${A.n} ${A.n === 1 ? 'adresse' : 'adresser'}`, `asking ${A.n} ${A.n === 1 ? 'address' : 'addresses'}`) : d.fase) : '';
@@ -103,17 +105,20 @@
           if (d.runde > 1 && !A.slutt) { const av = front - i; u = .55 + (av > 0 && av < 18 ? .45 * (1 - av / 18) : 0); }
           u *= 1 - tom;
           c.fillStyle = `rgb(${lys.map((x, n) => Math.round(x + (graa[n] - x) * u))})`;
-          c.beginPath(); c.roundRect((i % KOL) * STEG + 1, Math.floor(i / KOL) * STEG + 1, STR, STR, 2); c.fill();
+          c.beginPath(); c.roundRect((i % A.kol) * A.sx + 1, Math.floor(i / A.kol) * STEG + 1, A.bx, STR, 2); c.fill();
         }
       }
       for (const [i, x] of svar) {
-        const u = Math.min(1, (t - x.t) / 420), s = STR * (1 + (1 - Math.pow(1 - u, 3)) * 0 + Math.sin(u * Math.PI) * .55), mx = (i % KOL) * STEG + 1 + STR / 2, my = Math.floor(i / KOL) * STEG + 1 + STR / 2;
+        const u = Math.min(1, (t - x.t) / 420), mer = STR * Math.sin(u * Math.PI) * .55, s = STR + mer, b = A.bx + mer, mx = (i % A.kol) * A.sx + 1 + A.bx / 2, my = Math.floor(i / A.kol) * STEG + 1 + STR / 2;
         const v = vendorOf(x.e.vendor_name, x.e.vendor_id), f = v.color && v.color !== VENDOR_GREY ? v.color : lyst ? '#17181a' : '#f0f0ee';
-        c.fillStyle = f; c.beginPath(); c.roundRect(mx - s / 2, my - s / 2, s, s, 2 + s * .06); c.fill();
+        c.fillStyle = f; c.beginPath(); c.roundRect(mx - b / 2, my - s / 2, b, s, 2 + s * .06); c.fill();
       }
     }
     if (!A.slutt || t - A.slutt < 700) raf = requestAnimationFrame(tegn);
   }
+
+  // Said when the list says it, not a moment later.
+  etter('renderDevices', () => { if (A) si(); });
 
   window.nabeAdressekart = {start, framdrift, funn, slutt, adresser, tilstand: () => A};
 })();

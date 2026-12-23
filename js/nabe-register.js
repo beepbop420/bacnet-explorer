@@ -73,12 +73,13 @@
     const p = S.pointIndex && S.pointIndex.get(S.selected), rot = $('inspector'); if (!p || !rot || !(raa(p) || raaKnx(p)) || rot.querySelector('.rg-sect')) return;
     const l = tolk(p), etterEl = rot.querySelector('.insp-val') || rot.querySelector('.insp-sub'); if (!l.length || !etterEl) return;
     const d = document.createElement('div'); d.className = 'rg-sect';
-    d.innerHTML = `<h4>${T('Hva kan det være', 'What it may be')}</h4>${l.map((x, i) => `<div class="rg-rad"><b>${esc(x.tekst || '–')}</b><span>${esc(x.hva)}</span>${x.felter ? `<button type="button" class="btn" data-rg="${i}">${T('Bruk', 'Use')}</button>` : ''}</div>`).join('')}`;
+    d.innerHTML = `<h4>${T('Hva kan det være', 'What it may be')}</h4>${l.map((x, i) => `<div class="rg-rad">${x.tekst ? `<b>${esc(x.tekst)}</b>` : ''}<span>${esc(x.hva)}</span>${x.felter ? `<button type="button" class="btn" data-rg="${i}">${T('Bruk', 'Use')}</button>` : ''}</div>`).join('')}`;
     d.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-rg]'); if (!b) return; b.disabled = true;
       const knx = !!p.knx, r = await api(knx ? '/api/knx/punkt' : '/api/modbus/punkt', {address: S.activeDev.address, objid: p.objid, felter: l[+b.dataset.rg].felter});
       if (r.status !== 'done') { toast(r.error || T('Fikk ikke lagret', 'Could not save'), true); b.disabled = false; return; }
       toast(T('Lagret i registerkartet. Gi punktet et navn med Rediger.', 'Saved in the register map. Give the point a name with Edit.'));
+      if (window.nabeOrientering) window.nabeOrientering.maal.delete(`${S.activeDev.address}|${p.objid}`);
       delete S.cache[S.activeDev.address]; const objid = p.objid; await selectDevice(S.activeDev.address, {force: true}); if (typeof selectPoint === 'function') selectPoint(objid);
     });
     etterEl.after(d);

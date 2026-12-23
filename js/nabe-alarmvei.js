@@ -162,7 +162,7 @@
   const sbSnap = document.getElementById('sbCov') || document.getElementById('sbSnap');
   if (sbSnap) sbSnap.after(chip);
   function tegnChip() {
-    if (!totalt && !CACHE.size) { chip.hidden = true; return; }
+    if ((!totalt && !CACHE.size) || !S.devices.length) { chip.hidden = true; return; }
     const ps = poster(S.devices, null);
     const n = (id) => { const p = ps.find((x) => x.id === id); return p ? Number((p.tittel.match(/^\d+/) || [0])[0]) : 0; };
     const dod = n('alarmvei-tom') + n('alarmvei-mangler');
@@ -176,6 +176,7 @@
       : T('Alle alarmkilder melder til en klasse med mottaker', 'Every alarm source reports to a class with a recipient');
   }
   lyttere.push(tegnChip);
+  etter('clearDiscovery', tegnChip);
   /* Said once per plant, by NABO: this is the kind of thing nobody looks for */
   function si() {
     const ps = poster(S.devices, null);

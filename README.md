@@ -33,14 +33,14 @@ No administrator rights needed. Everything else in the zip is tucked away;
   through the building's BBMD to see one building on a shared network.
 - Ranges as you think of them: `10.0.1.0/24`, one IP, or `10.0.1.10-40`.
 - Several network adapters at once: VPN tunnels and the cable side by side.
-- One scan for BACnet, Modbus TCP and KNXnet/IP.
+- One scan for BACnet, Modbus TCP and KNXnet/IP, and M-Bus meters behind a converter.
 
 ### Read it
 - Values, descriptions, state texts, units, priority arrays, schedules, trend
   logs and active alarms. Live by COV where the controller allows it.
 - Drawings of air handling units and heating and cooling circuits, and a system
   picture of the whole plant, made from the point names.
-- Modbus (TCP and RTU) and KNX are **read only**: there is no code that writes.
+- Modbus (TCP and RTU), KNX and M-Bus are **read only**: there is no code that writes.
 
 ### Find what is wrong
 - Alarms, faults, overridden points, clocks that disagree, devices that share a
@@ -58,6 +58,8 @@ No administrator rights needed. Everything else in the zip is tucked away;
 ### Live with it
 - Remembers sites, notes and pinned points.
 - A simulator that runs a site you have read, so you can practise without it.
+- No site at hand? There is a practice building inside: a small office block that
+  exists on your PC only, with a couple of faults to find.
 - Colour-blind palettes, and shapes beside every colour.
 - Updates itself, after checking the release signature.
 

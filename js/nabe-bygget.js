@@ -136,7 +136,14 @@
     for (const q of kurs.filter((z) => z.type === 'sprinkler')) { const f = samlet.get(q.id); if (!f) samlet.set(q.id, {...q, antall: 1}); else { f.antall++; f.alarm += q.alarm; f.haand += q.haand; } }
     for (const q of [...kurs.filter((z) => z.type !== 'sprinkler'), ...samlet.values()]) { const g = q.type === 'sprinkler' ? '33' : nrAv(q.nr ?? q.id)[0]; if (!grupper.has(g)) grupper.set(g, []); grupper.get(g).push(q); }
     const orden = [...grupper].sort((a, b) => (a[0] === '') - (b[0] === '') || a[0].localeCompare(b[0])).map(([g, l]) => [g, l.sort((a, b) => String(a.id).localeCompare(String(b.id), 'no', {numeric: true}))]);
-    const perRad = Math.max(1, Math.floor((W + 10) / 92)), trengs = sum(orden.map(([, l]) => l.length)) + (orden.length - 1) * .3, en = trengs <= perRad, steg = en ? klem(92, W / trengs, 148) : W / perRad, RAD = 178;
+    const perRad = Math.max(1, Math.floor((W + 10) / 92)), alleK = orden.flatMap(([, l]) => l), mange = alleK.length > perRad * 4;
+    // More than four rows of pipes is a wallpaper and no picture: three rows, the ones that need a hand first, and the rest when asked for.
+    if (mange && !B.alleKurser) {
+      const med = new Set(alleK.map((q, i) => [q.alarm || q.haand || q.stille ? 0 : 1, i, q]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, perRad * 3).map((z) => z[2]));
+      for (const o of orden) o[1] = o[1].filter((q) => med.has(q));
+      orden.splice(0, orden.length, ...orden.filter(([, l]) => l.length));
+    }
+    const trengs = sum(orden.map(([, l]) => l.length)) + (orden.length - 1) * .3, en = trengs <= perRad, steg = en ? klem(92, W / trengs, 148) : W / perRad, RAD = 178;
     const kurser = [], merker = [], y0 = bunn + (hus.some((b) => b.ned) ? 12 : 0); let rad = 0, kx = 0;
     for (const [nr, l] of orden) {
       let m = null;
@@ -147,7 +154,7 @@
       }
       if (en) kx += steg * .3;
     }
-    return {W, H: kurser.length ? y0 + (rad + 1) * RAD - 8 : bunn + 12, bakke, bunn, y0, hus, agg: ut, kurser, merker, uten, etgH, p};
+    return {W, H: kurser.length ? y0 + (rad + 1) * RAD - 8 + (mange ? 40 : 0) : bunn + 12, mange, antallK: alleK.length, bakke, bunn, y0, hus, agg: ut, kurser, merker, uten, etgH, p};
   }
 
   /* ------------------------------------------------------ what stands still */
@@ -317,7 +324,8 @@
         if (kryss) { c.moveTo(L + 9, vy - 6.5); c.lineTo(L + 9, vy + 6.5); c.lineTo(L, vy); c.closePath(); }
         c.fillStyle = d.ventilLest && d.ventil > 1 ? p.blekk : p.ark; c.fill(); c.lineWidth = 1.35; c.strokeStyle = p.blekk; c.stroke();
         q.hull.push([vy - 11, vy + 11]);
-        if (d.ventilLest) skriv(c, `${Math.round(d.ventil)}%`, L - 11, vy + 4, p.tekst, 400, 11, 'right');
+        // The first circuit stands at the edge of the sheet: «100%» is a little smaller there, and ends a little closer to the valve.
+        if (d.ventilLest) { const t = `${Math.round(d.ventil)}%`; c.font = `400 11px ${SKRIFT}`; const st = c.measureText(t).width > L - 11 ? 10 : 11; c.font = `400 ${st}px ${SKRIFT}`; skriv(c, t, Math.max(L - 11, c.measureText(t).width + 1), vy + 4, p.tekst, 400, st, 'right'); }
       }
       if (harP) {
         c.beginPath(); c.arc(L, py, 8.5, 0, 7); c.fillStyle = p.ark; c.fill(); c.lineWidth = 1.5; c.strokeStyle = p.blekk; c.stroke();
@@ -476,6 +484,7 @@
     const endret = for_ && alleDeler(m).some((e) => !e.fra || Math.abs(e.fra.x - e.til.x) > .5 || Math.abs(e.fra.y - e.til.y) > .5);
     for (const e of [...m.agg, ...m.kurser]) e.fart = klem(0, e.k.fart || 0, 1);
     B.m = m; B.t0 = (endret || !for_) && !rolig() ? naa : 0;
+    B.flere.hidden = !m.mange; if (m.mange) B.flere.textContent = B.alleKurser ? T('Vis færre kurser', 'Show fewer circuits') : T(`Vis alle ${m.antallK} kursene`, `Show all ${m.antallK} circuits`);
     if (!B.t0) for (const e of alleDeler(m)) { Object.assign(e, e.til); }
     tegnNaa(true); start(); if (for_ && !foerste) hendt(gml, m);
   }
@@ -575,12 +584,12 @@
   function koble(rot, data) {
     if (rot !== B.rot) {
       ser.disconnect(); maal.disconnect(); if (B.livK) B.livK.slipp(); if (B.snoK) B.snoK.slipp();
-      rot.innerHTML = '<canvas class="by-bak" aria-hidden="true"></canvas><canvas class="by-bak by-sno" aria-hidden="true" hidden></canvas><canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas><div class="by-merk" aria-hidden="true"></div><div class="by-tips" role="tooltip"></div>';
-      Object.assign(B, {rot, bak: rot.children[0], sno: rot.children[1], fast: rot.children[2], liv: rot.children[3], merk: rot.children[4], tips: rot.children[5], m: null, valgt: null, nb: '', livK: window.nabeLiv ? window.nabeLiv.koble(rot.children[3]) : null, snoK: window.nabeLiv ? window.nabeLiv.koble(rot.children[1]) : null});
+      rot.innerHTML = '<canvas class="by-bak" aria-hidden="true"></canvas><canvas class="by-bak by-sno" aria-hidden="true" hidden></canvas><canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas><div class="by-merk" aria-hidden="true"></div><div class="by-tips" role="tooltip"></div><button type="button" class="by-flere" hidden></button>';
+      Object.assign(B, {rot, flere: rot.children[6], bak: rot.children[0], sno: rot.children[1], fast: rot.children[2], liv: rot.children[3], merk: rot.children[4], tips: rot.children[5], m: null, valgt: null, nb: '', livK: window.nabeLiv ? window.nabeLiv.koble(rot.children[3]) : null, snoK: window.nabeLiv ? window.nabeLiv.koble(rot.children[1]) : null});
       ser.observe(rot); maal.observe(rot); if (rot.closest('#pointsWrap')) maal.observe(rot.closest('#pointsWrap'));
       rot.addEventListener('pointermove', (e) => { const r = rot.getBoundingClientRect(); velg(treff(e.clientX - r.left, e.clientY - r.top)); });
       rot.addEventListener('pointerleave', () => velg(null)); rot.addEventListener('pointerdown', () => B.merk.classList.add('trykk')); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) rot.addEventListener(n, () => B.merk.classList.remove('trykk'));
-      rot.addEventListener('click', (e) => { const r = rot.getBoundingClientRect(); trykk(treff(e.clientX - r.left, e.clientY - r.top)); });
+      rot.addEventListener('click', (e) => { if (e.target.closest('.by-flere')) { B.alleKurser = !B.alleKurser; velg(null); byggPaaNytt(); return; } const r = rot.getBoundingClientRect(); trykk(treff(e.clientX - r.left, e.clientY - r.top)); });
     }
     const spor = JSON.stringify([data.navn, data.ute, data.rom.map((r) => [r.rom, r.hus, r.stille, Math.round(r.t * 5), r.avvik, r.folk, r.lys, Math.round(r.persienne / 5), Math.round(r.luft), Math.round(r.co2 / 20)]), data.sy.map((k) => [k.key, k.hoved && Math.round(k.hoved.v * 3), k.hoved2 && Math.round(k.hoved2.v * 3), k.alarm, k.haand, k.gaar, k.stille, k.deler])]);
     if (B.m && spor === B.spor && B.m.W === rot.clientWidth) { for (const e of [...B.m.agg, ...B.m.kurser]) { const n = data.sy.find((k) => k.key === e.key); if (n) { e.k = n; e.fart = klem(0, n.fart || 0, 1); } } liv(); return; }

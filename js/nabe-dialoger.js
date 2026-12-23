@@ -138,7 +138,7 @@
     etter('selectPoint', (r, objid) => {
       const p = S.pointIndex && S.pointIndex.get(objid);
       if (!p) return;
-      dia('punktApnet', {n: p.name || '', u: `${p.unit_symbol || ''} ${p.units || ''}`, t: String(objid || p.type || ''), flagg: p.status || []});
+      dia('punktApnet', {n: p.name || '', u: `${p.unit_symbol || ''} ${p.units || ''}`, t: String(objid || p.type || ''), flagg: flaggene(p)});
     });
   }
 

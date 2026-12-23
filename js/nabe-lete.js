@@ -22,7 +22,7 @@
   function lag() {
     if (L.rot && L.rot.isConnected) return;
     L.rot = document.createElement('section'); L.rot.id = 'leteScene'; L.rot.className = 'le-scene'; L.rot.hidden = true;
-    L.rot.innerHTML = `<div class="le-gate"></div><div class="le-hud"><h2></h2><p class="le-sum" role="status"></p><ul class="le-prot"></ul><div class="le-spill"></div></div><div class="le-tom" hidden></div>`;
+    L.rot.innerHTML = `<div class="le-gate"></div><div class="le-hud"><h2></h2><p class="le-sum" role="status"></p><ul class="le-prot"></ul><p class="le-oving" hidden>${T('Ingen anlegg i nærheten?', 'No plant within reach?')} <button type="button" data-oving="1">${T('Prøv øvingsbygget', 'Try the practice building')}</button></p><div class="le-spill"></div></div><div class="le-tom" hidden></div>`;
     pane().append(L.rot);
   }
   const G = () => window.nabeGata, el = (s) => L.rot.querySelector(s);
@@ -49,7 +49,7 @@
   const kanVises = () => !S.activeDev && ledig() && !document.hidden && !S.devices.some((d) => S.cache[d.address]) && !S.devices.some((d) => !L.omr.includes(d._range) && !iOmr(vert(d)));
 
   function vis() {
-    const her = L.paa && L.koblet; L.mot = ''; lag(); L.paa = true; L.hviler = false; L.rot.hidden = false; L.rot.classList.remove('ut', 'hviler'); el('.le-tom').hidden = true; el('.le-hud').hidden = false; document.body.classList.add('leter');
+    const her = L.paa && L.koblet; L.mot = ''; lag(); if (el('.le-oving')) el('.le-oving').hidden = true; L.paa = true; L.hviler = false; L.rot.hidden = false; L.rot.classList.remove('ut', 'hviler'); el('.le-tom').hidden = true; el('.le-hud').hidden = false; document.body.classList.add('leter');
     if (her) G().inn({z: 2.5}); else koble(); L.antall = -1; if (typeof tunnelVakt === 'function') tunnelVakt(); if (window.nabeKart) window.nabeKart.tilstandNaa.skann = nokler().length > 1 ? null : {key: L.key}; if (!S.devices.length) renderDevices();
     (window.nabeKart && window.nabeKart.hent ? window.nabeKart.hent() : Promise.resolve()).then(tikk); tikk();
     clearInterval(L.timer); L.timer = setInterval(tikk, 260);
@@ -66,6 +66,7 @@
     if (!L.paa || !L.hviler) return; const d = window.nabeKart.gateData(), naes = d.hus.filter((h) => h.slag !== 'ute').length; if (G().tilstand.rot !== el('.le-gate')) koble();
     G().sett(d, {folg: L.antall !== (L.antall = d.hus.length)});
     const h = L.mot ? (MINNE[L.mot] && MINNE[L.mot].navn) || L.mot.split(' ').join(', ') : d.hus.length ? T('Hvor skal vi?', 'Where to?') : T('Tom gate', 'An empty street'), p = L.mot ? T('Kobler til', 'Connecting') : !d.hus.length ? T('Skriv et område i feltet til venstre, så blir det første anlegget et hus her.', 'Write a range in the field on the left, and the first plant becomes a house here.') : naes ? T('Lys i vinduene betyr at anlegget kan nås nå. Trykk på et hus for å gå dit.', 'Light in the windows means the plant can be reached now. Press a house to go there.') : T('Ingen av anleggene kan nås herfra nå. Koble til VPN-en eller en kabel, så tennes lysene.', 'None of the plants can be reached from here now. Connect the VPN or a cable, and the lights come on.');
+    const ov = !L.mot && !d.hus.length && !!window.nabeOving; if (el('.le-oving')) el('.le-oving').hidden = !ov;
     if (el('h2').textContent !== h) el('h2').textContent = h; if (el('.le-sum').textContent !== p) el('.le-sum').textContent = p; if (el('.le-prot').innerHTML) { el('.le-prot').innerHTML = ''; el('.le-prot')._h = ''; }
   }
   setInterval(() => { if (!document.hidden && !L.paa && !document.querySelector('.startskjerm:not(.ut)') && kanHvile()) hvile(); }, 700);
@@ -91,7 +92,7 @@
     // The neighbours look in from each side, but this is about one plant.
     d.hus = [...ut, ...d.hus.filter((x) => !ut.includes(x) && x.slag !== 'inne').slice(0, 6)]; return d;
   }
-  const navnFor = (k) => (typeof MINNE !== 'undefined' && MINNE[k] && MINNE[k].navn) || (typeof nettNavn === 'function' && nettNavn(k)) || k.split(' ').join(', ');
+  const navnFor = (k) => (S.sim && S.sim.kjorer && S.sim.navn && k === S.sim.omrade ? S.sim.navn : '') || (typeof MINNE !== 'undefined' && MINNE[k] && MINNE[k].navn) || (typeof nettNavn === 'function' && nettNavn(k)) || k.split(' ').join(', ');
   const nokler = () => (L.omr.length > 1 && !(typeof MINNE !== 'undefined' && MINNE[L.key]) ? L.omr : [L.key]);
   const navnet = () => { const l = nokler().map(navnFor); return l.length > 3 ? T(`${l.length} områder`, `${l.length} ranges`) : l.length > 1 ? l.slice(0, -1).join(', ') + T(' og ', ' and ') + l[l.length - 1] : l[0]; };
 

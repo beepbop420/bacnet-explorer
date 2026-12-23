@@ -30,6 +30,9 @@
   const anlegg = (lager, nokkel) => (lager.anlegg[nokkel] = lager.anlegg[nokkel] || {enh: {}, pkt: {}, sist: 0});
   const legg = (liste, dag) => { if (!liste.includes(dag)) { liste.push(dag); if (liste.length > MAKS_DAGER) liste.shift(); } };
 
+  // What the point is, in the plant's own words. Empty where it only has a tag.
+  const ordene = (p) => { const n = window.nabeSkjema ? window.nabeSkjema.alarmNavn(p) : ''; return n && n !== p.name ? n : ''; };
+
   /* One device read at `nu`: which of its points are in alarm or fault now. Returns how many were new. */
   function registrerEnhet(a, d, punkter, nu) {
     const dag = dagAv(nu), ip = d.address;
@@ -38,20 +41,22 @@
     const e = (a.enh[ip] = a.enh[ip] || {navn: d.object_name || ip, dager: []});
     e.navn = d.object_name || e.navn || ip;
     legg(e.dager, dag);
+    // Alarm points without a flag were not counted before 2.70. The ones that stand the first time they are, have stood a while too.
+    const uteSignal = !e.signal; e.signal = 1;
     let nye = 0;
     for (const p of punkter || []) {
-      const flagg = p.status || [];
+      const flagg = flaggene(p), ord = (p.status || []).includes('in-alarm');
       const iAlarm = flagg.includes('in-alarm'), feil = flagg.includes('fault');
       const k = ip + '|' + p.objid;
       const x = a.pkt[k];
       if (!iAlarm && !feil) { if (x && x.naa) x.naa = false; continue; }
       if (!x) {
-        a.pkt[k] = {navn: p.name || p.objid, enhet: e.navn, ip, objid: p.objid, n: 1, dager: [dag], forste: nu, sist: nu, naa: true, type: iAlarm ? 'alarm' : 'feil', kjent: false, grunnlag};
-        if (!grunnlag) nye++;
+        a.pkt[k] = {navn: p.name || p.objid, ord: ordene(p), enhet: e.navn, ip, objid: p.objid, n: 1, dager: [dag], forste: nu, sist: nu, naa: true, type: iAlarm ? 'alarm' : 'feil', kjent: false, grunnlag: grunnlag || (uteSignal && iAlarm && !ord)};
+        if (!a.pkt[k].grunnlag) nye++;
         continue;
       }
       if (!x.naa) x.n++;
-      x.naa = true; x.sist = nu; x.navn = p.name || x.navn; x.enhet = e.navn; x.type = iAlarm ? 'alarm' : 'feil';
+      x.naa = true; x.sist = nu; x.navn = p.name || x.navn; x.ord = ordene(p) || x.ord; x.enhet = e.navn; x.type = iAlarm ? 'alarm' : 'feil';
       legg(x.dager, dag);
     }
     a.sist = nu;
@@ -81,7 +86,6 @@
     const a = anlegg(LAGER, nokkel);
     let endret = false;
     for (const d of S.devices) {
-      if (d.protocol && d.protocol !== 'bacnet') continue;
       const pts = S.cache[d.address], lest = S.cacheMeta[d.address] && S.cacheMeta[d.address].readAt;
       if (!pts || !lest) continue;
       // A device is counted once per reading, and the status flags only change when it is read again
@@ -137,7 +141,7 @@
   function raadHtml(p) {
     const n = LAGER.anlegg[typeof asNokkel === 'function' ? asNokkel() : ''], obs = n ? dagerObs(n, p) : [];
     const ord = [p.naa ? `<b class="naa">${p.type === 'feil' ? T('Feil nå', 'Faulty now') : T('I alarm nå', 'In alarm now')}</b>` : '', p.kronisk ? T('Roper ofte', 'Shouts often') : p.ny ? T('Ny', 'New') : ''].filter(Boolean).join(', ');
-    return `<div class="ah-rad" data-ip="${esc(p.ip)}" data-o="${esc(p.objid)}" tabindex="0" role="button"><div class="ah-navn"><b>${esc(p.navn)}</b><span>${esc(p.enhet)}, ${T('sett ' + p.n + (p.n === 1 ? ' gang' : ' ganger'), 'seen ' + p.n + (p.n === 1 ? ' time' : ' times'))}, ${esc(T('sist ', 'last ') + kl(p.sist))}</span></div>
+    return `<div class="ah-rad" data-ip="${esc(p.ip)}" data-o="${esc(p.objid)}" tabindex="0" role="button"><div class="ah-navn"><b title="${esc(p.navn)}">${esc(p.ord || p.navn)}</b><span>${esc(p.enhet)}, ${T('sett ' + p.n + (p.n === 1 ? ' gang' : ' ganger'), 'seen ' + p.n + (p.n === 1 ? ' time' : ' times'))}, ${esc(T('sist ', 'last ') + kl(p.sist))}</span></div>
       <span class="ah-ord">${ord}</span>${vinduer(p, obs)}
       <button type="button" class="btn ah-kjent" data-kjent="${p.kjent ? '0' : '1'}" title="${p.kjent ? '' : T('Skjul den herfra: den er kjent', 'Hide it from here: it is known')}">${p.kjent ? T('Angre', 'Undo') : T('Kjent', 'Known')}</button></div>`;
   }

@@ -49,6 +49,8 @@
     for (let i = 0; i < 600 && document.body.classList.contains('skanner'); i++) await vent(300);
     for (const omr of omraader) {
       if (runde !== A.runde) return;
+      // Whatever else runs on this PC answers on the addresses of the simulator too, and has nothing to do with what is played there.
+      if (S.sim && S.sim.kjorer && String(omr).startsWith('127.')) continue;
       try {
         const st = await api2('/api/annet/scan', {subnet: omr});
         if (st.status !== 'started') continue;

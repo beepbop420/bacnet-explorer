@@ -266,11 +266,41 @@ NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
   alarmsignal: (() => { const p = (objid, type, name, value, status) => ({objid, type, instance: +objid.split(',')[1], name, value, status, description: ''});
     const pk = (st) => [p('binary-input,1', 'binary-input', '360.009-JV401', 'active'), p('binary-input,2', 'binary-input', '360.009-QD401_AL', 'active', st), p('analog-input,1', 'analog-input', '360.009-RT401', 18)];
     return window.nabeSkjema.alarmSignaler(pk([])) === 1 && window.nabeSkjema.alarmSignaler(pk(['in-alarm'])) === 0; })(),
+  alarmlikt: (() => { const p = (name, value, mer) => ({objid: 'binary-input,1', type: 'binary-input', instance: 1, name, value, status: [], description: '', ...mer}), i = (q) => hasFlag(q, 'in-alarm');
+    const feil = p('370.001-JP403_Err', 'active'), stille = p('370.001-JP403_Err', 'inactive'), snudd = p('360.001-JV401_Err', 'inactive', {state_text: ['Alarm', 'Normal']}), kv = p('BV1', 'active', {description: 'Kvitter alarmer'});
+    const vakt = p('360.001-QT401', 'active'), vist = window.nabeSkjema.alarmstand; if (i(vakt) || vist(vakt) !== null || !i({...vakt, state_text: ['Normal', 'Frostfare']}) || vist({...vakt, state_text: ['Utl\u00f8st', 'OK']}) !== false || i(p('Supply air pressure sensor auto zero calibration', 'active'))) return false;
+    const sen = {...p('BV7', 'active'), description: ''}, foer = i(sen); sen.description = 'Feil avtrekksvifte'; if (foer || !i(sen)) return false;
+    return i(feil) && !i(stille) && i(snudd) && !i({...snudd, value: 'active'}) && !i(kv) && !i(p('Alarm_Reset', 'active')) && !i(p('Alarm enable', 'active')) && i(p('A1', 'active', {description: 'SD1T Blokk A - systemfeil'}))
+      && flagCounts([feil, stille, snudd, kv])['in-alarm'] === 2 && flaggKlasse(feil) === 'alarm' && !flaggene(stille).length && window.nabeSkjema.alarmNavn({name: 'x', description: 'SD2T Fellesfeil'}) === 'Fellesfeil'; })(),
+  klonetavvik: (() => { const l = (v) => [{objid: 'analog-input,1', type: 'analog-input', name: 'RT601', value: v, units: 'degrees-celsius'}, {objid: 'analog-value,1', type: 'analog-value', name: 'RT601_SP', value: 21, units: 'degrees-celsius'}];
+    const c = {'9.9.9.1': l(25), '9.9.9.2': l(17), '9.9.9.3': l(21)}, a = settpunktAvvik(c); return a.length === 3 && a.every((x) => c[x.ip].includes(x.p) && c[x.ip].includes(x.sp)) && a.find((x) => x.ip === '9.9.9.2').avvik === -4; })(),
+  kurssammen: (() => { const T1 = (o, k, d, v) => ({objid: o, name: '370.001-' + k, description: d, type: 'analog-input', value: v, units: 'degrees-celsius'});
+    const s = nabeSkjema.byggSystemer([T1('a', 'RT404', 'Temperatur tur VP mot akku.tank', 6), T1('b', 'RT502', 'Temperatur retur VP fra akku.tank', 9), T1('c', 'RT406', 'Tur Ventilasjon', 7), T1('d', 'RT503', 'Temperatur retur ventilasjonskurs', 12), T1('e', 'RT407', 'Temperatur tur energibr\u00f8nner', 4), T1('f', 'RT501', 'Temperatur retur energibr\u00f8nn', 5)]);
+    const d = nabeSkjema.tegnKurser([s.find((x) => x.id === '370.001')], 'kjoling'), hvor = new Set((d.brukt || []).map((x) => x.hvor)); return hvor.size === 3 && ![...hvor].some((h) => / (mot|fra|til)\b/.test(h)); })(),
+  tallsagt: visTall(-0.04, 1) === (SPRAAK === 'en' ? '0.0' : '0,0') && visTall(-1.26, 1) === (SPRAAK === 'en' ? '\u22121.3' : '\u22121,3') && tallMed(21, '\u00b0C') === (SPRAAK === 'en' ? '21.0' : '21,0') && tallMed(21, '%') === '21',
+  nabocelle: (() => { const t = document.createElement('tbody'), rad = (k, v) => `<tr><td data-felt="sti" data-k="${k}">${v}</td></tr>`, gml = VIST_HTML; let tatt = 0; try { VIST_HTML = [rad('a', 1), rad('b', 2), rad('c', 3)]; t.innerHTML = VIST_HTML.join('');
+    const aapne = () => { const td = t.children[1].firstElementChild; td.innerHTML = '<input class="nabo-rett-inn">'; Object.assign(td.firstElementChild, {_ferdig: () => false, _taImot: () => { tatt++; }}); };
+    aapne(); settRader(t, [rad('a', 9), rad('b', 9), rad('c', 9)]); const blir = !!t.children[1].querySelector('input') && t.textContent === '99' && !tatt; settRader(t, [rad('a', 9), rad('d', 7)]); return blir && tatt === 1 && t.children.length === 2 && t.textContent === '97'; } finally { VIST_HTML = gml; } })(),
+  busspunkt: (() => { const mb = (a, n, m = {}) => ({objid: `analog-value,${a}`, type: 'analog-value', instance: a, name: n, description: '', value: 217, status: [], unit_symbol: '', modbus: {function: 'holding', address: a}, ...m});
+    const p = mb(0, 'HR0'), q = mb(11, 'RT401', {unit_symbol: '\u00b0C'}), gml = [S.activeDev, S.selected, S.pointIndex, S.points, S.detail, S.readOnly], rot = $('inspector'), gmlH = rot.innerHTML;
+    try { S.activeDev = {address: 'mb:9.9.9.9:502/3', protocol: 'modbus', ip: '9.9.9.9', port: 502, unit: 3}; S.points = [p, q]; S.pointIndex = new Map(S.points.map((x) => [x.objid, x])); S.readOnly = false; S.detail = {'object-name': 'HR0', units: 'no-units', 'modbus-function': 'holding', 'modbus-address': 0, 'word-order': 'ABCD'};
+      const vis = (x) => { S.selected = x.objid; rot._innKey = ''; renderInspector(); return rot.textContent.replace(/\s+/g, ' '); }, a = vis(p), b = vis(q);
+      return punktMerke(p) === 'HR 40001' && punktMerke(q) === 'HR 40012' && a.includes('HR 40001') && !/HR0|no-units|object-name|modbus-|mb:/.test(a) && a.includes(T('9.9.9.9:502, enhet 3', '9.9.9.9:502, unit 3')) && b.includes('RT401') && b.includes('HR 40012') && !rot.querySelector('dd.red'); }
+    finally { [S.activeDev, S.selected, S.pointIndex, S.points, S.detail, S.readOnly] = gml; rot._innKey = ''; rot.innerHTML = gmlH; } })(),
+  tilbakevei: (() => { const gml = [S.devices, S.activeDev], d = (a) => ({address: a, device_instance: 1, object_name: a, vendor_name: 'x'}); try { S.activeDev = null; S.devices = [d('9.9.9.1'), d('9.9.9.2')]; let n = 0; fjernEnheter([S.devices[0]], 'x', () => n++);
+    const t = document.querySelector('.toast'), borte = S.devices.length === 1 && +getComputedStyle(t).zIndex > 9990 && !!t.querySelector('.toast-vei'), tok = tilbakeVei(); return borte && tok && S.devices.length === 2 && n === 2 && !tilbakeVei(); } finally { [S.devices, S.activeDev] = gml; renderDevices(); document.querySelector('.toast')?.remove(); } })(),
+  gruppeord: (() => { const f = (s) => ({objid: 'a,1', type: 'analog-input', name: 'x', value: 1, status: s}), gml = S.cache; try { S.cache = {a: [f(['fault']), f(['in-alarm'])], b: [f(['in-alarm'])]}; const t = gruppeStatus([{address: 'a'}, {address: 'b'}, {address: 'c'}]).replace(/<[^>]*>/g, '');
+    return t === T('2 alarm, 1 feil', '2 alarm, 1 faulty') && gruppeStatus([{address: 'c'}]) === '' && stripeNavn('Johnson C.') === 'JCI' && stripeNavn('Regin') === 'REGIN' && stripeNavn('Beckhoff') === 'BECK'; } finally { S.cache = gml; } })(),
+  systemprefiks: commonNamePrefix([{name: '360.002-RT401'}, {name: '360.002-RT501'}]) === '' && commonNamePrefix([{name: 'OS001/360.002-RT401'}, {name: 'OS001/360.002-RT501'}]) === 'OS001/' && commonNamePrefix([{name: 'Bygg.RT401'}, {name: 'Bygg.RT501'}]) === 'Bygg.',
+  oving: !!window.nabeOving && (() => { const e = window.nabeOving.bygg(), alle = e.flatMap((d) => d.punkter), k = new Set(e.map((d) => d.device_instance)); const s = e.flatMap((d) => nabeSkjema.byggSystemer(d.punkter, d.object_name));
+    return e.length === 7 && k.size === 7 && e.every((d) => new Set(d.punkter.map((p) => p.objid)).size === d.punkter.length) && s.filter((x) => x.type === 'ventilasjon').length >= 2 && s.filter((x) => x.type === 'varme').length === 4 && s.reduce((n, x) => n + x.romData.size, 0) === 16
+      && alle.filter((p) => hasFlag(p, 'in-alarm')).length === 1 && alle.some((p) => p.uke) && alle.some((p) => p.logg); })(),
   ede: typeof byggEde === 'function' && typeof startEdeCompare === 'function',
   eske: typeof window.nabeGlatt.eske === 'function',
   glattkurve: (() => { const y = kurvePunkter([[0, 0], [10, 10], [20, 10], [30, 0]]).split(' ').map((s) => +s.split(',')[1]); return y.length > 20 && Math.max(...y) <= 10 && Math.min(...y) >= 0; })(),
   kurversammen: typeof window.nabeKurver.aapne === 'function',
-  inspektorplass: typeof window.nabeOrientering.inspektorPlass === 'function' && !document.body.classList.contains('uten-inspektor'),
+  inspektorplass: (() => { const gml = [S.activeDev, S.watch, document.body.className], b = document.body.classList; try { S.watch = []; S.activeDev = null; nabeOrientering.inspektorPlass(); const uten = b.contains('uten-inspektor');
+    b.remove('viser-skjema'); S.activeDev = {address: '9.9.9.9'}; nabeOrientering.inspektorPlass(); return uten && !b.contains('uten-inspektor'); } finally { [S.activeDev, S.watch] = gml; document.body.className = gml[2]; } })(),
   entall: T('1 enheter', '1 devices') === (SPRAAK === 'en' ? '1 device' : '1 enhet') && T('11 enheter', '11 devices') === (SPRAAK === 'en' ? '11 devices' : '11 enheter'),
   nettmappe: (() => { const sk = window.nabeSkjema; const P = (n, d, v, i) => ({objid: 'analog-input,' + i, type: 'analog-input', instance: i, name: n, description: d, value: v, units: 'degrees-celsius'});
     const a = sk.byggSystemer([P('OS1/BACnet IP.360001.AI-64', 'Tilluftstemperatur', 18.4, 1), P('OS1/BACnet IP.360001.AI-66', 'Avtrekkstemperatur', 19.1, 2)]).find((x) => x.id === '360.001');
@@ -2367,6 +2397,19 @@ def modbus():
     r = p.get("result") or {}
     sjekk("modbus: uten registerkart vises registrene som de er", r.get("modbus", {}).get("raw") is True and r.get("count") == 6,
           f"{r.get('count')} punkter")
+
+    stum = vent_jobb(kall("/api/device/points", {"address": f"mb:127.0.0.1:{port}/9", "device_instance": 9})["job_id"])
+    sjekk("modbus: en enhet som ikke svarer er en feil med ord, ikke en enhet uten punkter", stum.get("status") == "error" and "Gatewayen" in str(stum.get("error")), str(stum.get("error")))
+
+    # one register gets a name: the device has as many registers as before, and is not asked for the ones it does not have
+    e = kall("/api/modbus/punkt", {"address": adr[1], "objid": "analog-value,0", "felter": {"name": "Tur", "scale": 0.1, "unit": "°C"}})
+    r = (vent_jobb(kall("/api/device/points", {"address": adr[1], "device_instance": 1})["job_id"]).get("result") or {})
+    navn = {x["objid"]: x["name"] for x in r.get("points", [])}
+    kall("/api/modbus/punkt", {"address": adr[1], "objid": "analog-value,0", "felter": {"name": "", "scale": 1, "unit": ""}})
+    r2 = (vent_jobb(kall("/api/device/points", {"address": adr[1], "device_instance": 1})["job_id"]).get("result") or {})
+    kall("/api/modbus/slett", {"kart": e.get("kart", "")})
+    sjekk("modbus: et navn på ett register gjør ikke resten til hundre uleste, og kan tas bort igjen", r.get("count") == 6 == r.get("total_objects") and r.get("unread") == 0
+          and navn.get("analog-value,0") == "Tur" and navn.get("analog-value,1") == "HR1" and [x["name"] for x in r2.get("points", [])].count("HR0") == 1, str((r.get("count"), r.get("unread"), navn)))
 
     feil = kall("/api/modbus/kart", {"navn": "feil", "tekst": "address,function\nabc,holding\n"})
     sjekk("modbus: et ødelagt registerkart sier hvilken rad som er feil", feil.get("status") == "error" and "rad 1" in feil.get("error", "").lower(), str(feil))

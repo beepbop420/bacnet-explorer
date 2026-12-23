@@ -58,7 +58,7 @@
       // feil is every faulty point (a device with most of them faulty is a device problem whatever was set aside), feilV the ones still to show
       const t = {d, n: pts.length, feil: [], feilV: [], over: [], ute: [], alarm: []};
       for (const p of pts) {
-        const s = p.status || [];
+        const s = flaggene(p);
         if (s.includes('fault')) { t.feil.push(p); if (!L('feil-punkt', d.address, p.objid, p.name)) t.feilV.push(p); }
         if (s.includes('overridden') && !L('overstyrt', d.address, p.objid, p.name)) t.over.push(p);
         if (s.includes('out-of-service') && !L('ute', d.address, p.objid, p.name)) t.ute.push(p);

@@ -21,6 +21,8 @@
     const p = S.pointIndex.get(S.selected), dev = S.activeDev;
     if (!p || !dev) return;
     const knx = dev.protocol === 'knx';
+    // «HR0» and «holding 0» are what the program calls a register that has no name. They are not something to correct.
+    const navnlos = !!window.nabeRegister && (window.nabeRegister.raa(p) || window.nabeRegister.raaKnx(p));
     let d = {};
     try { d = ((await api2('/api/object/detail', {address: dev.address, objid: p.objid})).properties) || {}; } catch { /* the form opens with what the point has */ }
     const typer = ['u16', 's16', 'u32', 's32', 'f32', 'u64', 'bool'].map(x => `<option${x === d['data-type'] ? ' selected' : ''}>${x}</option>`).join('');
@@ -28,9 +30,9 @@
     lag.innerHTML = `<div class="gs-modal dlg-modal rd-modal"><div class="gs-head"><span class="gd-tittel">${T('Rediger punkt', 'Edit point')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
-        <div class="sp-meta">${knx ? esc(d['group-address'] || '') : esc((d['modbus-function'] || '') + ' ' + (d['modbus-address'] ?? ''))}</div>
-        ${felt('rdNavn', T('Navn', 'Name'), d['object-name'] || p.name)}
-        ${felt('rdBeskr', T('Beskrivelse', 'Description'), d.description || '')}
+        <div class="sp-meta">${esc(punktMerke(p))}${p.modbus ? esc(T(`, adresse ${p.modbus.address} i enheten`, `, address ${p.modbus.address} in the device`)) : ''}</div>
+        ${felt('rdNavn', T('Navn', 'Name'), navnlos ? '' : d['object-name'] || p.name, navnlos ? T('Det punktet heter i lista fra leverandøren, eller det du vil kalle det.', 'What the point is called in the list from the maker, or what you want to call it.') : '')}
+        ${felt('rdBeskr', T('Beskrivelse', 'Description'), navnlos ? '' : d.description || '')}
         ${knx ? felt('rdDpt', T('Datapunkttype', 'Datapoint type'), (d['datapoint-type'] && d['datapoint-type'] !== 'unknown' && d['datapoint-type'] !== 'ukjent') ? d['datapoint-type'] : '', T('For eksempel 9.001 (temperatur), 5.001 (prosent), 1.001 (av/på). Tomt gir et anslag.', 'For example 9.001 (temperature), 5.001 (percent), 1.001 (on/off). Empty gives a guess.'))
           : `${felt('rdEnhet', T('Enhet', 'Unit'), p.unit_symbol || '', T('°C, %, Pa, m3/h, kW …', '°C, %, Pa, m3/h, kW …'))}
              ${felt('rdSkala', T('Skala', 'Scale'), d.scale ?? 1, T('Verdien ganges med dette. 0,1 for en temperatur som ligger som 215 i registeret.', 'The value is multiplied by this. 0.1 for a temperature that is 215 in the register.'))}
@@ -55,6 +57,8 @@
     const r = await api2(knx ? '/api/knx/punkt' : '/api/modbus/punkt', {address: dev.address, objid: p.objid, felter});
     if (r.status !== 'done') { $('rdMelding').textContent = r.error || T('Fikk ikke lagret', 'Could not save'); return; }
     lag.hidden = true;
+    // What was read before had another scale, and is nothing to compare with.
+    if (window.nabeOrientering) window.nabeOrientering.maal.delete(`${dev.address}|${p.objid}`);
     toast(r.delt > 1 ? T(`Lagret. Listen brukes av ${r.delt} enheter, så endringen gjelder alle.`, `Saved. The list is used by ${r.delt} devices, so the change applies to all of them.`) : T('Lagret.', 'Saved.'));
     delete S.cache[dev.address];
     selectDevice(dev.address, {force: true});

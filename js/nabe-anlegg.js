@@ -139,7 +139,10 @@ function flereSteder() {
   return navn.length < 3 ? navn.join(' + ') : T(`${navn.length} anlegg`, `${navn.length} sites`);
 }
 
+// The simulator says itself what it is playing, and that is not a plant to give a name.
+const simNavn = () => (S.sim && S.sim.kjorer && S.sim.navn && S.devices.length && S.devices.every((d) => String(d.address).startsWith('127.')) ? S.sim.navn : '');
 function asNavn() {
+  if (simNavn()) return simNavn();
   const flere = flereSteder();
   if (flere) return flere;
   const k = asNokkel();
@@ -163,10 +166,10 @@ function anleggTall() {
     }
     ut.lest++;
     ut.punkter += pts.length;
-    try { ut.signaler += window.nabeSkjema?.alarmSignaler(pts) || 0; } catch { /* the drawings are extra */ }
+    ut.signaler += window.nabeSkjema ? window.nabeSkjema.alarmSignaler(pts) : 0;
     for (const p of pts) {
       if (p.status_lest !== true) ut.alleStatus = false;
-      for (const f of p.status || []) if (ut.flagg[f]) ut.flagg[f].push({d, p});
+      for (const f of flaggene(p)) if (ut.flagg[f]) ut.flagg[f].push({d, p});
     }
   }
   ut.ferdig = ut.total > 0 && ut.lest + ut.feilet + (ut.venter || 0) >= ut.total && !PRE.jobs.size;
@@ -215,20 +218,18 @@ function tegnAnleggNu() {
     ? (t.feilet ? T(`${t.lest} av ${t.total} lest, ${t.feilet} svarte ikke`, `${t.lest} of ${t.total} read, ${t.feilet} did not answer`)
                 : t.total === 1 ? T('lest', 'read') : T(`alle ${t.total} lest`, `all ${t.total} read`))
     : T(`så langt, ${t.lest} av ${t.total} lest`, `so far, ${t.lest} of ${t.total} read`);
+  // Where the number comes from, for whoever wonders why the controller's own alarm list is empty.
+  const signalHvorfor = !t.signaler ? '' : t.signaler === t.flagg['in-alarm'].length
+    ? T('Alarmpunkter som står på. Regulatorene har ikke satt alarmflagg på dem.', 'Alarm points that are on. The controllers have set no alarm flag on them.')
+    : T(`${t.signaler} av dem er alarmpunkter som står på uten alarmflagg fra regulatoren.`, `${t.signaler} of them are alarm points that are on with no alarm flag from the controller.`);
   let hoved;
   if (tall.length) {
-    hoved = tall.map(f => `<button type="button" class="as-tall ${alvor(f)}${AN.apen === f ? ' apen' : ''}" data-f="${f}"
+    hoved = tall.map(f => `<button type="button" class="as-tall ${alvor(f)}${AN.apen === f ? ' apen' : ''}" data-f="${f}"${f === 'in-alarm' && signalHvorfor ? ` title="${esc(signalHvorfor)}"` : ''}
         aria-expanded="${AN.apen === f}"><b>${t.flagg[f].length}</b> ${anFlaggNavn(f)}</button>`).join('');
   } else if (t.ferdig && t.alleStatus && !t.feilet) {
     hoved = `<span class="as-rolig">${T('Ingen flagg på noen punkter', 'Nothing flagged on any point')}</span>`;
   } else {
     hoved = `<span class="as-tom">${T('Ingen flagg funnet', 'Nothing flagged found')}</span>`;
-  }
-  const signalOrd = t.signaler ? (t.signaler === 1 ? T('alarmsignal', 'alarm signal') : T('alarmsignaler', 'alarm signals')) : '';
-  const signalHvorfor = T('Alarmpunkter som står aktive i tegningene, uten alarmflagg fra regulatoren.', 'Alarm points that read active in the drawings, with no alarm flag from the controller.');
-  if (signalOrd) {
-    if (!tall.length) hoved = '';
-    hoved += `<span class="as-rolig" title="${esc(signalHvorfor)}"><i class="bjelle" aria-hidden="true"></i> <b>${t.signaler}</b> ${signalOrd}</span>`;
   }
   if (t.ferdig) anSammenlign(t);
   const sist = AN.forrige && AN.forrige.key === asNokkel() ? anSistTekst(AN.forrige) : '';
@@ -263,7 +264,7 @@ function tegnAnleggNu() {
     const pts = S.cache[d.address];
     if (!pts || !d._range) continue;
     const e = perSted.get(d._range) || {alarm: 0, feil: 0};
-    for (const p of pts) { const s = p.status || []; if (s.includes('in-alarm')) e.alarm++; if (s.includes('fault')) e.feil++; }
+    for (const p of pts) { if (hasFlag(p, 'in-alarm')) e.alarm++; if (hasFlag(p, 'fault')) e.feil++; }
     perSted.set(d._range, e);
   }
   const flere = perSted.size > 1;
@@ -289,8 +290,7 @@ function tegnAnleggNu() {
   const feilN = t.flagg['fault'].length - heleP;
   // Words while there is room for them. When the pane is narrow the words give way to
   // the shapes the device list already uses (▲ alarm, ◆ fault), and the words move to the tooltip.
-  const kort = [signalOrd ? `<span class="as-k bad" title="${esc(signalHvorfor)}"><i class="as-form"><i class="bjelle" aria-hidden="true"></i></i><b>${t.signaler}</b><span class="as-ord"> ${signalOrd}</span></span>` : '',
-    alarm ? `<span class="as-k bad" title="${alarm} ${T('i alarm', 'in alarm')}"><i class="as-form"><i class="bjelle" aria-hidden="true"></i></i><b>${alarm}</b><span class="as-ord"> ${T('i alarm', 'in alarm')}</span></span>` : '',
+  const kort = [alarm ? `<span class="as-k bad" title="${esc([`${alarm} ${T('i alarm', 'in alarm')}`, signalHvorfor].filter(Boolean).join('. '))}"><i class="as-form"><i class="bjelle" aria-hidden="true"></i></i><b>${alarm}</b><span class="as-ord"> ${T('i alarm', 'in alarm')}</span></span>` : '',
                 feilN ? `<span class="as-k feil" title="${feilN} ${T('med feil', 'faulty')}"><i class="as-form">◆</i><b>${feilN}</b><span class="as-ord"> ${T('med feil', 'faulty')}</span></span>` : '',
                 heleN ? `<span class="as-k feil" title="${esc(T(`${heleP} punkter på ${heleN === 1 ? 'én enhet' : heleN + ' enheter'} der nesten alt har feil. Ofte en buss eller en modul.`, `${heleP} points on ${heleN === 1 ? 'one device' : heleN + ' devices'} where nearly everything is faulty. Often a bus or a module.`))}"><b>+${heleN}</b><span class="as-ord"> ${T(heleN === 1 ? 'enhet' : 'enheter', heleN === 1 ? 'device' : 'devices')}</span></span>` : ''].filter(Boolean).join('')
     || `<span class="as-k rolig">${t.ferdig ? T('ingen alarmer', 'no alarms') : T('leser…', 'reading…')}</span>`;

@@ -98,7 +98,7 @@
   function vurder(rad, p, verdi) {
     const v = verdi !== undefined ? verdi : p.value;
     if (v === null || v === undefined || p.unread) return {status: 'ikke'};
-    const flagg = p.status || [];
+    const flagg = verdi !== undefined ? flaggene({...p, value: v}) : flaggene(p);
     if (flagg.includes('fault')) return {status: 'feil'};
     if (typeof v === 'number') {
       if (typeof rarGrunn === 'function' && rarGrunn({...p, value: v})) return {status: 'urimelig', grunn: rarGrunn({...p, value: v})};

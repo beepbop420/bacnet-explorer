@@ -266,10 +266,10 @@
     const ute = new Set(aktive(HENDELSER).map((e) => e.address + '|' + e.objid + '|' + (e.regel || 'grense')));
     lag.innerHTML = `<div class="gs-modal sp-modal"><div class="gs-head"><span class="gd-tittel">${T('Grensevarsler', 'Limit alerts')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-      <div class="sp-kropp"><div class="sp-rull"><table class="sp-tab"><tbody>${ev.length ? ev.map((e) => `<tr data-ip="${esc(e.address)}" data-o="${esc(e.objid)}">
+      <div class="sp-kropp">${ev.length ? `<div class="sp-rull"><table class="sp-tab"><tbody>${ev.map((e) => `<tr data-ip="${esc(e.address)}" data-o="${esc(e.objid)}">
         <td><div class="sp-navn">${esc(utenEnhet(e.navn))}${e.type !== 'tilbake' && ute.has(e.address + '|' + e.objid + '|' + (e.regel || 'grense')) ? ` <span class="ah-m naa">${T('ute nå', 'outside now')}</span>` : ''}</div>
         <div class="sp-meta">${esc(tekst(e))}</div></td><td class="t">${esc(kl(e.t))}</td></tr>`).join('')
-        : `<tr><td class="sp-tom">${T('Ingen varsler ennå. Sett grenser med klokka på et festet punkt.', 'No alerts yet. Set limits with the bell on a pinned point.')}</td></tr>`}</tbody></table></div></div></div>`;
+        }</tbody></table></div>` : `<div class="fo-tom">${T('Ingen varsler ennå. Fest et punkt med ☆, og sett grensene med klokka ved siden av det.', 'No alerts yet. Pin a point with ☆, and set the limits with the bell beside it.')}</div>`}</div></div>`;
   }
   lag.addEventListener('click', (e) => {
     if (e.target === lag || e.target.closest('.gs-close')) { lag.hidden = true; return; }

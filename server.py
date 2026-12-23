@@ -311,7 +311,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.69"
+VERSJON = "2.70"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -7384,7 +7384,7 @@ async def sim_start(body: SimStart):
                   f"--pluss={max(0, min(body.instans_pluss, 4000000))}"]
     logg = fil.with_suffix(".log")
     kmd = [sys.executable, "-s", str(Path(__file__).parent / "nabe_sim.py"), str(fil), f"--fra={fra}",
-           f"--periode={max(5.0, body.periode)}"] + (["--pendling"] if body.pendling else []) + ekstra
+           f"--periode={max(5.0, body.periode)}", f"--eier={os.getpid()}"] + (["--pendling"] if body.pendling else []) + ekstra
     with open(logg, "w", encoding="utf-8") as lf:
         proc = subprocess.Popen(kmd, stdout=lf, stderr=subprocess.STDOUT, cwd=str(Path(__file__).parent),
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -8276,7 +8276,7 @@ def _regler_mal() -> Dict[str, Any]:
         "felt": {
             "id": "Kort navn på regelen, uten mellomrom",
             "aktiv": "false hopper over regelen",
-            "tittel": "Overskrift. {n} blir antall punkter og {enheter} antall enheter. Kan være tekst eller {\"no\": \"...\", \"en\": \"...\"}",
+            "tittel": "Overskrift. {n} blir antall punkter og {enheter} antall enheter. {n|En pumpe|# pumper} skiller mellom én og flere. Kan være tekst eller {\"no\": \"...\", \"en\": \"...\"}",
             "hvorfor": "Én setning om hvorfor dette er verdt å se på",
             "sjekk": "Liste med ting å sjekke",
             "prio": "1 = se på først, 2 = verdt å se på, 3 = når det passer",
@@ -8342,52 +8342,52 @@ def _regler_standard() -> Dict[str, Any]:
     overstyrt_sjekk = [{"no": "Spør hvem som la den inn", "en": "Ask who put it in"}, {"no": "Slipp den hvis den ikke trengs", "en": "Release it if it is not needed"}]
     return {"versjon": 1, "regler": [
         regel("std-vifte-feil", 1,
-              {"no": "{n} vifter eller motorer i feil eller alarm", "en": "{n} fans or motors in fault or alarm"},
+              {"no": "{n|En vifte eller motor|# vifter eller motorer} i feil eller alarm", "en": "{n|A fan or motor|# fans or motors} in fault or alarm"},
               {"no": "En vifte eller motor i feil betyr som regel at luft eller varme uteblir. Se etter motorvern, frekvensomformer og feilmelding.",
                "en": "A fan or motor in fault usually means air or heat is missing. Look at the motor protection, the drive and the error message."},
               [{"no": "Er motorvernet løst ut?", "en": "Has the motor protection tripped?"}, {"no": "Står frekvensomformeren i feil?", "en": "Is the drive in fault?"}],
               {"beskrivelse": "vifte|\\bfan\\b|motor|frekvensomformer|\\bFU\\b", "status": fa}),
         regel("std-pumpe-feil", 1,
-              {"no": "{n} pumper i feil eller alarm", "en": "{n} pumps in fault or alarm"},
+              {"no": "{n|En pumpe|# pumper} i feil eller alarm", "en": "{n|A pump|# pumps} in fault or alarm"},
               {"no": "En pumpe i feil stopper sirkulasjonen, og det merkes først som kalde rom eller for varmt vann i returen.",
                "en": "A pump in fault stops the circulation, and it shows first as cold rooms or hot water in the return."},
               [{"no": "Er motorvernet løst ut?", "en": "Has the motor protection tripped?"}, {"no": "Går den i håndmodus ved tavla?", "en": "Is it running in hand mode at the panel?"}],
               {"beskrivelse": "pumpe|\\bpump\\b|sirkulasjon|\\bsirk\\b", "status": fa}),
         regel("std-kjoling-alarm", 1,
-              {"no": "{n} alarmer i kjøleanlegget", "en": "{n} alarms in the cooling plant"},
+              {"no": "{n|En alarm|# alarmer} i kjøleanlegget", "en": "{n|An alarm|# alarms} in the cooling plant"},
               {"no": "Et kjøleanlegg som faller ut merkes ofte først når det blir varmt, og da er det sent.",
                "en": "A cooling plant that drops out is often noticed when it gets warm, and then it is late."},
               [{"no": "Åpne alarmlista til enheten", "en": "Open the alarm list of the device"}, {"no": "Sjekk kompressor, flyt og trykk", "en": "Check compressor, flow and pressure"}],
               {"beskrivelse": "kompressor|kjølemaskin|kuldeanlegg|chiller|kjøle|cooling", "status": fa}),
         regel("std-frostvakt", 1,
-              {"no": "{n} frostvakter eller glykolalarmer", "en": "{n} frost protection or glycol alarms"},
+              {"no": "{n|En frostvakt eller glykolalarm|# frostvakter eller glykolalarmer}", "en": "{n|A frost protection or glycol alarm|# frost protection or glycol alarms}"},
               {"no": "Frostvakt i alarm betyr at batteriet er nær å fryse. Det er dyrt å la stå.",
                "en": "Frost protection in alarm means the coil is close to freezing. That is expensive to leave."},
               [{"no": "Står varmeventilen åpen?", "en": "Is the heating valve open?"}, {"no": "Går sirkulasjonspumpen?", "en": "Is the circulation pump running?"}],
               {"beskrivelse": "frost|glykol|glycol", "status": ["in-alarm"]}),
         regel("std-filter", 3,
-              {"no": "{n} filteralarmer", "en": "{n} filter alarms"},
+              {"no": "{n|En filteralarm|# filteralarmer}", "en": "{n|A filter alarm|# filter alarms}"},
               {"no": "Et tett filter gir mindre luft og høyere strømforbruk. Det er sjelden hastverk, men det blir glemt.",
                "en": "A clogged filter gives less air and higher power use. It is seldom urgent, but it gets forgotten."},
               [{"no": "Bytt filteret og kvitter alarmen", "en": "Change the filter and acknowledge the alarm"}],
               {"beskrivelse": "filter", "status": ["in-alarm"]}),
         regel("std-vanntrykk-lavt", 2,
-              {"no": "{n} trykk under 0,5 bar", "en": "{n} pressures below 0.5 bar"},
+              {"no": "{n|Ett|#} trykk under 0,5 bar", "en": "{n|A pressure|# pressures} below 0.5 bar"},
               {"no": "Lavt trykk i et lukket vannsystem betyr som regel lekkasje eller manglende påfylling. Et differansetrykk kan være lavt av seg selv.",
                "en": "Low pressure in a closed water system usually means a leak or a missing top-up. A differential pressure can be low by itself."},
               [{"no": "Les trykket ved ekspansjonskaret", "en": "Read the pressure at the expansion vessel"}, {"no": "Se etter lekkasje", "en": "Look for leaks"}],
               {"beskrivelse": "trykk|pressure", "type": ["analog-input"], "enhet": "bars", "verdi": {"<": 0.5}}),
         regel("std-co2-hoy", 2,
-              {"no": "{n} CO2-målinger over 1000 ppm", "en": "{n} CO2 readings above 1000 ppm"},
+              {"no": "{n|En CO2-måling|# CO2-målinger} over 1000 ppm", "en": "{n|A CO2 reading|# CO2 readings} above 1000 ppm"},
               {"no": "Over 1000 ppm er luften brukt. Ofte står ventilasjonen på lav eller er stoppet.",
                "en": "Above 1000 ppm the air is used up. Often the ventilation is on low or stopped."},
               [{"no": "Går aggregatet, og på riktig trinn?", "en": "Is the air handling unit running, and on the right step?"}, {"no": "Er behovsstyringen i hånd?", "en": "Is the demand control in hand?"}],
               {"type": ["analog-input"], "enhet": "parts-per-million", "verdi": {">": 1000}}, 2),
-        regel("std-overstyrt-varme", 3, {"no": "{n} overstyrte punkter i varmeanlegget", "en": "{n} overridden points in the heating plant"},
+        regel("std-overstyrt-varme", 3, {"no": "{n|Et overstyrt punkt|# overstyrte punkter} i varmeanlegget", "en": "{n|An overridden point|# overridden points} in the heating plant"},
               overstyrt_hvorfor, overstyrt_sjekk, {"navn": _sys_navn("320"), "status": ["overridden"]}),
-        regel("std-overstyrt-kjoling", 3, {"no": "{n} overstyrte punkter i kjøleanlegget", "en": "{n} overridden points in the cooling plant"},
+        regel("std-overstyrt-kjoling", 3, {"no": "{n|Et overstyrt punkt|# overstyrte punkter} i kjøleanlegget", "en": "{n|An overridden point|# overridden points} in the cooling plant"},
               overstyrt_hvorfor, overstyrt_sjekk, {"navn": _sys_navn("370|350"), "status": ["overridden"]}),
-        regel("std-overstyrt-ventilasjon", 3, {"no": "{n} overstyrte punkter i ventilasjonen", "en": "{n} overridden points in the ventilation"},
+        regel("std-overstyrt-ventilasjon", 3, {"no": "{n|Et overstyrt punkt|# overstyrte punkter} i ventilasjonen", "en": "{n|An overridden point|# overridden points} in the ventilation"},
               overstyrt_hvorfor, overstyrt_sjekk, {"navn": _sys_navn("360"), "status": ["overridden"]}),
     ]}
 
@@ -8918,7 +8918,7 @@ async def modbus_scan(body: ModbusScanBody):
             raise
         except Exception as e:                    # a scan that fails says so instead of hanging
             job["status"] = "error"
-            job["error"] = f"{type(e).__name__}: {e}"
+            job["error"] = _bussfeil(e)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 
@@ -8969,10 +8969,10 @@ async def modbus_serial_skann(body: ModbusSerialBody):
             raise
         except nm.ModbusError as e:
             job["status"] = "error"
-            job["error"] = str(e)
+            job["error"] = _bussfeil(e)
         except Exception as e:
             job["status"] = "error"
-            job["error"] = f"{type(e).__name__}: {e}"
+            job["error"] = _bussfeil(e)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 
@@ -9053,6 +9053,16 @@ def _modbus_points_job(body) -> Dict[str, Any]:
             job["identity"] = ident
             job["total"], job["done"] = len(pts), 0
             vals = await nm.read_points(client, unit, pts)
+            if not vals:
+                # Nothing at all: is anybody there? One that says no is there, and has nothing. One that says nothing is not an empty device.
+                try:
+                    await client.read_registers(unit, "holding", 0, 1)
+                except nm.ModbusException as e:
+                    if e.code in (0x0A, 0x0B):
+                        raise
+            # A device whose registers were named by hand has a map of its own, and in it stand the first hundred, whether the device has them
+            # or not. One that has no name and gives no answer is not there: it is neither unread nor asked for again.
+            egen = str(MODBUS_KART.assignments().get(body.address) or "").startswith("Egen_")
             records, unread = [], 0
             for p in pts:
                 rec = nm.point_record(p)
@@ -9060,7 +9070,7 @@ def _modbus_points_job(body) -> Dict[str, Any]:
                     v = vals[rec["objid"]]
                     rec["value"] = v
                     rec["numeric"] = isinstance(v, (int, float)) and not isinstance(v, bool)
-                elif har_kart:
+                elif har_kart and not (egen and nm.uten_navn(p)):
                     rec["unread"] = True
                     unread += 1
                 else:
@@ -9071,7 +9081,7 @@ def _modbus_points_job(body) -> Dict[str, Any]:
                 counts[r["type"]] = counts.get(r["type"], 0) + 1
             job["counts"] = counts
             job["result"] = {"status": "done", "partial": False, "address": body.address, "device_instance": unit,
-                             "total_objects": len(pts) if har_kart else len(records), "type_counts": counts, "count": len(records), "unread": unread,
+                             "total_objects": len(pts) if har_kart and not egen else len(records), "type_counts": counts, "count": len(records), "unread": unread,
                              "rpm": None, "identity": ident, "points": records,
                              "modbus": {"map": MODBUS_KART.assignments().get(body.address), "raw": not har_kart}}
             job["status"] = "done"
@@ -9080,7 +9090,7 @@ def _modbus_points_job(body) -> Dict[str, Any]:
             raise
         except Exception as e:
             job["status"] = "error"
-            job["error"] = f"{type(e).__name__}: {e}"
+            job["error"] = _bussfeil(e)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 
@@ -9302,7 +9312,7 @@ def _mbus_points_job(body) -> Dict[str, Any]:
             raise
         except nmu.MBusFeil as e:
             job["status"] = "error"
-            job["error"] = t("Måleren svarte ikke. Leser et annet anlegg på samme omformer nå, må det vente til det er ferdig", "The meter did not answer. If another system is reading on the same converter right now, this has to wait until it is done") if str(e) in ("no answer", "no data", "cut short") else t(f"M-Bus: {e}", f"M-Bus: {e}")
+            job["error"] = t("Måleren svarte ikke. Leser et annet anlegg på samme omformer nå, må det vente til det er ferdig", "The meter did not answer. If another system is reading on the same converter right now, this has to wait until it is done") if str(e) in ("no answer", "no data", "cut short") else _bussfeil(e)
         except Exception as e:
             job["status"], job["error"] = "error", f"{type(e).__name__}: {e}"
     job["task"] = asyncio.create_task(run())
@@ -9478,7 +9488,7 @@ async def modbus_utforsk(body: ModbusUtforsk):
             raise
         except Exception as e:
             job["status"] = "error"
-            job["error"] = f"{type(e).__name__}: {e}"
+            job["error"] = _bussfeil(e)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 
@@ -9528,6 +9538,41 @@ _LISTEFEIL = (
     (r"the project has no group addresses", "prosjektet har ingen gruppeadresser"),
     (r"the project is password protected or has no group addresses.*", "prosjektet har passord eller ingen gruppeadresser. Eksporter gruppeadressene fra ETS som CSV i stedet"),
 )
+
+
+# What a gateway or a device did, as a person says it, and what can be done about it where something can.
+_BUSSFEIL = (
+    (r"the gateway has no free tunnel", "Gatewayen har ingen ledig tunnel. ETS, SD-anlegget eller en NABE som nettopp ble lukket holder den. En tunnel ingen bruker, slippes som regel etter to minutter.",
+     "The gateway has no free tunnel. ETS, the BMS or a NABE that was just closed is holding it. A tunnel nobody uses is usually let go after two minutes."),
+    (r"the gateway did not answer the connection request", "Gatewayen svarte ikke på oppkoblingen.", "The gateway did not answer the connection request."),
+    (r"the gateway does not offer a tunnel of this kind", "Gatewayen tilbyr ikke denne typen tunnel. Den kan være satt til bare KNX Secure.", "The gateway does not offer this kind of tunnel. It may be set to KNX Secure only."),
+    (r"the gateway refused the connection(.*)", "Gatewayen avviste oppkoblingen\\1.", "The gateway refused the connection\\1."),
+    (r"the gateway did not acknowledge the read", "Gatewayen kvitterte ikke på lesingen.", "The gateway did not acknowledge the read."),
+    (r"not connected", "Forbindelsen til gatewayen er brutt.", "The connection to the gateway is gone."),
+    (r"could not listen to the routing group (\S+): (.*)", "Fikk ikke lyttet på routinggruppen \\1: \\2", "Could not listen to the routing group \\1: \\2"),
+    (r"timeout", "Enheten svarte ikke i tide.", "The device did not answer in time."), (r"no answer", "Enheten svarte ikke.", "The device did not answer."),
+    (r"connection closed", "Enheten brøt forbindelsen.", "The device closed the connection."),
+    (r"connect (\S+):(\d+): .*", "Fikk ikke kontakt med \\1 på port \\2.", "No contact with \\1 on port \\2."),
+    (r"Modbus exception 0x0a .*", "Gatewayen har ingen vei til denne enheten.", "The gateway has no path to this unit."),
+    (r"Modbus exception 0x0b .*", "Gatewayen får ikke svar fra enheten.", "The gateway gets no answer from the unit."),
+    (r"closed", "Omformeren brøt forbindelsen.", "The converter closed the connection."), (r"not a telegram|checksum", "Svaret fra måleren var ikke et gyldig M-Bus-telegram.", "The answer from the meter was not a valid M-Bus telegram."),
+    (r"CI ([0-9A-F]{2})", "Måleren svarte med et slags telegram NABE ikke leser (CI \\1).", "The meter answered with a kind of telegram NABE does not read (CI \\1)."),
+    (r"bad frame length|bad register read|short register answer|bad bit read|short bit answer", "Svaret fra enheten var ikke gyldig Modbus.", "The answer from the device was not valid Modbus."),
+    (r"bad CRC in the answer", "Feil sjekksum i svaret. Sjekk baudrate, paritet og terminering.", "Wrong checksum in the answer. Check the baud rate, the parity and the termination."),
+    (r"the answer is from unit (\d+), not (\d+)", "Svaret kom fra enhet \\1, ikke \\2.", "The answer came from unit \\1, not \\2."),
+    (r"serial port (\S+): (.*)", "Serieporten \\1: \\2", "Serial port \\1: \\2"),
+    (r"pyserial is not installed.*", "pyserial mangler, så NABE får ikke åpnet en serieport.", "pyserial is missing, so NABE cannot open a serial port."),
+    (r"the point is not in the register map", "Punktet finnes ikke i registerkartet.", "The point is not in the register map."),
+)
+
+
+def _bussfeil(e: Exception) -> str:
+    """In the language asked for. What the program itself stumbled in keeps its kind of error, for whoever is to find it."""
+    for monster, nb, en in _BUSSFEIL:
+        m = re.fullmatch(monster, str(e))
+        if m:
+            return t(m.expand(nb), m.expand(en))
+    return _listefeil(e) if isinstance(e, (nm.ModbusError, nm.MapError, nkx.KnxError, nmu.MBusFeil)) else f"{type(e).__name__}: {e}"
 
 
 def _listefeil(e: Exception) -> str:
@@ -9590,7 +9635,7 @@ def modbus_punkt(body: PunktRediger):
     try:
         kid, delt = MODBUS_KART.edit_point(body.address, body.objid, body.felter)
     except (nm.MapError, ValueError) as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": _bussfeil(e)}
     return {"status": "done", "kart": kid, "delt": delt}
 
 
@@ -9603,7 +9648,7 @@ def knx_punkt(body: PunktRediger):
         ga = int(body.objid.split(",")[1])
         kid, delt = KNX_LISTER.edit_point(body.address, ga, body.felter)
     except (IndexError, ValueError, nkx.KnxError) as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": _bussfeil(e)}
     return {"status": "done", "kart": kid, "delt": delt}
 
 
@@ -9895,7 +9940,7 @@ async def knx_scan(body: KnxScanBody):
             raise
         except Exception as e:
             job["status"] = "error"
-            job["error"] = f"{type(e).__name__}: {e}"
+            job["error"] = _bussfeil(e)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 
@@ -10001,10 +10046,10 @@ def _knx_points_job(body) -> Dict[str, Any]:
             raise
         except nkx.KnxError as e:
             job["status"] = "error"
-            job["error"] = str(e)
+            job["error"] = _bussfeil(e)
         except Exception as e:
             job["status"] = "error"
-            job["error"] = f"{type(e).__name__}: {e}"
+            job["error"] = _bussfeil(e)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 
@@ -10102,7 +10147,7 @@ async def knx_routing(body: KnxRoutingBody):
     try:
         tun = await _knx_tunnel(gruppe, max(1, min(65535, body.port)))
     except nkx.KnxError as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": _bussfeil(e)}
     await asyncio.sleep(3.0)
     dev = nkx.device_record({"ip": gruppe, "port": body.port, "name": "KNX routing", "services": ["Routing"], "routing": True, "tunnelling": True})
     dev["ruting_bare"] = True
@@ -10118,7 +10163,7 @@ async def knx_monitor(address: str, etter: int = 0):
     try:
         tun = await _knx_tunnel(*parsed)
     except nkx.KnxError as e:
-        return {"status": "error", "error": str(e)}
+        return {"status": "error", "error": _bussfeil(e)}
     liste = {p["ga"]: p for p in KNX_LISTER.points_for(address)}
     rader = []
     for x in list(tun.log):
@@ -10172,10 +10217,10 @@ async def knx_les_alle(body: KnxLesAlle):
             raise
         except nkx.KnxError as e:
             job["status"] = "error"
-            job["error"] = str(e)
+            job["error"] = _bussfeil(e)
         except Exception as e:
             job["status"] = "error"
-            job["error"] = f"{type(e).__name__}: {e}"
+            job["error"] = _bussfeil(e)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 

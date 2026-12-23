@@ -121,7 +121,7 @@
     if (c.enhet && c.enhet !== String(p.units || '').toLowerCase() && c.enhet !== String(p.unit_symbol || '').toLowerCase()) return false;
     if (c.tilstand && p.value !== c.tilstand) return false;
     if (c.verdi && (typeof p.value !== 'number' || !isFinite(p.value) || !c.verdi.every((fn) => fn(p.value)))) return false;
-    const flagg = p.status || [];
+    const flagg = flaggene(p);
     if (c.status && !c.status.some((x) => flagg.includes(x))) return false;
     if (c.ikke_status && c.ikke_status.some((x) => flagg.includes(x))) return false;
     return true;
@@ -143,7 +143,8 @@
         rader.push({ip: d.address, navn: navnPaaEnhet(d), tekst: `${treff.length} ${treff.length === 1 ? T('treff', 'match') : T('treff', 'matches')}, ${p.name || p.objid}${p.value === null || p.value === undefined || p.value === '' ? '' : ' = ' + verdiOrd(p)}`, objid: p.objid, antall: treff.length});
       }
       if (n < r.minst) continue;
-      const fyll = (s) => String(s).replace(/\{n\}/g, n).replace(/\{enheter\}/g, rader.length);
+      // {n|one of them|# of them}: a title that can be said about one as well.
+      const fyll = (s) => String(s).replace(/\{n\|([^|}]*)\|([^}]*)\}/g, (m, en, flere) => (n === 1 ? en : flere.replace(/#/g, n))).replace(/\{n\}/g, n).replace(/\{enheter\}/g, rader.length);
       ut.push({id: 'egen:' + r.id, prio: r.prio, tittel: fyll(txt(r.tittel)), hvorfor: fyll(txt(r.hvorfor) || ''), sjekk: r.sjekk.map(fyll), rader, egen: true});
     }
     return ut;

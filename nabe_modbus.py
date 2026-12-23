@@ -669,6 +669,9 @@ TYPES = {"u16": 1, "s16": 1, "u32": 2, "s32": 2, "f32": 2, "u64": 4, "bool": 1}
 ORDERS = ("ABCD", "CDAB", "BADC", "DCBA")       # word and byte order of a value in more than one register
 
 
+KORT_NAVN = {"holding": "HR", "input": "IR", "coil": "CO", "discrete": "DI"}
+
+
 def normalise_point(p: Dict[str, Any]) -> Dict[str, Any]:
     """One row of a register map, checked and with defaults filled in."""
     kind = str(p.get("function") or p.get("fn") or "holding").strip().lower()
@@ -699,7 +702,7 @@ def normalise_point(p: Dict[str, Any]) -> Dict[str, Any]:
         raise MapError("bit must be 0 to 15")
     unit = str(p.get("unit") or "").strip()
     return {"function": kind, "address": address, "type": typ, "order": order, "scale": scale, "offset": offset, "bit": bit,
-            "name": str(p.get("name") or f"{kind[:2].upper()}{address}").strip(),
+            "name": str(p.get("name") or "").strip() or f"{KORT_NAVN[kind]}{address}",      # a register without a name is called by its number
             "description": str(p.get("description") or "").strip(), "unit": unit,
             "units": UNIT_NAMES.get(unit.lower(), unit if unit else "no-units")}
 
@@ -1085,7 +1088,7 @@ def point_record(point: Dict[str, Any], value: Any = None) -> Dict[str, Any]:
     shown = ("active" if value else "inactive") if is_bool and value is not None else value
     return {
         "objid": f"{otype},{instance}", "type": otype, "instance": instance,
-        "name": point["name"], "value": shown, "description": point["description"] or f"{kind} {point['address']}",
+        "name": point["name"], "value": shown, "description": point["description"],
         "units": point["units"] if not is_bool else None, "unit_symbol": point["unit"] if not is_bool else "",
         "status": [], "status_lest": False, "writable": False, "numeric": not is_bool and isinstance(value, (int, float)),
         "modbus": {"function": kind, "address": point["address"]},
@@ -1211,10 +1214,15 @@ async def discover(client: ModbusClient, unit: int, upto: int = 1200, kinds: Seq
     return out
 
 
+def uten_navn(p: Dict[str, Any]) -> bool:
+    """A register nobody has given a name: it is called by its number."""
+    return p["name"] == f"{KORT_NAVN[p['function']]}{p['address']}"
+
+
 def raw_points(count: int = 50) -> List[Dict[str, Any]]:
     """What to read from a device with no map: the first holding and input registers, unnamed, so there is
     something to see and to name."""
-    return [normalise_point({"function": kind, "address": a, "name": f"{'HR' if kind == 'holding' else 'IR'}{a}"})
+    return [normalise_point({"function": kind, "address": a})
             for kind in ("holding", "input") for a in range(count)]
 
 

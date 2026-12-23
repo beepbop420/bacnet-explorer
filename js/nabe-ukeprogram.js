@@ -902,7 +902,7 @@ async function openSchedules(velgObjid, velgAdr, tvang) {
   if (i < 0) i = 0;
   if (S.schedules.length) { showSchedule(i); $('schTabs').querySelector('.sch-tab.sel')?.scrollIntoView({block: 'center'}); }
   else $('schBody').innerHTML = `<div class="gs-empty">${esc(forst && (S.urCache[forst.address] || {}).feil ? T('Enheten svarte ikke. Resten leses fortsatt.', 'The device did not answer. The rest is still being read.')
-    : T('Enheten har ingen skjema-objekter. Resten leses fortsatt.', 'The device has no schedule objects. The rest is still being read.'))}</div>`;
+    : T('Denne enheten har ingen ukeprogram. Resten leses fortsatt.', 'This device has no weekly schedules. The rest is still being read.'))}</div>`;
   await urLesAlle(urEnheter(S.urModus === 'en'), () => { if (!$('schOverlay').hidden) tegnUrListe(); });
   if (!$('schOverlay').hidden) {
     tegnUrListe();
@@ -911,7 +911,7 @@ async function openSchedules(velgObjid, velgAdr, tvang) {
       $('schBody').innerHTML = `<div class="gs-empty">${esc(!e.length ? T('Ukeprogram finnes bare i BACnet, og her er det ingen BACnet-enheter.', 'Schedules are a BACnet thing, and there are no BACnet devices here.')
         : n === e.length ? T('Ingen av enhetene svarte. Sjekk at anlegget er på nett, og åpne vinduet på nytt.', 'None of the devices answered. Check that the plant is online, and open the window again.')
         : n ? T(`Fant ingen ukeprogram. ${n} av ${e.length} enheter svarte ikke.`, `Found no schedules. ${n} of ${e.length} devices did not answer.`)
-        : T('Ingen av enhetene har skjema-objekter.', 'None of the devices has schedule objects.'))}</div>`;
+        : T('Ingen av enhetene har ukeprogram.', 'None of the devices has a weekly schedule.'))}</div>`;
     }
     else if (!S.ukeKladd) showSchedule(0);
   }

@@ -163,7 +163,7 @@
   /* Hva punktet gjør akkurat nå som er verdt en merknad: overstyrt, ute av drift eller feilmeldt, eller en verdi som ikke kan stemme */
   function flaggTekst(p) {
     if (!p) return '';
-    const fl = Array.isArray(p.status) ? p.status : [];
+    const fl = flaggene(p);
     const ord = [];
     // Norsk uansett visningsspråk: teksten havner i en protokoll som leveres på norsk
     if (fl.includes('overridden')) ord.push('overstyrt');
@@ -221,7 +221,8 @@
     const topp = (inn) => `<div class="gs-modal ig-modal"><div class="gs-head"><span class="gd-tittel">${T('Igangkjøringsprotokoll', 'Commissioning protocol')}</span>${inn}`;
     if (!dev) {
       lag.innerHTML = `${topp('')}<button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-        <div class="op-kropp"><p class="op-tekst">${T('Åpne en enhet først.', 'Open a device first.')}</p></div></div>`;
+        <div class="op-kropp">${S.devices.length ? `<p class="op-tekst">${T('Hvilken enhet gjelder protokollen?', 'Which device is the protocol for?')}</p><div class="ig-velg">${S.devices.map(d => `<button type="button" class="tom-valg" data-ig="enhet" data-ip="${esc(d.address)}"><b>${esc(navnPaaEnhet(d))}</b><small>${esc([utenPrefiks(d.address), S.cache[d.address] ? T(`${S.cache[d.address].length} punkter`, `${S.cache[d.address].length} points`) : ''].filter(Boolean).join(', '))}</small></button>`).join('')}</div>`
+          : `<p class="op-tekst">${T('Skann et anlegg først. Så velger du enheten protokollen gjelder her.', 'Scan a plant first. Then you choose the device the protocol is for here.')}</p>`}</div></div>`;
       return;
     }
     const a = arkNaa();
@@ -374,6 +375,7 @@
         const el = e.target.closest('[data-ig]');
         if (!el) return;
         const op = el.dataset.ig;
+        if (op === 'enhet') { e.stopPropagation(); el.disabled = true; await selectDevice(el.dataset.ip); tegn(); return; }
         if (op === 'les') {
           const io = les($('igTekst').value);
           if (!io.length) { toast(T('Fant ingen rader i lista', 'Found no rows in the list'), true); return; }

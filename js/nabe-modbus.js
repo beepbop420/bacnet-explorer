@@ -46,7 +46,9 @@
     if (klar && window.renderDevices) renderDevices();
   }
   let klar = false;
-  const pentNavn = (n) => { const m = /^Utforsket m[brs]:(.+)\/(\d+)$/.exec(n || ''); return m ? T(`Funnet av NABE, ${m[1]} #${m[2]}`, `Found by NABE, ${m[1]} #${m[2]}`) : n; };
+  // A map the program made is stored under the address of the device. Here it is said what it is.
+  const pentNavn = (n) => { const m = /^(Utforsket|Egen) m[brs]:(.+)\/(\d+)$/.exec(n || ''), hvor = m ? T(`${m[2]}, enhet ${m[3]}`, `${m[2]}, unit ${m[3]}`) : '';
+    return !m ? n : m[1] === 'Egen' ? T(`Navngitt her, ${hvor}`, `Named here, ${hvor}`) : T(`Funnet av NABE, ${hvor}`, `Found by NABE, ${hvor}`); };
 
   const hjelp = () => transport === 'ser'
     ? T('Spør hver enhets-ID på bussen, én om gangen. Seriell buss har én master og går sakte, så hold området lite. Bare lesing.', 'Asks each unit ID on the bus, one at a time. A serial bus has one master and is slow, so keep the range small. Read only.')
@@ -87,7 +89,7 @@
             <select class="field" id="mbBaud" aria-label="baud">${[1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map(b => `<option${b === 19200 ? ' selected' : ''}>${b}</option>`).join('')}</select>
             <select class="field" id="mbParitet" aria-label="${T('Paritet', 'Parity')}"><option value="N">8N1</option><option value="E">8E1</option><option value="O">8O1</option><option value="N2">8N2</option></select>
             <input class="field mb-port" id="mbEnheter" value="1-32" aria-label="${T('Enhets-ID', 'Unit IDs')}" spellcheck="false"></div>
-          <div class="mb-rad mb-tcp"${transport === 'ser' ? ' hidden' : ''}><input class="field" id="mbOmraade" placeholder="10.0.0.0/24" value="${esc(localStorage.getItem('nabe.mbOmraade') || ($('rangeInput') ? $('rangeInput').value.split(/[\\s,;]+/)[0] : ''))}" spellcheck="false">
+          <div class="mb-rad mb-tcp"${transport === 'ser' ? ' hidden' : ''}><input class="field" id="mbOmraade" placeholder="10.0.0.0/24" value="${esc(localStorage.getItem('nabe.mbOmraade') || forsteOmraade())}" spellcheck="false">
             <input class="field mb-port" id="mbPort" value="${mbPortSist}" inputmode="numeric" aria-label="Port">
             <input class="field mb-port" id="mbTcpEnheter" value="${esc(tcpEnheter)}" placeholder="${T('alle ID', 'all IDs')}" aria-label="${T('Enhets-ID', 'Unit IDs')}" title="${esc(T('Enhets-ID, f.eks. 16 eller 1-64. Tomt: de vanligste, og alle 1–247 når det står en gateway der', 'Unit IDs, e.g. 16 or 1-64. Empty: the common ones, and all 1–247 when there is a gateway'))}" spellcheck="false">
             ${opptatt ? `<button type="button" class="btn" data-mb="stopp" title="${esc(T('Enhetene som er funnet blir stående', 'The devices found so far are kept'))}">${T('Stopp', 'Stop')}</button>`
@@ -342,7 +344,7 @@
     i.click();
   }
   // The map that finding registers makes is named after the address, which is no name for a person.
-  const kartNavn = (adr) => { const k = kart.find(x => x.id === tilordning[adr]); return !k ? '' : /^Utforsket m[brs]:/.test(k.name) ? T('funnet av NABE', 'found by NABE') : k.name; };
+  const kartNavn = (adr) => { const k = kart.find(x => x.id === tilordning[adr]); return !k ? '' : /^Utforsket m[brs]:/.test(k.name) ? T('funnet av NABE', 'found by NABE') : /^Egen m[brs]:/.test(k.name) ? T('navngitt her', 'named here') : k.name; };
   // Maps already stored whose name fits the maker or the model the device or its web page gave
   const forslag = (d) => {
     const v = String(d.vendor_name || d.web_vendor || '').toLowerCase().split(/[ ,]/)[0], m = String(d.model_name || '').toLowerCase();

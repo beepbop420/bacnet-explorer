@@ -583,7 +583,8 @@ function naboResultat() {
       if (!r.navn) r.feil.push(T('Mangler objektnavn', 'No object name'));
       if (sett.has(r.sti)) {
         r.feil.push(T('Samme tag finnes alt på denne enheten', 'The same tag already exists on this device'));
-        sett.get(r.sti).feil.push(T('Samme tag finnes to ganger', 'The same tag appears twice'));
+        const forste = sett.get(r.sti), sagt = T('Samme tag finnes flere ganger', 'The same tag appears more than once');
+        if (!forste.feil.includes(sagt)) forste.feil.push(sagt);
       } else sett.set(r.sti, r);
       const ob = `${r.type}:${r.inst}`;
       if (objekter.has(ob)) r.feil.push(T('Samme objekt (type og instans) finnes to ganger', 'The same object (type and instance) appears twice'));
@@ -1208,8 +1209,14 @@ function settRader(tbody, rader) {
   const mal = document.createElement('template');
   // After a rule or a proposal the tags that are seen show what became of them: what goes out folds away, what comes in is lit.
   const lys = NABO.lys && typeof nfMorf === 'function' && !bevegelseAv(), tab = lys && $('naboTabell').getBoundingClientRect(), endret = [];
+  /* A cell somebody is writing in stays as it is while the rest is drawn around it. Where its row has gone somewhere else, what was
+     written is kept first. Taking it away lost what was being typed, and made the table draw itself in the middle of being drawn. */
+  const apen = tbody.querySelector('.nabo-rett-inn');
+  let iApen = apen && apen._ferdig && !apen._ferdig() ? [...barn].indexOf(apen.closest('tr')) : -1;
+  if (iApen >= 0 && !String(rader[iApen] || '').includes(`data-k="${esc(apen.closest('td').dataset.k)}"`)) { apen._taImot(); iApen = -1; }
   const tagg = (tr) => { const td = tr && tr.querySelector('td[data-felt="sti"]'); return td && ![...td.children].some(e => e.tagName !== 'WBR') ? td : null; };
   for (let i = 0; i < rader.length; i++) {
+    if (i === iApen) { rader[i] = ''; continue; }
     // A cell left open for editing is put back even when its value did not change.
     if (barn[i] && VIST_HTML[i] === rader[i] && !barn[i].querySelector('.nabo-rett-inn')) continue;
     mal.innerHTML = rader[i];
@@ -1359,6 +1366,8 @@ function tegnNabo(helt) {
   $('naboAntK').textContent = NABO.kilder.length;
   const likt = new Map();
   for (const k of NABO.kilder) if (k.type === 'anlegg') likt.set(k.auto, (likt.get(k.auto) || 0) + 1);
+  // What the technician calls the device in NABE. It goes into no file, it only says which one this is.
+  const kallt = (k) => { const d = k.type === 'anlegg' && (S.devices || []).find(x => utenPrefiks(x.address) === String(k.fil)); return d ? egetNavn(d) : ''; };
   const klisteHtml = NABO.kilder.length ? NABO.kilder.map(k => {
     const a = perKilde.get(k) || {n: 0, feil: 0, adv: 0};
     const navn = naboInnst().navn[devNokkel(k)] ?? k.auto;
@@ -1368,6 +1377,7 @@ function tegnNabo(helt) {
       <div class="nabo-k-tekst">
         <div class="nabo-k-l1"><input class="nabo-k-navn" value="${esc(navn)}" spellcheck="false" title="${T('Navnet enheten får i Niagara. Prefikset settes foran.', 'The name the device gets in Niagara. The prefix goes in front.')}">${hale ? `<span class="dev-suff">${esc(hale)}</span>` : ''}</div>
         <div class="nabo-k-meta">${k.usikker && !(naboInnst().navn[devNokkel(k)]) ? `<span class="nabo-sjekk">${T('sjekk navnet', 'check the name')}</span>` : ''}<span>${esc(k.fil)}</span>${k.instans != null && k.instans !== '' ? `<span>${esc(k.instans)}</span>` : ''}</div>
+        ${kallt(k) ? `<div class="nabo-k-kalt">${esc(kallt(k))}</div>` : ''}
         ${sy.length ? `<div class="nabo-k-sys">${systemTagger(sy)}</div>` : ''}
       </div>
       <div class="nabo-k-tall"><b>${k.av ? k.punkter.length : a.n}</b>${a.feil ? `<i class="f">${T(`${a.feil} feil`, `${a.feil} ${a.feil === 1 ? 'error' : 'errors'}`)}</i>` : a.adv ? `<i class="a">${T(`${a.adv} å se på`, `${a.adv} to check`)}</i>` : ''}</div>
@@ -1845,7 +1855,7 @@ function rettCelle(td) {
   td.appendChild(inn);
   inn.focus(); inn.select();
   let ferdig = false;
-  const lagre = (flytt) => {
+  const lagre = (flytt, stille) => {
     if (ferdig) return; ferdig = true;
     let v = inn.value.trim();
     if (felt === 'des') v = Math.max(0, Math.min(6, parseInt(v, 10) || 0));
@@ -1860,6 +1870,7 @@ function rettCelle(td) {
                 [key, 'klasse', sd.klasse === (x.auto.klasse || 0) ? undefined : sd.klasse],
                 [key, 'trend', sd.trend === !!x.auto.trend ? undefined : sd.trend]]);
     } else settRett([[key, felt, String(v) === String(auto) ? undefined : v]]);
+    if (stille) { setTimeout(tegnNabo, 0); return; }
     tegnNabo();
     if (felt === 'sti' && v && String(v) !== gammel) foreslaLike(key, gammel, String(v));
     if (flytt) {
@@ -1875,6 +1886,7 @@ function rettCelle(td) {
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); ferdig = true; tegnNabo(); }
   });
   inn.addEventListener('blur', () => lagre(0));
+  inn._ferdig = () => ferdig; inn._taImot = () => lagre(0, true);
 }
 
 function byttBryter(td) {

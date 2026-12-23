@@ -25,8 +25,12 @@
   // Klassen står på selve lista: på body ville hvert klikk gitt hele siden ny stil.
   const paaLista = () => document.querySelector('.pane-devices')?.classList.toggle('smal', smal());
   window.listeSmalNaa = () => synk();
+  let varSmal = null;
   function synk() {
     const s = smal(); paaLista();
+    // What was hidden could not be measured.
+    if (varSmal && !s && window.nabeProtFilterTegn) window.nabeProtFilterTegn();
+    varSmal = s;
     knapp.textContent = s ? '»' : '«';
     knapp.title = s ? T('Vis enhetslista', 'Show the device list') : T('Fold enhetslista til en stripe', 'Fold the device list into a strip');
     knapp.setAttribute('aria-label', knapp.title);
@@ -49,18 +53,27 @@
   synk();
   etter('renderPoints', synk);
 
-  /* The tile's text: the last part of the address, which is what tells devices apart on a site. */
+  /* The tile's text: the last part of the address, which is what tells devices apart on a site. A port does not. Behind a gateway it is
+     the unit that does, and on a routed network the address there. */
+  const DEL = /^\d+\.\d+\.\d+\.(\d+)(?::\d+)?(?:\/(\d+))?$/;
+  function kortAdr(ip, perVert) {
+    const a = utenPrefiks(ip), m = DEL.exec(a);
+    if (!m) return /^\d+:\d+$/.test(a) ? a.replace(/^\d+/, '') : a.slice(-4);
+    const n = m[2] && perVert[a.replace(/[:/].*$/, '')] > 1 ? `.${m[1]}/${m[2]}` : `.${m[1]}`;
+    return n.length > 6 ? '/' + m[2] : n;
+  }
   etter('renderDevices', () => {
+    const perVert = {};
+    for (const d of S.devices) if (!erBacnet(d)) { const v = utenPrefiks(d.address).replace(/[:/].*$/, ''); perVert[v] = (perVert[v] || 0) + 1; }
     document.querySelectorAll('#devList .dev').forEach(b => {
       if (b.querySelector('.dev-smal')) return;
       const ip = b.dataset.ip || '';
-      const m = /\.(\d+)$/.exec(ip);
       const s = document.createElement('span');
       s.className = 'dev-smal';
       s.setAttribute('aria-hidden', 'true');
-      s.textContent = m ? '.' + m[1] : ip.slice(-4);
+      s.textContent = kortAdr(ip, perVert);
       b.append(s);
-      if (!b.title) b.title = (b.querySelector('.dev-name')?.textContent || '').trim() + ', ' + ip;
+      if (!b.title) b.title = (b.querySelector('.dev-name')?.textContent || '').trim() + ', ' + adrVis(ip);
     });
   });
 
