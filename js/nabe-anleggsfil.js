@@ -93,7 +93,7 @@
     const tegn = (n, dybde) => {
       const p = S.pointIndex.get(n.objid);
       if (n.barn) return `<details${dybde < 1 ? ' open' : ''}><summary>${esc(navn(n))} <small>${n.barn.length}</small></summary><div>${n.barn.map(b => tegn(b, dybde + 1)).join('')}</div></details>`;
-      return p ? `<button type="button" class="st-punkt" data-o="${esc(n.objid)}"><span>${esc(navn(n))}</span><b>${esc(p.value === null || p.value === undefined ? '' : String(p.value))} ${esc(p.unit_symbol || '')}</b></button>`
+      return p ? `<button type="button" class="st-punkt" data-o="${esc(n.objid)}"><span>${esc(navn(n))}</span><b>${esc(p.value === null || p.value === undefined ? '' : verdiOrd(p))}</b></button>`
         : `<div class="st-punkt st-borte"><span>${esc(navn(n))}</span></div>`;
     };
     $('stTre').innerHTML = byggTre(r.visninger).map(n => tegn(n, 0)).join('');

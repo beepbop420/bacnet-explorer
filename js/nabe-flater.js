@@ -36,7 +36,9 @@
     knapp.setAttribute('aria-label', knapp.title);
     knapp.setAttribute('aria-expanded', String(!s));
   }
-  knapp.onclick = () => sideBytte(() => {
+  // Beside a drawing the list moves and the drawing follows. Beside anything else the page goes over from the one to the other.
+  const bytt = (gjor) => (window.nabeVei && document.querySelector('#skjemaWrap:not([hidden]) .sk-lerret') ? window.nabeVei.liste(gjor) : sideBytte(gjor));
+  knapp.onclick = () => bytt(() => {
     if (document.body.classList.contains('sk-stor')) {
       // the schematic asked for the room: giving the list back is a choice about the schematic
       savePrefs({skjemaStor: false, listeSmal: false});

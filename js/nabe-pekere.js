@@ -109,8 +109,8 @@ const TEGN = {
 };
 const flakk = (p, dt) => { p.a = (p.a || 0) + dt * 2; p.x += Math.sin(p.a + p.s) * .6; };
 
-const tall = () => `${(PT(16, 24)).toFixed(1)} °C`;
-const VERDIER = [tall, () => `${Math.round(PT(0, 100))} %`, () => `${Math.round(PT(400, 1100))} ppm`, () => `${(PT(.2, 4)).toFixed(1)} m³/s`, () => (Math.random() < .5 ? 'active' : 'inactive')];
+const tall = () => `${visTall(PT(16, 24), 1)} °C`;
+const VERDIER = [tall, () => `${Math.round(PT(0, 100))} %`, () => `${Math.round(PT(400, 1100))} ppm`, () => `${visTall(PT(.2, 4), 1)} m³/s`, () => (Math.random() < .5 ? 'active' : 'inactive')];
 const HEX = ['81', '0A', '0C', '10', '08', '00', 'C4', '1E', '3F', '55', 'FF', '2B'];
 
 const gnist = (p, u) => {
@@ -166,7 +166,7 @@ const maaler = (() => {
     PC.save(); PC.rotate(-Math.PI / 2 + (PKL(n.x, -.05, 1.1) - .5) * Math.PI);
     PC.strokeStyle = PF.warn; PC.lineWidth = 1.8; PC.beginPath(); PC.moveTo(0, 0); PC.lineTo(0, -17); PC.stroke(); PC.restore();
     PC.fillStyle = PF.fg; PC.font = '9px Lexend,sans-serif'; PC.textAlign = 'center';
-    PC.fillText(`${(PV() / 1000).toFixed(1)} m/s`, 0, 11);
+    PC.fillText(`${visTall(PV() / 1000, 1)} m/s`, 0, 11);
   }});
 })();
 

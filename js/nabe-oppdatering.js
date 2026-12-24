@@ -72,10 +72,12 @@
     return d;
   }
 
-  // Release notes are written in English and are a list; show them as one.
-  const notater = (tekst) => String(tekst || '').split('\n')
-    .map(l => l.trim()).filter(l => /^[-*] /.test(l)).slice(0, 12)
-    .map(l => `<li>${esc(l.replace(/^[-*] /, ''))}</li>`).join('');
+  // The release page begins with the few lines that belong here, in English, and has the same ones in Norwegian in a comment nobody sees
+  // there (lag_release.py). What is left is on the page, and on the start screen when the new version is in.
+  const notater = (tekst) => {
+    const t = String(tekst || ''), nb = SPRAAK === 'en' ? null : /<!--\s*nb\s*\n([\s\S]*?)-->/.exec(t);
+    return (nb ? nb[1] : t).split('\n').map(l => l.trim()).filter(l => (nb ? /^~ / : /^[-*] /).test(l)).slice(0, 12).map(l => `<li>${esc(l.slice(2))}</li>`).join('');
+  };
 
   function kropp() {
     if (!d || d.status !== 'done') {

@@ -81,14 +81,15 @@ async function fyllAlarmer() {
   }
   // The words first, as on the home and over the drawing, and the tag under them.
   const navn = oid => { const p = S.pointIndex && S.pointIndex.get(oid); if (!p) return `<b>${esc(oid)}</b>`; const n = window.nabeSkjema ? window.nabeSkjema.alarmNavn(p) : p.name || oid; return `<b>${esc(n)}</b>${p.name && p.name !== n ? `<small>${esc(p.name)}</small>` : ''}`; };
-  const tilstand = t => ({'in-alarm': T('i alarm', 'in alarm'), fault: T('feil', 'fault')}[t] || t);
+  // Said with the same words as in the table. That it is off normal goes without saying in a list of alarms.
+  const tilstand = t => t === 'fault' ? T('feil', 'fault') : EVENT_TEKST[t] ? T(...EVENT_TEKST[t]) : String(t).replace(/-/g, ' ');
   const rad = a => `
       <button class="alarm-rad${erFeil(a) || erNormal(a) ? '' : ' staar'}" data-o="${esc(a.objid)}" title="${esc(a.kilde === 'flagg'
         ? T('Statusflagget står i alarm eller feil. Ikke i enhetens alarmliste.', 'The status flag is in alarm or fault. Not in the device’s alarm list.')
         : a.kilde === 'punkt' ? T('Alarmpunktet står på. Enheten har ikke satt alarmflagg.', 'The alarm point is on. The device has set no alarm flag.')
         : T('Fra enhetens alarmliste', 'From the device’s alarm list'))}">
         <span class="alarm-navn">${navn(a.objid)}</span>
-        ${a.tilstand === 'in-alarm' ? '' : `<span class="alarm-til ${erFeil(a) ? 'bad' : erNormal(a) ? '' : 'warn'}">${esc(tilstand(a.tilstand))}</span>`}
+        ${a.tilstand === 'in-alarm' || a.tilstand === 'offnormal' ? '' : `<span class="alarm-til ${erFeil(a) ? 'bad' : erNormal(a) ? '' : 'warn'}">${esc(tilstand(a.tilstand))}</span>`}
         ${(a.ukvittert || []).length ? `<span class="alarm-ukv" title="${esc(a.ukvittert.join(', '))}">${T('ukvittert', 'unacked')}</span>` : ''}
       </button>`;
   // Alarms first and open. Faults and returned-to-normal are folded away when there are
@@ -101,8 +102,8 @@ async function fyllAlarmer() {
     ${gruppe(T('Punkter med feil', 'Points with a fault'), feil, false)}
     ${gruppe(T('Tilbake til normal, venter på kvittering', 'Back to normal, waiting to be acknowledged'), venter, false)}
     <div class="alarm-kilde">${kildeTekst}</div>`;
-  boks.querySelectorAll('.alarm-rad').forEach(b => b.onclick = () =>
-    document.querySelector(`#pointsWrap tr[data-o="${CSS.escape(b.dataset.o)}"]`)?.click());
+  // To the point, in the drawing when that is up. It used to press the row in the table, and with the drawing up or a filter on there was none.
+  boks.querySelectorAll('.alarm-rad').forEach(b => b.onclick = () => { if (S.activeDev) gaaTilPunkt(S.activeDev.address, b.dataset.o); });
 }
 
 /* ------------------------------------------------------- routers on site */
@@ -210,6 +211,24 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.71': [
+    ['Forside, topologi og skjemaer kommer alltid opp. En treg enhet du hadde gått fra, kunne holde igjen lesingen av alle de andre', 'Front page, topology and drawings always come up. A slow device you had left could hold back the reading of all the others'],
+    ['Hovedstokken ligger nederst, og kursene går opp fra den. Slik tegnes varme og kjøling nå, og flere varmepumper i rekke står side om side, hver med sin pumpe og sin føler', 'The main pipes lie at the bottom, with circuits going up. That is how heating and cooling are drawn now, and several heat pumps stand side by side, each with its pump and its sensor'],
+    ['Trykk på et avvik, og du står på delen det gjelder. Den er merket på tegningen, også når det er femten kurser på den', 'Press a deviation, and you stand at the part it is about. It is marked in the drawing, also when there are fifteen circuits in it'],
+    ['Søket skjønner hva du mener. «pumpe i alarm», «co2 over 800», «vifte i hånd» og 360.001 rt401 virker, uansett hvordan anlegget skriver taggene sine', 'The search understands what you mean. “pump in alarm”, “co2 above 800”, “fan in hand” and 360.001 rt401 work, however the plant writes its tags'],
+    ['Topologien åpner på gata, og den blinker ikke lenger. Mister ei linje svar, sies det én gang om linja, og ikke én gang for hver enhet. Kort i PC-en som ikke er i bruk, ligger under bakken', 'Topology opens on the street, which no longer blinks. When a line loses answers it is said once, about the line, and not once for each device. Adapters that are not in use lie below the ground'],
+    ['Boksen med rom under et aggregat er en dør. Trykk, og du ser rommene det betjener', 'The box with rooms below an air handling unit is a door. Press it to see the rooms it serves'],
+    ['Et rom med ventilen i hånd, eller med en alarm, sier det. Du ser det på forsiden, på romkortet og i vinduet til rommet', 'A room with its valve in hand, or with an alarm, says so. You see it on the front page, on the card and in the window of the room'],
+    ['Tegningen glir når inspektøren kommer og går. Det gjør den også når enhetslista legges sammen', 'The drawing glides when the inspector comes and goes. So it does when the device list is folded'],
+    ['Rom og målere kjennes igjen på flere måter å skrive navn på, også når romnummeret bare er de siste sifrene i et langt nummer', 'Rooms and meters are recognised in more ways of writing names, also when the room number is only the last digits of a long number'],
+    ['Modbus: enheter bak en gateway som tier om dem den ikke har, blir funnet. Før ga skannet opp når det ikke fantes noen enhet 1', 'Modbus: units behind a gateway that says nothing about the ones it does not have, are found. The scan used to give up when there was no unit 1'],
+    ['Rettet: en pumpe i feil kunne stå som i drift fordi den hadde fått start. Nå er det driftssignalet som bestemmer, og «skal gå» står under den som har fått start og står', 'Fixed: a pump in fault could be shown as running because it had been started. Now the running signal decides, and “told to run” stands under one that has been started and stands still'],
+    ['Rettet: avvik måles mot settpunktet som gjelder nå, også i lista over avvik, og et rom kan ikke lenger få settpunktet til tilluften', 'Fixed: deviations are measured against the setpoint that applies now, in the list of deviations as well, and a room can no longer be given the setpoint of the supply air'],
+    ['Rettet: vinduer med mye i kunne ha knapper under kanten, oppdateringsvinduet blant dem. Nå kan alle rulles', 'Fixed: windows with much in them could have buttons below the edge, the update window among them. Now they all roll'],
+    ['Rettet: tilluftsviften kunne mangle på tegningen når beskrivelsen bare sa «vifte»', 'Fixed: the supply fan could be missing from the drawing when the description only said “fan”'],
+    ['Rettet: i NABO sto alle tagger som rettet for hånd når regelen med understrek var på. Taggene har også fått plass på én linje', 'Fixed: in NABO every tag was marked as edited by hand when the underscore rule was on. The tags also have room to stand on one line'],
+    ['Rettet: musehjulet ruller siden også når pekeren står over gata. Hold Ctrl for å zoome', 'Fixed: the mouse wheel rolls the page when the pointer is over the street as well. Hold Ctrl to zoom'],
+  ],
   '2.70': [
     ['Øvingsbygget: et lite kontorbygg som bare finnes på PC-en din, med rom, aggregater, varmekurser og et par feil å finne. Fint for å bli kjent, eller for å vise NABE til noen', 'The practice building: a small office block that exists on your PC only, with rooms, air handling units, heating circuits and a couple of faults to find. Good for getting to know NABE, or for showing it to somebody'],
     ['Alarm betyr det samme overalt. Mange regulatorer setter aldri alarmflagg, så nå teller NABE også alarmpunktene som står på: i enhetslista, i tabellen, på forsiden og i tegningen', 'An alarm means the same everywhere. Many controllers never set the alarm flag, so NABE now counts the alarm points that are on as well: in the device list, the table, the front page and the drawing'],

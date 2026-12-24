@@ -14,9 +14,15 @@ A device is one of these:
   borte     the last three questions got no answer
   ukjent    nothing is known yet
 
+The word has a memory. One that is known to miss answers is not gone each time it misses three, it has to be silent for a minute and a half;
+and it is steady again when it has answered everything for five. Without that a controller that answers every other question
+changed its word two hundred times an hour, and the street it lives in blinked. One that keeps falling out has to answer twice in
+a row to be back, and more often the more it falls.
+
 When several go at the same time it is not they who are ill. `samlet` finds what they have in common: the router in front
 of them, the plant's line, or the adapter in this PC. That is where to look, and that is what gets the blame: a line that drops
-twice does not make twenty-eight controllers unsteady.
+twice does not make twenty-eight controllers unsteady. `ujevne` says the same about a line that is up, and loses answers for many
+of those who are on it.
 
 Every minute of the last day is kept as one sign for each device, so the street can be wound back to see how it was.
 
@@ -36,16 +42,19 @@ HVILE = 30.0                      # seconds a device may be quiet before it is a
 TETT = 10.0                       # and when it is unsteady: a closer look
 TAKT = 3.0                        # questions a second at the most, for all of them together
 BORTE_ETTER = 3                   # unanswered in a row
+STILLE = 90.0                     # seconds without an answer before one that is unsteady is gone
+JEVN = 300.0                      # seconds without a miss before it is steady again, and without an answer when it is the line that loses them
 SAMTIDIG = 100.0                  # seconds between the first and the last to go, for it to be one event
 
 
 class _Enhet:
-    __slots__ = ("info", "hendelser", "rekke", "borte_fra", "sist_ok", "sist_hort", "sist_spurt", "proved", "normal", "fall", "tegn", "ms", "minutt", "teller", "maalt", "meldt", "annet", "siden", "felles")
+    __slots__ = ("info", "hendelser", "rekke", "borte_fra", "sist_ok", "sist_hort", "sist_spurt", "proved", "normal", "fall", "tegn", "ms", "minutt", "teller", "maalt", "meldt", "annet", "siden", "felles", "ujevn", "linje", "paa", "rett", "haster")
 
     def __init__(self) -> None:
         self.info: Dict[str, Any] = {}
         self.hendelser: Deque[Tuple[float, bool, float]] = collections.deque(maxlen=90)
         self.rekke = 0
+        self.rett = 0                                        # answers in a row
         self.borte_fra = 0.0
         self.sist_ok = 0.0
         self.sist_hort = 0.0
@@ -60,6 +69,10 @@ class _Enhet:
         self.maalt = 0
         self.meldt = "ukjent"
         self.siden = 0.0
+        self.ujevn = 0.0                                     # it is unsteady until then
+        self.linje = 0.0                                     # the line it is on is, until then
+        self.paa: List[float] = [0.0]                        # when anybody on that line was heard last, shared by them all
+        self.haster = False                                  # something has happened on its line: ask it now
         self.felles: Optional[Tuple[str, str]] = None        # what it went down together with
         self.annet: Optional[Dict[str, Any]] = None          # what else the address answers to while this one is gone
 
@@ -74,6 +87,9 @@ class Kontakt:
         self._neste = 0.0
         self.aktive: Dict[Tuple[str, str], Dict[str, Any]] = {}
         self.fellesfall: Dict[Tuple[str, str], Deque[float]] = {}
+        self.ujevnt: set = set()
+        self.linjer: Dict[Tuple[str, str], List[float]] = {}
+        self.loest: Dict[Tuple[str, str], float] = {}        # when what they had in common was over
         if self.fil:
             self._les()
 
@@ -84,6 +100,7 @@ class Kontakt:
         for adr, info in self.fulgt.items():
             e = self.enheter.setdefault(adr, _Enhet())
             e.info = info
+            e.paa = self.linjer.setdefault((str(info.get("gruppe") or ""), str(info.get("nett") or "")), e.paa)
             if not e.sist_spurt:
                 e.sist_spurt = naa - HVILE + 2         # a new one is not asked the moment it turns up: it has just answered a scan
 
@@ -98,24 +115,29 @@ class Kontakt:
         e.sist_hort = naa
         e.hendelser.append((naa, ok, ms))
         if ok:
-            if e.felles:
-                # It was the line, not the controller: what it missed meanwhile does not count against it.
+            if e.felles or e.meldt == "borte":
+                # What it missed while it was gone is one fall and not twenty answers missing. When it was the line, it is not even that.
                 while len(e.hendelser) > 1 and not e.hendelser[-2][1]:
                     del e.hendelser[-2]
-                e.felles = None
-            elif e.rekke >= BORTE_ETTER:
-                e.fall.append(naa)
-            e.rekke, e.borte_fra, e.proved, e.sist_ok, e.annet = 0, 0.0, 0, naa, None
+            nylig = [h for h in e.hendelser if naa - h[0] <= 600]
+            tap = sum(1 for h in nylig if not h[1])
+            if tap >= 2 and tap / len(nylig) >= .06 and naa - max(h[0] for h in nylig if not h[1]) < JEVN:
+                e.ujevn = max(e.ujevn, max(h[0] for h in nylig if not h[1]) + JEVN)
+            e.rekke, e.proved, e.sist_ok, e.paa[0] = 0, 0, naa, naa
+            e.rett += 1
             if ms > 0:
                 e.normal = ms if e.normal is None else (.97 * e.normal + .03 * ms if ms < 6 * e.normal + 200 else e.normal)
                 e.teller[2] += ms
                 e.maalt += 1
             e.teller[0] += 1
         else:
-            if not e.rekke:
+            if not e.rekke and e.meldt != "borte":
                 e.borte_fra = naa
             e.rekke += 1
+            e.rett = 0
             e.teller[1] += 1
+            if naa < e.ujevn:
+                e.ujevn = naa + JEVN
         i = e.minutt % DOGN
         o, t, s = e.teller
         e.tegn[i] = 1 if o and not t else 2 if o else 3
@@ -133,31 +155,50 @@ class Kontakt:
         e.minutt, e.teller, e.maalt = m, [0, 0, 0.0], 0
 
     def _meld(self, adr: str, e: _Enhet, naa: float) -> None:
-        s = self.stand(e, naa)
-        if s == e.meldt:
+        foer, s, felles = e.meldt, self.stand(e, naa), bool(e.felles)
+        if foer == "borte" and s != "borte":
+            e.annet, e.meldt = None, ""
+            if felles:                                 # the line is up again: ask the others now, and not when their turn comes
+                for x in self.fulgt:
+                    if self.enheter[x].felles == e.felles and self.enheter[x] is not e:
+                        self.enheter[x].haster = True
+            else:
+                e.fall.append(naa)
+            s = self.stand(e, naa)                     # with this fall counted
+        if s != "borte":
+            e.felles = None
+            if not e.rekke:
+                e.borte_fra = 0.0
+        e.meldt = s
+        if s == foer:
             return
-        foer, e.meldt = e.meldt, s
         fra = e.siden
         e.siden = e.borte_fra if s == "borte" else naa
+        if s == "borte" and not e.felles:              # is it alone about it? The others on the line that have not been heard since are asked
+            for x in self._naboer(adr):
+                if self.enheter[x].sist_ok <= e.borte_fra and not self.enheter[x].rekke:
+                    self.enheter[x].haster = True
         if s == "borte" or foer == "borte" or s in ("ustabil", "treg"):
             self._nr += 1
             self.logg.append({"nr": self._nr, "t": round(e.siden, 1), "adr": adr, "navn": str(e.info.get("navn") or adr), "gruppe": str(e.info.get("gruppe") or ""), "nett": str(e.info.get("nett") or ""), "kort": str(e.info.get("kort") or ""),
-                              "hva": s if s in ("borte", "ustabil", "treg") else "tilbake", **({"varte": round(naa - fra, 1)} if foer == "borte" else {}), **({"felles": True} if foer == "borte" and self.aktive else {})})
+                              "hva": s if s in ("borte", "ustabil", "treg") else "tilbake", **({"varte": round(naa - fra, 1)} if foer == "borte" else {}), **({"felles": True} if foer == "borte" and (felles or self.aktive) else {})})
 
     # ------------------------------------------------------------ how it is
     @staticmethod
     def stand(e: _Enhet, naa: float) -> str:
         if not e.hendelser:
             return "ukjent"
-        if e.rekke >= BORTE_ETTER:
-            return "borte"
-        nylig = [h for h in e.hendelser if naa - h[0] <= 600]
         # Those it is missing right now may be the start of being gone. Unsteady is to miss some and answer after.
-        tap = sum(1 for h in nylig if not h[1]) - e.rekke
-        if sum(1 for f in e.fall if naa - f <= 3600) >= 2 or (tap >= 2 and tap / len(nylig) >= .06):
-            return "ustabil"
+        fall = sum(1 for f in e.fall if naa - f <= 3600)
+        ujevn = naa < e.ujevn or fall >= 2
+        # On a line that loses answers for everybody, one of them has to be silent for longer before that says something about it. When
+        # nobody on it is heard, it is the line that is cut, and that is told as soon as anywhere else.
+        if e.rekke >= BORTE_ETTER and (e.felles or e.meldt == "borte" or not (ujevn or naa < e.linje) or naa - e.sist_ok >= (JEVN if naa < e.linje and naa - e.paa[0] < STILLE else STILLE)):
+            return "borte"
+        if ujevn:
+            return "borte" if e.meldt == "borte" and naa >= e.linje and e.rett < max(2, min(4, fall)) and not e.felles else "ustabil"
         svar = [h[2] for h in e.hendelser if h[1] and h[2] > 0][-9:]
-        if len(svar) >= 5 and e.normal is not None and statistics.median(svar) > max(500.0, 5 * e.normal):
+        if len(svar) >= 5 and e.normal is not None and statistics.median(svar) > (.6 if e.meldt == "treg" else 1.0) * max(500.0, 5 * e.normal):
             return "treg"
         return "ok" if e.sist_ok else "ukjent"
 
@@ -165,6 +206,7 @@ class Kontakt:
         ut = {}
         for adr in self.fulgt:
             e = self.enheter[adr]
+            self._meld(adr, e, naa)
             nylig = [h for h in e.hendelser if naa - h[0] <= 600]
             svar = [h[2] for h in nylig if h[1] and h[2] > 0]
             ut[adr] = {"s": self.stand(e, naa), "siden": round(e.siden, 1) if e.siden else None, "ms": round(statistics.median(svar), 1) if svar else None,
@@ -212,8 +254,17 @@ class Kontakt:
         proev("anlegg", lambda i: i.get("gruppe"), lambda i: str(i.get("nett") or ""))
         proev("nett", lambda i: (i.get("gruppe"), str(i["nett"])) if i.get("nett") else None)
         for a, e in borte.items():
-            if a not in tatt:
-                ut.append({"hva": "enhet", "id": a, "gruppe": str(e.info.get("gruppe") or ""), "antall": 1, "av": 1, "siden": round(e.borte_fra, 1), "enheter": [a]})
+            if a in tatt:
+                continue
+            # It went with the others, and they are on their way back. Its turn to answer has not come yet.
+            if e.felles and (e.felles in self.aktive or naa - self.loest.get(e.felles, -1e9) < SAMTIDIG):
+                continue
+            # Nobody on the same line has been heard since it went: this may be the first of them all, and it is said when that is known.
+            # On a line that is known to lose answers it is the line that is spoken of, until one has been gone for a good while.
+            g = self._naboer(a)
+            if len(g) > 1 and naa - e.borte_fra < (JEVN if naa < e.linje else SAMTIDIG if not any(self.enheter[x].sist_ok > e.borte_fra for x in g) else 0):
+                continue
+            ut.append({"hva": "enhet", "id": a, "gruppe": str(e.info.get("gruppe") or ""), "antall": 1, "av": 1, "siden": round(e.borte_fra, 1), "enheter": [a]})
         for x in ut:
             f = next((self.enheter[a].annet for a in x["enheter"] if self.enheter[a].annet and self.enheter[a].annet["svar"]), None)
             if f:
@@ -250,6 +301,9 @@ class Kontakt:
             if k not in self.aktive:
                 self.aktive[k] = {"siden": x["siden"], "antall": x["antall"], "gruppe": x["gruppe"], "id": x["id"]}
                 self.fellesfall.setdefault(k, collections.deque(maxlen=40)).append(x["siden"])
+                if sum(1 for f in self.fellesfall[k] if naa - f <= 3600) >= 2:
+                    for a in self._paa(k):             # the line comes and goes: the next short break puts no lights out
+                        self.enheter[a].linje = naa + 3600
                 med = set(x["enheter"])
                 for r in self.logg:                       # one event in the account, not one for each of them
                     if r["adr"] in med and r["hva"] == "borte" and abs(r["t"] - x["siden"]) <= 2 * SAMTIDIG:
@@ -259,8 +313,41 @@ class Kontakt:
             x["fall"] = sum(1 for f in self.fellesfall[k] if naa - f <= 86400)
         for k in [k for k in self.aktive if k not in naa_]:
             a = self.aktive.pop(k)
+            self.loest[k] = naa
             self._nr += 1
             self.logg.append({"nr": self._nr, "t": round(naa, 1), "adr": "", "navn": a["id"], "gruppe": a["gruppe"], "nett": a["id"] if k[0] == "nett" else "", "kort": a["id"] if k[0] == "kort" else "", "hva": "tilbake", "slag": k[0], "antall": a["antall"], "varte": round(naa - a["siden"], 1)})
+
+    def _naboer(self, adr: str) -> List[str]:
+        """The others on the same line."""
+        g = [(i.get("gruppe"), i.get("nett")) for i in (self.fulgt.get(adr) or {},)][0]
+        return [x for x, i in self.fulgt.items() if x != adr and (i.get("gruppe"), i.get("nett")) == g]
+
+    def _paa(self, k: Tuple[str, str]) -> List[str]:
+        felt = {"kort": lambda i: i.get("kort"), "anlegg": lambda i: i.get("gruppe"), "nett": lambda i: f"{i.get('gruppe')}/{i['nett']}" if i.get("nett") else None}[k[0]]
+        return [a for a, i in self.fulgt.items() if str(felt(i) or "") == k[1]]
+
+    def ujevne(self, naa: float) -> List[Dict[str, Any]]:
+        """The lines that are up and still lose answers: a plant, or a network behind a router, where many of the devices are unsteady,
+        or that has gone and come back more than once in an hour. It is said once, about the line, and not once for each of them."""
+        ut: List[Dict[str, Any]] = []
+        tatt: set = set()
+        for hva, felt in (("anlegg", lambda i: str(i.get("gruppe") or "")), ("nett", lambda i: f"{i.get('gruppe')}/{i['nett']}" if i.get("nett") else "")):
+            for id_ in sorted({felt(i) for i in self.fulgt.values()} - {""}):
+                k, alle = (hva, id_), [a for a, i in self.fulgt.items() if felt(i) == id_]
+                if len(alle) < 3 or k in self.aktive or tatt.issuperset(alle):
+                    self.ujevnt.discard(k)
+                    continue
+                u = [a for a in alle if naa < self.enheter[a].ujevn or sum(1 for x in self.enheter[a].fall if naa - x <= 3600) >= 2]
+                f = sum(1 for t in self.fellesfall.get(k, ()) if naa - t <= 3600)
+                if f < 2 and (len(u) < 3 or len(u) < (.25 if k in self.ujevnt else .4) * len(alle)):
+                    self.ujevnt.discard(k)
+                    continue
+                self.ujevnt.add(k)
+                tatt.update(alle)
+                for a in alle:
+                    self.enheter[a].linje = max(self.enheter[a].linje, naa + JEVN)
+                ut.append({"hva": hva, "id": id_.split("/")[-1] if hva == "nett" else id_, "gruppe": str(self.fulgt[alle[0]].get("gruppe") or ""), "antall": len(u), "av": len(alle), "fall": f, "enheter": alle})
+        return ut
 
     # ------------------------------------------------------------ who to ask
     def forfall(self, naa: float) -> List[str]:
@@ -273,7 +360,7 @@ class Kontakt:
             e = self.enheter[adr]
             s = e.meldt
             hvile = max(vanlig, float(e.info.get("hvile") or 0))
-            vent = min(60.0, 10.0 * 2 ** max(0, e.proved - 1)) if s == "borte" else max(TETT, len(self.fulgt) / TAKT) if s in ("ustabil", "treg") or e.rekke else hvile
+            vent = 0.0 if e.haster else min(60.0, 10.0 * 2 ** max(0, e.proved - 1)) if s == "borte" else max(TETT, len(self.fulgt) / TAKT) if s in ("ustabil", "treg") or e.rekke else hvile
             over = naa - max(e.sist_hort, e.sist_spurt) - vent
             if over >= 0 and (beste is None or over > best):
                 beste, best = adr, over
@@ -281,6 +368,7 @@ class Kontakt:
             return []
         e = self.enheter[beste]
         e.sist_spurt = naa
+        e.haster = False
         if e.meldt == "borte":
             e.proved += 1
         self._neste = naa + 1 / TAKT

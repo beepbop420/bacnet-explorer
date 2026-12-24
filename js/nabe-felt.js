@@ -150,9 +150,19 @@ function systemAv(p) {
   const k = /(?:^|[^0-9A-Za-z])[Ss]?(3[1-8]0)([0-9]{2,3})(?!\d)/.exec(p.name || '');   // S36026: system 360, nummer 026
   return k ? `${k[1]}.${k[2].padStart(3, '0')}` : '';
 }
+/* What a point is listed under in the table: its system, and where the name has none, the room or the meter it belongs to. A room
+   controller with five hundred points and not one system number was one long heap called «No system». k is what it is sorted by. */
+const TABELLGRUPPE = new WeakMap();
+function tabellGruppe(p) {
+  const n = `${p.name}\u0001${p.description}`, h = TABELLGRUPPE.get(p);
+  if (h && h.n === n) return h.g;
+  const sys = systemAv(p), r = !sys && window.nabeRom ? window.nabeRom.finn(p.name, p.description) : null, m = !sys && !r && window.nabeMaaler && window.nabeMaaler.nummer ? window.nabeMaaler.nummer(p) : '';
+  const g = sys ? {k: sys, sys, t: sys} : r ? {k: `~1${/X$/.test(r.rom) ? 'z' : ''}${r.rom.replace(/\d+/g, (x) => x.padStart(5, '0'))}`, sys: '', t: `${T('Rom', 'Room')} ${r.rom}`} : m ? {k: `~2${m.padStart(5, '0')}`, sys: '', t: `${T('Måler', 'Meter')} ${m}`} : {k: '~3', sys: '', t: ''};
+  TABELLGRUPPE.set(p, {n, g}); return g;
+}
 function grupperEtterSystem(rader) {
   // Stable: within a system the user's own sort order is kept.
-  return rader.map((p, i) => [systemAv(p) || '~', i, p])
+  return rader.map((p, i) => [tabellGruppe(p).k, i, p])
     .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]))
     .map(x => x[2]);
 }

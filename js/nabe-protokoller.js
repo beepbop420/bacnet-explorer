@@ -560,7 +560,7 @@
   }
   /* ------------------------------------------------ 5. the list or map a device works from */
   const dato = (t) => t ? new Date(t * 1000).toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {dateStyle: 'medium', timeStyle: 'short'}) : '';
-  const stor = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' kB';
+  const stor = (n) => n > 1048576 ? visTall(n / 1048576, 1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' kB';
   const infoLag = document.createElement('div');
   infoLag.id = 'listeInfo'; infoLag.className = 'gs-overlay'; infoLag.setAttribute('role', 'dialog'); infoLag.setAttribute('aria-modal', 'true'); infoLag.hidden = true;
   document.body.append(infoLag);

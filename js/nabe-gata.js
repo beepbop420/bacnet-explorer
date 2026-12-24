@@ -19,14 +19,14 @@
     bacnet: '#62b3f2', modbus: '#f0ab35', knx: '#34cf98', mbus: '#e58fc3', nett: '#9fb0d6',
   };
   // World units: a window, the space around it, the wall, the yard between two houses, the pipes under the ground.
-  const V = {b: 34, h: 26, gx: 9, gy: 10, px: 13, topp: 15, sokkel: 12, fuge: 8}, GAARD = 66, PCB = 150, SKAP = {b: 184, h: 36}, SPOR0 = 66, SPOR = 48, R = 15, ZMAX = 13;
+  const V = {b: 34, h: 26, gx: 9, gy: 10, px: 13, topp: 15, sokkel: 12, fuge: 8}, GAARD = 66, PCB = 150, SKAP = {b: 208, h: 36}, SPOR0 = 66, SPOR = 48, R = 15, ZMAX = 13;
   const klem = (a, x, b) => Math.max(a, Math.min(b, x)), bland = (a, b, u) => a + (b - a) * u, glid = (a, b, x) => { const u = klem(0, (x - a) / (b - a), 1); return u * u * (3 - 2 * u); };
   const SKRIFT = '"NABE Tall","Lexend","Segoe UI",sans-serif';
   const rolig = () => document.body.classList.contains('uten-bevegelse') || (typeof bevegelseAv === 'function' && bevegelseAv());
   const fro = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296; }; };
 
   // One street at a time. K is the camera: the point in the middle of the picture, and how many pixels a world unit is.
-  const G = {rot: null, hus: new Map(), rekke: [], kort: [], K: {x: 0, y: -40, z: 1}, B: 0, H: 0, tur: null, zoomMot: 0, anker: null, fart: null, over: null, valgt: '', treff: null, marg: {v: 0, h: 0, t: 66, b: 14}, raf: 0, sist: 0, skitten: true, brukt: 0, paa: {}, foerste: true};
+  const G = {rot: null, hel: false, hus: new Map(), rekke: [], kort: [], ks: new Map(), K: {x: 0, y: -40, z: 1}, B: 0, H: 0, tur: null, zoomMot: 0, anker: null, fart: null, over: null, valgt: '', treff: null, marg: {v: 0, h: 0, t: 66, b: 14}, raf: 0, sist: 0, skitten: true, brukt: 0, paa: {}, foerste: true};
 
   /* ------------------------------------------------------------ the houses */
   /* How a house is built. An open plant has a window for every controller, one wing for each kind of line in to it. A plant that is
@@ -56,7 +56,7 @@
   /* `rett`: the street is there at once, and only the light is on its way. `tid`: it is shown as it was, so nobody comes home now. */
   function sett(data, valg = {}) {
     const nye = new Map(), naa = performance.now(), stille = valg.tid || G.varTid || rolig(); let nr = 0; G.varTid = valg.tid;
-    G.kort = data.kort || []; G.pc = data.pc || {};
+    G.kort = data.kort || []; G.pc = data.pc || {}; skuffer(naa);
     // High houses or low ones: what gives the largest windows with this many plants in a picture of this shape. Decided again only when
     // what is open has changed, so the houses stand still while they are read.
     const spor0 = data.hus.filter((h) => h.slag === 'inne').map((h) => `${h.key}:${Math.ceil(h.enheter.length / 4)}`).join() + `|${Math.round(G.B / 120)}|${Math.round(G.H / 120)}`;
@@ -65,7 +65,7 @@
       for (const a of [2.6, 1.8, 1.25, .85, .6]) {
         const f = data.hus.filter((h) => h.slag === 'inne' && h.enheter.length).map((h) => form(h, a)); if (!f.length) { G.asp = 1.8; break; }
         const b = [0, 0]; for (const w of f.map((l) => l.reduce((s, x) => s + x.w + V.fuge, GAARD))) b[b[0] <= b[1] ? 0 : 1] += w;
-        const z = Math.min((G.B - 60) / (2 * PCB + b[0] + b[1]), (G.H - 130) / (Math.max(110, ...f.flat().map((x) => x.h)) + 74 + SPOR0 + G.kort.length * SPOR)); if (z > best * 1.03) { best = z; G.asp = a; }
+        const z = Math.min((G.B - 60) / (2 * PCB + b[0] + b[1]), (G.H - 130) / (Math.max(110, ...f.flat().map((x) => x.h)) + 74 + SPOR0 + G.kort.filter((k) => !k.hvile).length * SPOR)); if (z > best * 1.03) { best = z; G.asp = a; }
       }
     }
     for (const h of data.hus) {
@@ -77,8 +77,10 @@
         const n = {...w, x: g.x, bw: g.w, bh: g.h, tx: x, ww: w.w, wh: w.h}; fl.set(w.id, n);
         const venstre = (w.w - (w.kol * (V.b + V.gx) - V.gx)) / 2;
         for (let i = 0; i < (w.e ? w.e.length : w.kol * w.rad); i++) {
-          const d = w.e ? w.e[i] : null, k = d ? d.id : `${w.id}|${i}`, gml = q.vin.get(k), t = r(), tx = venstre + (i % w.kol) * (V.b + V.gx), ty = -(w.h - V.topp - Math.floor(i / w.kol) * (V.h + V.gy)), g0 = gml && gml.d, igjen = g0 && d && !stille && (g0.stille || g0.kt === 'borte') && !g0.venter && !d.stille && !d.venter && !d.ukjent && d.kt !== 'borte';
-          vin.set(k, {k, d, tenn: igjen ? naa + t * 420 : gml ? gml.tenn : 0, f: n, tx, ty, x: gml ? gml.x + (gml.f.x - n.x) : tx, y: gml ? gml.y : ty, t, varm: r(), s: gml ? gml.s : 0, lys: gml ? gml.lys : 0, tid: gml ? gml.tid : naa + (G.foerste ? 260 + t * 700 : Math.min(i * 14, 420))});
+          const d = w.e ? w.e[i] : null, k = d ? d.id : `${w.id}|${i}`, gml = q.vin.get(k), t = r(), tx = venstre + (i % w.kol) * (V.b + V.gx), ty = -(w.h - V.topp - Math.floor(i / w.kol) * (V.h + V.gy)), g0 = gml && gml.d, moerk = d && (d.stille || d.kt === 'borte') && !d.venter ? (gml && gml.moerk) || naa : 0,
+            // The tube that strikes is for one that has really been away. One that comes and goes only gets its light back.
+            igjen = g0 && d && !stille && gml.moerk && !moerk && !d.venter && !d.ukjent && naa - gml.moerk > 45000 && naa - (gml.tent || -1e9) > 600000;
+          vin.set(k, {k, d, tenn: igjen ? naa + t * 420 : gml ? gml.tenn : 0, tent: igjen ? naa : gml ? gml.tent : 0, moerk, uf: gml ? gml.uf : '', ua: gml ? gml.ua : 0, f: n, tx, ty, x: gml ? gml.x + (gml.f.x - n.x) : tx, y: gml ? gml.y : ty, t, varm: r(), s: gml ? gml.s : 0, lys: gml ? gml.lys : 0, tid: gml ? gml.tid : naa + (G.foerste ? 260 + t * 700 : Math.min(i * 14, 420))});
         }
         x += w.w + V.fuge;
       }
@@ -93,13 +95,16 @@
       q.tx = q.side > 0 ? ut['1'] + GAARD / 2 : -(ut['-1'] + GAARD / 2 + q.tw); ut[q.side] += q.tw + GAARD;
       if (q.x === null) q.x = q.tx + (G.foerste ? 0 : q.side * 40);
     }
-    G.ende = [-ut['-1'], ut['1']]; G.dyp = SPOR0 + Math.max(0, G.kort.length - 1) * SPOR + SKAP.h / 2 + (G.pc.flere ? 46 : 26);
+    G.ende = [-ut['-1'], ut['1']]; G.dyp = Math.max(SPOR0, ...[...G.ks.values()].filter((s) => s.am).map((s) => s.m)) + SKAP.h / 2 + (G.pc.flere && !G.kort.some((k) => k.hvile) ? 46 : 26);
     if (rolig()) for (const q of G.rekke) { q.x = q.tx; q.w = q.tw; q.syn = 1; for (const f of q.fl.values()) { f.x = f.tx; f.bw = f.ww; f.bh = f.wh; } for (const v of q.vin.values()) { v.x = v.tx; v.y = v.ty; v.s = 1; v.lys = lysAv(q, v); } }
     if (valg.rett && !rolig()) for (const q of G.rekke) { q.x = q.tx; q.w = q.tw; q.syn = 1; for (const f of q.fl.values()) { f.x = f.tx; f.bw = f.ww; f.bh = f.wh; } for (const v of q.vin.values()) { v.x = v.tx; v.y = v.ty; v.s = 1; v.lys = 0; v.tid = naa + 330 + v.t * 560; } }
-    if (G.foerste && G.B) { G.K = heleBildet(); if (!rolig() && !valg.rett) { const m = {...G.K}; G.K = {x: m.x, y: m.y - 26 / m.z, z: m.z * .9}; fly(m, 1100); } G.foerste = false; }
+    if (G.foerste && G.B) { G.K = heleBildet(); G.hel = true; if (!rolig() && !valg.rett) { const m = {...G.K}; G.K = {x: m.x, y: m.y - 26 / m.z, z: m.z * .9}; fly(m, 1100, true); } G.foerste = false; }
     else if (valg.folg) tilpass();
     blikk(); G.skitten = true; be();
   }
+  // One that answers badly has a light of its own colour, and the unsteady one has the blind partly down as well: a shape, and still.
+  // It used to flicker, and a plant where ten of them live was no place to look at for long.
+  const UTYDELIG = {ustabil: N.ustabil, treg: N.treg};
   // How much light there is in a window: all of it where the controller answers, some in a plant that can be reached, none elsewhere.
   function lysAv(q, v) { return v.d ? (v.d.stille || v.d.venter ? 0 : v.d.ukjent ? .32 : 1) : q.h.slag === 'innen' && !q.h.skanner ? (v.t < .5 ? .42 : 0) : 0; }
 
@@ -107,10 +112,11 @@
   function steg(dt, naa) {
     const k = 1 - Math.exp(-dt / 170), kl = 1 - Math.exp(-dt / 120); let i = false;
     const mot = (o, f, m, a, tak) => { const d = m - o[f]; if (Math.abs(d) > tak) { o[f] += d * a; i = true; } else o[f] = m; };
+    for (const [ip, s] of G.ks) { if (naa < s.fra) { i = true; continue; } mot(s, 'y', s.m, k, .05); mot(s, 'a', s.am, kl, .006); mot(s, 'h', s.k.hvile ? 1 : 0, k, .01); mot(s, 'o', G.over && G.over.kort === ip ? 1 : 0, kl, .01); if (!s.am && s.a < .02) G.ks.delete(ip); }
     for (const q of G.rekke) {
       mot(q, 'x', q.tx, k, .05); mot(q, 'w', q.tw, k, .05); mot(q, 'syn', 1, k, .004); if (q.tk === undefined) { q.tk = q.vilK || 0; q.tn = q.vilN || 0; } mot(q, 'tk', q.vilK || 0, kl, .01); mot(q, 'tn', q.vilN || 0, kl, .01);
       for (const f of q.fl.values()) { mot(f, 'x', f.tx, k, .05); mot(f, 'bw', f.ww, k, .05); mot(f, 'bh', f.wh, k, .05); }
-      for (const v of q.vin.values()) { if (naa < v.tid) { i = true; continue; } mot(v, 'x', v.tx, k, .05); mot(v, 'y', v.ty, k, .05); mot(v, 's', 1, kl, .004); if (v.tenn) { const u = (naa - v.tenn) / 1250; i = true; if (u >= 1) v.tenn = 0; else { if (u > 0) v.lys = roer(u); continue; } } mot(v, 'lys', lysAv(q, v), kl, .004); }
+      for (const v of q.vin.values()) { if (naa < v.tid) { i = true; continue; } mot(v, 'x', v.tx, k, .05); mot(v, 'y', v.ty, k, .05); mot(v, 's', 1, kl, .004); if (v.tenn) { const u = (naa - v.tenn) / 1250; i = true; if (u >= 1) v.tenn = 0; else { if (u > 0) v.lys = roer(u); continue; } } mot(v, 'lys', lysAv(q, v), kl, .004); const u = v.d && UTYDELIG[v.d.kt]; if (u) v.uf = u; mot(v, 'ua', u ? 1 : 0, kl, .01); }
     }
     return i;
   }
@@ -138,8 +144,8 @@
     }
     return {i, ms: klem(380, S * 620, 1500)};
   }
-  function fly(til, ms) {
-    G.zoomMot = 0; G.fart = null;
+  function fly(til, ms, hel) {
+    G.zoomMot = 0; G.fart = null; G.hel = !!hel;           // the whole street, and nobody has moved it: then it follows the window
     if (rolig() || !G.B) { G.K = til; G.tur = null; G.skitten = true; be(); return; }
     const t = tur(G.K, til); G.tur = {...t, ms: ms || t.ms, t0: performance.now(), til}; if (G.mus) pek(...G.mus); be();
   }
@@ -151,14 +157,16 @@
     if (G.marg.tid) { z = Math.min(z, (G.H - G.marg.tid - G.marg.t) / (b[3] - b[1])); y = Math.max(y, b[3] - (G.H / 2 - G.marg.tid) / z); }
     return {...k, z, y};
   }
-  const tilpass = () => fly(heleBildet());
+  const tilpass = () => fly(heleBildet(), 0, true);
+  // Down to the cabinet, with NABE's feet over it so one knows where one is.
+  function flySkap() { const bunn = Math.max(...[...G.ks.values()].map((s) => s.m)) + 34; fly(kameraTil([-SKAP.b / 2 - 90, -92, SKAP.b / 2 + 90, bunn + (G.marg.tid ? (G.marg.tid - G.marg.b) / 1.5 : 0)], 1.75, 14)); }
   function flyHus(key) { const q = G.hus.get(key); if (q) fly(kameraTil([q.tx - 26, -(q.th + 62), q.tx + q.tw + 26, 34], 5)); }
   function flyEnhet(id) {
     for (const q of G.rekke) { const v = q.vin.get(id); if (!v || !v.d) continue; const x = q.tx + v.f.tx + v.tx, y = v.ty, b = klem(200, G.B * .24, 330) / V.b; fly(midt(x + V.b / 2, y + V.h / 2, Math.min(b, ZMAX))); return true; }
     return false;
   }
   function zoom(f, sx = G.B / 2, sy = G.H / 2) {
-    const naa = G.tur ? G.K.z : G.zoomMot || G.K.z; if (G.tur) G.tur = null;
+    const naa = G.tur ? G.K.z : G.zoomMot || G.K.z; if (G.tur) G.tur = null; G.hel = false;
     G.zoomMot = klem(zmin(), naa * f, ZMAX); const w = verden(sx, sy); G.anker = {sx, sy, x: w.x, y: w.y}; G.fart = null; be();
   }
   const zmin = () => Math.min(.5, .8 * G.B / Math.max(400, (G.ende ? G.ende[1] - G.ende[0] : 400) + 300));
@@ -204,7 +212,20 @@
   }
 
   /* One cable, from the cabinet under the PC along its lane and up into the house. */
-  const spor = (q) => { const i = G.kort.findIndex((k) => k.ip === q.h.kort); return SPOR0 + Math.max(0, i) * SPOR; };
+  const spor = (q) => { const s = G.ks.get(q.h.kort); return s ? s.y : SPOR0; };
+  /* The drawers of the cabinet. Those in use have a lane each. Under them, when asked for, come those that are not: they slide out from
+     under the last one, a little after each other, and in again the same way. One that is taken into use glides up among the others. */
+  // Where the line about the other adapters stands: always the same air under the last drawer, which is drawn larger than its place when the street is far away.
+  const flereY = () => { const z = G.K.z; return Y(nederst()) + SKAP.h / 2 * z * Math.max(1, .82 / z) + 20; };
+  const nederst = () => SPOR0 + Math.max(0, G.kort.filter((k) => !k.hvile).length - 1) * SPOR;
+  function skuffer(naa) {
+    const bunn = nederst(), bruk = G.kort.filter((k) => !k.hvile).length, na = rolig(), n = G.kort.length;
+    G.kort.forEach((k, i) => {
+      const m = k.hvile ? bunn + 38 + (i - bruk + 1) * 42 : SPOR0 + i * SPOR, s = G.ks.get(k.ip) || {y: k.hvile && !na ? bunn : m, a: k.hvile && !na ? 0 : 1, h: k.hvile ? 1 : 0, o: 0, fra: k.hvile ? naa + (i - bruk) * 42 : 0};
+      Object.assign(s, {k, m, am: 1}); if (na) { s.y = m; s.a = 1; s.h = k.hvile ? 1 : 0; } G.ks.set(k.ip, s);
+    });
+    const her = new Set(G.kort.map((k) => k.ip)); let j = 0; for (const [ip, s] of [...G.ks].reverse()) if (!her.has(ip)) { if (na) { G.ks.delete(ip); continue; } if (s.am) s.fra = naa + j++ * 26; s.m = bunn; s.am = 0; } G.antKort = n;
+  }
   function kabel(q, f, i) { const x = q.x + f.x + f.bw / 2, s = x < 0 ? -1 : 1, y = spor(q) + (i - (q.fl.size - 1) / 2) * 3.4; return {s, x, y, x0: s * SKAP.b / 2, l1: Math.max(0, Math.abs(x) - SKAP.b / 2 - R), l2: R * Math.PI / 2, l3: y - R}; }
   /* Where a line is cut, as a length along it: by the cabinet when it is the adapter, just under the ground when it is the house or
      one wing of it. That is where to go and look. */
@@ -249,7 +270,10 @@
       const w = vb * v.s, hh = hs * v.s, ix = vx + (vb - w) / 2, iy = vy + (hs - hh) / 2;
       const a = av * paaVegg * (d && G.treffE && !G.treffE.has(d.id) ? .22 : 1);
       c.globalAlpha = a; rund(c, ix, iy, w, hh, r); c.fillStyle = N.mork; c.fill();
-      if (v.lys > .01) { c.globalAlpha = a * v.lys; c.fillStyle = d && d.kt === 'ustabil' ? N.ustabil : d && d.kt === 'treg' ? N.treg : v.varm > .5 ? N.lys[1] : N.lys[0]; c.fill(); }
+      if (v.lys > .01) {
+        const ned = v.uf === N.ustabil ? v.ua * .28 * (1 - kort) : 0; if (ned > .01) rund(c, ix, iy + hh * ned, w, hh * (1 - ned), [1, 1, r, r]);
+        c.globalAlpha = a * v.lys; c.fillStyle = v.varm > .5 ? N.lys[1] : N.lys[0]; if (v.ua < .99) c.fill(); if (v.ua > .01) { c.globalAlpha = a * v.lys * v.ua; c.fillStyle = v.uf; c.fill(); }
+      }
       if (d && d.kt === 'borte' && !d.felles) { c.globalAlpha = a * (1 - v.lys); rund(c, ix + .75, iy + .75, Math.max(1, w - 1.5), Math.max(1, hh - 1.5), r); c.lineWidth = klem(1.2, .9 * z, 4); c.strokeStyle = N.err; c.stroke(); }
       c.globalAlpha = a;
       if (!d) continue;
@@ -258,8 +282,10 @@
       else if (hs > 15) { c.save(); rund(c, ix, iy, w, hh, r); c.clip(); c.fillStyle = d.farge; c.fillRect(ix, iy, klem(2, 1.7 * z, 7), hh); c.restore(); }     // whose it is
       const merke = d.felles ? '' : d.kt === 'borte' || d.kt === 'ustabil' || d.kt === 'treg' ? d.kt : d.stille && !d.venter ? 'stille' : d.feil ? 'feil' : d.alarm ? 'alarm' : d.over ? 'over' : '';
       if (merke && hs > 8) {
-        const s = klem(7, hs * .36, 19), M = {alarm: lyst ? N.errL : N.err, feil: lyst ? N.errL : N.err, over: lyst ? '#8a6200' : N.warn, stille: N.svak, borte: N.err, ustabil: '#5a2300', treg: '#4a3208'}[merke];
-        if (merke === 'stille' || (merke === 'borte' && kort < .5)) { if (kort < .5) tegnet(c, merke, vx + vb / 2, vy + hs * (navn > .4 ? .74 : .5), Math.min(s, vb * .5), M); else tegnet(c, merke, vx + vb - s * .9, vy + s * .9, s, M); } else tegnet(c, merke, vx + vb - s * .72 - 1, vy + s * .72 + 1, s, M);
+        const s = klem(7, hs * .36, 19), ned = merke === 'ustabil' ? v.ua * (1 - kort) : 0, M = {alarm: lyst ? N.errL : N.err, feil: lyst ? N.errL : N.err, over: lyst ? '#8a6200' : N.warn, stille: N.svak, borte: N.err, ustabil: ned > .5 ? N.ustabil : '#5a2300', treg: '#4a3208'}[merke];
+        if (merke === 'stille' || (merke === 'borte' && kort < .5)) { if (kort < .5) tegnet(c, merke, vx + vb / 2, vy + hs * (navn > .4 ? .74 : .5), Math.min(s, vb * .5), M); else tegnet(c, merke, vx + vb - s * .9, vy + s * .9, s, M); }
+        else if (ned > .5) tegnet(c, merke, vx + vb - hs * .2 - 2, vy + hs * .145, klem(6, hs * .27, 15), M);           // in the dark of the blind
+        else tegnet(c, merke, vx + vb - s * .72 - 1, vy + s * .72 + 1, s, M);
       }
       if (navn > .02) { c.globalAlpha = a * navn * v.s; const st = st0, t = q.nr || bredde(c, d.kort, `500 10px ${SKRIFT}`) * st / 10 > vb - 5 ? d.nr || '' : d.kort; if (t && bredde(c, t, `500 10px ${SKRIFT}`) * st / 10 <= vb - 5) skriv(c, t, vx + vb / 2 + 1, vy + hs / 2 + (merke ? 5.5 : 3.8), F, 500, st, 'center'); }
       if (kort > .02) {
@@ -271,10 +297,16 @@
       }
       if (G.valgt === 'e:' + d.id || (G.over && G.over.id === d.id)) { c.globalAlpha = a; rund(c, vx - 2.5, vy - 2.5, vb + 5, hs + 5, r + 2.5); c.lineWidth = 2; c.strokeStyle = N.tekst; c.stroke(); }
     }
-    // The name over the house, in the same size however far off it is, as long as there is room.
-    const plass = b + GAARD * z - 10, topp = Y(-q.th) - (q.tak && q.tak.length ? 17 * z : 0) - klem(7, 7 * z, 16), v0 = Math.max(x0, 0), v1 = Math.min(x0 + b, G.B - G.marg.h), hoyest = [...q.fl.values()].reduce((m, f) => (f.bh > m.bh ? f : m)), hm = X(q.x + hoyest.x + hoyest.bw / 2), halv = Math.min(plass, 170) / 2, mx = b > (G.B - G.marg.h) * .6 ? klem(v0 + 60, hm, v1 - 60) : b > 170 ? klem(x0 + halv, hm, x0 + b - halv) : x0 + b / 2;
+    // The name over the house, in the same size however far off it is, as long as there is room: out to the middle of the gap to the next one,
+    // or to where NABE stands. A small house with open sky on both sides has its whole name.
+    const m0 = x0 + b / 2, nabe = 54 * klem(.45, z, 2.4); let v = 8, hh = G.B - G.marg.h - 8;
+    for (const o of G.rekke) { if (o === q) continue; const ov = X(o.x), oh = X(o.x + o.w); if (oh <= x0 + 1) v = Math.max(v, (oh + x0) / 2 + 4); else if (ov >= x0 + b - 1) hh = Math.min(hh, (ov + x0 + b) / 2 - 4); }
+    if (q.x > 0) v = Math.max(v, Math.min(x0, X(0) + nabe)); else hh = Math.min(hh, Math.max(x0 + b, X(0) - nabe));
+    const plass = Math.min(340, Math.max(b + GAARD * z - 10, m0 > v && m0 < hh ? 2 * Math.min(m0 - v, hh - m0) : 0)), topp = Y(-q.th) - (q.tak && q.tak.length ? 17 * z : 0) - klem(7, 7 * z, 16), v0 = Math.max(x0, 0), v1 = Math.min(x0 + b, G.B - G.marg.h), hoyest = [...q.fl.values()].reduce((m, f) => (f.bh > m.bh ? f : m)), hm = X(q.x + hoyest.x + hoyest.bw / 2), halv = Math.min(plass, 170) / 2, mx = b > (G.B - G.marg.h) * .6 ? klem(v0 + 60, hm, v1 - 60) : b > 170 ? klem(x0 + halv, hm, x0 + b - halv) : x0 + b / 2;
     if (plass > 44 && v1 - v0 > Math.min(b, 90) * .6) {
-      c.globalAlpha = a; const under = h.under && plass > 64;
+      const under = h.under && plass > 64;
+      // Gone before it gets in behind the buttons at the top, as when the view goes down to the adapters
+      c.globalAlpha = a * klem(0, (topp - (under ? 16 : 0) - G.marg.t + 6) / 18, 1);
       skriv(c, h.navn, mx, topp - (under ? 16 : 0), h.slag === 'ute' ? N.under : N.tekst, 600, 14, 'center', plass);
       if (under) {
         const m = h.slag === 'inne' ? [['borte', h.borte], ['ustabil', h.ustabile], ['feil', h.feil], ['alarm', h.alarm]].filter(([, n]) => n) : [], bx = m.reduce((s, [, n]) => s + 27 + String(n).length * 7, 0);
@@ -314,24 +346,40 @@
   /* The cabinet under the PC: one drawer for each adapter, with how fast the answers come through it. */
   function skap(c, z) {
     const s = Math.max(1, .82 / z);
-    if (G.pc.flere) { const over = G.over && G.over.kort === '+'; skriv(c, G.pc.flere, X(0), Y(SPOR0 + (G.kort.length - .5) * SPOR) + 6 + (s - 1) * 14, over ? N.tekst : N.svak, 400, 12, 'center'); }
-    if (G.kort.length) { const y0 = Y(0), y1 = Y(SPOR0 + (G.kort.length - 1) * SPOR); c.lineWidth = klem(2, 7 * z, 40); c.strokeStyle = N.ror; c.beginPath(); c.moveTo(X(0), y0); c.lineTo(X(0), y1); c.stroke(); }
+    const bunn = nederst(), hvil = [...G.ks.values()].filter((q) => q.h > .02 && q.a > .02);
+    // Down to those that are not in use there is a shaft and no cable.
+    if (hvil.length) { const y1 = Math.max(...hvil.map((q) => q.y)); c.globalAlpha = Math.max(...hvil.map((q) => q.a * q.h)); c.lineWidth = klem(1.4, 2.4 * z, 14); c.lineCap = 'round'; c.setLineDash([klem(.1, .1 * z, 1), klem(5, 7.5 * z, 44)]); c.strokeStyle = N.ror; c.beginPath(); c.moveTo(X(0), Y(bunn + SKAP.h / 2 + 30)); c.lineTo(X(0), Y(y1)); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; }
+    if (G.pc.flere) { const over = G.over && G.over.kort === '+'; skriv(c, G.pc.flere, X(0), flereY(), over ? N.tekst : N.svak, 400, 12, 'center'); }
+    for (const q of hvil) tomSkuff(c, z, s, q);
+    if (G.kort.length) { const y0 = Y(0), y1 = Y(bunn); c.lineWidth = klem(2, 7 * z, 40); c.strokeStyle = N.ror; c.beginPath(); c.moveTo(X(0), y0); c.lineTo(X(0), y1); c.stroke(); }
     if (z > .8) skriv(c, G.pc.navn, X(0) + 12, Y(0) + klem(16, 24 * z, 34), N.under, 400, 12);
-    G.kort.forEach((k, i) => {
-      const b = SKAP.b * z * s, h = SKAP.h * z * s, x = X(0) - b / 2, y = Y(SPOR0 + i * SPOR) - h / 2, over = G.over && G.over.kort === k.ip, v = G.valgt === 'k:' + k.ip;
+    G.ks.forEach((q) => {
+      const k = q.k; if (q.h > .5) return;
+      const b = SKAP.b * z * s, h = SKAP.h * z * s, x = X(0) - b / 2, y = Y(q.y) - h / 2, over = G.over && G.over.kort === k.ip, v = G.valgt === 'k:' + k.ip;
       rund(c, x, y, b, h, klem(5, 10 * z * s, 24)); c.fillStyle = over || v ? '#2d3d68' : N.skap; c.globalAlpha = k.igang ? 1 : .7; c.fill(); c.lineWidth = 1; c.strokeStyle = v ? N.tekst : 'rgba(207,218,238,.22)'; c.stroke();
       const p = 12 * Math.max(1, z * s * .8), tall = k.svar || ''; const tb = tall ? skriv(c, tall, x + b - p, y + h / 2 + 4, N.under, 400, 11.5, 'right') : 0;
       skriv(c, k.navn, x + p, y + h / 2 - 2.5, N.tekst, 500, 12.5, 'left', b - 2 * p - tb - 8); skriv(c, k.under, x + p, y + h / 2 + 11.5, N.svak, 400, 11, 'left', b - 2 * p - tb - 8); c.globalAlpha = 1;
     });
   }
 
+  /* An adapter that is not in use: an outline with nothing in it, and its plug hanging beside the socket. Pointed at, the plug lifts
+     towards it, and that is what a press will do. */
+  function tomSkuff(c, z, s, q) {
+    const k = q.k, u = z * s, b = SKAP.b * u, h = 31 * u, x = X(0) - b / 2, y = Y(q.y) - h / 2, valgt = G.valgt === 'k:' + k.ip, o = Math.max(q.o, valgt ? 1 : 0), p = 12 * Math.max(1, u * .8); if (y > G.H + 40 || y + h < -40) return;
+    c.save(); c.globalAlpha = q.a * q.h; rund(c, x, y, b, h, klem(5, 9 * u, 22)); c.fillStyle = N.jord2; c.fill(); c.globalAlpha = q.a * q.h * o * .55; c.fillStyle = N.skap; c.fill(); c.globalAlpha = q.a * q.h;
+    c.setLineDash([klem(2.5, 3.2 * u, 12), klem(3, 4 * u, 14)]); c.lineCap = 'butt'; c.lineWidth = klem(1, 1.1 * u, 3); c.strokeStyle = o > .5 ? N.under : '#3a4a78'; c.stroke(); c.setLineDash([]);
+    skriv(c, k.navn, x + p, y + h / 2 - 1.5, o > .5 ? N.tekst : N.under, 500, 12.5, 'left', b - 2 * p); skriv(c, k.under, x + p, y + h / 2 + 11.5, N.svak, 400, 11, 'left', b - 2 * p);
+    // The socket in the edge of the drawer, and the plug on its bit of cable: it hangs, and comes up when it is asked for.
+    const sx = x + b, sy = y + h / 2, v = (1 - o) * 1.28, l = 17 * u, kx = sx + 7 * u + Math.cos(v) * l * .8, ky = sy + Math.sin(v) * l; c.fillStyle = N.jord; c.fillRect(sx - 1.6 * u, sy - 3.4 * u, 3.2 * u, 6.8 * u); c.strokeStyle = '#3a4a78'; c.lineWidth = klem(1, 1 * u, 3); c.strokeRect(sx - 1.6 * u, sy - 3.4 * u, 3.2 * u, 6.8 * u);
+    c.lineCap = 'round'; c.lineWidth = klem(1.6, 2.6 * u, 12); c.strokeStyle = N.ror; c.beginPath(); c.moveTo(kx + Math.cos(v) * 4 * u, ky + Math.sin(v) * 4 * u); c.quadraticCurveTo(kx + 16 * u, ky + (9 + 7 * (1 - o)) * u, kx + 30 * u, ky + (4 + 12 * (1 - o)) * u); c.stroke();
+    c.translate(kx, ky); c.rotate(v); c.fillStyle = o > .5 ? N.under : '#55679a'; rund(c, -1 * u, -3.3 * u, 7.5 * u, 6.6 * u, 1.8 * u); c.fill(); c.fillRect(-4.6 * u, -2.1 * u, 3.8 * u, 1.2 * u); c.fillRect(-4.6 * u, .9 * u, 3.8 * u, 1.2 * u); c.restore();
+  }
+
   /* ------------------------------------------------------------ what runs
-     The light in a cable is traffic. A question goes out from the PC, and the window it was for shines up as the answer goes back.
+     The light in a cable is traffic: a question goes out from the PC and the answer comes back.
      A plant that is being read has many of them; one that is only open has a slow pulse, enough to see that the line is alive. */
   const FARTEN = 460, GNIST = {};
   function gnist(f) { if (GNIST[f]) return GNIST[f]; const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d'), g = x.createRadialGradient(24, 24, 1, 24, 24, 24); g.addColorStop(0, f + 'cc'); g.addColorStop(.35, f + '55'); g.addColorStop(1, f + '00'); x.fillStyle = g; x.fillRect(0, 0, 48, 48); return (GNIST[f] = c); }
-  // A tube on its way out: mostly on, with short bursts of dark. Each has its own beat, or a whole house would blink as one.
-  function flimmer(t, fr) { const p = (t / 1000 + fr * 9) % 3.3; return p < .05 || (p > .11 && p < .16) || (p > .28 && p < .4) || (p > 1.86 && p < 1.91) ? .82 : p >= .4 && p < .52 ? .4 : 0; }
   /* NABE looks for who is home: a torch along the wall, floor by floor, and back again. */
   function lykt(c, q, naa) {
     const z = G.K.z, u = naa / 1000, veg = .5 - .5 * Math.cos(u * 1.05), etg = .5 + .34 * Math.sin(u * .41 + 1), hoy = Math.max(30, q.th), wx = q.x + q.w * (.06 + .88 * veg), wy = -hoy * etg;
@@ -361,24 +409,23 @@
         for (const p of P) {
           p.l += (p.ut ? 1 : -1) * FARTEN * dt / 1000;
           if (p.ut && p.l >= L && kutt) { p.l = -1; p.ut = false; f.gnist = naa; continue; }          // it goes no further than this
-          if (p.ut && p.l >= L) { p.ut = false; p.l = L; const lys = f.e ? f.e.filter((d) => !d.stille) : []; if (lys.length) { const v = q.vin.get(lys[Math.floor(Math.random() * lys.length)].id); if (v) v.blink = naa; } }
+          if (p.ut && p.l >= L) { p.ut = false; p.l = L; }
           const n = Math.max(7, 6 / z) * (p.ut ? 1 : .8), a = punkt(k, klem(0, p.l - n, L)), b = punkt(k, klem(0, p.l + n, L)), m = punkt(k, klem(0, p.l, L)), kant = klem(0, Math.min(p.l, L - p.l) / 24, 1), sx = X(m[0]), sy = Y(m[1]);
           if (sx < -40 || sx > G.B + 40 || sy < -40 || sy > G.H + 40) continue;
           const s = klem(16, 26 * z, 120); c.globalAlpha = q.syn * (.25 + .75 * kant) * (p.ut ? .9 : .7); c.drawImage(g, sx - s / 2, sy - s / 2, s, s);
           c.beginPath(); c.moveTo(X(a[0]), Y(a[1])); if (m[2] > 0 && m[2] < 1.6) c.quadraticCurveTo(sx, sy, X(b[0]), Y(b[1])); else c.lineTo(X(b[0]), Y(b[1])); c.lineWidth = klem(1.8, 2.6 * z, 15); c.strokeStyle = p.ut ? '#eaf4ff' : farge; c.stroke();
         }
         f.puls = P.filter((p) => p.ut || p.l > 0);
-        if (kutt && f.gnist && naa - f.gnist < 340) { const u = (naa - f.gnist) / 340, m = punkt(k, L), sx = X(m[0]), sy = Y(m[1]), s = klem(20, 44 * z, 180) * (.5 + u * .7); c.globalAlpha = (1 - u) * .95; c.drawImage(gnist('#ffb060'), sx - s / 2, sy - s / 2, s, s); }
+        if (kutt && f.gnist && naa - f.gnist < 340) { const u = (naa - f.gnist) / 340, m = punkt(k, L), sx = X(m[0]), sy = Y(m[1]), s = klem(20, 44 * z, 180) * (.5 + u * .7); c.globalAlpha = (1 - u) * .5; c.drawImage(gnist('#ffb060'), sx - s / 2, sy - s / 2, s, s); }
       }
       const hz = V.h * z;
       if (hz > 6) for (const v of q.vin.values()) {
-        const d = v.d; if (!d || d.felles || (d.kt !== 'ustabil' && d.kt !== 'borte') || v.s < .9) continue; const vx = X(q.x + v.f.x + v.x), vy = Y(v.y), vb = V.b * z, r = klem(1, 3.4 * z, 16); if (vx > G.B || vx + vb < 0 || vy > G.H || vy + hz < 0) continue;
-        if (d.kt === 'ustabil') { const m = flimmer(naa, v.t); if (m) { c.globalAlpha = q.syn * m * (hz > 55 ? .5 : 1); rund(c, vx, vy, vb, hz, r); c.fillStyle = N.mork; c.fill(); } } else if (hz > 10) {
-          // Dark, and somebody is in there with a torch: NABE is still looking for it.
+        const d = v.d; if (!d || d.felles || !d.nyss || v.s < .9) continue; const vx = X(q.x + v.f.x + v.x), vy = Y(v.y), vb = V.b * z, r = klem(1, 3.4 * z, 16); if (vx > G.B || vx + vb < 0 || vy > G.H || vy + hz < 0) continue;
+        if (hz > 10) {
+          // Dark just now, and somebody is in there with a torch: NABE is looking for it. After a couple of minutes it is only dark.
           const u = naa / 1000 + v.t * 11, tx = vx + vb * (.5 + .4 * Math.sin(u * 1.35)), ty = vy + hz * (.52 + .2 * Math.sin(u * 2.1 + 1)), R = hz * .62; c.save(); rund(c, vx + 1, vy + 1, vb - 2, hz - 2, r); c.clip(); const lg = c.createRadialGradient(tx, ty, 0, tx, ty, R); lg.addColorStop(0, 'rgba(255,240,205,.5)'); lg.addColorStop(.45, 'rgba(255,232,180,.17)'); lg.addColorStop(1, 'rgba(255,232,180,0)'); c.globalAlpha = q.syn * (hz > 55 ? .55 : 1); c.fillStyle = lg; c.fillRect(vx, vy, vb, hz); c.restore();
         }
       }
-      for (const v of q.vin.values()) if (v.blink) { const u = (naa - v.blink) / 520; if (u >= 1) { v.blink = 0; continue; } const vx = X(q.x + v.f.x + v.x), vy = Y(v.y); c.globalAlpha = .55 * (1 - u) * (1 - u) * (V.h * z > 60 ? .5 : 1); rund(c, vx, vy, V.b * z, V.h * z, klem(1, 3.4 * z, 16)); c.fillStyle = '#fffaf0'; c.fill(); }
       if (q.tak && z > .4) for (const [fx, fy] of q.tak) { const x = X(fx), y = Y(fy), r = 4.6 * z; c.globalAlpha = q.syn; c.save(); c.translate(x, y); c.rotate(naa / 260 + fx); c.fillStyle = '#e8eefa'; for (let j = 0; j < 5; j++) { c.rotate(Math.PI * 2 / 5); c.beginPath(); c.moveTo(0, 0); c.bezierCurveTo(r * .5, -r * .24, r * .6, -r * .66, r * .18, -r * .8); c.bezierCurveTo(r * .02, -r * .56, -r * .02, -r * .28, 0, 0); c.fill(); } c.restore(); }
     }
     c.globalAlpha = 1;
@@ -393,7 +440,7 @@
     else if (G.zoomMot) {             // the wheel: the point under the hand stays under the hand
       const d = Math.log(G.zoomMot / G.K.z), k = 1 - Math.exp(-dt / 85), a = G.anker; G.K.z = Math.abs(d) < .0012 ? G.zoomMot : G.K.z * Math.exp(d * k);
       G.K.x = a.x - (a.sx - G.B / 2) / G.K.z; G.K.y = a.y - (a.sy - G.H / 2) / G.K.z; if (G.K.z === G.zoomMot) G.zoomMot = 0; innenfor(); rort = true;
-    } else if (G.fart) { const s = Math.exp(-dt / 330); G.K.x -= G.fart.x * dt / G.K.z; G.K.y -= G.fart.y * dt / G.K.z; G.fart.x *= s; G.fart.y *= s; if (Math.hypot(G.fart.x, G.fart.y) < .012) G.fart = null; innenfor(); rort = true; }
+    } else if (G.fart) { G.hel = false; const s = Math.exp(-dt / 330); G.K.x -= G.fart.x * dt / G.K.z; G.K.y -= G.fart.y * dt / G.K.z; G.fart.x *= s; G.fart.y *= s; if (Math.hypot(G.fart.x, G.fart.y) < .012) G.fart = null; innenfor(); rort = true; }
     if (G.mus && !G.tur && !G.zoomMot && rort) pek(...G.mus);
     const vokser = steg(dt, naa); if (rort || vokser || G.skitten) { G.skitten = false; tegn(); figur(); if (G.rekke.some((q) => q.h.slag === 'inne' && ((q.tk || 0) !== (q.vilK || 0) || (q.tn || 0) !== (q.vilN || 0)))) { G.skitten = true; be(); } }
     const ivrig = rort || vokser || naa - G.brukt < 12000; liv(naa, dt);
@@ -412,25 +459,41 @@
     if (G.mus) { const vx = G.mus[0] - X(0), vy = G.mus[1] - Y(0) + 38 * klem(.45, G.K.z, 2.4), l = Math.hypot(vx, vy) || 1, s = Math.min(2.2, l / 40); x = vx / l * s; y = vy / l * s; }
     p.style.transform = `translate(${x.toFixed(2)}px,${y.toFixed(2)}px)`;
   }
-  /* What he says while the street is open comes from where he stands. When he is out of the picture it comes from the top of it. */
+  /* What he says while the street is open comes from where he stands, and goes with him when the street is moved. Which side of him it is
+     on and how wide it is are decided when he opens his mouth. They used to be decided anew for every picture, in whole pixels, and on
+     the way in and out the words jumped from side to side and shook. When he has left the picture they come from the top of it. */
+  const BO = {her: true, motsatt: false, midt: false, b: 0, r: null};
   function boble(b) {
-    const vis = !!(G.rot && G.rot.isConnected && G.rot.closest('#kartOverlay') && G.rot.getClientRects().length); b.classList.toggle('i-gata', vis); if (!vis) { b.classList.remove('hale', 'motsatt'); b.style.top = b.style.bottom = b.style.right = ''; return false; }
-    const r = G.rot.getBoundingClientRect(), z = klem(.45, G.K.z, 2.4), x = r.left + X(0), y = r.top + Y(0) - 74 * z, her = x > r.left + 40 && x < r.right - 60 && y > r.top + 120 && y < r.bottom, bred = 320;
-    // On the side where no windows are behind the words, and on the right when it is the same.
-    const dekkes = (a, c) => G.rekke.filter((q) => q.h.slag === 'inne').reduce((n, q) => { const u = r.left + X(q.x), v = r.left + X(q.x + q.w); return n + (r.top + Y(-q.th) < y - 6 ? Math.max(0, Math.min(v, c) - Math.max(u, a)) : 0); }, 0);
-    const hoyre = x + 20 * z + bred > r.right - 8 ? 1e9 : dekkes(x + 20 * z, x + 20 * z + bred), bredV = Math.min(bred, Math.round(x - 20 * z - r.left - 10)), venstre = bredV < 210 ? 1e9 : dekkes(x - 20 * z - bredV, x - 20 * z), motsatt = her && venstre < hoyre;
-    b.classList.toggle('hale', her); b.classList.toggle('motsatt', motsatt); b.classList.remove('i-felt'); b.style.maxWidth = `${motsatt ? bredV : bred}px`; b.style.width = b.style.minHeight = ''; b.style.top = 'auto';
-    b.style.left = motsatt ? 'auto' : `${Math.round(her ? Math.min(x + 20 * z, r.right - bred - 8) : r.left + r.width / 2 - 160)}px`; b.style.right = motsatt ? `${Math.round(innerWidth - x + 20 * z)}px` : ''; b.style.bottom = `${Math.round(her ? innerHeight - y + 4 : innerHeight - r.top - 128)}px`; return true;
+    const lag = G.rot && G.rot.isConnected ? G.rot.closest('#kartOverlay') : null, vis = !!lag && !lag.hidden && G.rot.getClientRects().length > 0;           // hidden, and still fading: he is not in the street any more
+    b.classList.toggle('i-gata', vis); if (!vis) { b.classList.remove('hale', 'motsatt', 'midt'); b.style.top = b.style.bottom = b.style.right = b.style.translate = ''; return false; }
+    const r = BO.r = G.rot.getBoundingClientRect(), K = G.tur ? G.tur.til : G.K, sx = (x) => (x - K.x) * K.z + G.B / 2, sy = (y) => (y - K.y) * K.z + G.H / 2, z = klem(.45, K.z, 2.4), x = r.left + sx(0), y = r.top + sy(0) - 74 * z, bred = 320;
+    BO.her = x > r.left + 40 && x < r.right - 60 && y > r.top + 120 && y < r.bottom;
+    // On the side where no windows and no name of a plant are behind the words, and on the right when it is the same. With a house close by on
+    // both sides there is room over his head.
+    const dekkes = (a, c) => G.rekke.filter((q) => q.h.slag === 'inne').reduce((n, q) => { const m = r.left + sx(q.x + q.w / 2), h = Math.max(q.w * K.z / 2, 76); return n + (r.top + sy(-q.th) - 62 < y - 6 ? Math.max(0, Math.min(m + h, c) - Math.max(m - h, a)) : 0); }, 0);
+    const hoyre = x + 20 * z + bred > r.right - 8 ? 1e9 : dekkes(x + 20 * z, x + 20 * z + bred), bredV = Math.min(bred, Math.round(x - 20 * z - r.left - 10)), venstre = bredV < 210 ? 1e9 : dekkes(x - 20 * z - bredV, x - 20 * z); BO.midt = BO.her && Math.min(hoyre, venstre) > 0 && x - bred / 2 > r.left + 8 && x + bred / 2 < r.right - 8 && dekkes(x - bred / 2, x + bred / 2) < Math.min(hoyre, venstre);
+    // As wide as the gap he stands in: the words go over three lines before they go over a window.
+    let halv = bred / 2; if (BO.midt) while (halv > 105 && dekkes(x - halv, x + halv) > 0) halv -= 8; const breddeM = Math.round(halv * 2);
+    BO.motsatt = BO.her && !BO.midt && venstre < hoyre;
+    b.classList.toggle('hale', BO.her); b.classList.toggle('motsatt', BO.motsatt); b.classList.toggle('midt', BO.midt); b.classList.remove('i-felt'); Object.assign(b.style, {maxWidth: `${BO.midt ? breddeM : BO.motsatt ? bredV : bred}px`, width: '', minHeight: '', top: 'auto', bottom: '0', left: BO.motsatt ? 'auto' : '0', right: BO.motsatt ? '0' : 'auto'});
+    BO.b = 0; bobleSted(b); return true;
+  }
+  function bobleSted(b) {
+    const r = BO.r, z = klem(.45, G.K.z, 2.4), x = r.left + X(0), y = r.top + Y(0) - 74 * z, m = BO.her ? 0 : 60, her = x > r.left + 40 + m && x < r.right - 60 - m && y > r.top + 120 + m && y < r.bottom - m, bytt = her !== BO.her, iFart = !!(G.tur || G.zoomMot || G.fart);
+    if (!BO.b) BO.b = b.offsetWidth || 1; if (bytt) { BO.her = her; b.classList.toggle('hale', her); } else if (!her && b.style.translate) return;
+    const px = !her ? r.left + r.width / 2 - BO.b / 2 : BO.midt ? klem(r.left + 8, x - BO.b / 2, r.right - BO.b - 8) : BO.motsatt ? Math.max(r.left + 10, x - 20 * z - BO.b) : Math.min(x + 20 * z, r.right - BO.b - 8), tx = BO.motsatt ? px + BO.b - innerWidth : px, ty = her ? y - 4 - innerHeight : r.top + 128 - innerHeight, foer = b.style.translate;
+    b.style.translate = iFart && her ? `${tx.toFixed(2)}px ${ty.toFixed(2)}px` : `${Math.round(tx)}px ${Math.round(ty)}px`;
+    if (bytt && foer && !rolig()) b.animate([{translate: foer}, {translate: b.style.translate}], {duration: 320, easing: 'cubic-bezier(.22,1,.36,1)'});
   }
   function blikk() { const q = G.rekke.find((x) => x.h.brudd || x.h.borte || (x.h.bruddFl && x.h.bruddFl.size)) || G.rekke.find((x) => x.h.ustabile), d = q ? Math.sign(q.tx) : 0; if (G.fig && G.fig.dataset.blikk !== String(d)) { G.fig.dataset.blikk = String(d); oyne(); } }
-  function figur() { const z = klem(.45, G.K.z, 2.4), f = G.fig; if (f) f.style.transform = `translate(${X(0).toFixed(2)}px,${(Y(0) - klem(1, 1.6 * G.K.z, 3)).toFixed(2)}px) scale(${z.toFixed(4)})`; const b = document.getElementById('nabeBoble'); if (b && b.classList.contains('i-gata') && b.classList.contains('inne')) boble(b); }
+  function figur() { const z = klem(.45, G.K.z, 2.4), f = G.fig; if (f) f.style.transform = `translate(${X(0).toFixed(2)}px,${(Y(0) - klem(1, 1.6 * G.K.z, 3)).toFixed(2)}px) scale(${z.toFixed(4)})`; const b = document.getElementById('nabeBoble'); if (b && BO.r && b.classList.contains('i-gata') && b.classList.contains('inne')) bobleSted(b); }
 
   /* ------------------------------------------------------------ the hand */
   function treffer(sx, sy) {
     const w = verden(sx, sy), s = Math.max(1, .82 / G.K.z), n = klem(.45, G.K.z, 2.4) / G.K.z;
     if (Math.abs(w.x) < 34 * n && w.y < 0 && w.y > -70 * n) return {slag: 'nabe', key: 'nabe'};
-    for (let i = 0; i < G.kort.length; i++) if (Math.abs(w.x) < SKAP.b / 2 * s && Math.abs(w.y - SPOR0 - i * SPOR) < SKAP.h / 2 * s) return {slag: 'kort', kort: G.kort[i].ip};
-    if (G.pc.flere && Math.abs(w.x) < 90 * s && Math.abs(w.y - SPOR0 - (G.kort.length - .5) * SPOR - 2) < 13 / G.K.z) return {slag: 'kort', kort: '+'};
+    for (const [ip, q] of G.ks) if (q.am && w.x > -SKAP.b / 2 * s && w.x < (SKAP.b / 2 + 34 * q.h) * s && Math.abs(w.y - q.y) < SKAP.h / 2 * s) return {slag: 'kort', kort: ip};
+    if (G.pc.flere && Math.abs(w.x) < 100 * s && Math.abs(Y(w.y) - flereY() + 4) < 13) return {slag: 'kort', kort: '+'};
     for (const q of G.rekke) {
       const m = 10 / G.K.z; if (w.x < q.x - m || w.x > q.x + q.w + m || w.y < -q.th - 44 / G.K.z || w.y > 30 / G.K.z) continue;
       if (q.h.slag === 'inne' && V.h * G.K.z > 7) for (const v of q.vin.values()) { const vx = q.x + v.f.x + v.x, g = 3; if (v.d && w.x > vx - g && w.x < vx + V.b + g && w.y > v.y - g && w.y < v.y + V.h + g) return {slag: 'enhet', key: q.key, id: v.d.id, v, q}; }
@@ -464,11 +527,11 @@
     });
     rot.addEventListener('pointermove', (e) => {
       const [x, y] = pos(e); G.brukt = performance.now(); if (!P.has(e.pointerId)) { pek(x, y); return; } P.set(e.pointerId, [x, y]);
-      if (knip && P.size === 2) { const [a, b] = [...P.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, w = verden(mx, my); G.K.z = klem(zmin(), knip.z * d / knip.d, ZMAX); G.K.x = w.x - (mx - G.B / 2) / G.K.z; G.K.y = w.y - (my - G.H / 2) / G.K.z; innenfor(); G.skitten = true; be(); return; }
+      if (knip && P.size === 2) { G.hel = false; const [a, b] = [...P.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, w = verden(mx, my); G.K.z = klem(zmin(), knip.z * d / knip.d, ZMAX); G.K.x = w.x - (mx - G.B / 2) / G.K.z; G.K.y = w.y - (my - G.H / 2) / G.K.z; innenfor(); G.skitten = true; be(); return; }
       if (!drar) return;
       if (!drar.dratt && Math.hypot(x - drar.x0, y - drar.y0) < 5) return;
       if (!drar.dratt) { drar.dratt = true; rot.classList.add('drar'); pek(); }
-      const n = performance.now(), dt = Math.max(1, n - drar.t), dx = x - drar.x, dy = y - drar.y; G.K.x -= dx / G.K.z; G.K.y -= dy / G.K.z; const s = Math.min(1, dt / 40); drar.vx = bland(drar.vx, dx / dt, s); drar.vy = bland(drar.vy, dy / dt, s); drar.x = x; drar.y = y; drar.t = n; innenfor(); G.skitten = true; be();
+      const n = performance.now(), dt = Math.max(1, n - drar.t), dx = x - drar.x, dy = y - drar.y; G.hel = false; G.K.x -= dx / G.K.z; G.K.y -= dy / G.K.z; const s = Math.min(1, dt / 40); drar.vx = bland(drar.vx, dx / dt, s); drar.vy = bland(drar.vy, dy / dt, s); drar.x = x; drar.y = y; drar.t = n; innenfor(); G.skitten = true; be();
     });
     const slipp = (e) => {
       if (!P.has(e.pointerId)) return; P.delete(e.pointerId); knip = null; rot.classList.remove('drar'); const d = drar; drar = null; if (!d) return;
@@ -479,7 +542,8 @@
     };
     rot.addEventListener('pointerup', slipp); rot.addEventListener('pointercancel', slipp); rot.addEventListener('pointerleave', () => { if (!P.size) pek(); });
     rot.addEventListener('dblclick', (e) => { const [x, y] = pos(e), t = treffer(x, y); if (t && t.slag === 'enhet' && G.paa.aapne) G.paa.aapne(t.id); });
-    rot.addEventListener('wheel', (e) => { e.preventDefault(); G.brukt = performance.now(); const [x, y] = pos(e), d = klem(-140, e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY, 140); if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { G.K.x += (e.deltaX || d) / G.K.z; innenfor(); G.skitten = true; be(); } else zoom(Math.exp(-d * .0026), x, y); G.tips.classList.remove('vis'); }, {passive: false});
+    // On the first page the street is a picture on a page that rolls, and the wheel belongs to the page. With Ctrl it is the street's.
+    rot.addEventListener('wheel', (e) => { if (rot.classList.contains('al-gate') && !e.ctrlKey && !e.metaKey) return; e.preventDefault(); G.brukt = G.hjul = performance.now(); const [x, y] = pos(e), d = klem(-140, e.deltaMode === 1 ? e.deltaY * 18 : e.deltaY, 140); if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { G.hel = false; G.K.x += (e.deltaX || d) / G.K.z; innenfor(); G.skitten = true; be(); } else zoom(Math.exp(-d * .0026), x, y); G.tips.classList.remove('vis'); }, {passive: false});
   }
   // The arrows go from house to house, and inside a house from window to window.
   function tast(k) {
@@ -500,18 +564,20 @@
       rot.innerHTML = `<canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas><div class="ga-fig" aria-hidden="true"><span>${typeof NABE_SVG === 'string' ? NABE_SVG.replace('width="26" height="26"', 'width="72" height="72"') : ''}</span></div><div class="ga-tips" role="tooltip"></div>`;
       const [c, l, fig, tips] = rot.children; Object.assign(G, {rot, c, l, fig, tips, hus: new Map(), rekke: [], over: null, valgt: '', treff: null, tur: null, zoomMot: 0, fart: null, foerste: true, B: rot.clientWidth, H: rot.clientHeight});
       hand(rot); nabeSpeil(fig.firstElementChild);
-      new ResizeObserver(() => { if (G.rot !== rot || !rot.clientWidth) return; const foer = G.B; G.B = rot.clientWidth; G.H = rot.clientHeight; if (foer && G.tur) { G.K = G.tur.til; G.tur = null; } G.skitten = true; be(); }).observe(rot);
+      new ResizeObserver(() => { if (G.rot !== rot || !rot.clientWidth) return; const foer = G.B; if (BO.r) BO.r = rot.getBoundingClientRect(); G.B = rot.clientWidth; G.H = rot.clientHeight; if (foer && G.tur) { G.K = G.tur.til; G.tur = null; }
+        if (foer && G.hel) G.K = heleBildet();
+        G.skitten = true; be(); }).observe(rot);
     }
     G.paa = paa || {}; G.brukt = performance.now(); G.sist = 0; G.skitten = true; be();
   }
   const figur_ = (k, ms) => { if (typeof window.figur === 'function') window.figur(k, ms); };        // the look on his face, not where he stands
   // Drawn at once, for the one who is about to look at it.
   function tegnNaa() { if (!G.rot || !G.rot.clientWidth) return; G.B = G.rot.clientWidth; G.H = G.rot.clientHeight; steg(0, performance.now()); tegn(); figur(); G.skitten = true; be(); }
-  const paaNytt = () => { G.foerste = true; G.hus = new Map(); G.rekke = []; G.valgt = ''; G.over = null; G.treff = null; G.treffE = null; G.asp0 = ''; };
+  const paaNytt = () => { G.foerste = true; G.hus = new Map(); G.ks = new Map(); G.rekke = []; G.valgt = ''; G.over = null; G.treff = null; G.treffE = null; G.asp0 = ''; };
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { G.skitten = true; be(); } });
-  window.nabeGata = {bruddtekst: (f) => { G.bruddtekst = f; }, inn: (o) => Object.assign(G.marg, o), koble, sett, paaNytt, tegnNaa, boble, tilpass, flyHus, flyEnhet, zoom, tast, velg: (v) => { G.valgt = v || ''; G.skitten = true; be(); }, treff: (s, e) => { G.treff = s; G.treffE = e && e.size ? e : null; G.skitten = true; be(); },
+  window.nabeGata = {bruddtekst: (f) => { G.bruddtekst = f; }, inn: (o) => Object.assign(G.marg, o), koble, sett, paaNytt, tegnNaa, boble, tilpass, flySkap, flyHus, flyEnhet, zoom, tast, velg: (v) => { G.valgt = v || ''; G.skitten = true; be(); }, treff: (s, e) => { G.treff = s; G.treffE = e && e.size ? e : null; G.skitten = true; be(); },
     // Where one or more houses stand on the screen, as one door.
     rutHus: (keys) => { const l = G.rekke.filter((q) => keys.includes(q.key)), r = G.rot && G.rot.getBoundingClientRect(); if (!l.length || !r) return null; const x = Math.min(...l.map((q) => X(q.x))), x2 = Math.max(...l.map((q) => X(q.x + q.w))), y = Math.min(...l.map((q) => Y(-q.th))); return {x: r.left + x, y: r.top + y, w: x2 - x, h: Y(0) - y}; },
-    get fig() { return G.fig; },
+    get fig() { return G.fig; }, get iFart() { return !!(G.tur || G.zoomMot || G.fart) || performance.now() - (G.hjul || -1e9) < 220 || !!(G.rot && G.rot.classList.contains('drar')); },
     rutAv: (id) => { for (const q of G.rekke) { const v = q.vin.get(id); if (v) { const r = G.rot.getBoundingClientRect(); return {x: r.left + X(q.x + v.f.x + v.x), y: r.top + Y(v.y), w: V.b * G.K.z, h: V.h * G.K.z}; } } return null; }, bilde: () => { const c = document.createElement('canvas'); c.width = G.c.width; c.height = G.c.height; const x = c.getContext('2d'); x.drawImage(G.c, 0, 0); x.drawImage(G.l, 0, 0); return c; }, tilstand: G, FARGER: N};
 })();

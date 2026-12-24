@@ -117,7 +117,8 @@
   function passer(c, d, p, lev) {
     if (c.type && !c.type.includes(p.type)) return false;
     if (c.navn && !c.navn.test(String(p.name || ''))) return false;
-    if (c.beskrivelse && !c.beskrivelse.test(String(p.description || ''))) return false;
+    // Where nobody has written a description, the code says what it is: 320_01_JP02_Err is a pump, and five pumps in fault were told of as two.
+    if (c.beskrivelse && !c.beskrivelse.test(String(p.description || '')) && !(!String(p.description || '').trim() && c.beskrivelse.test(ordFor(p)))) return false;
     if (c.enhet && c.enhet !== String(p.units || '').toLowerCase() && c.enhet !== String(p.unit_symbol || '').toLowerCase()) return false;
     if (c.tilstand && p.value !== c.tilstand) return false;
     if (c.verdi && (typeof p.value !== 'number' || !isFinite(p.value) || !c.verdi.every((fn) => fn(p.value)))) return false;

@@ -311,7 +311,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.70"
+VERSJON = "2.71"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -3218,12 +3218,18 @@ def job_cancel(job_id: str):
 # reached its first rows in 2.9 s alone but 13.3 s with three background reads
 # running. Rather than cancelling that background work and throwing it away,
 # it parks between requests and picks up where it left off.
-_FOREGROUND = 0
+#
+# Only on the adapter the one in front is read through, and only while a quick
+# device would have been read. It used to park everything, everywhere, until
+# the last word was in: one controller that took five minutes held back three
+# plants, and the front page stood half empty meanwhile.
+_FORAN: Dict[str, Tuple[int, float]] = {}      # job id: the adapter's app, and when it was put in front
+FORRANG = 12.0
 
 
-def _gate_for(job):
+def _gate_for(job, bacnet_app=None):
     async def gate():
-        while job.get("background") and _FOREGROUND > 0:
+        while job.get("background") and any((bacnet_app is None or a == id(bacnet_app)) and time.monotonic() - t0 < FORRANG for a, t0 in list(_FORAN.values())):
             await asyncio.sleep(0.15)
     return gate
 
@@ -3490,7 +3496,7 @@ async def _se_over_minnet(bacnet_app, addr, body: "LoadPointsBody", m: Dict[str,
     nobody waits for it, and what was changed is right the next time."""
     try:
         await asyncio.sleep(4)
-        gate = _gate_for({"background": True})
+        gate = _gate_for({"background": True}, bacnet_app)
         ider = [p["objid"] for p in m["punkter"]]
         raa = await bc.read_objects_bulk(bacnet_app, addr, ider, props=("object-name", "units"), gate=gate)
         beskr = await bc.read_objects_bulk(bacnet_app, addr, ider, props=("description",), gate=gate)
@@ -3515,7 +3521,7 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
     device_objid = f"device,{body.device_instance}"
     minne = None if body.include_all_types or body.paa_nytt else PUNKTMINNE.hent(body.address, body.device_instance)
     if minne:
-        fort = await _punkter_fra_minnet(job, bacnet_app, addr, device_objid, body, minne, _gate_for(job))
+        fort = await _punkter_fra_minnet(job, bacnet_app, addr, device_objid, body, minne, _gate_for(job, bacnet_app))
         if fort is not None:
             return fort
     revisjon = asyncio.create_task(_revisjon(bacnet_app, addr, device_objid))
@@ -3525,7 +3531,7 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
         job["total"] = total
         job["phase"] = "objektliste"
 
-    gate = _gate_for(job)
+    gate = _gate_for(job, bacnet_app)
     objids = await bc.read_object_list(
         bacnet_app, addr, device_objid, progress=list_progress, gate=gate)
     if not objids:
@@ -3787,9 +3793,8 @@ async def device_points(body: LoadPointsBody):
     job["background"] = bool(body.background)
 
     async def run():
-        global _FOREGROUND
         if not job["background"]:
-            _FOREGROUND += 1
+            _FORAN[job["id"]] = (job["app"], time.monotonic())
         try:
             job["result"] = await _load_points(job, bacnet_app, body)
             job["status"] = "done"
@@ -3800,12 +3805,9 @@ async def device_points(body: LoadPointsBody):
             job["status"] = "error"
             job["error"] = f"{type(e).__name__}: {e}"
         finally:
-            # Promotion (below) can flip this mid-flight, so the job carries
-            # its own flag for whether it is currently counted.
-            if not job["background"] and job.get("counted", True):
-                _FOREGROUND = max(0, _FOREGROUND - 1)
+            _FORAN.pop(job["id"], None)
 
-    job["counted"] = not job["background"]
+    job["app"] = id(bacnet_app)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 
@@ -3818,17 +3820,24 @@ def job_promote(job_id: str):
     rather than starting a second read of the same controller - but it then
     has to stop yielding to other foreground work, and start holding others
     back itself."""
-    global _FOREGROUND
     job = JOBS.get(job_id)
     if not job:
         return {"status": "error", "error": t("Ukjent jobb", "Unknown job")}
     if job.get("background"):
         job["background"] = False
         if job["status"] == "running":
-            job["counted"] = True
-            _FOREGROUND += 1
-        else:
-            job["counted"] = False
+            _FORAN[job_id] = (job.get("app", 0), time.monotonic())
+    return {"status": "done"}
+
+
+@app.post("/api/job/{job_id}/demote")
+def job_demote(job_id: str):
+    """The other way: the user has walked away from the device. What is being read is worth keeping, so it goes on behind the others."""
+    job = JOBS.get(job_id)
+    if not job:
+        return {"status": "error", "error": t("Ukjent jobb", "Unknown job")}
+    job["background"] = True
+    _FORAN.pop(job_id, None)
     return {"status": "done"}
 
 
@@ -7700,7 +7709,7 @@ async def kontakt_folg(body: KontaktBody):
 async def kontakt(etter: int = 0):
     """Which of them answer now, what those that do not have in common, and what has happened since the event numbered `etter`."""
     naa = time.time()
-    return {"status": "done", "t": round(naa, 1), "enheter": KONTAKT.status(naa), "samlet": KONTAKT.samlet(naa), "logg": [x for x in KONTAKT.logg if x["nr"] > etter][-200:]}
+    return {"status": "done", "t": round(naa, 1), "enheter": KONTAKT.status(naa), "samlet": KONTAKT.samlet(naa), "ujevne": KONTAKT.ujevne(naa), "logg": [x for x in KONTAKT.logg if x["nr"] > etter][-200:]}
 
 
 @app.get("/api/kontakt/historie")
@@ -8898,7 +8907,7 @@ async def modbus_scan(body: ModbusScanBody):
                         funnet(d)
                     try:
                         devices.extend(await nm.scan_host(h, port, body.units, max(0.3, min(5.0, body.timeout)), "rtu" if body.framing == "rtu" else "tcp",
-                                                          framdrift, meld, _mb_husket().get(nokkel)))
+                                                          framdrift, meld, _mb_husket().get(nokkel), patient=len(open_hosts) <= 40))
                     finally:
                         _mb_husk(nokkel, sett)      # også når skannet stoppes
                 job["done"] += 1

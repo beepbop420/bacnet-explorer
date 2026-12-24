@@ -574,7 +574,7 @@
     // The thing that was pressed is the door, and what lights it up is the light one goes in through.
     const o = {dor: paaSkjermen(v), hjorne: v.slag === 'rom' ? 7 : 10, finn: () => { const e = B.m && alleDeler(B.m).find((x) => x.key === v.e.key); return e ? paaSkjermen({slag: v.slag, e}) : null; }};
     if (v.slag === 'rom') { const lys = v.e.rom.folk || v.e.rom.lys ? '#ffdc93' : ''; await sk.aapneKort({dataset: {ip: v.e.rom.ip, fane: 'rom'}}, {...o, lys}); sk.aapneRom(v.e.rom.rom); return; }
-    sk.aapneKort({dataset: {ip: v.e.k.ip, fane: v.e.k.fane}}, o);
+    sk.aapneKort({dataset: {ip: v.e.k.ip, fane: v.e.k.fane, key: v.e.k.key}}, o);
   }
   const paaSkjermen = (v) => { const r = B.rot && B.rot.isConnected && B.rot.getBoundingClientRect(), f = flate(v); return r ? {x: r.x + f.x, y: r.y + f.y, w: f.w, h: f.h} : null; };
 

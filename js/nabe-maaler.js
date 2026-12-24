@@ -14,6 +14,15 @@
   const TAGG = /^(.*?)[._\-/ ]?\b((?:OE|OF|EM|XP|KM|VM)\d+[A-Z]?|energi ?m[aå]ler\w*|varmem[aå]ler\w*|str[oø]mm[aå]ler\w*|vannm[aå]ler\w*)(?:kwh)?[._\-/](?:data[._])?(.+)$/i;
   const ROLLE = [['effekt', /^(power|effekt|sumwatt|kw|aktiveffekt|p_?tot\w*)$/i], ['energi', /^(energy|energi|kwhtot|kwh|mwh|total|totenergi)$/i], ['flow', /^(flow|mengde|gjennomstr\w*|vannmengde)$/i], ['volum', /^(volume?|m3)$/i], ['tur', /^(turtemp\w*|tempf|tur|t1)$/i], ['retur', /^(returtemp\w*|tempr|retur|t2)$/i], ['dt', /^(difftemp\w*|dt|deltat\w*)$/i],
     ['dag', /^aktdag$/i], ['uke', /^aktuke$/i], ['mnd', /^aktmnd$/i], ['forUke', /^foruke$/i], ['forMnd', /^formnd$/i], ['volt', /^(volt|spenning)\w*(\.\w+)?$/i], ['amp', /^(amp\w*|l\d\.a|str[oø]m\w*)$/i], ['cos', /^cosphi(sum)?$/i], ['hz', /^hz$/i], ['feil', /^(feil|err|error|komfeil)\w*$/i]];
+  /* The other way round: what is read comes first and which meter it is last, «avEnergyHeat01», or the name says nothing and it is the
+     description that does, «Målerstand måler 1». */
+  const BAK = /^(?:.*[._])?(?:av|ai|al|r|real)?_?(energy|energi|power|effekt|volume?|flow|mengde|f(?:low)?_?temp|turtemp|r(?:eturn)?_?temp|returtemp|d(?:iff|elta)?_?temp|error|feil[a-zæøå]*)_?(?:heat|cool(?:ing)?|el|water|gas|varme|kj[oø]ling|vann)?_?0*(\d{1,3})$/i;
+  const SIST = /^(.+?)\s+((?:energi|varme|kj[oø]le|str[oø]m|vann)?m[aå]ler)\s+0*(\d{1,3})$/i;
+  const HVA = [['tur', /^(f(low)?[_ ]?temp\w*|tur\w*)/i], ['retur', /^(r(eturn)?[_ ]?temp\w*|retur\w*|return\w*)/i], ['dt', /^(d(iff|elta)?[_ ]?temp\w*|delta\b|diff\w*)/i], ['energi', /^(energy|energi\w*|m[aå]lerstand|teller\w*)/i], ['effekt', /^(power|((aktuell|øyeblikks) ?)?effekt)$/i], ['volum', /^volum/i], ['flow', /^(flow|mengde|vannmengde|gjennomstr\w*)$/i], ['feil', /^(error|feil\w*)/i]];
+  function omvendt(p) {
+    const b = SIST.exec(String(p.description || '').trim()), n = BAK.exec(p.name || ''), hva = b ? b[1] : n ? n[1] : ''; if (!hva) return null;
+    const r = HVA.find(([, re]) => re.test(hva)); return r ? {rolle: r[0], nr: b ? b[3] : n[2], slag: /cool|kj[oø]l/i.test(`${p.name} ${b ? b[2] : ''}`) ? 'kjol' : /heat|varme/i.test(`${p.name} ${b ? b[2] : ''}`) ? 'varme' : /str[oø]m/i.test(b ? b[2] : '') ? 'el' : /vann|water/i.test(`${p.name} ${b ? b[2] : ''}`) ? 'vann' : ''} : null;
+  }
   const MBUS = {energi: 'energi', effekt: 'effekt', mengde: 'flow', volum: 'volum', tur: 'tur', retur: 'retur', dt: 'dt', spenning: 'volt', strom: 'amp', frekvens: 'hz'};
   const FAKTOR = {W: .001, kW: 1, MW: 1000, Wh: .001, kWh: 1, MWh: 1000, GJ: 277.778, MJ: .277778, 'l/s': 3.6, 'l/h': .001, 'm³/s': 3600, 'm3/s': 3600};
   const paa = (p) => p.value === 'active' || p.value === true || p.value === 1;
@@ -29,7 +38,11 @@
       if (Object.keys(m.r).length) ut.set('', m);
     } else {
       for (const p of pts) {
-        const x = TAGG.exec(p.name || ''); if (!x) continue; const rolle = ROLLE.find(([, re]) => re.test(x[3])); if (!rolle) continue;
+        const x = TAGG.exec(p.name || ''), rolle = x && ROLLE.find(([, re]) => re.test(x[3]));
+        if (!rolle) {
+          const o = omvendt(p); if (!o) continue; const tag = `${T('Måler', 'Meter')} ${o.nr}`, m = ut.get(tag) || {key: `${d.address}|${tag}`, ip: d.address, tag: /m[aå]ler\s+\d/i.test(p.description || '') ? (p.description.match(/m[aå]ler\s+\d+$/i) || [''])[0] : '', id: tag, navn: '', r: {}, bak: true};
+          if (!m.r[o.rolle]) m.r[o.rolle] = p; if (o.slag) m.er = o.slag; ut.set(tag, m); continue;
+        }
         const tag = [x[1].replace(/[._\-/ ]+$/, ''), x[2].toUpperCase()].filter(Boolean).join(' '), m = ut.get(tag) || {key: `${d.address}|${tag}`, ip: d.address, tag: `${x[1]}${x[2]}`, sys: x[1], id: tag, navn: '', r: {}};
         if (!m.r[rolle[0]]) m.r[rolle[0]] = p; else if (rolle[0] === 'volt' || rolle[0] === 'amp') (m[rolle[0] + 'er'] = m[rolle[0] + 'er'] || [m.r[rolle[0]]]).push(p);
         const nv = /^(?:energi|varme|kj[oø]le|str[oø]m|vann)?m[aå]ler\s+(.+?)\s+-\s/i.exec(p.description || ''); if (nv) m.navn = nv[1];
@@ -37,10 +50,11 @@
       }
     }
     // One point is not a meter. It has to have counted something, or say what goes through it.
-    const l = [...ut.values()].filter((m) => (m.r.energi || m.r.volum || m.r.effekt) && Object.keys(m.r).length > 1);
+    const l = [...ut.values()].filter((m) => (m.r.energi || m.r.volum || (m.r.effekt && !m.bak)) && Object.keys(m.r).length > 1);
     for (const m of l) m.slag = slagAv(m); lest.set(pts, l); return l;
   }
   function slagAv(m) {
+    if (m.er) return m.er;
     if (m.medium !== undefined) return [2].includes(m.medium) ? 'el' : [10, 11].includes(m.medium) ? 'kjol' : [6, 7, 21, 22, 23].includes(m.medium) ? 'vann' : 'varme';
     if (m.r.volt || m.r.amp || m.r.cos || /^(XP|EM)/i.test(m.id.split(' ').pop()) || /\b4[36]\d\b/.test(m.sys || '')) return 'el';
     if (/\b3[57]\d\b/.test(m.sys || '') || /kj[oø]l/i.test(m.navn)) return 'kjol';
@@ -52,6 +66,8 @@
     const r = m.r, watt = r.effekt && /watt/i.test(r.effekt.name || '') ? .001 : 1, o = {effekt: tallAv(r.effekt, watt), energi: tallAv(r.energi), volum: tallAv(r.volum), flow: tallAv(r.flow), tur: tallAv(r.tur), retur: tallAv(r.retur), dag: tallAv(r.dag), uke: tallAv(r.uke), mnd: tallAv(r.mnd), forMnd: tallAv(r.forMnd), hz: tallAv(r.hz), cos: tallAv(r.cos)};
     o.amp = (m.amper || (r.amp ? [r.amp] : [])).map((p) => tallAv(p)).filter((v) => v !== null); o.volt = tallAv(r.volt); o.feil = !!r.feil && paa(r.feil); return o;
   }
+  // Which meter a point belongs to when that is only said last in its name or its description.
+  const nummer = (p) => { const o = omvendt(p); return o && o.nr ? o.nr : ''; };
   const maalere = (ips) => S.devices.filter((d) => !ips || ips.has(d.address)).flatMap(avEnhet);
 
   /* ------------------------------------------------------------ the counter */
@@ -144,5 +160,5 @@
   }
   if (typeof etter === 'function') etter('renderCtx', fjes);
 
-  window.nabeMaaler = {maalere, lesAv, gruppe, andre, verdier, dekker: (d) => avEnhet(d).length > 0, slagAv, avEnhet};
+  window.nabeMaaler = {nummer, maalere, lesAv, gruppe, andre, verdier, dekker: (d) => avEnhet(d).length > 0, slagAv, avEnhet};
 })();

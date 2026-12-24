@@ -16,12 +16,20 @@
   const ORD = /\b(?:rom|romtemp(?:eratur)?\.?|romf[øo]ler|romtermostat|romregulator|room|korridor|kontor|klasserom|m[øo]e?terom|grupperom|undervisningsrom|arbeidsrom|gang|hall|lager|garderobe|toalett|wc|sone|zone|resepsjon|kantine|kj[øo]kken|kj[øo]lerom|teknisk rom)\s+\+?((?:[A-ZÆØÅ]{1,2}[-.]?)?\d{1,4}[A-Z]?(?:[-._]\d{1,4}(?:\.\d{1,2})?[a-z]?)?)(?![\d/])(?:\s*(?:til|og|-|–|&)\s*(\d{1,3}))?(?:\s+(vest|(?:o|ø)e?st|nord|s(?:ø|oe)r|midt|h(?:ø|oe)yre|venstre))?/i;
   const ROMDEL = new RegExp(`(?<![A-Za-z0-9])${DEL}`);
   const FORST = new RegExp(`^(?:s?Rom[._])?([UKPM]?\\d{1,2}[UM]?)[._-](\\d{1,3}(?:\\.\\d(?!\\d))?[a-z]?)(?=[._])(?=.*(?<![A-Za-z0-9])${DEL})`);
+  /* A PLC with a block for each room, named by the bus line, the address on it and the room: «Sone_2.M2_107_563214.RT_WSP» is room 214.
+     563 is the room control in TFM, and M2_107 is only where the unit sits. The dampers of the same room have an address of their own
+     and belong with it. A figure is lost now and then, 56311 between 563310 and 563312: the last three are the room all the same. */
+  const BLOKK = /(?<![A-Za-z0-9])(?:[A-Z]{1,3}\d{1,2}[_-]\d{1,3}[_-])(56\d)(\d{2,4}|\dXX)\.(?=[A-Za-z])/;
   const pen = (t) => String(t).toUpperCase().replace(/^([^\-._]*)[._]/, '$1-');
 
   /* {rom, sys, kode, hale} for a point that belongs to a room by one of the ways the older rules do not know. */
   function finn(navn, beskr) {
     const n = String(navn || ''), b = String(beskr || '');
     let rom = '', uten = '', m;
+    if ((m = BLOKK.exec(n))) {
+      const h = n.slice(m.index + m[0].length), k = /^([A-Z]{2})(\d{0,3}(?:xx)?)(?=_|$)_?(.*)$/.exec(h);
+      return {rom: m[2].length > 3 ? m[2] : (m[1] + m[2]).slice(-3), sys: m[1], kode: k ? k[1] + k[2] : '', bokstav: k ? k[1] : '', nr: k ? k[2].replace('xx', '01') : '', hale: k ? k[3] : h, under: ''};
+    }
     const del = ROMDEL.exec(n), iOrd = ORD.exec(b);
     // TFM in the description says the system: "+01.14=360.003-SQ402 Rom 01-14 ..."
     const tfm = /\+([^=\s]{1,12})=(\d{3}[.\d]{2,6})-([A-Z]{2}\d{2,4})/.exec(b);

@@ -7,8 +7,21 @@
 const T_PAR = new Map(), T_PAR_EN = new Map();
 // «1 enheter» and "1 devices": the counts are written into hundreds of sentences, so one is made singular here.
 const ENTALL = {enheter: 'enhet', punkter: 'punkt', rader: 'rad', systemer: 'system', skrivinger: 'skriving', avlesninger: 'avlesning', starter: 'start', døgn: 'døgn', devices: 'device', points: 'point', rows: 'row',
-  writes: 'write', readings: 'reading', starts: 'start', days: 'day', matches: 'match', selected: 'selected', systems: 'system', rooms: 'room', files: 'file', sites: 'site', alarms: 'alarm', changes: 'change', sheets: 'sheet'};
-const ENTALL_RE = new RegExp(`(^|[^\\d.,:]|>)1( |<\\/b> )(${Object.keys(ENTALL).join('|')})(?![\\wæøå])`, 'g');
+  writes: 'write', readings: 'reading', starts: 'start', days: 'day', matches: 'match', selected: 'selected', systems: 'system', rooms: 'room', files: 'file', sites: 'site', alarms: 'alarm', changes: 'change', sheets: 'sheet',
+  adresser: 'adresse', alarmer: 'alarm', bilder: 'bilde', dager: 'dag', deler: 'del', endringer: 'endring', filer: 'fil', forespørsler: 'forespørsel', følere: 'føler', ganger: 'gang', grensevarsler: 'grensevarsel',
+  gruppeadresser: 'gruppeadresse', helligdager: 'helligdag', innganger: 'inngang', kalendere: 'kalender', kurver: 'kurve', leverandører: 'leverandør', linjer: 'linje', logger: 'logg', maskiner: 'maskin', objekter: 'objekt',
+  områder: 'område', overstyringer: 'overstyring', registre: 'register', regler: 'regel', romregulatorer: 'romregulator', stormer: 'storm', tagger: 'tagg', telegrammer: 'telegram', varsler: 'varsel', ventiler: 'ventil', verdier: 'verdi',
+  adapters: 'adapter', addresses: 'address', calendars: 'calendar', characters: 'character', circuits: 'circuit', curves: 'curve', deviations: 'deviation', endings: 'ending', exceptions: 'exception', faults: 'fault', guesses: 'guess',
+  histories: 'history', hits: 'hit', holidays: 'holiday', hours: 'hour', inputs: 'input', lines: 'line', minutes: 'minute', mistakes: 'mistake', names: 'name', notifications: 'notification', objects: 'object', overrides: 'override',
+  parts: 'part', pictures: 'picture', ranges: 'range', registers: 'register', replies: 'reply', requests: 'request', rules: 'rule', seconds: 'second', sensors: 'sensor', suggestions: 'suggestion', tags: 'tag', telegrams: 'telegram',
+  things: 'thing', times: 'time', units: 'unit', values: 'value', valves: 'valve', visits: 'visit',
+  // Where more than the noun has to bend
+  'nye punkter': 'nytt punkt', 'new points': 'new point', 'analoge punkter': 'analogt punkt', 'analoge innganger': 'analog inngang', 'analog points have': 'analog point has', 'andre tagger': 'annen tagg', 'other tags': 'other tag',
+  'egne endringer': 'egen endring', 'leste enheter': 'lest enhet', 'måleenheter er ukjente': 'måleenhet er ukjent', 'units are unknown': 'unit is unknown', 'units were found and are': 'unit was found and is',
+  'utløpte fjernet': 'utløpt fjernet', 'points were left out': 'point was left out', 'things must be checked': 'thing must be checked', 'files are made': 'file is made', 'navn ble like': 'navn ble likt et annet',
+  'names came out alike': 'name came out like another', 'objekter, og ingen av dem har en verdi': 'objekt, og det har ingen verdi', 'objects, and none of them has a value': 'object, and it has no value',
+  'have a class': 'has a class', 'are gone': 'is gone', 'report to it': 'reports to it', 'do not answer': 'does not answer'};
+const ENTALL_RE = new RegExp(`(^|[^\\w.,:æøåÆØÅ]|>)1( |<\\/b> )(${Object.keys(ENTALL).sort((a, b) => b.length - a.length).join('|')})(?![\\wæøå])`, 'g');
 const entall = (s) => (typeof s === 'string' && s.indexOf('1') >= 0 ? s.replace(ENTALL_RE, (_, foer, mellom, ord) => `${foer}1${mellom}${ENTALL[ord]}`) : s);
 const T = (nb0, en0) => {
   const nb = entall(nb0), en = entall(en0);
@@ -579,6 +592,8 @@ function toast(msg, isErr, vei) {
 /* ny: en funksjon som tegner samme melding på nytt. Den brukes når språket byttes, så ikke halve linjen blir stående på det gamle språket. */
 let STATUS_NY = null;
 const status = (m, ny) => { $('sbMsg').textContent = m || ''; STATUS_NY = ny || null; };
+/* The line at the foot is the last one in the queue for room. With room for two letters of it there is nothing to read, and it stands back. */
+new ResizeObserver(() => { const e = $('sbMsg'); e.classList.toggle('trang', e.scrollWidth > e.clientWidth + 2 && e.clientWidth < 120); }).observe($('sbMsg'));
 
 /* Numbers are shown and read in one place. Shown: the comma in Norwegian and the point in English, a real minus, and no more
    decimals than the size of the number makes room for. Read: 21,5 and 21.5 are the same number, and anything that is not
@@ -941,8 +956,10 @@ function tabellPasser() {
 /* No device is open any more, and its points go with it. Every way out of a device goes through here: with the points left behind, the
    table stood there for a device that was gone, and the next thing that drew it stopped on the address it did not have. */
 function slippEnheten() {
+  VALG_GEN++; leggBak();                         // what was on its way in has no page to come to any more
   S.activeDev = null; S.points = []; S.pointIndex = new Map(); S.selected = null; S.detail = null; markFreshness();
   renderCtx(); renderPoints(); renderInspector(); visAntall();
+  document.querySelectorAll('#devList .dev.sel').forEach(e => e.classList.remove('sel'));      // and no device is the open one
   status('');                                    // what the line says about the device that was open is about nothing now
 }
 
@@ -952,12 +969,14 @@ function fjernEnheter(borte, msg, etterpaa) {
   const vis = () => { renderDevices(); if (etterpaa) etterpaa(); };
   S.devices = S.devices.filter(d => !adr.has(d.address));
   if (akt) slippEnheten();
+  for (const a of adr) if (PRE.jobs.get(a)) { api('/api/job/' + PRE.jobs.get(a) + '/cancel').catch(() => {}); PRE.jobs.delete(a); }
   vis();
   toast(msg, false, {gjor: () => { const her = new Set(S.devices.map(d => d.address)); S.devices = S.devices.concat(borte.filter(d => !her.has(d.address))); vis(); if (akt && !S.activeDev) selectDevice(akt); }});
 }
 
 /* Switching interface invalidates everything discovered through the old one. */
 function clearDiscovery() {
+  VALG_GEN++; if (S.job) { api('/api/job/' + S.job + '/cancel').catch(() => {}); S.job = null; }
   S.devices = []; S.activeDev = null; S.points = [];
   S.selected = null; S.detail = null; S.pointIndex = new Map();
   S.selHist = []; S.snapshot = null; S.sel.clear();
@@ -1076,7 +1095,7 @@ function mergeDevices(funnet, subnet) {
     }
   }
   if (iDenne) window.nabeNett.ferdigMed(iDenne);
-  if ((funnet || []).some(d => d.protocol === 'modbus' || d.protocol === 'mbus')) sorterModbus();
+  ordneEnheter();
   samleBygg();
 }
 
@@ -1110,15 +1129,12 @@ function samleBygg() {
 
 /* Modbus-enhetene kommer inn etter hvert som de svarer. De står likevel etter maskin og enhets-ID (6 foran 16),
    på plassene Modbus-enhetene allerede har i lista. */
-function sorterModbus() {
-  for (const prot of ['modbus', 'mbus']) {
-    const plass = [];
-    S.devices.forEach((d, i) => { if (d.protocol === prot) plass.push(i); });
-    const ordnet = plass.map(i => S.devices[i]).sort((a, b) => String(a.ip).localeCompare(String(b.ip), undefined, {numeric: true}) || (+a.unit || 0) - (+b.unit || 0));
-    plass.forEach((i, k) => { S.devices[i] = ordnet[k]; });
-  }
+/* By address, plant by plant, in the list, in the search and in the windows of the street. They used to stand as they had answered, and that
+   is a new order every time: .23 first one day and last the next. */
+function ordneEnheter() {
+  const omr = new Map((S.scanRanges || []).map((r, i) => [r, i])), plass = (d) => omr.get(d._range) ?? 1e6;
+  S.devices.sort((a, b) => plass(a) - plass(b) || (PROT_RANG[protAv(a)] ?? 0) - (PROT_RANG[protAv(b)] ?? 0) || NORSK.compare(utenPrefiks(a.address), utenPrefiks(b.address)) || (+a.unit || 0) - (+b.unit || 0));
 }
-
 async function runScan() {
   // The wrappers around runScan pass no arguments, so the automatic second try says so
   // through a flag instead.
@@ -2161,7 +2177,7 @@ function navngiNett(label, head) {
    line, not another heading you have to open. A small one is not: four
    cards need no sections, and their colour already says the maker. */
 /* The few letters that fit on the folded strip. A name that is short already, or has a short one (JCI), is not cut. */
-const stripeNavn = (navn, n = 4) => { const k = String(LEV_KORT[navn] || navn).replace(/^(Modbus|M-Bus), /, ''); return (k.length <= n + 1 ? k : k.slice(0, n)).trim().toUpperCase(); };
+const stripeNavn = (navn, n = 4) => { if (navn === 'Ukjent') return T('UKJENT', 'OTHER'); const k = String(LEV_KORT[navn] || navn).replace(/^(Modbus|M-Bus), /, ''); return (k.length <= n + 1 ? k : k.slice(0, n)).trim().toUpperCase(); };
 
 /* Folded, a heading says what its rows would have said, added up. */
 function gruppeStatus(enheter) {
@@ -2233,12 +2249,22 @@ async function pollJob(jobId, onProgress, onPartial) {
 async function runJob(startBody, onProgress, onPartial) {
   const started = await api('/api/device/points', startBody);
   if (started.status !== 'started') throw new Error(started.error || 'Kunne ikke starte');
-  S.job = started.job_id;
+  S.job = started.job_id; S.jobIp = startBody.address;
   try {
     return await pollJob(started.job_id, onProgress, onPartial);
   } finally {
-    S.job = null;
+    if (S.job === started.job_id) S.job = null;                                       // another may be in front by now
+    if (PRE.jobs.get(startBody.address) === started.job_id) PRE.jobs.delete(startBody.address);
   }
+}
+/* Walked away from before it was read. The reading goes on behind the others, where it holds nobody back, and what comes of it is
+   kept. It used to go on in front: the whole plant waited for a device nobody was looking at. */
+function leggBak() {
+  const id = S.job, ip = S.jobIp;
+  if (!id) return;
+  S.job = null;
+  if (ip && !PRE.jobs.has(ip)) { PRE.jobs.set(ip, id); PRE.fra.set(ip, performance.now()); }
+  api('/api/job/' + id + '/demote').catch(() => {});
 }
 
 /* ------------------------------------------------------- background prefetch
@@ -2262,11 +2288,13 @@ async function runJob(startBody, onProgress, onPartial) {
    nothing: a foreground load of a 1301-point controller took 8.4 s with
    nothing else running, and 8.1-8.3 s with three background reads in
    flight - inside the noise on this link. */
-const PRE = {on: true, max: 4, jobs: new Map(), failed: new Set(), igjen: new Set()};
+/* Four of those that answer. One that has been read for eight seconds without being done is slow, and does not keep the place of the
+   next one: behind a poor line four such held back twenty quick ones for minutes. */
+const PRE = {on: true, max: 4, maks: 8, treg: 8000, jobs: new Map(), fra: new Map(), failed: new Set(), forsok: new Map(), igjen: new Set()};
 
 function prefetchStop() {
-  for (const id of PRE.jobs.values()) api('/api/job/' + id + '/cancel').catch(() => {});
-  PRE.jobs.clear();
+  for (const id of PRE.jobs.values()) if (id) api('/api/job/' + id + '/cancel').catch(() => {});
+  PRE.jobs.clear(); PRE.forsok.clear();
   renderDevices();
   renderPrefetchStatus();
 }
@@ -2290,15 +2318,24 @@ function prefetchNextDevice() {
                           && d.address !== aktiv);
 }
 
+/* One that did not answer is asked again after a minute, after three and after ten. On a line that loses answers that is the
+   difference between a plant and half a plant, and it used to stay half until somebody pressed. */
+function prefetchFeilet(ip) {
+  PRE.failed.add(ip);
+  const n = PRE.forsok.get(ip) || 0, vent = [60, 180, 600][n]; PRE.forsok.set(ip, n + 1);
+  if (vent) setTimeout(() => { if (PRE.failed.has(ip) && !S.cache[ip] && S.devices.some((d) => d.address === ip)) { PRE.failed.delete(ip); prefetchTick(); } }, vent * 1000);
+}
+
 async function prefetchOne(dev) {
   const ip = dev.address, alle = loadPrefs().allTypes === true;
   PRE.jobs.set(ip, null);            // claim the slot before any await
+  PRE.fra.set(ip, performance.now());
   PRE.igjen.delete(ip);
   try {
     const started = await api('/api/device/points',
                               {address: ip, device_instance: dev.device_instance, include_all_types: alle,
                                background: true});
-    if (started.status !== 'started') { PRE.failed.add(ip); return; }
+    if (started.status !== 'started') { prefetchFeilet(ip); return; }
     // Between the await above and here the user may have clicked something.
     if (!PRE.on || !PRE.jobs.has(ip)) {
       api('/api/job/' + started.job_id + '/cancel').catch(() => {});
@@ -2320,13 +2357,15 @@ async function prefetchOne(dev) {
       // Also from the background, so the site warnings cover every device
       // that has been read - not only the ones opened by hand.
       if (d.identity && Object.keys(d.identity).length) S.identity[ip] = d.identity;
+      PRE.forsok.delete(ip);
     } else if (!d || !d.cancelled) {
-      PRE.failed.add(ip);
+      prefetchFeilet(ip);
     }
   } catch (e) {
-    PRE.failed.add(ip);
+    prefetchFeilet(ip);
   } finally {
     PRE.jobs.delete(ip);
+    PRE.fra.delete(ip);
     kortFerdig(ip);
     renderDevices();
     renderPrefetchStatus();
@@ -2378,7 +2417,8 @@ function prefetchTick() {
   renderPrefetchStatus();
   // A search does not stand in the way: it has a socket of its own, so what is found is read while the rest is looked for.
   if (!PRE.on || S.job) return;
-  while (PRE.jobs.size < PRE.max) {
+  const naa = performance.now(), trege = [...PRE.jobs.keys()].filter((ip) => naa - (PRE.fra.get(ip) || naa) > PRE.treg).length;
+  while (PRE.jobs.size - trege < PRE.max && PRE.jobs.size < PRE.maks) {
     const dev = prefetchNextDevice();
     if (!dev) return;
     prefetchOne(dev).catch(() => {});
@@ -2426,7 +2466,7 @@ function driftText(sek, deviceTime) {
   const en = sek > 0 ? 'ahead' : 'behind';
   if (a < 90) return T(`${Math.round(a)} s ${retning}`, `${Math.round(a)} s ${en}`);
   if (a < 5400) return T(`${Math.round(a / 60)} min ${retning}`, `${Math.round(a / 60)} min ${en}`);
-  if (a < 172800) return T(`${(a / 3600).toFixed(1)} t ${retning}`, `${(a / 3600).toFixed(1)} h ${en}`);
+  if (a < 172800) return T(`${visTall(a / 3600, 1)} t ${retning}`, `${visTall(a / 3600, 1)} h ${en}`);
   return T(`${Math.round(a / 86400)} døgn ${retning}`, `${Math.round(a / 86400)} days ${retning === 'foran' ? 'ahead' : 'behind'}`);
 }
 
@@ -2496,7 +2536,7 @@ function samletPct(done, total, phase) {
 }
 
 function loadingSkall(ip) {
-  return `<div class="loadbox" id="loadbox">
+  return `<div class="loadbox" id="loadbox" data-ip="${esc(ip)}">
     <div class="loadbox-top"><span class="spin"></span>
       <span id="lbWhat">Kobler til ${esc(ip)}</span>
       <button id="cancelLoad" class="btn">${T('Avbryt', 'Cancel')}</button></div>
@@ -2532,8 +2572,8 @@ function skjelettRader(n) {
 function loadingView(ip, done, total, phase, counts, identity) {
   const wrap = $('pointsWrap');
   let boks = $('loadbox');
-  if (!boks) {
-    venterAv();
+  venterAv();                                     // what is said here is to be read, and the button in it is to be pressed
+  if (!boks || boks.dataset.ip !== ip) {
     if (window.nabeHjem) window.nabeHjem.gjem(wrap);
     wrap.innerHTML = loadingSkall(ip);
     boks = $('loadbox');
@@ -2601,7 +2641,8 @@ let VALG_GEN = 0;
 let VENTER_TID = 0;
 function venterPaa() {
   for (const id of ['pointsWrap', 'inspector']) { const e = $(id); if (e) e.classList.add('venter'); }
-  clearTimeout(VENTER_TID); VENTER_TID = setTimeout(venterAv, 30000);
+  // The page is dead to the hand meanwhile, so this is for a moment and no more.
+  clearTimeout(VENTER_TID); VENTER_TID = setTimeout(venterAv, 1200);
 }
 function venterAv() {
   for (const id of ['pointsWrap', 'inspector']) { const e = $(id); if (e) e.classList.remove('venter'); }
@@ -2614,12 +2655,8 @@ async function selectDevice(ip, opts = {}) {
   S.filters.medVerdi = dev.protocol === 'knx' || dev.protocol === 'modbus';
   syncMenuStates();
 
-  /* Er en annen enhet allerede i ferd med aa lastes, avbrytes den foerst.
-     To lesinger mot samme BACnet-socket kravler begge - koden advarer allerede
-     mot nettopp det for skann, og det gjelder like mye her. */
-  if (S.job) {
-    try { await cancelJob(); } catch (e) { /* jobben kan alt vaere ferdig */ }
-  }
+  // Another device on its way in goes behind this one and is read on there. Asked for once more from the start, it is stopped.
+  if (S.job) { if (opts.force && S.jobIp === ip) { try { await cancelJob(); } catch (e) { /* jobben kan alt vaere ferdig */ } } else leggBak(); }
   const min = ++VALG_GEN;
   const gjelder = () => min === VALG_GEN;
 
@@ -2681,7 +2718,7 @@ async function selectDevice(ip, opts = {}) {
   // and the background one kept running alongside it.
   const reservert = PRE.jobs.has(ip);
   const adoptJob = PRE.jobs.get(ip) || null;
-  if (reservert) PRE.jobs.delete(ip);
+  if (reservert) { PRE.jobs.delete(ip); PRE.fra.delete(ip); }
   S.activeDev = dev;   // set before any await, so prefetchTick sees it
 
   // A thorough sweep runs for minutes. If it is still going when the user
@@ -2715,7 +2752,7 @@ async function selectDevice(ip, opts = {}) {
     kortFramdrift(ip, total ? (done / total) * 100 : 0, !total, phase);
     if (handedOver) { status(`Leser beskrivelser… ${done}/${total}`); return; }
     if (identity && Object.keys(identity).length) S.identity[ip] = identity;
-    const fantes = !!$('loadbox');
+    const fantes = !!$('loadbox');               // his own or that of the one before: either way it is a loading page, and changes at once
     // Svarer enheten innen et øyeblikk, kommer det aldri noen lastevisning å se på.
     if (!fantes && performance.now() - venteFra < 650) return;
     loadingView(ip, done, total, phase, counts, identity);
@@ -2790,10 +2827,10 @@ async function selectDevice(ip, opts = {}) {
       S.points = partial.points || S.points;
       S.pointIndex = new Map(S.points.map(p => [p.objid, p]));
     }
-    const secs = ((naa - t0) / 1000).toFixed(1);
+    const secs = visTall((naa - t0) / 1000, 1);
     const igjen = partial.total_objects && partial.count < partial.total_objects;
-    status(igjen ? T(`${partial.count} punkter, ${secs}s, leser fortsatt…`, `${partial.count} points, ${secs}s, still reading…`)
-                 : T(`${partial.count} punkter, ${secs}s, leser beskrivelser…`, `${partial.count} points, ${secs}s, reading descriptions…`));
+    status(igjen ? T(`${partial.count} punkter, ${secs} s, leser fortsatt…`, `${partial.count} points, ${secs} s, still reading…`)
+                 : T(`${partial.count} punkter, ${secs} s, leser beskrivelser…`, `${partial.count} points, ${secs} s, reading descriptions…`));
   };
 
   try {
@@ -2803,9 +2840,9 @@ async function selectDevice(ip, opts = {}) {
       // It was started as background work and is still yielding to
       // foreground jobs; now it is the foreground job.
       await api('/api/job/' + adoptJob + '/promote');
-      S.job = adoptJob;
+      S.job = adoptJob; S.jobIp = ip;
       try { d = await pollJob(adoptJob, showLoading, onPartial); }
-      finally { S.job = null; }
+      finally { if (S.job === adoptJob) S.job = null; if (PRE.jobs.get(ip) === adoptJob) { PRE.jobs.delete(ip); PRE.fra.delete(ip); } }
     } else {
       d = await runJob({address: ip, device_instance: dev.device_instance,
                         include_all_types: loadPrefs().allTypes === true, paa_nytt: !!opts.force},
@@ -2831,10 +2868,10 @@ async function selectDevice(ip, opts = {}) {
     applyResult(d);
     if (gjelder() && !d.unread && (!d.total_objects || d.count >= d.total_objects)
         && typeof nabeRentAnlegg === 'function') nabeRentAnlegg(dev, S.points);
-    const secs = ((performance.now() - t0) / 1000).toFixed(1);
+    const secs = visTall((performance.now() - t0) / 1000, 1);
     const extra = (d.rpm === false ? T(', uten RPM', ', without RPM') : '')
-                + (d.unread ? `, ${d.unread} uleste` : '');
-    if (gjelder()) status(`${d.count} punkter av ${d.total_objects} objekter, ${secs}s${extra}`);
+                + (d.unread ? T(`, ${d.unread} uleste`, `, ${d.unread} unread`) : '');
+    if (gjelder()) status(T(`${d.count} punkter av ${d.total_objects} objekter, ${secs} s${extra}`, `${d.count} points of ${d.total_objects} objects, ${secs} s${extra}`));
   } catch (e) {
     // Kastes det fordi lesinga ble avbrutt av et nytt valg, er det ikke en
     // feil brukeren skal se - da staar det alt en annen enhet og laster.
@@ -3161,7 +3198,7 @@ function valuesAge(ip) {
 function ageText(sek) {
   if (sek < 60) return T('nå nettopp', 'just now');
   if (sek < 5400) return T(`${Math.round(sek / 60)} min siden`, `${Math.round(sek / 60)} min ago`);
-  return T(`${(sek / 3600).toFixed(1)} t siden`, `${(sek / 3600).toFixed(1)} h ago`);
+  return T(`${visTall(sek / 3600, 1)} t siden`, `${visTall(sek / 3600, 1)} h ago`);
 }
 
 /* Live polling rewrites the visible values, so while it runs they are current
@@ -3402,7 +3439,7 @@ async function rescanOnce(manuell) {
     for (const d of S.devices) if (erBacnet(d)) noteSeen(d.address, funnet.has(d.address));
 
     RESCAN.runs++; RESCAN.last = Date.now();
-    renderDevices(); renderRescanStatus();
+    ordneEnheter(); renderDevices(); renderRescanStatus();
     if (manuell) {
       const borte = S.devices.filter(d => { const p = presence(d); return p && !p.naa; }).length;
       toast(T(`${funnet.size} av ${S.devices.length} svarte`, `${funnet.size} of ${S.devices.length} answered`) + (borte ? T(`, ${borte} svarte ikke`, `, ${borte} did not answer`) : ''));
@@ -5458,23 +5495,49 @@ function renderColsList() {
 /* The label the device gives for the state it is currently in. Read in the
    background pass, so it is present for display, for search and for export
    without anyone waiting on it. */
+/* What the states of a multi-state point are called. Where nobody wrote them the controller answers State_1, State_2, and as a rule the key
+   stands in the description instead: «1=Av 2=Manuell 3=Auto 4=Høy». Taken at its word a fan in «State_3» was said to be run by hand. */
+const TOM_TILSTAND = /^((state|value|text|status|tilstand)?[\s_-]*\d+)?$/i, TILSTANDER = new WeakMap();
+function tilstander(p) {
+  const st = Array.isArray(p.state_text) ? p.state_text : [];
+  if (!String(p.type).startsWith('multi') || !st.every(x => TOM_TILSTAND.test(String(x ?? '').trim()))) return st;
+  let h = TILSTANDER.get(p);
+  if (!h || h.st !== p.state_text || h.b !== p.description) {
+    const ut = [];
+    for (const [, n, ord] of String(p.description || '').matchAll(/(?<![\d.,])(\d{1,2})\s*=\s*([A-Za-zÆØÅæøå].*?)(?=[\s.,;|/]*(?<![\d.,])\d{1,2}\s*=|\s*$)/g)) ut[n - 1] = ord.replace(/[\s.,;|/]+$/, '');
+    TILSTANDER.set(p, h = {st: p.state_text, b: p.description, ut: Object.keys(ut).length > 1 && !('-1' in ut) ? Array.from(ut, (x, i) => x || st[i] || '') : st});
+  }
+  return h.ut;
+}
 function stateTextFor(p) {
-  if (!Array.isArray(p.state_text) || !p.state_text.length) return '';
+  const st = tilstander(p);
+  if (!st.length) return '';
   // A multi-state point is 1-based; a binary one answers "active"/"inactive"
   // and its two labels are inactive first. Subtracting 1 from "active" gives
   // NaN, which is why a binary point showed the raw word and not its label.
-  if (typeof p.value === 'number') return p.state_text[p.value - 1] || '';
-  if (p.value === 'inactive') return p.state_text[0] || '';
-  if (p.value === 'active') return p.state_text[1] || '';
+  if (typeof p.value === 'number') return st[p.value - 1] || '';
+  if (p.value === 'inactive') return st[0] || '';
+  if (p.value === 'active') return st[1] || '';
   return '';
 }
 
+/* What people call a thing that has only a code: JP02_Err has no words in it, and is a pump that has failed. A code that means different
+   things in different plants (LR, RY) is left out. */
+const KODEORD = {JP: 'pumpe pump', JV: 'vifte fan', RT: 'temperatur temperature', RP: 'trykk pressure', SB: 'ventil valve', SK: 'spjeld damper', KA: 'spjeld damper', SQ: 'spjeld vav damper', LX: 'gjenvinner heat recovery', LV: 'varmebatteri heating coil',
+  LK: 'kjølebatteri cooling coil', QD: 'filtervakt filter', QT: 'frostvakt frost', RB: 'bevegelse nærvær motion presence', RH: 'fukt humidity', IK: 'varmepumpe heat pump', IE: 'elkjel electric boiler', OE: 'energimåler energy meter'};
+const ENHETORD = {'°C': 'grader temperatur degrees temperature', ppm: 'co2 luftkvalitet', Pa: 'trykk pressure', bar: 'trykk pressure', kWh: 'energi energy', lux: 'lys light'};
+function ordFor(p) {
+  const n = String(p.name || ''), ut = [p.unit_symbol || '', ENHETORD[p.unit_symbol] || ''];
+  for (const m of n.matchAll(/(?<![A-Za-z])([A-Z]{2})\d{2,4}(?!\d)/g)) if (KODEORD[m[1]]) ut.push(KODEORD[m[1]]);
+  if (/temp/i.test(p.description || '') && /\b(ute|utend\w*|utelu\w*|outdoor|outside)\b/i.test(p.description || '')) ut.push('utetemperatur uteføler outdoor temperature');
+  return ut.filter(Boolean).join(' ');
+}
 function hayFor(p) {
   if (p._hay === undefined) {
     // The number that stands in the table is what people have in front of them, so a register is found by 40012, HR 40012 and HR40012.
     const m = p.modbus || p.knx ? punktMerke(p) : '';
     p._hay = ((p.name || '') + ' ' + (p.description || '') + ' ' + p.objid + ' ' + (m && m + ' ' + m.replace(' ', '') + ' ')
-              + (Array.isArray(p.state_text) ? p.state_text.join(' ') : '')).toLowerCase();
+              + tilstander(p).join(' ') + ' ' + ordFor(p)).toLowerCase();
   }
   return p._hay;
 }
@@ -5491,9 +5554,26 @@ function hayFor(p) {
      "to ord"  soeker etter dem som en sammenhengende frase
 
    Ordene tolkes en gang per soek, ikke en gang per punkt - paa 2418 punkter er
-   det forskjellen paa en tolkning og to tusen. */
-function sokeOrd(q) {
-  const ja = [], nei = [], tall = [];
+   det forskjellen paa en tolkning og to tusen.
+
+   Det som er sagt slik man sier det, blir forstaatt: «pumpe i alarm», «co2 over 800», «temperatur mellom 18 og 20».
+   I hermetegn, eller med `ordrett`, er ordene bare ord. */
+const TALL_ORD = '(-?\\d+(?:[.,]\\d+)?)';
+const SAGT = [
+  [/(^|\s)(?:i|in) alarm(?=\s|$)/g, 'in-alarm'], [/(^|\s)(?:i hånd|i hand|overstyrte?|in hand|overridden)(?=\s|$)/g, 'haand'],
+  [/(^|\s)(?:med feil|with (?:a )?fault|in fault)(?=\s|$)/g, 'fault'], [/(^|\s)(?:ute av drift|out of service)(?=\s|$)/g, 'out-of-service'],
+];
+const SAGT_TALL = [
+  [new RegExp(`(^|\\s)(?:mellom|between) ${TALL_ORD} (?:og|and) ${TALL_ORD}(?=\\s|$)`, 'g'), ' $2..$3'],
+  [new RegExp(`(^|\\s)(?:over|mer enn|høyere enn|større enn|above|more than|higher than) ${TALL_ORD}(?=\\s|$)`, 'g'), ' >$2'],
+  [new RegExp(`(^|\\s)(?:under|mindre enn|lavere enn|kaldere enn|below|less than|lower than|colder than) ${TALL_ORD}(?=\\s|$)`, 'g'), ' <$2'],
+];
+function sokeOrd(q, ordrett) {
+  const ja = [], nei = [], tall = [], flagg = [], hel = q;
+  if (!ordrett) {
+    for (const [re2, f] of SAGT) q = q.replace(re2, () => { flagg.push(f); return ' '; });
+    for (const [re2, ny] of SAGT_TALL) q = q.replace(re2, ny);
+  }
   const re = /(-?)"([^"]*)"|(-?)(\S+)/g;
   let m;
   while ((m = re.exec(q)) !== null) {
@@ -5504,7 +5584,7 @@ function sokeOrd(q) {
     if (!ord) continue;
     (negativ ? nei : ja).push(ord);
   }
-  return (ja.length || nei.length || tall.length) ? {ja, nei, tall} : null;
+  return (ja.length || nei.length || tall.length || flagg.length) ? {ja, nei, tall, flagg, tolket: q !== hel} : null;
 }
 
 /* A word that is a comparison on the value instead of a word in the name:
@@ -5531,10 +5611,18 @@ function valgTreff(v, k) {
   }
 }
 
+/* 360.002, 360_002 and 360-002 are the same system, and nobody remembers which of them this plant writes. */
+const utenSkille = (s) => s.replace(/[._\-\/\s+=|]+/g, '');
+function iTaggen(o, p) {
+  if (!p || !p.name || o.length < 5 || !/\d/.test(o) || !(/[._\-\/]/.test(o) || (o.length > 5 && /[a-zæøå]/.test(o)))) return false;
+  if (p._flat === undefined) p._flat = utenSkille(String(p.name).toLowerCase());
+  return p._flat.includes(utenSkille(o));
+}
 function sokTreff(hay, ord, p) {
   for (const o of ord.nei) if (hay.includes(o)) return false;
-  for (const o of ord.ja)  if (!hay.includes(o)) return false;
+  for (const o of ord.ja)  if (!hay.includes(o) && !iTaggen(o, p)) return false;
   for (const k of ord.tall || []) if (!p || !valgTreff(p.value, k)) return false;
+  for (const f of ord.flagg || []) if (!p || !(f === 'haand' && window.nabeSkjema ? window.nabeSkjema.haandPunkt(p) : hasFlag(p, f === 'haand' ? 'overridden' : f))) return false;
   return true;
 }
 
@@ -5563,7 +5651,9 @@ function visiblePoints() {
 
 function beregnSynlige() {
   const {q, type, flag, writable, diff, medVerdi} = S.filters;
-  const ord = sokeOrd(q.trim().toLowerCase());
+  let ord = sokeOrd(q.trim().toLowerCase());
+  // What was understood and found nobody is looked for as it stands.
+  if (ord && ord.tolket && !S.points.some(p => sokTreff(hayFor(p), ord, p))) ord = sokeOrd(q.trim().toLowerCase(), true);
   let out = S.points.filter(p => {
     if (type && p.type !== type) return false;
     if (flag && !hasFlag(p, flag)) return false;
@@ -6185,6 +6275,8 @@ async function gaaTilPunkt(ip, objid) {
     for (let i = 0; objid && i < 120 && !(her() && S.pointIndex && S.pointIndex.get(objid)); i++) await new Promise((r) => setTimeout(r, 100));
   }
   if (!objid || !her() || !S.pointIndex || !S.pointIndex.get(objid)) return;
+  // With the drawing up it is found in the drawing, on whichever sheet it stands. What no sheet has is found in the table.
+  if (window.nabeSkjema && window.nabeSkjema.dekker()) { if (window.nabeSkjema.finnPunkt(objid)) return; window.nabeSkjema.visTabell(); }
   await selectPoint(objid);
   document.querySelector(`#pointsWrap tr[data-o="${CSS.escape(objid)}"]`)?.scrollIntoView({block: 'center'});
 }
@@ -6238,23 +6330,27 @@ function settRolig(el, html) {
 }
 
 let TOMT_GEN = 0;
+/* BACnet can be left out of a scan, on purpose or because the switch was pressed last week. Then «no BACnet» is about the scan and not about
+   the plant, and that is the first thing to say. */
+const utenBacnet = () => !!window.nabeProtPaa && !window.nabeProtPaa('bacnet');
 function tomtSkannResultat(mode, omraader) {
   // In the middle when the street is there, where it has room. The list says only that it is empty.
   const midt = window.nabeLete && window.nabeLete.plassTom(), el = midt || $('devList');
   if (!el) return;
   // Under it, whoever is there and speaks something else.
-  if (midt) settRolig($('devList'), `<p class="dev-ingen">${T('Ingen enheter svarte på BACnet.', 'No devices answered BACnet.')}</p>${window.nabeAnnet ? window.nabeAnnet.html() : ''}`);
+  if (midt) settRolig($('devList'), `<p class="dev-ingen">${utenBacnet() ? T('Ingen svarte. BACnet var ikke med i skannet.', 'Nobody answered. BACnet was not part of the scan.') : T('Ingen enheter svarte på BACnet.', 'No devices answered BACnet.')}</p>${window.nabeAnnet ? window.nabeAnnet.html() : ''}`);
   if (el.querySelector('.tomt-skann') && el._tomt === S.tomtSkann) return;                 // it is being looked into already
   el._tomt = S.tomtSkann;
   const omr = (omraader || []), gen = ++TOMT_GEN, grundig = mode === 'unicast_sweep';
   const STEG = [['vei', T('Veien dit', 'The way there')], ['liv', T('Noen som lever', 'Anybody alive')], ['port', T('BACnet på denne PC-en', 'BACnet on this PC')], ...(window.nabeAnnet && window.nabeAnnet.paaslaatt() ? [['hvem', T('Svarer på noe annet', 'Answers something else')]] : [])];
   el.innerHTML = `<div class="tomt-skann"><div class="tomt-tittel" role="status">${T('Ingen svarte. Ser etter hvorfor', 'Nobody answered. Finding out why')}</div><div class="tomt-omr">${esc(omr.join(', '))}</div>
     <ol class="tomt-steg">${STEG.map(([k, n]) => `<li data-steg="${k}" class="venter"><i aria-hidden="true"></i><b>${n}</b><span></span></li>`).join('')}</ol><p class="tomt-raad"></p>
-    <div class="tomt-knapper">${grundig ? `<button class="btn primary" id="tomtIgjen">${T('Let en gang til', 'Look once more')}</button>` : `<button class="btn primary" id="tomtGrundig">${T('Let grundigere', 'Look more thoroughly')}</button>`}
+    <div class="tomt-knapper">${utenBacnet() ? `<button class="btn primary" id="tomtBacnet">${T('Skann med BACnet', 'Scan with BACnet')}</button>` : grundig ? `<button class="btn primary" id="tomtIgjen">${T('Let en gang til', 'Look once more')}</button>` : `<button class="btn primary" id="tomtGrundig">${T('Let grundigere', 'Look more thoroughly')}</button>`}
       <button class="btn" id="tomtKoble">${T('Koble på nytt', 'Reconnect')}</button><button class="btn" id="tomtEn">${T('Sjekk én adresse', 'Check one address')}</button></div></div>`;
   const paa = (id, fn) => { const b = el.querySelector('#' + id); if (b) b.onclick = fn; };
   paa('tomtGrundig', () => { $('modeSel').value = 'unicast_sweep'; runScan(); });
   paa('tomtIgjen', () => runScan());
+  paa('tomtBacnet', () => { savePrefs({protSok: true, protBacnet: true}); if (window.nabeProtMeny) window.nabeProtMeny(); runScan(); });
   paa('tomtKoble', () => kobleTilPaaNytt());
   paa('tomtEn', () => diagApne(enkeltAdresse($('rangeInput').value), false));
   tomtHvorfor(el, omr, gen, mode);
@@ -6281,7 +6377,8 @@ async function tomtHvorfor(el, omr, gen, mode) {
   steg('port', 'gaar', '');
   let andre = []; try { const s = await (await fetch('/api/status', {cache: 'no-store'})).json(); andre = [s.port_advarsel].filter(Boolean); } catch { /* the server is down, and that is said elsewhere */ }
   await vent(bevegelseAv() ? 0 : 260); if (!her()) return;
-  steg('port', andre.length ? 'nei' : 'ja', andre.length ? esc(typeof andre[0] === 'string' ? andre[0] : andre[0].tekst || T('Et annet program bruker porten', 'Another program is using the port')) : T('Porten er vår', 'The port is ours'));
+  const uten = utenBacnet();
+  steg('port', uten || andre.length ? 'nei' : 'ja', uten ? T('Ikke med i skannet', 'Not part of the scan') : andre.length ? esc(typeof andre[0] === 'string' ? andre[0] : andre[0].tekst || T('Et annet program bruker porten', 'Another program is using the port')) : T('Porten er vår', 'The port is ours'));
 
   // Who they are, in the languages of the makers. A controller that has power and an address but no BACnet is another fault than a wire that is out.
   let hvem = [];
@@ -6296,6 +6393,7 @@ async function tomtHvorfor(el, omr, gen, mode) {
 
   const slag = new Set(hvem.flatMap(x => x.slag));
   if (mangler) si(T('Ingen vei til anlegget', 'No way to the plant'), T('Koble til VPN-en eller sett i kabelen, og let en gang til.', 'Connect the VPN or plug in the cable, and look once more.'));
+  else if (uten) si(T('Skannet lette ikke etter BACnet', 'The scan did not look for BACnet'), T('BACnet er slått av ved skanneknappen, og ingen av de andre bussene svarte her.', 'BACnet is switched off beside the scan button, and none of the other buses answered here.'));
   else if (slag.has('ads')) si(hvem.length > 1 ? T('Utstyret er der, men BACnet svarer ikke', 'The equipment is there, but BACnet does not answer') : T('PLS-en er der, men BACnet kjører ikke', 'The PLC is there, but BACnet is not running'), T('TwinCAT svarer, så den har strøm og nett. Se om programmet går, og om BACnet er med i det. «Sjekk én adresse» prøver andre porter også.', 'TwinCAT answers, so it has power and network. See if the program runs, and if BACnet is in it. «Check one address» tries other ports as well.'));
   else if (slag.has('fox')) si(T('En Niagara-stasjon er der, uten BACnet ut', 'A Niagara station is there, with no BACnet out'), T('Den svarer på sitt eget språk. Vil du se punktene her, må stasjonen eksportere dem på BACnet.', 'It answers in its own language. To see its points here, the station has to export them on BACnet.'));
   else if (lever.length) si(T('Noen er der, men BACnet svarer ikke', 'Somebody is there, but BACnet does not answer'), (andre.length ? T('Lukk det andre programmet først. ', 'Close the other program first. ') : '') + T('Linja er i orden. Da stoppes UDP 47808 på veien, eller så kjører ikke BACnet i enhetene. «Sjekk én adresse» prøver andre porter også.', 'The line is fine. Then UDP 47808 is stopped on the way, or BACnet is not running in the devices. “Check one address” tries other ports too.'));
@@ -6332,7 +6430,9 @@ function renderPoints() {
      raden tom i det ene tilfellet den fantes for. */
   tegnFilterChips();
   if (!S.points.length) {
-    if (!window.nabeHjem || !window.nabeHjem.fram(wrap)) wrap.innerHTML = tomMidtHtml();
+    const d = S.activeDev;
+    if (d && S.cache[d.address] && !S.job) { if (window.nabeHjem) window.nabeHjem.gjem(wrap); wrap.innerHTML = utenPunkterHtml(d); }
+    else if (!window.nabeHjem || !window.nabeHjem.fram(wrap)) wrap.innerHTML = tomMidtHtml();
     $('sbShown').textContent = '0';
     return;
   }
@@ -6376,7 +6476,7 @@ function renderPoints() {
   const rows = gruppert ? grupperEtterSystem(all) : all;
   const truncated = 0;
   const sysAntall = {};
-  if (gruppert) for (const p of rows) { const k = systemAv(p) || ''; sysAntall[k] = (sysAntall[k] || 0) + 1; }
+  if (gruppert) for (const p of rows) { const {k} = tabellGruppe(p); sysAntall[k] = (sysAntall[k] || 0) + 1; }
   let forrigeSys = null;
 
   // A meter names its own values, and has nothing to add about them.
@@ -6441,11 +6541,11 @@ function renderPoints() {
         c.attrs ? c.attrs(p) : ''}>${c.cell(p)}</td>`).join('');
     let hode = '';
     if (gruppert) {
-      const sys = systemAv(p) || '';
+      const g = tabellGruppe(p), sys = g.k;
       if (sys !== forrigeSys) {
         forrigeSys = sys;
-        const type = typeof SYSTEMTYPE === 'object' && SYSTEMTYPE[(sys.match(/\d{3}/) || [])[0]];
-        hode = `<tr class="sys-hode"><td></td><td colspan="${cols.length}">${esc(sys || T('Uten system', 'No system'))}${type ? `<em>${esc(T(type[0], type[1]))}</em>` : ''}<span>${sysAntall[sys]}</span></td></tr>`;
+        const type = typeof SYSTEMTYPE === 'object' && SYSTEMTYPE[(g.sys.match(/\d{3}/) || [])[0]];
+        hode = `<tr class="sys-hode"><td></td><td colspan="${cols.length}">${esc(g.t || T('Uten system', 'No system'))}${type ? `<em>${esc(T(type[0], type[1]))}</em>` : ''}<span>${sysAntall[sys]}</span></td></tr>`;
       }
     }
     return hode + `<tr class="${cls}" data-o="${esc(p.objid)}">
@@ -6744,6 +6844,22 @@ function globalMatches(term, maks = 300) {
   if (t.length < 2) return [];
   const ord = sokeOrd(t);
   if (!ord) return [];
+  let l = globaleTreff(ord); if (!l.length && ord.tolket) l = globaleTreff(sokeOrd(t, true));
+  const sp = /settpunkt|setpoint|(^|\s)sp(\s|$)/.test(t), rang = new Map(l.length > 1 ? l.map(h => [h, sokRang(h.p, ord, sp, l.length < 1500)]) : []);
+  if (l.length > 1) l.sort((a, b) => rang.get(b) - rang.get(a));
+  const ut = l.slice(0, maks); ut.totalt = l.length;
+  return ut;
+}
+/* What one is most likely after stands first: the part that is called just this, and what it reads or does before what it is set to. */
+function sokRang(p, ord, sp, noye) {
+  const n = String(p.name || '').toLowerCase(), biter = p._biter || (p._biter = n.split(/[^a-z0-9æøå]+/)), t = String(p.type); let r = 0;
+  for (const o of ord.ja) r += biter.includes(o) ? 4 : n.includes(o) ? 2 : 0;
+  r += /-(input|output)$/.test(t) ? 1 : 0;
+  if (noye && window.nabeSkjema) { const x = window.nabeSkjema.tolkPunkt(p).rolle; r += x === 'pv' ? 3 : x === 'paadrag' ? 2.5 : x === 'drift' || x === 'start' ? 2 : x === 'sp' ? (sp ? 5 : 1) : x === 'alarm' ? .5 : 0; }
+  return r + (hasFlag(p, 'in-alarm') ? 1.5 : 0);
+}
+function globaleTreff(ord, maks = 5000) {
+  const out = [];
   for (const [ip, pts] of Object.entries(S.cache)) {
     const dev = S.devices.find(d => d.address === ip);
     /* Enheten er med i hoystakken her, men ikke i det lokale soeket - der har
@@ -6814,7 +6930,7 @@ document.addEventListener('click', (e) => { if (e.target.closest && e.target.clo
 function gsAnlegg(ord) {
   const H = window.nabeHjem, M = window.nabeModerne;
   const ORD = {ventilasjon: 'ventilasjon aggregat ventilation air handling', varme: 'varme kurs heating circuit', kjoling: 'kjøling cooling'};
-  const passer = (tekst) => ord.every(o => tekst.toLowerCase().includes(o));
+  const passer = (tekst) => ord.every(o => { const t = tekst.toLowerCase(); return t.includes(o) || (/\d[._\-]?\d/.test(o) && o.length > 4 && utenSkille(t).includes(utenSkille(o))); });
   return {
     anlegg: H ? H.systemer().filter(k => passer(`${k.id} ${k.navn} ${k.enhet} ${ORD[k.type] || ''}`)) : [],
     rom: M && ord.length ? M.rom().filter(x => passer(`${x.rom} ${x.enhet} rom room`)) : [],
@@ -6822,7 +6938,7 @@ function gsAnlegg(ord) {
 }
 function gsAnleggHtml({anlegg, rom}) {
   return (anlegg.length ? `<div class="gs-nett">${T('Anlegg', 'Systems')}</div>`
-      + anlegg.slice(0, 8).map(k => `<button class="gs-enhet gs-anlegg" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}"><span>${esc([k.id, k.navn].filter(Boolean).join(', '))}</span>`
+      + anlegg.slice(0, 8).map(k => `<button class="gs-enhet gs-anlegg" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}" data-key="${esc(k.key)}"><span>${esc([k.id, k.navn].filter(Boolean).join(', '))}</span>`
         + `<small>${esc(k.enhet)}</small><small>${k.alarm ? `${k.alarm} ${T('i alarm', 'in alarm')}` : ''}</small></button>`).join('') : '')
     + (rom.length ? `<div class="gs-nett">${T('Rom', 'Rooms')}</div>`
       + rom.slice(0, 8).map(x => `<button class="gs-enhet gs-rom" data-ip="${esc(x.ip)}" data-rom="${esc(x.rom)}"><span>${esc(x.rom)}</span>`
@@ -6830,7 +6946,7 @@ function gsAnleggHtml({anlegg, rom}) {
 }
 function gsKobleAnlegg(box) {
   box.querySelectorAll('.gs-anlegg').forEach(b => b.onclick = () => {
-    closeGlobal(); window.nabeSkjema.aapneKort({dataset: {ip: b.dataset.ip, fane: b.dataset.fane}});
+    closeGlobal(); window.nabeSkjema.aapneKort({dataset: {ip: b.dataset.ip, fane: b.dataset.fane, key: b.dataset.key}});
   });
   box.querySelectorAll('.gs-rom').forEach(b => b.onclick = async () => {
     closeGlobal(); await window.nabeSkjema.aapneKort({dataset: {ip: b.dataset.ip, fane: 'rom'}});
@@ -6848,7 +6964,7 @@ function renderGlobal() {
     : T(`alle ${total} enheter`, `all ${total} devices`);
   const metaTekst = S.gsFlag
     ? T(`${hits.length} punkter ${FLAGS[S.gsFlag].label}, ${dekning}`, `${hits.length} points ${FLAGS[S.gsFlag].label}, ${dekning}`)
-    : term.trim() ? T(`${hits.length} treff, ${dekning}`, `${hits.length} matches, ${dekning}`) : dekning.charAt(0).toUpperCase() + dekning.slice(1);
+    : term.trim() ? T(`${hits.totalt ?? hits.length} treff, ${dekning}`, `${hits.totalt ?? hits.length} matches, ${dekning}`) : dekning.charAt(0).toUpperCase() + dekning.slice(1);
   $('gsMeta').innerHTML = `<span>${esc(metaTekst)}</span>`
     + (hits.length ? `<button type="button" class="gs-eks" id="gsEks" title="${esc(T('Hver enhet med treff får sine egne EDE-filer med bare de punktene, i en mappe per enhet', 'Each device with a match gets its own EDE files with only those points, in a folder per device'))}">${T('Eksporter EDE', 'Export EDE')}</button>` : '');
   if ($('gsEks')) $('gsEks').onclick = exportGlobalEde;
@@ -6869,7 +6985,7 @@ function renderGlobal() {
     const punkter = Object.values(S.cache).reduce((n, l) => n + l.length, 0);
     box.innerHTML = !S.devices.length
       ? `<div class="gs-empty">${T('Skann et anlegg først, så kan alt i det søkes her.', 'Scan a site first, then everything in it can be searched here.')}</div>`
-      : `<div class="gs-hint">${T(`Skriv for å søke i ${punkter} punkter. Navn, beskrivelse og objekt-ID; flere ord må alle treffe.`, `Type to search ${punkter} points. Name, description and object ID; several words must all match.`)}</div>`
+      : `<div class="gs-hint">${T(`Skriv for å søke i ${punkter} punkter. «360.001 rt401», «pumpe i alarm» og «co2 over 800» virker.`, `Type to search ${punkter} points. “360.001 rt401”, “pump in alarm” and “co2 above 800” work.`)}</div>`
         + gsAnleggHtml(gsAnlegg([])) + [...per].map(([nett, enheter]) => `<div class="gs-nett">${esc(nett)}</div>`
           + enheter.map(d => `<button class="gs-enhet" data-ip="${esc(d.address)}"><span>${esc(navnPaaEnhet(d))}</span>`
             + `<small>${esc(gsAdr(d))}</small>`
@@ -7148,6 +7264,20 @@ function tomMidtHtml() {
   return `<div class="empty tom-midt"><div class="tom-linje">Velg en enhet for å laste punkter</div>${valg ? `<div class="tom-valgrad">${valg}</div>` : ''}
     <div class="tom-hint">${esc(T('Ctrl F søker i hele anlegget', 'Ctrl F searches the whole plant'))}</div></div>`;
 }
+/* A device that is open and has nothing to show. It has answered, and that is worth saying: the page used to ask which device to open. */
+function utenPunkterHtml(d) {
+  const n = (S.cacheMeta[d.address] || {}).total_objects || 0, navn = navnPaaEnhet(d), knapp = (hva, tekst) => `<div class="tom-valgrad"><button type="button" class="btn" data-uten="${hva}">${tekst}</button></div>`;
+  const [raad, gjor] = d.protocol === 'knx' ? [T('Gruppeadressene får navn når ETS-lista er lest inn.', 'The group addresses get names when the ETS list has been read in.'), knapp('liste', T('ETS-liste…', 'ETS list…'))]
+    : d.protocol === 'modbus' ? [T('Registrene får navn når enheten har fått et registerkart.', 'The registers get names when the device has been given a register map.'), knapp('liste', T('Registerkart…', 'Register map…'))]
+    : d.protocol === 'mbus' ? [T('Måleren sendte et tomt telegram. Prøv å lese den på nytt.', 'The meter sent an empty telegram. Try reading it again.'), '']
+    : n > 1 ? [T(`Den har ${n} objekter, og ingen av dem har en verdi.`, `It has ${n} objects, and none of them has a value.`), loadPrefs().allTypes === true ? '' : knapp('typer', T('Vis alle objekttyper', 'Show all object types'))]
+    : [T('Den har bare seg selv på BACnet. Slik er det med mange skjermer og gatewayer: punktene ligger i regulatorene de viser.', 'It has only itself on BACnet. Many displays and gateways are like that: the points are in the controllers they show.'), ''];
+  return `<div class="empty tom-uten"><div class="tom-linje">${esc(T(`${navn} svarer, men har ingen punkter`, `${navn} answers, but has no points`))}</div><p class="tom-raadet">${raad}</p>${gjor}</div>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-uten]'), d = S.activeDev; if (!b || !d) return;
+  if (b.dataset.uten === 'typer') $('allTypesBtn').click(); else if (window.nabeListeInfo) window.nabeListeInfo(d.protocol, d.address);
+});
 // The logo is the way back: to the plant as a whole, where no device is open.
 (function () {
   const b = $('brandLink');
@@ -7184,8 +7314,9 @@ function renderDeviceSummary() {
   const cards = Object.keys(counts).filter(t => t !== 'device').sort().map(t => `<div class="sum-card">
       <b>${counts[t]}</b><span>${esc(typeOrd(t))}</span></div>`).join('')
     + (andre > 1 ? `<div class="sum-card"><b>${andre}</b><span>${T('Andre objekter', 'Other objects')}</span></div>` : '');
+  const noe = S.points.length > 0 || !!cards;
   return `
-    <div class="insp-hint">${T('Velg et punkt i tabellen for detaljer, trend og skriving.', 'Choose a point in the table for details, trend and writing.')}</div>
+    ${noe ? `<div class="insp-hint">${T('Velg et punkt i tabellen for detaljer, trend og skriving.', 'Choose a point in the table for details, trend and writing.')}</div>` : ''}
     <div class="sect" id="alarmSect" hidden></div>
     <div class="sect"><div class="sect-head">Notat</div>
       <div class="sect-body">
@@ -7195,13 +7326,13 @@ function renderDeviceSummary() {
           <button id="noteSave" class="btn">Lagre notat</button></div>
       </div>
     </div>
-    <div class="sect"><div class="sect-head">${T('Punktene', 'The points')}</div>
+    ${noe ? `<div class="sect"><div class="sect-head">${T('Punktene', 'The points')}</div>
       <div class="sum-grid">
         ${Object.entries(FLAGS).filter(([f]) => flagg[f] && f !== 'in-alarm').map(([f, m]) =>
           `<div class="sum-card ${m.cls === 'bad' ? 'alarm' : 'over'}"><b>${flagg[f]}</b><span>${esc(m.label)}</span></div>`).join('')}
         ${cards}
       </div>
-    </div>`;
+    </div>` : ''}`;
 }
 /* The object types as they are said, not as they are spelled in the protocol. */
 function typeOrd(t) {
@@ -7653,7 +7784,7 @@ async function hentTrendlogg(p) {
     return;
   }
   const kilde = av && (S.cache[adr] || []).find(q => q.objid === av.objid);
-  d.kilde = kilde ? {objid: kilde.objid, navn: kilde.name || kilde.objid, tekst: kilde.description || '', state_text: kilde.state_text} : null;
+  d.kilde = kilde ? {objid: kilde.objid, navn: kilde.name || kilde.objid, tekst: kilde.description || '', state_text: tilstander(kilde)} : null;
   d.unit_kilde = kilde ? kilde.unit_symbol || '' : '';
   d.objid = p.objid;
   d.unit = p.unit_symbol || d.unit_kilde;
@@ -7809,6 +7940,12 @@ function erSettpunktNavn(navn) {
   return m ? m[1] : null;
 }
 const _spNorm = s => String(s || '').toLowerCase().replace(/[^a-z0-9æøå]/g, '');
+/* The setpoint it works after right now goes by names of its own: RT_WSP, RT01_SPK, JV401.SpAkt. It stands before the one somebody has set,
+   which is what a room is to have by day and not what it is held at. The drawings read it the same way. */
+const ARBEIDS_SP = /^(.+?)[-_.\s](?:W[-_]?SPT?\d?|SPK|SP[-_]?AKT|SP[-_]?ARB)$/i;
+// RT01_SPN, RT_SP_ADJ and JV401.SpLav are settings, and never what the setpoint is for.
+const erInnstillingsnavn = (n) => String(n).trim().split(/[-_.\s]+/).slice(-2).some(x => /^W?SP([NKDXT]|\d+)?$/i.test(x) || /^Sp[A-ZÆØÅ]/.test(x));
+const MAALT_HALE = /[-_.\s](?:PV|MV\d?|KV|AI|VERDI|VALUE|TEMP)$/i;
 
 /* Maalt verdi -> settpunkt, for punktene til en enhet. Ett treff eller ingen:
    to punkter som passer like godt hoppes over, det er bedre enn aa gjette.
@@ -7820,19 +7957,20 @@ const _spCache = new WeakMap();
 function settpunktParFor(liste) {
   const kjent = _spCache.get(liste), siste = liste[liste.length - 1];
   if (kjent && kjent.n === liste.length && kjent.forste === liste[0] && kjent.siste === siste) return kjent.par;
-  const par = new Map(), sps = [], mal = new Map(), alle = [];
+  const par = new Map(), sps = [], arb = [], mal = new Map(), alle = [], legg = (k, q) => { if (!mal.has(k)) mal.set(k, []); mal.get(k).push(q); };
   for (const q of liste) {
     if (!q || !q.name) continue;
-    const b = erSettpunktNavn(q.name);
-    if (b) { sps.push([q, _spNorm(b)]); continue; }
-    alle.push(q);
-    const k = _spNorm(q.name);
-    if (!mal.has(k)) mal.set(k, []);
-    mal.get(k).push(q);
+    const n = String(q.name).trim(), a = ARBEIDS_SP.exec(n), b = a ? a[1] : erSettpunktNavn(n);
+    if (b) { (a ? arb : sps).push([q, _spNorm(b)]); continue; }
+    if (erInnstillingsnavn(n)) continue;
+    alle.push(q); legg(_spNorm(n), q);
+    if (MAALT_HALE.test(n)) legg(_spNorm(n.replace(MAALT_HALE, '')), q);
   }
-  for (const [sp, b] of sps) {
+  // A working setpoint of exactly nothing is one that is not in use.
+  for (const [sp, b] of [...arb.filter(([q]) => q.value !== 0), ...sps]) {
     if (!b) continue;
     let kand = mal.get(b) || [];
+    if (kand.length > 1) kand = kand.filter(q => q.units === sp.units);
     if (!kand.length && b.length >= 2) kand = alle.filter(q => _spNorm(q.name).startsWith(b) && q.units === sp.units);
     if (kand.length === 1 && !par.has(kand[0])) par.set(kand[0], sp);
   }
@@ -8729,7 +8867,7 @@ function exportCSV() {
   rows.forEach(p => lines.push([
     p.objid, p.type, p.instance, p.name || '', p.value ?? '',
     stateTextFor(p) || schedTekst(p),
-    Array.isArray(p.state_text) ? p.state_text.map((t, i) => `${i + 1}=${t}`).join(' | ') : '',
+    tilstander(p).map((t, i) => `${i + 1}=${t}`).join(' | '),
     p.unit_symbol || '', p.description || '', (p.status || []).join('|'),
   ].map(x => `"${String(x).replace(/"/g, '""')}"`).join(';')));
   // BOM so Excel opens the Norwegian characters correctly
@@ -9576,7 +9714,7 @@ document.addEventListener('click', async (e) => {
   const ip = utenPrefiks($('diagIp').value.trim()), hva = b.dataset.dg;
   if (hva === 'aapne') {
     const d = S._diagEnhet; if (!d || !d.address) return;
-    if (!S.devices.some(x => x.address === d.address)) { S.devices.push(d); renderDevices(); }
+    if (!S.devices.some(x => x.address === d.address)) { S.devices.push(d); ordneEnheter(); renderDevices(); }
     diagLukk(); selectDevice(d.address);
   } else if (hva === 'koble') { diagLukk(); kobleTilPaaNytt(); }
   else if (hva === 'modbus') { diagLukk(); window.aapneModbus(); const f = document.querySelector('#modbusOverlay input'); if (f) f.value = ip; }

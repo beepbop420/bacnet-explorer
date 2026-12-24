@@ -8,10 +8,12 @@
 'use strict';
 
 (function kontakt() {
-  const K = {enheter: {}, samlet: [], logg: [], nr: -1, t: 0, forskjell: 0, sendt: '', sagt: new Map(), lyttere: new Set()};
+  const K = {enheter: {}, samlet: [], ujevne: [], logg: [], nr: -1, t: 0, forskjell: 0, sendt: '', sagt: new Map(), nevnt: new Map(), lyttere: new Set()};
   const kl = (t) => new Date(t * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {hour: '2-digit', minute: '2-digit'});
   const naa = () => Date.now() / 1000 + K.forskjell;
   const varighet = (s) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 129600 ? `${Math.round(s / 3600)} ${T('t', 'h')}` : `${Math.round(s / 86400)} ${T('dager', 'days')}`);
+  // How long ago, for a line that stands there and is read: minutes, and never a number that ticks.
+  const gammelt = (s) => (s < 60 ? T('nå nettopp', 'just now') : varighet(Math.max(90, s)));
   const nettet = (d) => { const n = window.nabeNett && erBacnet(d) ? window.nabeNett.nettAv(d.address) : null; return n ? String(n.nett) : ''; };
   const enhet = (adr) => (S.devices || []).find((d) => d.address === adr);
   const navnAv = (adr) => { const d = enhet(adr); return d ? navnPaaEnhet(d) : adr; };
@@ -37,7 +39,7 @@
       const r = await (await fetch(`/api/kontakt?etter=${Math.max(0, K.nr)}`, {cache: 'no-store'})).json();
       if (r.status !== 'done') return;
       if (K.sendt && !Object.keys(r.enheter).length) K.sendt = '';               // the server has started again and follows nobody
-      K.enheter = r.enheter; K.samlet = r.samlet; K.t = r.t; K.forskjell = r.t - Date.now() / 1000;
+      K.enheter = r.enheter; K.samlet = r.samlet; K.ujevne = r.ujevne || []; K.t = r.t; K.forskjell = r.t - Date.now() / 1000;
       const nye = r.logg || [], foerste = K.nr < 0; K.logg = K.logg.concat(nye).slice(-400); if (nye.length) K.nr = nye[nye.length - 1].nr; else if (foerste) K.nr = 0;
       si(foerste ? [] : nye); merk();
       for (const f of K.lyttere) { try { f(K); } catch { /* one that listens badly does not stop the others */ } }
@@ -68,13 +70,28 @@
       : T('Hele anlegget forsvant samtidig. Se på VPN, internettlinja eller hovedsvitsjen.', 'The whole plant went at once. Look at the VPN, the internet line or the main switch.')};
     return {kort: T('Alle anlegg på samme kort er borte', 'Every plant on the same adapter is gone'), lang: tid, raad: T('Alt som går gjennom dette nettkortet forsvant samtidig. Feilen er på denne PC-en eller VPN-en.', 'All that goes through this adapter went at once. The fault is on this PC or in the VPN.')};
   }
+  /* A line that is up and loses answers for most of those who are on it. That is one thing to look at, and not one for each of them. */
+  function ujevnt(x) {
+    const navn = x.hva === 'nett' ? T(`Nett ${x.id}`, `Network ${x.id}`) : stedNavn(x.id);
+    return {kort: T(`${navn} har ujevn kontakt`, `${navn} has unsteady contact`), lang: x.fall > 1 ? T(`falt ut ${x.fall} ganger siste time`, `dropped out ${x.fall} times in the last hour`) : T(`${x.antall} av ${x.av} enheter mister svar`, `${x.antall} of ${x.av} devices lose answers`),
+      raad: x.hva === 'nett' ? T('Når så mange mister svar samtidig, er det oftest ruteren eller bussen og ikke enhetene.', 'When so many lose answers at once, it is usually the router or the bus and not the devices.') : T('Når så mange mister svar samtidig, er det oftest linja og ikke enhetene. Se på VPN og samband.', 'When so many lose answers at once, it is usually the line and not the devices. Look at the VPN and the connection.')};
+  }
+  /* How much it loses, said the way one would say it. The word stands until it is clearly wrong: a share that swings between a third
+     and a fourth is not news every third second. The exact count is in the panel of the device. */
+  const ANDEL = [[.08, () => T('mister et svar i ny og ne', 'loses an answer now and then')], [.17, () => T('mister hvert tiende svar', 'loses one answer in ten')], [.29, () => T('mister hvert fjerde svar', 'loses one answer in four')], [.42, () => T('mister hvert tredje svar', 'loses one answer in three')], [.6, () => T('mister annethvert svar', 'loses every other answer')], [.84, () => T('mister to av tre svar', 'loses two answers in three')], [2, () => T('svarer nesten aldri', 'hardly ever answers')]];
+  const sagtOm = new Map();
+  function andel(adr, e) {
+    const r = e.tap / Math.max(1, e.spurt), i = ANDEL.findIndex(([g]) => r < g), f = sagtOm.get(adr), t = Date.now();
+    const b = f && f.i !== i && (t - f.t < 45000 || (r > (f.i ? ANDEL[f.i - 1][0] : 0) - .05 && r < ANDEL[f.i][0] + .05)) ? f.i : i;
+    if (!f || f.i !== b) sagtOm.set(adr, {i: b, t}); return ANDEL[b][1]();
+  }
   const ORD = {borte: () => T('svarer ikke', 'does not answer'), ustabil: () => T('ustabil', 'unsteady'), treg: () => T('svarer tregt', 'answers slowly')};
   /* One device in one line: what it is, and what that is built on. */
   function linje(adr) {
     const e = K.enheter[adr]; if (!e || !ORD[e.s]) return '';
     if (e.s === 'borte') return `${ORD.borte()} ${T('siden', 'since')} ${kl(e.siden)}${ANNET[e.annet] ? `, ${ANNET[e.annet]} ${T('svarer', 'answers')}` : e.annet === 'ping' ? T(', svarer på ping', ', answers a ping') : ''}`;
     if (e.s === 'treg') return T(`svarer tregt, ${Math.round(e.ms)} ms mot vanlig ${Math.round(e.normal)}`, `answers slowly, ${Math.round(e.ms)} ms against its usual ${Math.round(e.normal)}`);
-    return e.tap ? T(`ustabil, ${e.tap} av ${e.spurt} uten svar`, `unsteady, ${e.tap} of ${e.spurt} unanswered`) : T(`ustabil, falt ut ${e.fall} ganger`, `unsteady, dropped out ${e.fall} times`);
+    return e.tap > 1 ? `${ORD.ustabil()}, ${andel(adr, e)}` : T(`ustabil, falt ut ${e.fall} ganger`, `unsteady, dropped out ${e.fall} times`);
   }
 
   /* NABE says it when it happens, a few seconds after, so that twenty-eight going at once is one sentence. */
@@ -84,9 +101,12 @@
     for (const x of K.samlet) {
       const k = `${x.hva}|${x.gruppe}|${x.id}|${Math.round(x.siden / 30)}`;
       if (K.sagt.has(k) || t - x.siden < 4 || t - x.siden > 180) { if (!K.sagt.has(k) && t - x.siden > 180) K.sagt.set(k, 1); continue; }
-      K.sagt.set(k, 1); const p = problem(x); nabeSier(`${p.kort}. ${x.hva === 'enhet' ? '' : p.raad}`.trim(), 'nervos', 'kontakt:' + k, true);
+      // One that has been spoken of within the hour comes and goes. That is said once, and then it is left to the street to show it.
+      K.sagt.set(k, 1); const hvem = `${x.hva}|${x.id}`, n = (K.nevnt.get(hvem) || []).filter((y) => t - y < 3600); n.push(t); K.nevnt.set(hvem, n); if (n.length > 2) continue;
+      if (n.length === 2) { nabeSier(T(`${x.hva === 'enhet' ? navnAv(x.id) : x.hva === 'anlegg' ? stedNavn(x.id) : problem(x).kort} kommer og går. Jeg har den i øyekroken.`, `${x.hva === 'enhet' ? navnAv(x.id) : x.hva === 'anlegg' ? stedNavn(x.id) : problem(x).kort} comes and goes. I am keeping an eye on it.`), 'nervos', 'kontakt:g' + k, true); continue; }
+      const p = problem(x); nabeSier(`${p.kort}. ${x.hva === 'enhet' ? '' : p.raad}`.trim(), 'nervos', 'kontakt:' + k, true);
     }
-    for (const r of nye) if (r.hva === 'tilbake' && !r.felles && r.varte > 20) nabeSier(r.slag ? T(`${r.antall} enheter er tilbake etter ${varighet(r.varte)}.`, `${r.antall} devices are back after ${varighet(r.varte)}.`) : T(`${r.navn} er tilbake etter ${varighet(r.varte)}.`, `${r.navn} is back after ${varighet(r.varte)}.`), 'kos', 'kontakt:t' + r.nr, true), typeof figur === 'function' && figur('hopp', 550);
+    for (const r of nye) if (r.hva === 'tilbake' && !r.felles && r.varte > 20 && (K.nevnt.get(`${r.slag || 'enhet'}|${r.adr || r.navn}`) || []).length < 2) nabeSier(r.slag ? T(`${r.antall} enheter er tilbake etter ${varighet(r.varte)}.`, `${r.antall} devices are back after ${varighet(r.varte)}.`) : T(`${r.navn} er tilbake etter ${varighet(r.varte)}.`, `${r.navn} is back after ${varighet(r.varte)}.`), 'kos', 'kontakt:t' + r.nr, true), typeof figur === 'function' && figur('hopp', 550);
   }
 
   /* ------------------------------------------------------------ the marks */
@@ -98,14 +118,14 @@
       rad.classList.toggle('kt-borte', s === 'borte');
       if (!s) { if (m) m.remove(); return; }
       const h = `${tegn(s)}<span>${esc(linje(rad.dataset.ip))}</span>`;
-      if (m) { if (m.dataset.h !== h) { m.innerHTML = h; m.dataset.h = h; } return; }
+      if (m) { if (m.dataset.h !== h) { morfInn(m, h); m.dataset.h = h; } return; }
       const n = document.createElement('div'); n.className = 'dev-kt'; n.innerHTML = h; n.dataset.h = h; rad.append(n);
     });
     const b = $('sbKontakt'); if (!b) return;
     const l = K.samlet, ust = Object.values(K.enheter).filter((e) => e.s === 'ustabil' || e.s === 'treg').length, kjent = Object.values(K.enheter).filter((e) => e.s !== 'ukjent').length;
-    const h = l.length ? `${tegn('borte')}<span>${esc(l.length === 1 ? `${problem(l[0]).kort}, ${varighet(naa() - l[0].siden)}` : T(`${l.reduce((n, x) => n + x.antall, 0)} svarer ikke`, `${l.reduce((n, x) => n + x.antall, 0)} do not answer`))}</span>`
+    const h = l.length ? `${tegn('borte')}<span>${esc(l.length === 1 ? `${problem(l[0]).kort}, ${gammelt(naa() - l[0].siden)}` : T(`${l.reduce((n, x) => n + x.antall, 0)} svarer ikke`, `${l.reduce((n, x) => n + x.antall, 0)} do not answer`))}</span>`
       : ust ? `${tegn('ustabil')}<span>${T(`${ust} ustabil${ust === 1 ? '' : 'e'}`, `${ust} unsteady`)}</span>` : kjent && S.devices.length ? `<span>${T('Alle svarer', 'All answer')}</span>` : '';
-    b.hidden = !h; b.classList.toggle('galt', !!l.length); if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; }
+    b.hidden = !h; b.classList.toggle('galt', !!l.length); if (b.dataset.h !== h) { morfInn(b, h); b.dataset.h = h; }
     b.title = l.length ? l.map((x) => { const p = problem(x); return `${p.kort}, ${p.lang}. ${p.raad}`; }).join('\n') : T('Hvem som svarer nå. Trykk for å se det i gata.', 'Who answers now. Press to see it in the street.');
   }
   (function knapp() {
@@ -128,5 +148,5 @@
 
   // Where to look for the one that is gone. When it went with others, it is what they have in common that is said.
   const raad = (adr) => { const x = (K.enheter[adr] || {}).s === 'borte' && K.samlet.find((y) => y.enheter && y.enheter.includes(adr)); return x ? problem(x).raad : ''; };
-  window.nabeKontakt = {hent, linje, problem, raad, tegn, varighet, kl, naa, stripe, navnAv, stand: (adr) => (K.enheter[adr] || {}).s || 'ukjent', borte: (adr) => (K.enheter[adr] || {}).s === 'borte', lytt: (f) => { K.lyttere.add(f); return () => K.lyttere.delete(f); }, tilstand: K};
+  window.nabeKontakt = {hent, linje, problem, ujevnt, gammelt, raad, tegn, varighet, kl, naa, stripe, navnAv, stand: (adr) => (K.enheter[adr] || {}).s || 'ukjent', borte: (adr) => (K.enheter[adr] || {}).s === 'borte', lytt: (f) => { K.lyttere.add(f); return () => K.lyttere.delete(f); }, tilstand: K};
 })();

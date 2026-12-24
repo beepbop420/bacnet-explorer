@@ -321,7 +321,7 @@
     return (l || []).map((t) => {
       const r = t.resultat || {};
       const tall = r.dom === 'ingen' ? T('ingen tydelig respons', 'no clear response')
-        : [r.per_10 != null ? T('per 10 %: ', 'per 10 %: ') + Math.abs(r.per_10).toFixed(2) : '', r.dode_s != null ? T('dødtid ', 'dead time ') + r.dode_s + ' s' : '', r.t63_s != null ? '63 % ' + r.t63_s + ' s' : ''].filter(Boolean).join(', ');
+        : [r.per_10 != null ? T('per 10 %: ', 'per 10 %: ') + visTall(Math.abs(r.per_10), 2) : '', r.dode_s != null ? T('dødtid ', 'dead time ') + r.dode_s + ' s' : '', r.t63_s != null ? '63 % ' + r.t63_s + ' s' : ''].filter(Boolean).join(', ');
       return [`${t.padrag_navn || t.padrag} → ${t.maaling_navn || t.maaling}`, tall, hmKort(t.t) + (t.status === 'avbrutt' ? ', ' + T('avbrutt', 'cancelled') : '') + (t.sluppet ? '' : ', ' + T('slipp ikke bekreftet', 'release not confirmed'))];
     });
   }

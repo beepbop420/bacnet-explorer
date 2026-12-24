@@ -3988,13 +3988,7 @@ button.sp-rad:hover{background:var(--hover)}
 
 .sk-utvid{height:26px;padding:0 12px;margin-left:16px;font-size:var(--s2)}
 
-.sk-ror{stroke-width:3;stroke-linecap:round;fill:none}
 
-.sk-ror.tur.varme{stroke:var(--sk-v-tur)}
-.sk-ror.retur.varme{stroke:var(--sk-v-ret)}
-.sk-ror.tur.kjol{stroke:var(--sk-k-tur)}
-.sk-ror.retur.kjol{stroke:var(--sk-k-ret)}
-.sk-ror.spr{stroke:var(--sk-spr);stroke-width:4}
 
 .sk-k.stengt .sk-kropp{stroke:var(--warn);fill:color-mix(in srgb,var(--warn) 22%,var(--panel))}
 
@@ -5180,13 +5174,11 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 @media (prefers-reduced-motion:no-preference){
   body.glatt .ls-bue{transform-origin:8px 8px;animation:ls-snurr 1s linear infinite}
   body.glatt .ls-hake{stroke-dasharray:1;animation:ls-hake var(--vf-t4) var(--vf-inn) both}
-  body.glatt .sk-tegnes .sk-ror{stroke-dasharray:1;animation:sk-tegn .75s var(--vf-ut) both}
   body.glatt .sk-tegnes .sk-k{animation:sk-inn var(--vf-t4) var(--vf-inn) .5s both}
 
 }
 @keyframes ls-snurr{to{transform:rotate(360deg)}}
 @keyframes ls-hake{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
-@keyframes sk-tegn{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes sk-inn{from{opacity:0}to{opacity:1}}
 
 /* ---------- trend i kortet, romveggen og overgangen til tegningen (nabe-moderne.js) ---------- */
@@ -6538,7 +6530,7 @@ body.side-nabo .topbar #naboHus,body.side-bog .topbar #bogHus{color:var(--fg)}
 .dev-annet{display:grid;gap:3px;width:100%;padding:9px 12px 10px 15px;border:0;border-radius:14px;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background-color var(--vf-t1)}
 .dev-annet:hover{background:var(--raised)} .dev-annet .dev-name{font:500 var(--s3)/1.35 var(--sans);color:var(--fg-2)} .dev-annet .dev-l2{display:flex;flex-wrap:wrap;justify-content:flex-start} .dev-annet .dev-l2 *{margin:0}
 .prot-skille.p-annet,.dev-annet.nett-til{margin-top:14px} .nett-til u{text-underline-offset:3px;color:var(--fg)}
-.pane-devices.smal .dev-annet,.pane-devices.smal .p-annet,.pane-devices.smal .prot-filter,.pane-devices.smal .dev-hint{display:none}
+.pane-devices.smal :is(.dev-annet,.p-annet,.prot-filter,.dev-hint,.dev-ingen,#devList>:is(.guide,.empty,p,ol,h3)){display:none}
 #devList{padding:0 10px 18px 10px}
 .vgroup{margin-top:10px}
 .vgroup-head{gap:9px;min-height:38px;padding:0 10px;border-radius:var(--vf-r2);background:var(--panel);font:500 var(--s3)/1 var(--sans);color:var(--fg)}
@@ -6637,10 +6629,25 @@ html::view-transition-group(vei-topp),html::view-transition-group(vei-bunn){z-in
 :root.vei-om.vei-om::view-transition-old(vei-topp),:root.vei-om.vei-om::view-transition-old(vei-bunn){animation:none;opacity:0} :root.vei-om.vei-om::view-transition-new(vei-topp),:root.vei-om.vei-om::view-transition-new(vei-bunn){animation:none;opacity:1}
 /* The same page in other words (mykt). Added together, so what is the same in both does not blink. */
 :root.vei-mykt.vei-mykt::view-transition-old(root),:root.vei-mykt.vei-mykt::view-transition-new(root){mix-blend-mode:plus-lighter} :root.vei-mykt.vei-mykt::view-transition-old(root){animation:sb-ut .24s linear both} :root.vei-mykt.vei-mykt::view-transition-new(root){animation:sb-inn .24s linear both}
+/* A panel that comes in or goes out (plass). Beside a drawing it moves for real (glir), and what is outside the edge is not to make the page
+   wider. Elsewhere the field is cut to its new width, what stands in it stays where it is, and the panel comes from its own edge. */
+.glir{overflow:clip}
+/* On the way a window can be made into the window beside it. It is not to change colour for that. */
+.glir #skjemaWrap *{transition:none!important}
+:root.vei-plass::view-transition{pointer-events:none}
+:root.vei-plass.vei-plass::view-transition-old(root){animation:none;opacity:0} :root.vei-plass.vei-plass::view-transition-new(root){animation:none;opacity:1;mix-blend-mode:normal}
+:root.vei-plass::view-transition-group(*){animation-duration:.46s;animation-timing-function:var(--vf-ark)}
+:root.vei-plass::view-transition-group(plass-m),:root.vei-plass::view-transition-group(plass-v){background:var(--panel);border-radius:var(--vf-r4);overflow:clip}
+:root.vei-plass::view-transition-old(*),:root.vei-plass::view-transition-new(*){mix-blend-mode:plus-lighter} :root.vei-plass::view-transition-old(*){animation:sb-ut .3s linear both} :root.vei-plass::view-transition-new(*){animation:sb-inn .3s linear both}
+:root.vei-plass::view-transition-old(plass-m),:root.vei-plass::view-transition-new(plass-m),:root.vei-plass::view-transition-old(plass-v),:root.vei-plass::view-transition-new(plass-v){width:100%;height:100%;object-fit:none;object-position:0 0;overflow:clip}
+:root.vei-plass::view-transition-new(plass-s):only-child{animation:plass-inn .46s var(--vf-ark) both;mix-blend-mode:normal} :root.vei-plass::view-transition-old(plass-s):only-child{animation:plass-ut .34s var(--vf-ut) both;mix-blend-mode:normal}
+:root.vei-plass.vei-plass::view-transition-old(vei-topp),:root.vei-plass.vei-plass::view-transition-old(vei-bunn){animation:none;opacity:0} :root.vei-plass.vei-plass::view-transition-new(vei-topp),:root.vei-plass.vei-plass::view-transition-new(vei-bunn){animation:none;opacity:1}
+@keyframes plass-inn{from{opacity:0;transform:translateX(38%)}} @keyframes plass-ut{to{opacity:0;transform:translateX(30%)}}
 /* NABE on his way from one place to the next, over everything. */
 .vei-nabe{position:fixed;left:0;top:0;z-index:9990;display:block;pointer-events:none;transform-origin:50% 100%;will-change:transform}
 html::view-transition-group(vei-nabe){z-index:9;animation:none} html::view-transition-new(vei-nabe){animation:none;opacity:1} html::view-transition-old(vei-nabe){display:none}
 .vei-lys{position:absolute;inset:0;z-index:30;border-radius:inherit;pointer-events:none}
+#sbMsg.trang{visibility:hidden}
 
 /* =====================================================================================================================
    ONE DEVICE: what it is, what can be done with the list, the points, and the one you have chosen.
@@ -6687,7 +6694,7 @@ html::view-transition-group(vei-nabe){z-index:9;animation:none} html::view-trans
   .ctx-tittel>.ctx-sys{display:none}
   .ctx-under,.ctx-sys{flex-wrap:nowrap;margin:8px -8px 0 -4px;padding:2px 24px 2px 4px;overflow:auto hidden;scrollbar-width:none;overscroll-behavior-x:contain;-webkit-mask-image:linear-gradient(90deg,transparent,#000 4px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,transparent,#000 4px,#000 calc(100% - 26px),transparent)}
   .ctx-under{gap:10px 24px} .ctx-under>*,.ctx-sys>*{flex:none;order:4}
-  .ctx-under>.tf:has(.vendor){order:1} .ctx-under>.tf:has(.ctx-ip){order:2} .ctx-under>.ctx-ingen,.ctx-under>.ctx-tilst{order:3} .ctx-sys>span{order:0}
+  .ctx-under>.tf:has(.vendor){order:1} .ctx-under>.tf:has(.ctx-ip){order:2} .ctx-under>.ctx-ingen,.ctx-under>.ctx-tilst,.ctx-under>.ctx-stat{order:3} .ctx-sys>span{order:0}
 }
 .filterbar .btn{padding:0 11px}
 .filterbar .btn-icon{padding:0}
@@ -6934,10 +6941,12 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 .hj-chip small{font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hj-chip .bjelle{align-self:center;color:var(--err)}
 .hj-haand{align-self:center;display:grid;place-items:center;width:15px;height:15px;border-radius:5px;background:var(--warn);color:var(--panel);font:700 10px/1 var(--sans);font-style:normal}
+.rk-haand{display:inline-grid;place-items:center;margin:0 auto 0 8px} .rk-topp .hj-haand{font:700 10px/1 var(--sans);color:var(--panel)} .rv-flis{position:relative} .rv-flis .hj-haand,.rv-flis .bjelle{position:absolute;top:-5px;right:-5px} .rk-topp .bjelle,.rp-haand .bjelle{flex:none;width:14px;height:14px} :is(.rk-topp,.rp-haand,.rv-flis,.rl-rom) .bjelle{color:var(--err)} .rl-rom .bjelle{width:12px;height:12px} .rl-rom .hj-haand{margin-left:2px}
+.rp-haand{display:flex;align-items:center;gap:10px;width:100%;margin:0 0 16px;padding:10px 14px;border:0;border-radius:12px;background:var(--raised);color:var(--fg);font:400 var(--s3)/1.4 var(--sans);text-align:left;cursor:pointer} .rp-haand span{flex:1} .rp-haand b{font-weight:600}
 /* Something NABE found that no alarm tells of. */
 .hj-lupe{align-self:center;width:15px;height:15px;background:var(--fg-2);-webkit-mask:var(--lupe) center/contain no-repeat;mask:var(--lupe) center/contain no-repeat}
 .hj-chip:is(:hover,:focus-visible),.hj-chip:is(.a,.h):is(:hover,:focus-visible){background:none;border-bottom-color:var(--fg)}
-.hj-opp-mer{margin:8px 0 0;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-3)}
+.hj-opp-mer{margin:8px 0 0;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-3)} button.hj-opp-mer{display:inline-block;padding:4px 0;border:0;background:none;text-align:left;cursor:pointer} button.hj-opp-mer:hover{color:var(--fg)}
 
 /* Who does not answer. */
 .hj-chip.taus{grid-template-columns:16px minmax(0,auto) auto} .hj-chip.taus b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .hj-chip.taus em{white-space:nowrap} .hj-chip.taus .kt-g{width:15px;height:15px;align-self:center;margin:0} .hj-chip.taus small{display:none}
@@ -7079,6 +7088,7 @@ body:not(.uten-bevegelse) .hj-kort:active{scale:.984;transition-duration:70ms} b
 .rl-rad td em{margin-left:9px;font-style:normal;color:var(--fg-3)} .rl-rad td em.ut{color:var(--fg);font-weight:600}
 .rl-rad .hj-tall{font:500 var(--s3)/1.35 var(--sans);color:var(--fg);letter-spacing:0}
 .hj-rom .hj-ghode{flex-wrap:wrap;padding-bottom:8px} .rl-valg{margin-left:auto}
+.tom-uten{padding-top:min(16vh,150px)} .tom-uten .tom-linje{font:600 var(--s4)/1.35 var(--sans);color:var(--fg)} .tom-uten .tom-raadet{max-width:48ch;margin:10px auto 24px;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)}
 .tom-hint{margin-top:40px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)}
 
 /* While it is being read: who is at it, who is done, and how long it took. */
@@ -7099,7 +7109,7 @@ body:not(.uten-bevegelse) .hj-kort:active{scale:.984;transition-duration:70ms} b
 @media (prefers-reduced-motion:reduce){:root:not(.med-bevegelse) .by-tegn *{animation:none!important}}
 body.uten-bevegelse .by-tegn *{animation:none!important}
 /* Several plants: the street they stand in, and a line for each. */
-.al-gate{position:relative;height:clamp(300px,46vh,520px);margin:22px 0 0;border-radius:var(--vf-r3);overflow:hidden;touch-action:none;background:#1a2647} .al-gate canvas{position:absolute;inset:0;display:block} .al-gate canvas+canvas{pointer-events:none}
+.al-gate{position:relative;height:clamp(300px,46vh,520px);margin:22px 0 0;border-radius:var(--vf-r3);overflow:hidden;touch-action:pan-y;background:#1a2647} .al-gate canvas{position:absolute;inset:0;display:block} .al-gate canvas+canvas{pointer-events:none}
 .hj-rad.al-linje{grid-template-columns:minmax(200px,1.2fr) minmax(180px,1fr) minmax(160px,1.2fr)} .al-hva{font:400 var(--s3)/1.4 var(--sans);color:var(--fg-2)} .al-linje .hj-r-st{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px 16px} .al-linje .rolig{color:var(--fg-3);font-weight:400}
 /* The trend of a card comes when there is something to draw, and the card opens for it. */
 .tr-rot{height:61px;overflow:hidden;animation:tr-voks 460ms var(--vf-ark)}
@@ -7112,6 +7122,11 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
    THE DIALOGS: one margin all the way down, text and tables on the same line as the title.
    ===================================================================================================================== */
 .gs-modal>.sp-kropp,.gs-modal>.fo-kropp,.gs-modal>.dl-kropp,.gs-modal>.op-kropp,.gs-modal>.lk-innhold,.gs-modal>.ek-innhold,.gs-modal>.sim-kropp,.gs-modal>.cols-list,.gs-modal>.wl-liste{padding:20px 24px 24px}
+/* Whatever a dialog holds can be reached: what is in it rolls, and its head and its buttons stay. The update window did neither, and with a
+   long list in it the button lay below the edge in every size of window. */
+.gs-modal>.op-kropp,.gs-modal>.cols-list{min-height:0;overflow-y:auto;overscroll-behavior:contain} .gs-modal>.gs-head,.gs-modal>.gs-meta,.gs-modal>.cols-foot,.gs-modal>.op-knapper,.op-kropp>.op-knapper{flex:0 0 auto}
+.op-kropp>.oppd-nytt{flex:0 1 auto;min-height:5.4em;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin} .op-kropp>:not(.oppd-nytt){flex:0 0 auto}
+.gs-overlay .dlg-modal{max-height:calc(100vh - 48px);overflow-y:auto} .gs-overlay .dlg-modal>*{flex:0 0 auto} .gs-overlay .dlg-modal>.dlg-tekst,.gs-overlay .dlg-modal>.dlg-advarsel{flex:0 1 auto;min-height:3.4em;max-height:none;overflow-y:auto;overscroll-behavior:contain} .gs-overlay .dlg-modal>.op-knapper{position:sticky;bottom:0;background:var(--panel)}
 .gs-modal>.fo-fot,.gs-modal>.tema-foot,.gs-modal>.cols-foot{padding:14px 24px 18px;border-top:1px solid var(--line);background:none;align-items:center;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-3)}
 .gs-modal>.gs-meta{padding:8px 24px 0}
 .gs-modal>.diag-topp,.gs-modal>.cmp-velg{padding:20px 24px 24px;border:0;gap:10px}
@@ -7276,6 +7291,8 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 .ks-modal.gs-modal.tomt{height:min(300px,60vh)} .ks-modal.tomt .ks-side,.ks-modal.tomt .ks-verktoy,.ks-modal.tomt .ks-tegn{display:none}
 /* The traffic log: who it was is worth the width. */
 .tr-modal .sp-tab{table-layout:auto} .tr-modal .tr-sum-tab td:first-child{width:46%} .tr-modal .sp-tab td{overflow:visible;text-overflow:clip} .tr-modal .sp-tab td .sp-meta{white-space:nowrap}
+/* The rest of the windows that hold a list of their own: when what stands round it is taller than the window, the window rolls as well. */
+.gs-overlay .ur-modal,.gs-overlay .dl-modal,.gs-overlay .ig-kropp,.zoom-overlay{overflow-y:auto;overscroll-behavior:contain}
 
 /* =====================================================================================================================
    MENUS AND SMALL WINDOWS
@@ -7349,7 +7366,7 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 .nabe-boble{z-index:80}
 body.har-popup .nabe-boble:not(.i-gata){visibility:hidden}
 /* In the street he talks from where he stands, and the words follow him when the street is moved. */
-.nabe-boble.i-gata{min-height:0;padding:11px 16px 12px;border-radius:16px 16px 16px 5px;background:#f3f6ff;color:#17213a;font:500 var(--s3)/1.45 var(--sans);transform-origin:0 100%;transform:translateY(8px) scale(.92)} .nabe-boble.i-gata.inne{transform:none} .nabe-boble.i-gata:not(.hale){border-radius:16px} .nabe-boble.i-gata.motsatt{border-radius:16px 16px 5px 16px;transform-origin:100% 100%} .nabe-boble.i-gata.hale .nb-hode{display:none}
+.nabe-boble.i-gata{will-change:translate;min-height:0;padding:11px 16px 12px;border-radius:16px 16px 16px 5px;background:#f3f6ff;color:#17213a;font:500 var(--s3)/1.45 var(--sans);transform-origin:0 100%;transform:translateY(8px) scale(.92)} .nabe-boble.i-gata.inne{transform:none} .nabe-boble.i-gata:not(.hale){border-radius:16px} .nabe-boble.i-gata.midt{border-radius:16px;transform-origin:50% 100%} .nabe-boble.i-gata.motsatt{border-radius:16px 16px 5px 16px;transform-origin:100% 100%} .nabe-boble.i-gata.hale .nb-hode{display:none}
 /* What stands behind a popup stands still. Each of them by name: a rule for everything would give the whole page a new style every time a popup opens. */
 body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspace) .nabo-oyne,body.har-popup :is(.topbar,.workspace) .by-hjul,body.har-popup :is(.topbar,.workspace) .tg-hjul,body.har-popup :is(.topbar,.workspace) .tg-vann,body.har-popup :is(.topbar,.workspace) .tg-luft,body.har-popup :is(.topbar,.workspace) .tg-lameller{animation-play-state:paused}
 
@@ -7441,15 +7458,18 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .ga-tips.vis{opacity:1} .ga-tips b{font:600 var(--s3)/1.4 var(--sans)} .ga-tips small{font:400 var(--s2)/1.4 var(--sans);color:#5a678a}
 .ga-fig .nabe-pupiller{transition:transform 220ms var(--vf-ark)}
 /* What is wrong right now, by name, under the head on the left. */
-.tp-trobbel{position:absolute;z-index:3;left:14px;top:76px;display:grid;gap:2px;width:300px;pointer-events:none} .tp-trobbel>*{pointer-events:auto}
+.tp-trobbel{position:absolute;z-index:3;left:14px;top:76px;display:grid;gap:4px;width:300px;pointer-events:none} .tp-trobbel>*{pointer-events:auto}
 .tp-liste-vis .tp-trobbel,.tp-liste-vis .tp-tid{display:none}
-.tp-trobbel button{display:grid;grid-template-columns:18px 1fr;gap:10px;align-items:start;padding:9px 11px 10px;border:0;border-radius:14px;background:none;color:#f3f6ff;text-align:left;animation:tb-inn 420ms var(--vf-ark) both;transition:background-color var(--vf-t2)}
-/* In among the lit windows it needs a ground of its own to be read on. */
+.tp-trobbel button{display:grid;grid-template-columns:18px 1fr;gap:10px;align-items:start;padding:9px 11px 10px;border:0;border-radius:14px;background:rgba(21,29,56,.92);color:#f3f6ff;text-align:left;animation:tb-inn 420ms var(--vf-ark) both;transition:background-color var(--vf-t2)}
+/* It has a ground of its own to be read on, whatever is behind it. */
 .tp-inne .tp-tid{background:rgb(21,29,54)} .tp-inne .tp-trobbel{gap:6px} .tp-inne .tp-trobbel button{background:rgba(21,27,48,.94);box-shadow:0 6px 20px rgba(4,7,18,.34)}
+@media (max-width:1180px),(max-height:700px){.tp-trobbel small.r{display:none}}
+@media (max-width:1180px){.tp-trobbel{display:flex;align-items:center;right:14px;top:72px;width:auto;gap:6px} .tp-trobbel button{flex:0 1 296px;min-width:0;padding:7px 12px 8px} .tp-trobbel b,.tp-trobbel small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .tp-trobbel button>span{min-width:0} .tp-trobbel p{flex:none}}
 .tp-trobbel button:is(:hover,:focus-visible){background:rgba(43,59,105,.95)}
 .tp-raad{margin:6px 0 10px;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-2)}
 .tp-trobbel b{display:block;font:600 var(--s3)/1.35 var(--sans)} .tp-trobbel small{display:block;font:400 var(--s2)/1.4 var(--sans);color:#c3cfe9} .tp-trobbel small.r{margin-top:3px;color:#93a2c4} .tp-trobbel p{margin:2px 11px;font:400 var(--s2)/1.4 var(--sans);color:#aab7d4}
 @keyframes tb-inn{from{opacity:0;transform:translateX(-14px)}}
+.tp-trobbel button.ut{position:absolute;pointer-events:none;animation:tb-ut 240ms var(--vf-ut) both} @keyframes tb-ut{to{opacity:0;transform:translateX(-10px)}} .tp-trobbel p[hidden]{display:none}
 .kt-g{width:16px;height:16px;margin-top:1px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none} .kt-g.borte{color:#ff7a66;stroke-width:2.3} .kt-g:is(.ustabil,.treg){color:#ff9d52}
 /* How it was: the last hour or day under the street. */
 .tp-tid{position:absolute;z-index:3;left:50%;bottom:16px;translate:-50% 0;width:min(520px,calc(100% - 460px));min-width:300px;padding:10px 14px 9px;border-radius:18px;background:rgba(20,29,56,.88);box-shadow:inset 0 0 0 1px rgba(207,218,238,.12);color:#c3cfe9;font:400 var(--s2)/1.4 var(--sans);transition:background-color var(--vf-t3)}
@@ -7468,7 +7488,7 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .tp-d-stat.kt{color:#fff;font-weight:500}
 /* What lies on top of it. */
 .tp-topp{position:absolute;z-index:4;left:0;right:0;top:0;display:flex;align-items:center;gap:12px;padding:16px 18px 16px 24px;pointer-events:none}
-.tp-topp::before{content:'';position:absolute;z-index:-1;inset:0 0 -34px;background:linear-gradient(180deg,rgba(15,22,43,.94) 0%,rgba(15,22,43,.8) 52%,rgba(15,22,43,0) 100%);pointer-events:none}
+.tp-topp::before{content:'';position:absolute;z-index:-1;inset:0 0 -4px;background:linear-gradient(180deg,rgba(15,22,43,.94) 0%,rgba(15,22,43,.8) 52%,rgba(15,22,43,0) 100%);pointer-events:none}
 .tp-topp>*{pointer-events:auto}
 .tp-hvem{flex:1 1 0;min-width:0;display:grid;gap:1px;pointer-events:none}
 .tp-hvem h2{margin:0;font:600 var(--s5)/1.3 var(--sans);letter-spacing:-.01em;color:#fff}
@@ -7507,7 +7527,7 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .tp-prot{display:inline-flex;align-items:center;gap:7px} .tp-prot i{display:block;width:14px;height:3px;border-radius:2px;background:#9fb0d6} .tp-prot.p-bacnet i{background:#62b3f2} .tp-prot.p-modbus i{background:#f0ab35} .tp-prot.p-knx i{background:#34cf98} .tp-prot.p-mbus i{background:#e58fc3}
 .tp-gl{width:14px;height:14px;flex:none} .tp-gl.s-ok{fill:none} .tp-gl .hake{fill:none;stroke:var(--ok);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round} .tp-gl.s-alarm{fill:var(--err)} .tp-gl.s-feil{fill:var(--err)} .tp-gl .ring{fill:none;stroke:var(--warn);stroke-width:1.8} .tp-gl .line{fill:none;stroke:var(--fg-3);stroke-width:1.8}
 .tp-modal .tp-gl{--ok:#5fd08a;--err:#ff7a66;--warn:#f2c230;--fg-3:#aab7d4}
-.tp-d-kort{display:grid;gap:4px;margin:0 -8px} .tp-d-kort button{display:grid;padding:9px 10px;border:0;border-radius:12px;background:none;color:#f3f6ff;text-align:left} .tp-d-kort button:hover{background:#2b3b69} .tp-d-kort b{font:500 var(--s3)/1.4 var(--sans)} .tp-d-kort small{font:400 var(--s2)/1.4 var(--sans)}
+
 /* The list: the same with words. */
 .tp-status{position:absolute;inset:74px 0 0;z-index:2;overflow:auto;padding:16px max(24px,calc(50% - 480px)) 40px;--fg:#f3f6ff;--fg-2:#c9d4ec;--fg-3:#aab7d4;--line:rgba(207,218,238,.18);--line-soft:rgba(207,218,238,.09);--raised:#22305a;color:var(--fg)}
 .tp-medDetalj .tp-status{right:352px;padding-inline:24px}
@@ -7568,7 +7588,7 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .tg-spole path{fill:none;stroke:var(--tg-strek);stroke-width:3;stroke-linecap:round;opacity:.45;transition:stroke 600ms ease,opacity 600ms ease} .tg-spole.paa path{stroke:var(--f);opacity:1}
 .tg-lameller{stroke-width:2.4;stroke-linecap:round;fill:none;opacity:.5} .tg-lameller.gaar{opacity:1;animation:tg-lam var(--tid,1s) linear infinite} @keyframes tg-lam{to{transform:translateY(9px)}} .tg-ring{fill:none;stroke:var(--tg-strek);stroke-width:1.6}
 .tg-stilk{fill:none;stroke:var(--tg-strek);stroke-width:1.6;stroke-linecap:round} .tg-prikk{fill:var(--tg-strek)}
-.tg-ror{fill:none;stroke:var(--f);stroke-width:6;stroke-linecap:round;stroke-linejoin:round} .tg-ror.tynn{stroke-width:4.5} .tg-ror.hoved{stroke-width:8} .tg-knute{fill:var(--f)}
+.tg-ror{fill:none;stroke:var(--f);stroke-width:6;stroke-linecap:round;stroke-linejoin:round} .tg-ror.tynn{stroke-width:4.5} .tg-ror.hoved{stroke-width:8} .tg-knute{fill:var(--f)} .tg-ror.retur{stroke:color-mix(in srgb,var(--f) 66%,#fff)} .tg-knute.retur{fill:color-mix(in srgb,var(--f) 66%,#fff)}
 .tg-vann{fill:none;stroke:var(--tg-vann);stroke-width:2;stroke-linecap:round;stroke-dasharray:7 27;animation:tg-vann var(--tid,1.5s) linear infinite} @keyframes tg-vann{to{stroke-dashoffset:-34}}
 /* While they run apart from the page, the ones in the drawing are put away. */
 .sk-lerret{position:relative} .tg-livlag{position:absolute;left:0;top:0;pointer-events:none} .tg-livlag canvas{display:block}
@@ -7578,8 +7598,10 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .tg-navn{font:400 12px var(--sans);fill:var(--tg-navn)} .tg-v{font:600 15px var(--sans);font-variant-numeric:tabular-nums;fill:var(--tg-tekst)} .tg-v.paalys{fill:var(--tg-paalys)} .tg-sp{font:400 11.5px var(--sans);fill:var(--tg-sp)} .tg-sted{font:500 12px var(--sans);fill:var(--tg-navn)} .tg-tittel{font:600 15px var(--sans);fill:var(--tg-tekst)}
 .tg-haand rect{fill:var(--warn)} .tg-haand text{font:700 10px var(--sans);fill:#17213a} .tg-bjelle{fill:var(--err)}
 .tg-felt{fill:var(--tg-felt);opacity:0;transition:opacity var(--vf-t1)} .sk-k:is(:hover,:focus-visible)>.tg-felt{opacity:1} .sk-k.valgt>.tg-felt{opacity:1;stroke:var(--tg-strek);stroke-width:1.4}
-.sk-k.alarm .tg-v{fill:var(--err)} .sk-k:focus{outline:none}
-.tg-krets.stille{opacity:.45}
+.sk-k.alarm .tg-v{fill:var(--err)} .tg-kildeenhet .sk-k.alarm .tg-maskin{stroke:var(--err);stroke-opacity:1} .sk-k:focus{outline:none}
+.tg-krets.stille{opacity:.45} .sk-dor{cursor:pointer;outline:none} .sk-dor .tg-rute{transition:fill 600ms ease,filter var(--vf-t2)} .sk-dor:hover .tg-rute{filter:brightness(1.18)} .sk-dor:hover .tg-rute.lys{filter:brightness(1.06) drop-shadow(0 0 22px var(--tg-glod))} .sk-dor:focus-visible .tg-rute{stroke:var(--tg-strek);stroke-width:2} .sk-dor .tg-forbruk{transition:transform var(--vf-t2) var(--vf-inn)} .sk-dor:hover .tg-forbruk{transform:translateX(3px)}
+.rm-modal{width:min(1080px,94vw);display:flex;flex-direction:column} .rm-kropp{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 22px 22px} .rm-kropp .sk-fot{padding-inline:0} .rm-navn{display:flex;flex-wrap:wrap;gap:8px;margin:0}
+.tg-v.liten{font-size:13px} .tg-over{fill:none;stroke:var(--tg-jord);stroke-width:13} .tg-tank{opacity:.42} .tg-kildeenhet.stille .tg-maskin{stroke-opacity:.55}
 /* Opened, it is built: the house first, then the air and the water, then one part after the other. */
 .sk-tegnes .tg-kasse{animation:tg-opp 460ms var(--vf-inn) both;transform-box:fill-box;transform-origin:50% 100%} @keyframes tg-opp{from{transform:scaleY(0)}}
 .sk-tegnes .tg-kanal,.sk-tegnes .tg-tone{animation:tg-vis 420ms ease 160ms both} .sk-tegnes .tg-luft{animation:tg-vis 400ms ease 560ms both} .sk-tegnes .tg-ror{stroke-dasharray:1;animation:tg-ror 700ms var(--vf-flyt,cubic-bezier(.4,0,.2,1)) 180ms both} .sk-tegnes .tg-vann{animation:tg-vis 300ms ease 860ms both} @keyframes tg-ror{from{stroke-dashoffset:1}to{stroke-dashoffset:0}} @keyframes tg-vis{from{opacity:0}}
@@ -7597,7 +7619,7 @@ body.viser-skjema .ctx-bar{padding-bottom:14px}
 .sk-mer{position:relative} .sk-mer .menu-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:40;display:grid;min-width:180px;padding:6px} .sk-mer .menu-pop[hidden]{display:none}
 @media (max-width:1180px){.sk-velger>span{display:none}}
 body.viser-skjema .sk-linje{visibility:visible}
-.pane-side{animation:side-inn var(--vf-t3) var(--vf-inn)} @keyframes side-inn{from{opacity:0;transform:translateX(18px)}}
+@keyframes side-inn{from{opacity:0;transform:translateX(18px)}}
 .sk-tegnet{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:-6px 0 -8px;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)} .sk-tegnet .sk-velger{margin:0}
 /* The tags it is made of, to read down. */
 .sk-tagger{padding:0;border:0;border-radius:0;background:none;box-shadow:none} .sk-tagger>summary{padding:0 0 4px;font:600 var(--s4)/1.4 var(--sans);color:var(--fg);list-style:none;cursor:pointer} .sk-tagger>summary::-webkit-details-marker{display:none} .sk-tagger>summary::before{content:none} .sk-tagger>summary::after{content:'';display:inline-block;width:12px;height:12px;margin-left:9px;background:var(--fg-3);-webkit-mask:var(--pil) center/12px no-repeat;mask:var(--pil) center/12px no-repeat;vertical-align:-1px;transition:rotate var(--vf-t2) var(--vf-inn)} .sk-tagger:not([open])>summary::after{rotate:-90deg} .sk-tagger>summary small{margin-left:8px;font:400 var(--s3)/1 var(--sans);color:var(--fg-3)}
@@ -7612,6 +7634,8 @@ body.viser-skjema .sk-linje{visibility:visible}
 .sk-romkort.lys{background:var(--rom-lys);--fg:var(--paa-vindu,#2b2210);--fg-2:#5a4a1e;--fg-3:#7a682f;--line:rgba(43,34,16,.18);color:var(--fg)}
 .rk-topp b{font:600 var(--s4)/1.3 var(--sans)} .rk-topp i{font:400 var(--s2)/1.3 var(--sans);color:var(--fg-3)} .rk-temp{font:500 var(--s6)/1.15 var(--sans);letter-spacing:-.02em;color:var(--fg)} .rk-sp,.rk-linje,.rk-co2{font:400 var(--s2)/1.45 var(--sans)} .rk-linje{grid-template-columns:54px minmax(0,1fr) 46px} .rk-co2{gap:8px} .rk-co2 i{flex:0 0 auto;width:auto;min-width:54px;font:inherit}
 .sk-spredning{margin:26px 28px 0} #skjemaWrap>.sk-fot{padding:18px 28px 36px}
+/* The rooms of one plant, in their own window: how rooms are found is told on the page that holds all of them. */
+.rm-kropp .sk-fot{display:none}
 /* ================================================================
    THE SCHEDULES. A week is drawn as light: lit where it runs, dark where it stands, the same light as in the windows of the street.
    Nothing here is red or green.
@@ -7735,7 +7759,8 @@ body.viser-skjema .sk-linje{visibility:visible}
 .nf .nabo-tabell tbody tr{border-bottom:1px solid var(--line-soft)}
 .nf .nabo-tabell .velg{width:44px;padding-left:18px !important}
 .nf .nabo-tabell .velg input{opacity:.55;transition:opacity var(--vf-t1)} .nf .nabo-tabell tr:is(:hover,.valgt) .velg input,.nf .nabo-tabell .velg input:is(:checked,:focus-visible){opacity:1}
-.nf .nabo-tabell td.t{font-weight:500;color:var(--fg)}
+/* Room for 320.014.Utekomp_X1 on one line: the tag is what is read here. */
+.nf .nabo-tabell td.t{min-width:190px;font-weight:500;color:var(--fg)}
 .nf .nabo-tabell tr.valgt{background:var(--accent-dim)}
 /* What is wrong with a row stands under its words. The edge is a line for wrong, and a dotted one for worth a look. */
 .nf .nabo-tabell tr:is(.feil,.adv),.nf .nabo-tabell tr:is(.feil,.adv):hover{background:none} .nf .nabo-tabell tr:is(.feil,.adv):hover{background:var(--raised)}
@@ -7842,7 +7867,8 @@ del.nf-bort{display:inline-block;max-width:calc(var(--n)*1.1);overflow:hidden;ve
 @keyframes sb-ut{to{opacity:0}} @keyframes sb-inn{from{opacity:0}}
 .nf .nabo-forh{container-type:inline-size} @container (max-width:840px){.nf .nabo-filter em{display:none}} @media (max-width:1180px){#nfKilde span{display:none}}
 /* On a laptop the tag gets the width: the unit is known from its first letters, and a system from its number. */
-@media (max-width:1360px){.nabo-k-sys .systag{font-size:0} .nabo-k-sys .systag b{font-size:var(--s2)} .nf .nabo-k:has(.nabo-k-tall i) .nabo-k-meta{padding-right:0} .nf .nabo-k-tall i{grid-area:4/2/auto/-1} .nf .nabo-tabell th:not(.velg),.nf .nabo-tabell td:not(.velg){padding-inline:8px} .nf .nabo-tabell td.t{min-width:200px} .nf .nabo-tabell tbody td.u{max-width:92px;overflow:hidden;text-overflow:ellipsis}}
+@media (max-width:1420px){.nabo-k-sys .systag{font-size:0} .nabo-k-sys .systag b{font-size:var(--s2)} .nf .nabo-k:has(.nabo-k-tall i) .nabo-k-meta{padding-right:0} .nf .nabo-k-tall i{grid-area:4/2/auto/-1} .nf .nabo-tabell th:not(.velg),.nf .nabo-tabell td:not(.velg){padding-inline:8px} .nf .nabo-tabell td.t{min-width:200px} .nf .nabo-tabell tbody td.u{max-width:92px;overflow:hidden;text-overflow:ellipsis}}
+@media (max-width:1000px){.nf .nabo-tabell td.t{min-width:176px}}
 
 /* ---- NABU: the pages in the middle on the same three surfaces. What is drawn in there is the station's own look, all around it
    is ours. */

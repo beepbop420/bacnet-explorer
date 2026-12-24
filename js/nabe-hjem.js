@@ -48,7 +48,7 @@
       key: `${k.ip}|${k.s.type}|${k.s.id || k.navn}`, ip: k.ip, type: k.s.type, id: k.s.id || k.avEnhet || (GENERISK.has(k.navn) ? merke(k.ip) : k.navn), nr: k.s.id || k.avEnhet || '',
       fane: k.s.type === 'ventilasjon' ? 'v:' + k.s.id : k.s.type,
       navn: GENERISK.has(k.navn) ? (k.s.id || k.avEnhet ? '' : k.navn) : (k.s.id || k.avEnhet ? k.navn : ''), enhet: merke(k.ip), tall: k.tall, hoved: k.hoved, hoved2: k.hoved2,
-      alarm: k.alarm, haand: k.haand, gaar: k.gaar, drift: k.drift, fart: k.fart, deler: k.deler, rom: k.rom, alder: alder(k.ip), gjv: k.gjv, samtidig: k.samtidig, folere: k.folere, stille: !!window.nabeKontakt && window.nabeKontakt.borte(k.ip),
+      alarm: k.alarm, alarmO: k.alarmO, haand: k.haand, gaar: k.gaar, drift: k.drift, fart: k.fart, deler: k.deler, rom: k.rom, alder: alder(k.ip), gjv: k.gjv, samtidig: k.samtidig, staar: k.staar, folere: k.folere, stille: !!window.nabeKontakt && window.nabeKontakt.borte(k.ip),
     }));
   });
   /* What stands in alarm, point by point. Most of them belong to a card. The rest (a common alarm, a system nothing is drawn of) are known by their controller. */
@@ -74,15 +74,15 @@
 
   /* Several plants open: the street they stand in, and under it one line for each. */
   function oversikt(alle, liste) {
-    const antAlarm = alarmene().length, antHaand = alle.reduce((n, k) => n + k.haand, 0), les = lesAv(), M = window.nabeModerne, MA = window.nabeMaaler, rommene = M ? M.rom() : [];
+    const antAlarm = alarmene().length, les = lesAv(), M = window.nabeModerne, MA = window.nabeMaaler, rommene = M ? M.rom() : [], antHaand = alle.reduce((n, k) => n + k.haand, 0) + rommene.reduce((n, r) => n + r.haand, 0);
     const deler = [`<span>${liste.length} ${T('anlegg', 'sites')}</span>`, `<span>${alle.length} ${T(alle.length === 1 ? 'system' : 'systemer', 'systems')}</span>`];
     if (antAlarm) deler.push(`<span>${antAlarm} ${T('i alarm', 'in alarm')}</span>`);
     if (antHaand) deler.push(`<span>${antHaand} ${T('i hånd', 'in hand')}</span>`);
     if (les.lest < les.total) deler.push(`<span>${T(`${les.lest} av ${les.total} enheter lest`, `${les.lest} of ${les.total} devices read`)}</span>`);
     const hode = `<div class="hj-hode"><div class="hj-topprad"><div class="hj-overskrift"><h2>${T('Alle anlegg', 'All sites')}</h2><p class="hj-ord">${deler.join('')}</p></div></div></div>${window.nabeGata && window.nabeKart ? '<div class="al-gate" data-levende="gate"></div>' : ''}`;
     const rader = liste.map((r) => {
-      const enheter = stedEnheter(r), ips = new Set(enheter.map((d) => d.address)), sys = alle.filter((k) => ips.has(k.ip)), rom = rommene.filter((x) => ips.has(x.ip)).length, maal = MA ? MA.maalere(ips).length : 0;
-      const alarm = alarmHer(ips).length, haand = sys.reduce((n, k) => n + k.haand, 0), galt = sys.filter((k) => funn(k).length).length, lest = enheter.filter((d) => S.cache[d.address]).length, borte = window.nabeKontakt ? enheter.filter((d) => window.nabeKontakt.borte(d.address)).length : 0;
+      const enheter = stedEnheter(r), ips = new Set(enheter.map((d) => d.address)), sys = alle.filter((k) => ips.has(k.ip)), romHer = rommene.filter((x) => ips.has(x.ip)), rom = romHer.length, maal = MA ? MA.maalere(ips).length : 0;
+      const alarm = alarmHer(ips).length, haand = sys.reduce((n, k) => n + k.haand, 0) + romHer.reduce((n, r) => n + r.haand, 0), galt = sys.filter((k) => funn(k).length).length, lest = enheter.filter((d) => S.cache[d.address]).length, borte = window.nabeKontakt ? enheter.filter((d) => window.nabeKontakt.borte(d.address)).length : 0;
       const hva = [sys.length ? `${sys.length} ${sys.length === 1 ? T('system', 'system') : T('systemer', 'systems')}` : '', rom ? `${rom} ${T('rom', rom === 1 ? 'room' : 'rooms')}` : '', maal ? `${maal} ${maal === 1 ? T('måler', 'meter') : T('målere', 'meters')}` : ''].filter(Boolean).join(', ');
       return `<button type="button" class="hj-rad al-linje" data-anlegg="${esc(r)}"><span class="hj-r-hvem"><b class="hj-r-id">${esc(stedNavn(r))}</b><span class="hj-r-navn">${enheter.length} ${enheter.length === 1 ? T('enhet', 'device') : T('enheter', 'devices')}${stedNavn(r) !== r ? `, ${esc(r)}` : ''}</span></span>
         <span class="al-hva">${lest < enheter.length ? T(`leser, ${lest} av ${enheter.length}`, `reading, ${lest} of ${enheter.length}`) : hva}</span>
@@ -140,16 +140,18 @@
   // Det anlegget selv ikke melder som alarm, men som koster penger. Sies med ord.
   function funn(k) {
     const ut = [];
-    if (k.samtidig) ut.push({kort: T('varmer og kjøler', 'heating and cooling'),
+    for (const x of (k.staar || []).slice(0, 2)) ut.push({o: x.o, kort: T(`${x.navn} skal gå, og står`, `${x.navn} told to run, and stands`),
+      lang: T(`${x.navn} har fått start og går ikke`, `${x.navn} has been started and does not run`), tittel: T('Startsignalet er på, og driftssignalet er av. Se på sikring, vern og bryteren ved motoren.', 'The start signal is on, and the running signal is off. Look at the fuse, the overload relay and the switch at the motor.')});
+    if (k.samtidig) ut.push({o: k.samtidig.o, kort: T('varmer og kjøler', 'heating and cooling'),
       lang: T(`Varmer og kjøler samtidig, ${k.samtidig.varme} % og ${k.samtidig.kjol} %`, `Heating and cooling at once, ${k.samtidig.varme}% and ${k.samtidig.kjol}%`),
       tittel: T('Begge ventilene står åpne. Avfukting kan forklare det, ellers motarbeider de hverandre.', 'Both valves are open. Dehumidification can explain it, otherwise they work against each other.')});
     // Far from its setpoint while it runs. A part that stands still has no setpoint to keep.
     const h = k.hoved, d = h && h.sp ? h.v - h.sp : 0;
-    if (Math.abs(d) >= 5 && (k.gaar || !k.drift)) ut.push({kort: `${fmtT(Math.abs(d))} ${d > 0 ? T('grader over målet', 'degrees above target') : T('grader under målet', 'degrees below target')}`,
+    if (Math.abs(d) >= 5 && (k.gaar || !k.drift)) ut.push({o: h.o, kort: `${fmtT(Math.abs(d))} ${d > 0 ? T('grader over målet', 'degrees above target') : T('grader under målet', 'degrees below target')}`,
       lang: `${h.n}, ${fmtT(Math.abs(d))} ${d > 0 ? T('grader over målet', 'degrees above the target') : T('grader under målet', 'degrees below the target')}`, tittel: T(`${h.n} ${fmtT(h.v)}, målet er ${fmtT(h.sp)}.`, `${h.n} ${fmtT(h.v)}, the target is ${fmtT(h.sp)}.`)});
-    if (k.gjv && k.gjv.lav) ut.push({kort: T('lav gjenvinning', 'low recovery'),
+    if (k.gjv && k.gjv.lav) ut.push({o: k.gjv.o, kort: T('lav gjenvinning', 'low recovery'),
       lang: T(`Lav gjenvinning, ${k.gjv.pst} %`, `Low heat recovery, ${k.gjv.pst}%`), tittel: gjvTittel(k)});
-    for (const f of (window.nabeModerne ? window.nabeModerne.dode(k) : []).slice(0, 2)) ut.push({kort: T('død føler', 'dead sensor'),
+    for (const f of (window.nabeModerne ? window.nabeModerne.dode(k) : []).slice(0, 2)) ut.push({o: f.o, kort: T('død føler', 'dead sensor'),
       lang: T(`${f.navn} har ikke rørt seg på et døgn, ${f.v}`, `${f.navn} has not moved in a day, ${f.v}`),
       tittel: T('Enhetens egen trendlogg viser nøyaktig samme verdi hele døgnet. Sjekk kabel og føler.', "The controller's own trend log shows exactly the same value all day. Check cable and sensor.")});
     return ut;
@@ -230,7 +232,7 @@
     const flereEnheter = new Set(alle.map((k) => k.ip)).size > 1;
     const treff = (k) => (!HJ.filter || (HJ.filter === 'alarm' ? k.alarm > 0 : k.haand > 0));
     const visning = HJ.visning || (alle.length > 18 ? 'liste' : 'kort');
-    const staar = alarmHer(ips), antAlarm = staar.length, antHaand = alle.reduce((n, k) => n + k.haand, 0);
+    const staar = alarmHer(ips), antAlarm = staar.length, romIHaand = window.nabeModerne ? window.nabeModerne.rom().filter((r) => r.haand && (!ips || ips.has(r.ip))) : [], antHaand = alle.reduce((n, k) => n + k.haand, 0) + romIHaand.reduce((n, r) => n + r.haand, 0);
     // The last alarm went while only the alarms were shown: then there is nothing to choose between, and the page shows everything again.
     if ((HJ.filter === 'alarm' && !antAlarm) || (HJ.filter === 'haand' && !antHaand)) HJ.filter = '';
     const sys = alle.length;
@@ -281,14 +283,20 @@
     const KO = window.nabeKontakt, tause = KO ? KO.tilstand.samlet.filter((x) => !ips || x.enheter.some((a) => ips.has(a))) : [];
     const tausH = tause.map((x) => { const p = KO.problem(x); return `<button type="button" class="hj-chip taus" data-taus="${esc(`${x.hva}|${x.id}|${x.gruppe}`)}" title="${esc(p.raad)}">${KO.tegn('borte')}<b>${esc(p.kort)}</b><em>${esc(p.lang)}</em><small></small></button>`; }).join('');
     // The alarms no card has: a common alarm, a system nothing is drawn of. Their controller is named, and opens with just those points.
-    const paaKort = new Map(), paaEnhet = new Map(); alle.forEach((k) => paaKort.set(k.ip, (paaKort.get(k.ip) || 0) + k.alarm)); staar.forEach((a) => paaEnhet.set(a.ip, (paaEnhet.get(a.ip) || 0) + 1));
-    const loese = [...paaEnhet].map(([ip, n]) => ({ip, n: n - (paaKort.get(ip) || 0)})).filter((x) => x.n > 0);
+    // What stands in a room is known by the room.
+    const paaKort = new Set(alle.flatMap((k) => k.alarmO || [])), romIAlarm = window.nabeModerne ? window.nabeModerne.rom().filter((r) => r.alarmO.some((o) => !paaKort.has(o)) && (!ips || ips.has(r.ip))) : [], iRom = new Set(romIAlarm.flatMap((r) => r.alarmO));
+    const paaEnhet = new Map(); staar.forEach((a) => { const o = `${a.ip}|${a.p.objid}`; if (!paaKort.has(o) && !iRom.has(o)) paaEnhet.set(a.ip, (paaEnhet.get(a.ip) || 0) + 1); });
+    const loese = [...paaEnhet].map(([ip, n]) => ({ip, n}));
     const chip = (kl, attr, tegn, hvem, hva, hvor) => `<button type="button" class="hj-chip ${kl}" ${attr}>${tegn}<b>${esc(hvem)}</b><em>${hva}</em><small>${esc(hvor)}</small></button>`;
-    const chips = [...trenger.map((k) => [k.alarm, chip(k.alarm ? 'a' : 'h', `data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}"`, k.alarm ? bjelle : k.haand ? '<i class="hj-haand" aria-hidden="true">H</i>' : '<i class="hj-lupe" aria-hidden="true"></i>', k.id,
+    const H = '<i class="hj-haand" aria-hidden="true">H</i>';
+    const chips = [...trenger.map((k) => [k.alarm ? 100 + k.alarm : k.haand ? 50 : 0, chip(k.alarm ? 'a' : 'h', `data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}" data-key="${esc(k.key)}"${!k.alarm && !k.haand && funn(k)[0].o ? ` data-se="${esc(funn(k)[0].o)}"` : ''}`, k.alarm ? bjelle : k.haand ? H : '<i class="hj-lupe" aria-hidden="true"></i>', k.id,
       k.alarm ? `${k.alarm} ${T('i alarm', 'in alarm')}` : k.haand ? `${k.haand} ${T('i hånd', 'in hand')}` : esc(funn(k)[0].kort), flereEnheter && k.enhet !== k.id ? k.enhet : '')]),
-    ...loese.map((x) => [x.n, chip('a', `data-alarmer="${esc(x.ip)}"`, bjelle, merke(x.ip), `${x.n} ${T('i alarm', 'in alarm')}`, '')])].sort((a, b) => b[0] - a[0]).map(([, h]) => h);
+    // A few rooms are named, many are counted: then the press shows them all.
+    ...(romIAlarm.length > 3 ? [[100 + romIAlarm.reduce((n, r) => n + r.alarm, 0), chip('a', 'data-filter="alarm"', bjelle, `${romIAlarm.length} ${T('rom', 'rooms')}`, T('i alarm', 'in alarm'), '')]] : romIAlarm.map((r) => [100 + r.alarm, chip('a', `data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}"`, bjelle, `${T('Rom', 'Room')} ${r.rom}`, `${r.alarm > 1 ? r.alarm + ' ' : ''}${T('i alarm', 'in alarm')}`, flereEnheter ? merke(r.ip) : '')])),
+    ...(romIHaand.length > 3 ? [[40, chip('h', 'data-filter="haand"', H, `${romIHaand.length} ${T('rom', 'rooms')}`, T('i hånd', 'in hand'), '')]] : romIHaand.map((r) => [40, chip('h', `data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}"`, H, `${T('Rom', 'Room')} ${r.rom}`, `${T('i hånd', 'in hand')}${r.avvik ? `, ${r.avvik < 0 ? T('for kaldt', 'too cold') : T('for varmt', 'too warm')}` : ''}`, flereEnheter ? merke(r.ip) : '')])),
+    ...loese.map((x) => [100 + x.n, chip('a', `data-alarmer="${esc(x.ip)}"`, bjelle, merke(x.ip), `${x.n} ${T('i alarm', 'in alarm')}`, '')])].sort((a, b) => b[0] - a[0]).map(([, h]) => h);
     const opp = (chips.length || tause.length) && !HJ.filter
-      ? `<div class="hj-opp"><h3 class="hj-opp-t">${T('Trenger oppmerksomhet', 'Needs attention')}</h3><div class="hj-opp-liste">${tausH}${chips.slice(0, 8).join('')}</div>${chips.length > 8 ? `<p class="hj-opp-mer">${T(`og ${chips.length - 8} til`, `and ${chips.length - 8} more`)}</p>` : ''}</div>` : '';
+      ? `<div class="hj-opp"><h3 class="hj-opp-t">${T('Trenger oppmerksomhet', 'Needs attention')}</h3><div class="hj-opp-liste">${tausH}${chips.slice(0, HJ.alleChips ? 99 : 8).join('')}</div>${chips.length > 8 ? `<button type="button" class="hj-opp-mer" data-allechips="1" aria-expanded="${!!HJ.alleChips}">${HJ.alleChips ? T('Vis færre', 'Show fewer') : T(`og ${chips.length - 8} til`, `and ${chips.length - 8} more`)}</button>` : ''}</div>` : '';
     // Only the alarms are asked for: first what stands, point by point, and then the systems it stands in.
     const alarmListe = HJ.filter !== 'alarm' ? '' : `<div class="hj-gruppe hj-alarmer"><div class="hj-ghode"><h3>${T('I alarm nå', 'In alarm now')}<small>${antAlarm}</small></h3></div><div class="hj-liste">${staar.slice().sort((a, b) => NORSK.compare(a.sys || 'å', b.sys || 'å') || NORSK.compare(a.ip, b.ip)).slice(0, 60).map(({ip, p, sys: nr}) =>
       `<button type="button" class="hj-alarm" data-alarmpunkt="${esc(ip)}" data-o="${esc(p.objid)}" title="${esc(p.name || p.objid)}">${bjelle}<b>${esc(window.nabeSkjema.alarmNavn(p))}</b><span>${esc(nr)}</span><span>${esc(merke(ip))}</span><i>${typeof p.value === 'number' ? esc(`${visTall(p.value)} ${p.unit_symbol || ''}`) : ''}</i></button>`).join('')}</div>${antAlarm > 60 ? `<p class="hj-opp-mer">${T(`og ${antAlarm - 60} til`, `and ${antAlarm - 60} more`)}</p>` : ''}</div>`;
@@ -310,7 +318,7 @@
         ? `<div class="hj-liste">${synlige.map((k) => rad(k, flereEnheter)).join('')}</div>`
         : `<div class="ov-gitter hj-gitter">${synlige.map((k) => kort(k, i++, flereEnheter)).join('')}</div>`;
       return `<div class="hj-gruppe${lukket ? ' lukket' : ''}"><div class="hj-ghode"><button type="button" class="hj-gt" data-grupper="${t}" aria-expanded="${!lukket}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg><span>${navn}</span><small>${tell}</small></button>${knapp}</div>${kropp}</div>`;
-    }).join('') + (window.nabeMaaler && !HJ.filter ? window.nabeMaaler.gruppe(ips, alle, HJ.lukket.has('maaler'), visning) : '') + (window.nabeModerne && !HJ.filter ? window.nabeModerne.romvegg('', HJ.lukket.has('rom'), ips, HJ.visning || (alle.length > 18 || rommene.length > 40 ? 'liste' : 'kort')) : '')
+    }).join('') + (window.nabeMaaler && !HJ.filter ? window.nabeMaaler.gruppe(ips, alle, HJ.lukket.has('maaler'), visning) : '') + (window.nabeModerne && !HJ.filter ? window.nabeModerne.romvegg('', HJ.lukket.has('rom'), ips, HJ.visning || (alle.length > 18 || rommene.length > 40 ? 'liste' : 'kort')) : '') + (HJ.filter === 'haand' && romIHaand.length ? window.nabeModerne.romvegg('', false, ips, HJ.visning || 'kort', (r) => r.haand > 0) : '')
       + (window.nabeMaaler && !HJ.filter ? window.nabeMaaler.andre(ips, new Set([...alle.map((k) => k.ip), ...rommene.map((r) => r.ip), ...maalerne.map((m) => m.ip)]), HJ.lukket.has('andre')) : '');
 
     let midt = alarmListe + grupper;
@@ -427,7 +435,7 @@
     const ae = e.target.closest('[data-alarmer]');
     if (ae) { aapneAlarmer(ae, ae.dataset.alarmer); return; }
     const kortEl = e.target.closest('.hj-kort, .hj-rad, .hj-chip');
-    if (kortEl && window.nabeSkjema) { window.nabeSkjema.aapneKort(kortEl); return; }
+    if (kortEl && window.nabeSkjema && !kortEl.dataset.rom && !kortEl.dataset.filter) { window.nabeSkjema.aapneKort(kortEl); return; }          // a room has a door of its own
     const al = e.target.closest('[data-anlegg]');
     if (al) { window.nabeVei.inn(al, () => aapneSted(al.dataset.anlegg)); return; }
     const sd = e.target.closest('[data-siden]');
@@ -452,6 +460,7 @@
       stokk(oppdater);
       return;
     }
+    if (e.target.closest('[data-allechips]')) { HJ.alleChips = !HJ.alleChips; stokk(oppdater); return; }
     const mo = e.target.closest('[data-modus]');
     if (mo) { window.nabeBygget.velgModus(mo.dataset.modus); oppdater(); return; }
     const by = e.target.closest('[data-bygg]');
@@ -466,6 +475,7 @@
     window.nabeSkjema.visTabell();
     S.filters.q = ''; $('q').value = '';
     settFlaggfilter('in-alarm');
+    const staar = S.points.filter((p) => hasFlag(p, 'in-alarm')); if (staar.length === 1) selectPoint(staar[0].objid);          // the only one is what was pressed
   });
 
   /* Naming the plant, in place: the heading turns into a field. */
@@ -505,5 +515,12 @@
     felt.addEventListener('blur', () => slutt(true));
   }
 
-  window.nabeHjem = {tilstand: HJ, side, systemer, alderTekst, tittel, oppdater, gjem, fram};
+  /* Out to the rooms of the plant a device belongs to, with the rooms at the top of the page. */
+  function tilRommene(adr) {
+    const d = S.devices.find((x) => x.address === adr); HJ.lukket.delete('rom');
+    Promise.resolve(window.nabeModerne.tilbake(() => { slippEnheten(); if (d && steder().length > 1) HJ.anlegg = d._range; oppdater(); })).then(() => {
+      const w = document.getElementById('pointsWrap'), r = w && w.querySelector('.hj-rom'); if (r) w.scrollTo({top: w.scrollTop + r.getBoundingClientRect().top - w.getBoundingClientRect().top - 24, behavior: bevegelseAv() ? 'auto' : 'smooth'});
+    });
+  }
+  window.nabeHjem = {tilRommene, tilstand: HJ, side, systemer, alderTekst, tittel, oppdater, gjem, fram};
 })();

@@ -42,7 +42,7 @@
     for (const [ip, pts] of Object.entries(S.cache)) {
       for (const p of pts) {
         if (!hasFlag(p, 'in-alarm')) continue;
-        alarmer.push({navn: sk ? sk.alarmNavn(p) : p.name || p.objid, enhet: navnPaa(ip), verdi: verdiOrd(p)});
+        alarmer.push({navn: sk ? sk.alarmNavn(p, true) : p.name || p.objid, enhet: navnPaa(ip), verdi: verdiOrd(p)});
         if (alarmer.length >= 40) break;
       }
       if (alarmer.length >= 40) break;

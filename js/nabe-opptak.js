@@ -41,7 +41,7 @@
     return ut;
   }
   const klokke = (t) => new Date(t * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'no', {hour: '2-digit', minute: '2-digit'});
-  const periodeTekst = (s) => s < 120 ? `${Math.round(s)} s` : `${(s / 60).toFixed(1).replace('.', ',')} min`;
+  const periodeTekst = (s) => s < 120 ? `${Math.round(s)} s` : `${visTall(s / 60, 1)} min`;
   const utenEnhet = (n) => String(n).replace(/ \([^)]*\)$/, '');
   const PAR_TEKST = {
     sloyfe: () => T('Sløyfa pendler', 'The loop is hunting'),

@@ -53,7 +53,10 @@ nabeRentAnlegg = function (d, pts) {
 const _tomFoer = nabeEtterSkann;
 nabeEtterSkann = function (n) {
   if (n === 0) {
-    const linjer = [
+    const linjer = utenBacnet() ? [
+      ['Jeg fikk ikke lov til å lete etter BACnet. Så da lot jeg være.', 'I was not allowed to look for BACnet. So I did not.'],
+      ['Ingen Modbus, ingen KNX. BACnet hadde du slått av. Sier ikke mer.', 'No Modbus, no KNX. You had BACnet switched off. I say no more.'],
+    ] : [
       ['Ingen svarte. Som på julebordet.', 'Nobody answered. Like the office party.'],
       ['Ingen enheter. Enten er nettet tomt, eller så har noen trukket ut kabelen og gått hjem.', 'No devices. Either the network is empty or someone pulled the cable and went home.'],
       ['Stille. For stille.', 'Quiet. Too quiet.'],

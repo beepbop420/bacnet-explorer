@@ -351,62 +351,57 @@ async def probe_unit(client: ModbusClient, unit: int) -> Optional[Dict[str, Any]
 
 
 async def probe_unit2(client: ModbusClient, unit: int, quick: bool = False):
-    """(what answered or None, whether it was silence). `quick` is for the units after the first: a device that
-    ignores a unit it is not does so by saying nothing, and every silence costs a timeout, so a quick probe asks
-    once with a short wait instead of three times with a long one."""
-    stille = False
-    uten43 = False
-    try:
-        ident = await client.device_identification(unit)
-        if ident:
-            return {"via": "device_identification", **ident}, False
-        return {"via": "device_identification"}, False
-    except ModbusException as e:
-        if e.code == 0x0A:                  # the gateway has no path to this unit
-            return None, False
-        # 0x0B, "target failed to respond", is also what some gateways say when the unit is there but ignores
-        # function 43: a plain register read decides. Server ID is no better question, so it is not asked.
-        uten43 = e.code == 0x0B
-        if uten43:
-            client.bak_gateway = True       # only a gateway says that
-        # Function 43 is optional; a device that refuses it with another exception is still a device.
-    except ModbusError:
-        stille = True
-    if not quick and not uten43:
-        try:
-            sid = await client.server_id(unit)
-            return {"via": "report_server_id", "product_name": sid.get("text") or ""}, False
-        except ModbusException as e:
-            if e.code in GATEWAY_NO_DEVICE:
-                return None, False
-        except ModbusError:
-            pass
+    """(what answered or None, whether it was silence).
+
+    One register is asked for first: a unit that is there gives it, or says that it has no such register. Who it is, is asked only of
+    those that are there. It used to be the other way round. A unit that does not know function 43 says nothing to it, a gateway spends
+    a second of its serial bus on that nothing, and the answer to the plain question came after the scan had stopped listening: unit 2
+    behind a gateway without a unit 1 was never found. `quick` is for the units after the first, which are not asked by function 17."""
+    via = ""
     # Behind a busy serial gateway a unit that is there answers 0x0B now and then, so that answer is asked twice.
     for forsok in range(2):
         try:
             await client.read_registers(unit, "holding", 0, 1)
-            return {"via": "holding_read"}, False
+            via = "holding_read"
+            break
         except ModbusException as e:
-            if e.code == 0x0B and not forsok:
-                continue
+            if e.code == 0x0B:
+                client.bak_gateway = True       # only a gateway says that
+                if not forsok:
+                    continue
             if e.code in GATEWAY_NO_DEVICE:
                 return None, False
-            return {"via": "exception_response"}, False     # a device that says "no such register" is alive
+            via = "exception_response"          # a device that says "no such register" is alive
+            break
         except ModbusError:
-            return None, stille or True
-    return None, False
+            return None, True
+    try:
+        ident = await client.device_identification(unit)
+        return {"via": "device_identification", **(ident or {})}, False
+    except ModbusException:
+        pass                                    # function 43 is optional; one that refuses it is a device all the same
+    except ModbusError:
+        return {"via": via}, False              # and one that is silent to it is not asked another question it may not know
+    if not quick:
+        try:
+            sid = await client.server_id(unit)
+            return {"via": "report_server_id", "product_name": sid.get("text") or ""}, False
+        except ModbusError:
+            pass
+    return {"via": via}, False
 
 
 async def scan_host(host: str, port: int = MODBUS_PORT, units: Optional[Iterable[int]] = None, timeout: float = 1.0,
-                    framing: str = "tcp", progress=None, on_found=None, first: Optional[Iterable[int]] = None) -> List[Dict[str, Any]]:
+                    framing: str = "tcp", progress=None, on_found=None, first: Optional[Iterable[int]] = None, patient: bool = True) -> List[Dict[str, Any]]:
     """The units that answer on one host. A device that ignores the unit and answers the same for all of them
     is reported once, not nine times. `framing` is "tcp" (Modbus TCP) or "rtu" (RTU bytes in a TCP socket).
     Without `units` a few common ids are asked first, and behind a gateway then every id 1-247.
     `progress(unit, round, found)` is told what is being asked, and `on_found(device)` gets each unit as soon as it
     answers, since the whole range takes minutes. `first` are the units that answered here before: they are asked
-    before anything else."""
+    before anything else. A host that is silent for the common ids is asked further when `patient`: not where a firewall answers for
+    a whole range that the port is open."""
     client = ModbusClient(host, port, timeout) if framing != "rtu" else RtuClient(host, port, timeout)
-    return await _scan_units(client, units, timeout, lambda f: device_record(host, port, f, "mr" if framing == "rtu" else "mb"), progress, on_found, first)
+    return await _scan_units(client, units, timeout, lambda f: device_record(host, port, f, "mr" if framing == "rtu" else "mb"), progress, on_found, first, patient)
 
 
 async def scan_serial(port: str, baud: int = 19200, parity: str = "N", stopbits: int = 1, units: Optional[Iterable[int]] = None,
@@ -415,7 +410,8 @@ async def scan_serial(port: str, baud: int = 19200, parity: str = "N", stopbits:
     client = RtuClient("", 0, timeout, serial_port=port, baud=baud, parity=parity, stopbits=stopbits)
     await client.connect()                 # a port that cannot be opened is said, not taken for an empty bus
     await client.close()
-    return await _scan_units(client, units or range(1, 33), timeout, lambda f: serial_record(port, baud, parity, stopbits, f), progress, on_found)
+    # On the bus itself nobody stands between, so a silence is an answer and is not asked again
+    return await _scan_units(client, units or range(1, 33), timeout, lambda f: serial_record(port, baud, parity, stopbits, f), progress, on_found, patient=False)
 
 
 async def _answers(client: ModbusClient, unit: int, kind: str) -> Optional[str]:
@@ -459,7 +455,7 @@ async def _ignores_unit(client: ModbusClient, unit: int) -> bool:
 
 
 async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], timeout: float, make, progress=None,
-                      on_found=None, first: Optional[Iterable[int]] = None) -> List[Dict[str, Any]]:
+                      on_found=None, first: Optional[Iterable[int]] = None, patient: bool = True) -> List[Dict[str, Any]]:
     """Which units answer behind one connection. Without `units` the common ids are asked first. When there turns out to
     be more than one unit, or a gateway, the whole range 1-247 is asked: a plant puts its units on whatever ids it likes.
     A list given by the caller is asked in full.
@@ -471,6 +467,7 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
     units = [u for u in (units or COMMON_UNITS) if 1 <= int(u) <= 255]
     found: List[Dict[str, Any]] = []
     stille = 0
+    taus_foerst = False
     voksent_tid = client.timeout
 
     def alike() -> bool:
@@ -502,7 +499,15 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
             meld()
 
     try:
-        await client.connect()
+        # A gateway often has room for one or two at a time, and somebody has just been in to see whether the door was open.
+        for forsok in range(3):
+            try:
+                await client.connect()
+                break
+            except (ModbusError, OSError, asyncio.TimeoutError):
+                if forsok == 2:
+                    raise ModbusError("no connection")
+                await asyncio.sleep(0.6 * (forsok + 1))
         # The units that answered here last time, before anything else: they are in the list within seconds. Only where
         # there were several, so a plain device that answers every id is still seen for what it is.
         known = [u for u in dict.fromkeys(first or []) if 1 <= int(u) <= 247]
@@ -521,12 +526,15 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
                 continue
             t0 = time.monotonic()
             if i:
-                # The first unit gets the full wait, the rest a short one; longer behind a gateway with a serial bus.
-                client.timeout = min(voksent_tid, 1.0 if getattr(client, "bak_gateway", False) else 0.5)
+                # The first unit gets the full wait, and so do the next ones until somebody has answered: what is silent may be a gateway
+                # that is still waiting for the one before. After that a short one, longer behind a gateway with a serial bus.
+                client.timeout = min(voksent_tid, 1.0 if getattr(client, "bak_gateway", False) or not found or taus_foerst else 0.5)
             if progress:
                 progress(u, 1, len(found))
             info, var_stille = await probe_unit2(client, u, quick=bool(i))
             if info is not None:
+                # Somebody was silent before it, so the unit id means something here: this is a bus with several places on it
+                taus_foerst = taus_foerst or stille > 0
                 found.append({"unit": u, "rtt_ms": round((time.monotonic() - t0) * 1000), **info})
                 stille = 0
             elif var_stille:
@@ -535,9 +543,10 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
                 stille = 0
             if getattr(client, "bak_gateway", False):
                 meld()          # behind a gateway each unit is its own device and can be told of at once
-            # The common ids only: two silences in a row after something answered, or three with nothing found, and the
-            # rest of them would only be more waiting. A list asked for is asked in full, and so is a gateway.
-            if auto and not getattr(client, "bak_gateway", False) and ((found and stille >= 2) or (not found and stille >= 3)):
+            # The common ids only: two silences in a row after something answered, and the rest of them would only be more
+            # waiting. A list asked for is asked in full, and so is a gateway.
+            # Where the port is open and nobody has answered yet, all the common ids are asked: unit 5 can be the only one.
+            if auto and not getattr(client, "bak_gateway", False) and ((found and not taus_foerst and stille >= 2) or (not patient and not found and stille >= 3)):
                 break
         gateway = getattr(client, "bak_gateway", False)
         if found and len(units) >= 3 and await _ignores_unit(client, found[0]["unit"]):
@@ -549,7 +558,34 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
         svarer_alt = not gateway and len(units) >= 3 and len(found) == len(units) and alike()
         if not svarer_alt:
             meld()
-        if not svarer_alt and (gateway or (auto and len(found) >= 2)):
+        mistet = len(found)
+        if not gateway and (taus_foerst or not found) and patient:
+            # A gateway that says nothing about the units it does not have, and is busy with that nothing for a while. The question after
+            # it is answered late then, or lost, so those that were silent are asked again: with a longer wait and twice when they are
+            # few, and once when somebody has asked for a whole range.
+            faa = len(units) <= 12
+            client.timeout = voksent_tid * (1.5 if faa else 1)
+            for kind in ("input", "holding") if faa and not auto else ("input",):
+                for u in units:
+                    if not any(f["unit"] == u for f in found):
+                        if progress:
+                            progress(u, 2, len(found))
+                        await add(u, kind)
+        if auto and patient and not gateway and (taus_foerst or not found):
+            # Every silence costs a second, so only the low ids are asked, where units are set: half a minute. A gateway that has just been
+            # seen to lose a question is asked again. Higher ids are for whoever knows them.
+            client.timeout = min(voksent_tid, 1.0)
+            mistet = len(found) > mistet
+            for runde, kind in ((2, "holding"), (3, "input")):
+                if runde == 3 and not mistet:
+                    break
+                for u in range(1, 33):
+                    if u in units or any(f["unit"] == u for f in found):
+                        continue
+                    if progress:
+                        progress(u, runde, len(found))
+                    await add(u, kind)
+        elif not svarer_alt and (gateway or (auto and len(found) >= 2)):
             # A gateway says "nobody there" within a second; waiting longer keeps a slow unit from being taken for none
             client.timeout = max(voksent_tid, 1.5) if gateway else min(voksent_tid, 0.5)
             slag = ("holding", "input", "holding", "input") if gateway else ("holding",)

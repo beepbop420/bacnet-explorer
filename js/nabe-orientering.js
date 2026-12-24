@@ -98,7 +98,7 @@
       rad.innerHTML = `<span>${esc(T('Tegninger', 'Drawings'))}</span>${sys.map((k) => {
         const fane = k.s.type === 'ventilasjon' ? 'v:' + k.s.id : k.s.type;
         const slag = k.s.type === 'ventilasjon' ? T('ventilasjon', 'ventilation') : k.s.type === 'kjoling' ? T('kjøling', 'cooling') : T('varme', 'heating');
-        return `<button type="button" class="ctx-sys-k${k.alarm ? ' alarm' : ''}" data-ip="${esc(k.ip)}" data-fane="${esc(fane)}" title="${esc(slag)}"><b>${esc(k.s.id || k.navn)}</b>${k.alarm ? `<i class="bjelle" aria-hidden="true"></i><em>${k.alarm} ${esc(T('i alarm', 'in alarm'))}</em>` : ''}</button>`;
+        return `<button type="button" class="ctx-sys-k${k.alarm ? ' alarm' : ''}" data-ip="${esc(k.ip)}" data-fane="${esc(fane)}" data-key="${esc(`${k.ip}|${k.s.type}|${k.s.id || ''}`)}" title="${esc(slag)}"><b>${esc(k.s.id || k.navn)}</b>${k.alarm ? `<i class="bjelle" aria-hidden="true"></i><em>${k.alarm} ${esc(T('i alarm', 'in alarm'))}</em>` : ''}</button>`;
       }).join('')}`;
       tittel.appendChild(rad);
     }
@@ -119,14 +119,19 @@
     const a = e.target.closest && e.target.closest('.ctx-sti-a');
     if (a) { const l = document.getElementById('brandLink'); if (l) l.click(); return; }
     const k = e.target.closest && e.target.closest('.ctx-sys-k');
-    if (k && window.nabeSkjema) window.nabeSkjema.aapneKort({dataset: {ip: k.dataset.ip, fane: k.dataset.fane}});
+    if (k && window.nabeSkjema) window.nabeSkjema.aapneKort({dataset: {ip: k.dataset.ip, fane: k.dataset.fane, key: k.dataset.key}});
   });
 
   /* The plant page has nothing to inspect: with no device open and nothing watched, the inspector
      gives its third of the window to the cards, and comes back with the first device or watched point. */
+  let paaVei = null;
   function inspektorPlass() {
     // No device, or a drawing where nothing is chosen: then there is nothing for the panel to say, and the room is better used.
-    document.body.classList.toggle('uten-inspektor', !S.watch.length && (!S.activeDev || (document.body.classList.contains('viser-skjema') && !S.selected)));
+    const b = document.body.classList, vil = () => !S.watch.length && (!S.activeDev || (b.contains('viser-skjema') && !S.selected)), uten = vil();
+    if (paaVei === uten || (paaVei === null && b.contains('uten-inspektor') === uten)) return;
+    const bytt = () => { paaVei = null; b.toggle('uten-inspektor', vil()); };
+    // Chosen or let go in the drawing: the drawing makes room for it on the way. When the whole page changes, the page has its own way in.
+    if (window.nabeVei && window.nabeVei.plass && document.readyState === 'complete') { paaVei = uten; window.nabeVei.plass(bytt, !uten); } else bytt();
   }
   for (const navn of ['renderDevices', 'renderInspector', 'renderWatch', 'selectDevice']) etter(navn, inspektorPlass);
   inspektorPlass();

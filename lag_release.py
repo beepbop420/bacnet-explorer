@@ -20,10 +20,42 @@ import nabe_signatur
 HER = Path(__file__).parent
 
 
-def _linjer(src: str, versjon: str):
+def _par(src: str, versjon: str):
+    """The «New in» lines of a version, as (Norwegian, English)."""
     m = re.search(r"'" + re.escape(versjon) + r"': \[(.*?)\n  \],", src, re.S)
     # The lines are JavaScript strings: an escaped quote is a quote in the notes, not a backslash and a quote.
-    return [l.replace("\\'", "'") for l in re.findall(r"\['(?:[^'\\]|\\.)*', '((?:[^'\\]|\\.)*)'\]", m.group(1))] if m else []
+    return [tuple(x.replace("\\'", "'") for x in p) for p in re.findall(r"\['((?:[^'\\]|\\.)*)', '((?:[^'\\]|\\.)*)'\]", m.group(1))] if m else []
+
+
+def _linjer(src: str, versjon: str):
+    return [en for _nb, en in _par(src, versjon)]
+
+
+# How much the update window of the versions people already have can show. In them it does not roll: with thirteen long lines the button
+# lay below the edge in every size of window, and nobody could update. A window 600 high has room for eight rows of 56 letters.
+RADBREDDE, MAKS_RADER, MAKS_KORTE = 56, 8, 6
+
+
+def kort(l: str) -> str:
+    """The first thought of a line, whole: up to where the sentence ends or what follows only explains it. Never at a comma, that left
+    half a sentence standing."""
+    m = re.match(r"(Fixed|Rettet): ", l)
+    hode, rest = (m.group(0), l[m.end():]) if m else ("", l)
+    kutt = [i for i in (rest.find(". "), rest.find(": ")) if i >= 10]
+    return (hode + (rest[:min(kutt)] if kutt else rest)).rstrip(".")
+
+
+def korte(par):
+    """The lines the update window shows, as many as there is room for in the versions people have."""
+    ut, rader = [], 0
+    for nb, en in par:
+        k = (kort(nb), kort(en))
+        r = max(-(-len(x) // RADBREDDE) for x in k)
+        if r > 2 or rader + r > MAKS_RADER or len(ut) == MAKS_KORTE:
+            continue                                 # it stands in full further down on the page
+        ut.append(k)
+        rader += r
+    return ut
 
 
 def _tall(v: str):
@@ -34,12 +66,18 @@ def notater(versjon: str, forrige: str = "") -> str:
     """This version's «New in» lines, and those of every version since the
     last release, so nothing that was never published goes unmentioned."""
     src = (HER / "js" / "nabe-start.js").read_text(encoding="utf-8")
-    deler = ["\n".join(f"- {l}" for l in _linjer(src, versjon)) or "- Improvements and fixes"]
+    # The app shows the lines that begin with «- », and those only. The full text has another mark, which looks the same on the page.
+    par = _par(src, versjon)
+    k = korte(par)
+    deler = ["\n".join(f"- {en}" for _nb, en in k) or "- Improvements and fixes"]
+    if k:
+        deler.append("<!-- nb\n" + "\n".join(f"~ {nb}" for nb, _en in k) + "\n-->")
+        deler.append("**In full**\n\n" + "\n".join(f"+ {en}" for _nb, en in par))
     if forrige:
         imellom = sorted({v for v in re.findall(r"^  '(\d+(?:\.\d+)+)': \[", src, re.M)
                           if _tall(forrige) < _tall(v) < _tall(versjon)}, key=_tall, reverse=True)
         for v in imellom:
-            deler.append(f"Also in {v}:\n" + "\n".join(f"- {l}" for l in _linjer(src, v)))
+            deler.append(f"Also in {v}:\n\n" + "\n".join(f"+ {l}" for l in _linjer(src, v)))
     return ("\n\n".join(deler) + "\n\n**Install:** download `NABE-Installasjon.zip`, right-click it and choose "
             "*Extract All*, then double-click **Installer NABE**. No administrator rights needed.\n\n"
             "**Remote desktop:** download `NABE-Mini.zip`, extract it anywhere and double-click **NABE.bat**. "

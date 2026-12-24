@@ -536,6 +536,11 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
   };
 }
 
+/* A tag is edited by hand when somebody has written it, or has chosen how this one is to end. The site's rule about endings is not a hand:
+   with it on, every tag in the list was marked as edited, also those it left as they were. */
+const naboForHaand = (x, felt) => x.rett[felt] !== undefined || (felt === 'sti' && x.rett.hale !== undefined);
+const naboUtenHaand = (x, felt) => felt !== 'sti' || x.rett.hale === undefined ? x.auto[felt] : naboInnst().haleAuto && !x.system ? kompHale(x.stiRen, x.navn) : x.stiRen;
+
 function naboVerdi(v) {
   if (v === null || v === undefined || typeof v === 'object') return '';
   return typeof v === 'number' ? String(Math.round(v * 1e6) / 1e6) : String(v);
@@ -1437,7 +1442,7 @@ function tegnNabo(helt) {
     const er = NABO.erstatt;
     let forslag = 0;
     const celle = (x, felt, cls, tekst, foran = '') => {
-      const egen = x.rett[felt] !== undefined || (felt === 'sti' && x.hale);
+      const egen = naboForHaand(x, felt);
       // Find-and-replace and a proposal being looked at both show the new value beside the old one.
       let ny = er && er.felt === felt ? erstattVerdi(x[felt], er) : null;
       if (ny === null && felt === 'sti' && NABO.bare && NABO.nyTag && NABO.nyTag(x) !== x.sti) ny = NABO.nyTag(x);
@@ -1450,7 +1455,7 @@ function tegnNabo(helt) {
             <span>${x.forslag.sikker ? T('sikkert', 'certain') : T('mulig', 'possible')}, ${Math.round(x.forslag.s * 100)} %, «${esc(x.forslag.b)}»</span></div>` : '';
       const innhold = foran + (ny !== null ? nfForskjell(tekst, ny) : somTag(tekst)) + fs;
       return `<td class="${cls}${egen ? ' egen' : ''}" data-felt="${felt}" data-k="${esc(x.key)}"
-        title="${egen ? esc(T('Rettet for hånd. Automatisk: ', 'Edited by hand. Automatic: ') + (felt === 'sti' ? x.stiRen : x.auto[felt])) : T('Klikk for å rette', 'Click to edit')}">${innhold}</td>`;
+        title="${egen ? esc(T('Rettet for hånd. Automatisk: ', 'Edited by hand. Automatic: ') + naboUtenHaand(x, felt)) : T('Klikk for å rette', 'Click to edit')}">${innhold}</td>`;
     };
     const perEnhet = new Map();
     for (const y of vis) perEnhet.set(y.enhetNavn, (perEnhet.get(y.enhetNavn) || 0) + 1);

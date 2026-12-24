@@ -274,10 +274,71 @@ NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
       && flagCounts([feil, stille, snudd, kv])['in-alarm'] === 2 && flaggKlasse(feil) === 'alarm' && !flaggene(stille).length && window.nabeSkjema.alarmNavn({name: 'x', description: 'SD2T Fellesfeil'}) === 'Fellesfeil'; })(),
   klonetavvik: (() => { const l = (v) => [{objid: 'analog-input,1', type: 'analog-input', name: 'RT601', value: v, units: 'degrees-celsius'}, {objid: 'analog-value,1', type: 'analog-value', name: 'RT601_SP', value: 21, units: 'degrees-celsius'}];
     const c = {'9.9.9.1': l(25), '9.9.9.2': l(17), '9.9.9.3': l(21)}, a = settpunktAvvik(c); return a.length === 3 && a.every((x) => c[x.ip].includes(x.p) && c[x.ip].includes(x.sp)) && a.find((x) => x.ip === '9.9.9.2').avvik === -4; })(),
+  romblokk: (() => { const P = (n, d, v, u, t) => ({objid: n, name: n, description: d, type: t || 'analog-value', value: v, units: u || '', unit_symbol: u === 'percent' ? '%' : ''}), F = 'Sone_2.M2_107_563214.';
+    const l = [P(F + 'RT', 'Romtemperatur', 22.9, 'degrees-celsius'), P(F + 'RT_SP', 'Basis settpunkt', 21, 'degrees-celsius'), P(F + 'RT_SP_ADJ', 'Lokalt settpunkt', 2.5, 'degrees-celsius'), P(F + 'RT_WSP', 'Arbeidende settpunkt', 23.5, 'degrees-celsius'), P(F + 'SB_Gn', 'P\u00e5drag gulvvarme', 40, 'percent'),
+      P('Sone_3.M3_115_563214.SK5xx_POS', 'Aktuell spjeldposisjon', 100, 'percent'), P('Sone_4.M4_117_56311.SK4xx_FLOW', 'Aktuell luftmengde', 12, 'cubic-meters-per-hour'), P('Sone_1.M1_110_5631XX.RT', 'Romtemperatur', 21, 'degrees-celsius')];
+    const r = nabeSkjema.byggSystemer(l, '').flatMap((s) => [...s.romData.values()]), a = r.find((x) => x.rom === '214'); return r.map((x) => x.rom).sort().join() === '1XX,214,311' && !!a && a.temp.value === 22.9 && a.tempSp.value === 23.5 && a.varme.value === 40 && a.luft.value === 100
+      && tabellGruppe(l[0]).t === (SPRAAK === 'en' ? 'Room 214' : 'Rom 214') && tabellGruppe(P('360.001-RT401', '', 1)).t === '360.001'; })(),
+  maalerbak: (() => { const c = S.cache, d = S.devices, P = (i, n, b, v, u) => ({objid: 'analog-value,' + i, type: 'analog-value', name: n, description: b, value: v, unit_symbol: u}); S.devices = [{address: 't-m', object_name: 'M'}];
+    S.cache = {'t-m': [P(1, '.avEnergyHeat01', 'M\u00e5lerstand m\u00e5ler 1', 36401, 'kWh'), P(2, '.avPowerHeat01', 'Aktuell effekt m\u00e5ler 1', 9.6, 'kW'), P(3, '.avFTempHeat01', 'Flowtemp m\u00e5ler 1', 37.4, '\u00b0C'), P(4, '.avRTempHeat01', 'Returtemp m\u00e5ler 1', 28.1, '\u00b0C'), P(5, '.avFlowHeat01', 'Flow m\u00e5ler 1', 0.9, 'm\u00b3/h'), P(6, 'SF_Power2', '', 1, 'kW'), P(7, 'SF_Flow2', '', 2, 'm\u00b3/h')]};
+    try { const l = nabeMaaler.maalere(new Set(['t-m'])); return l.length === 1 && l[0].slag === 'varme' && l[0].r.energi.value === 36401 && l[0].r.effekt.value === 9.6 && l[0].r.tur.value === 37.4 && l[0].r.retur.value === 28.1 && l[0].r.flow.value === 0.9; } finally { S.cache = c; S.devices = d; } })(),
+  hovedstokk: (() => { const T1 = (k, d, v) => ({objid: k, name: '320.' + k, description: d, type: 'analog-input', value: v, units: 'degrees-celsius'}), J = (k, d) => ({objid: k, name: '320.' + k, description: d, type: 'binary-input', value: 'active', units: ''});
+    const s = nabeSkjema.byggSystemer([T1('030-RT401', 'Tur hovedstokk', 65), T1('030-RT501', 'Retur hovedstokk', 40), J('030-JP401', 'Pumpe hovedstokk'), T1('031-RT401', 'Tur radiatorkurs', 60), T1('031-RT501', 'Retur radiatorkurs', 44), J('031-JP401', 'Pumpe radiatorkurs'), T1('012-RT401', 'Tur hovedstokk', 66), T1('012-RT501', 'Retur hovedstokk', 61)]);
+    const r = nabeSkjema.tegnKurser(s.filter((x) => x.type === 'varme'), 'varme'), e = document.createElement('div'); e.innerHTML = `<svg>${r.svg}</svg>`; const h = [...e.querySelectorAll('.tg-hodedeler')], k = [...e.querySelectorAll('.tg-krets')], hor = [...e.querySelectorAll('.tg-ror.hoved')].map((x) => +/^M\S+ (\S+)H/.exec(x.getAttribute('d'))[1]);
+    return h.map((x) => x.dataset.sys).join() === '320.012,320.030' && k.length === 1 && k[0].dataset.sys === '320.031' && !!h[1].querySelector('[data-o="030-JP401"]') && !k[0].querySelector('[data-o="030-JP401"]') && Math.max(...hor) > r.hoyde - 120; })(),
+  varmepumper: (() => { const T1 = (k, d, v) => ({objid: k, name: '370_001_' + k, description: d, type: 'analog-input', value: v, units: 'degrees-celsius'}), J = (k, d, t) => ({objid: k, name: '370_001_' + k, description: d, type: t || 'binary-output', value: 'active', units: ''});
+    const s = nabeSkjema.byggSystemer([T1('RT401', 'Tur VP1 IK001', -1.6), T1('RT402', 'Tur VP2 IK002', -.3), T1('RT403', 'Tur VP3 IK003', -.3), J('JP501_D', 'Tur VP1 IK001', 'binary-input'), J('JP501_S', 'Pumpe VP1 IK001'), J('JP502_S', 'Pumpe VP2 IK002'), J('JP503_S', 'Pumpe VP3 IK003'), T1('RT404', 'Temperatur tur VP mot akku.tank', -.6), T1('RT502', 'Temperatur retur VP fra akku.tank', 1.2),
+      T1('RT001', 'Temperatur akku.tank niv\u00e5 1, bunn', -.7), T1('RT002', 'Temperatur akku.tank niv\u00e5 2', -.8), T1('RT406', 'Tur Ventilasjon', -.5), T1('RT503', 'Retur ventilasjonskurs', 2.2), J('JP403_S', 'Pumpe ventilasjon'), J('JP404_S', 'Pumpe ventilasjon')]);
+    const r = nabeSkjema.tegnKurser(s, 'kjoling'), e = document.createElement('div'); e.innerHTML = `<svg>${r.svg}</svg>`; const u = [...e.querySelectorAll('.tg-kildeenhet')], snudd = (o) => { const x = e.querySelector(`[data-o="${o}"]`); return !!x && /rotate\(-90/.test(x.innerHTML); };
+    return u.length === 3 && ['JP501_S', 'JP502_S', 'JP503_S'].every((o, i) => !!u[i].querySelector(`[data-o="${o}"], [data-o="${o.replace('_S', '_D')}"]`)) && (snudd('JP501_S') || snudd('JP501_D')) && snudd('JP502_S') && snudd('JP503_S') && e.querySelectorAll('.tg-krets').length === 1 && !!e.querySelector('.tg-tank') && r.brukt.some((x) => x.k.kode === 'JP404'); })(),
+  vifteutenord: (() => { const P = (k, d, v, u, t) => ({objid: k, name: 'A_360_003_' + k, description: d, type: t || 'analog-input', value: v, units: u || ''}), C = 'degrees-celsius';
+    const s = nabeSkjema.byggSystemer([P('RT401', 'Temperatur uteluft', 4, C), P('RT402', 'Temperatur etter gjenvinner', 15, C), P('RT403', 'Temperatur tilluft', 20, C), P('RT501', 'Temperatur avkast', 8, C), P('RT502', 'Temperatur avtrekk', 21, C), P('LX401_C', 'P\u00e5drag gjenvinner', 70, 'percent', 'analog-output'), P('QD401_A', 'Filtervakt', 'inactive', '', 'binary-input'), P('JV401_S', 'Vifte Start', 'active', '', 'binary-output'), P('SK401_S', 'Spjeld', 'active', '', 'binary-output'), P('RY401_A', 'R\u00f8ykdetektor', 'inactive', '', 'binary-input'), P('JV501_S', 'Vifte Start', 'active', '', 'binary-output')]).find((x) => x.id === '360.003');
+    const svg = s ? nabeSkjema.tegnAggregat(s).svg : ''; return /JV401/.test(svg) && /JV501/.test(svg); })(),
+  tilstandsord: (() => { const p = (b, st, v) => ({objid: 'multi-state-value,1', type: 'multi-state-value', name: 'x', description: b, value: v, state_text: st}); return stateTextFor(p('1=Av 2=Manuell 3=Auto', ['State_1', 'State_2', 'State_3'], 3)) === 'Auto' && stateTextFor(p('', ['Av', 'P\u00e5'], 2)) === 'P\u00e5'; })(),
+  forlatt: (() => { const a = api, d = S.devices, x = S.activeDev, kall = []; api = async (u) => { kall.push(u); return {status: 'done'}; }; S.devices = [{address: 't-f', object_name: 'F'}]; S.activeDev = S.devices[0]; S.job = 'j1'; S.jobIp = 't-f'; const g = VALG_GEN;
+    try { slippEnheten(); return S.job === null && PRE.jobs.get('t-f') === 'j1' && VALG_GEN > g && kall.some((u) => u === '/api/job/j1/demote'); } finally { api = a; PRE.jobs.delete('t-f'); PRE.fra.delete('t-f'); S.devices = d; S.activeDev = x; S.job = null; } })(),
+  sidenlever: (() => { const w = document.getElementById('pointsWrap'), foer = w.innerHTML, a = S.activeDev; try { S.activeDev = {address: '10.0.0.77'}; loadingView('10.0.0.77', 0, 0, ''); venterPaa(); const dempet = w.classList.contains('venter'); loadingView('10.0.0.78', 0, 0, ''); return dempet && !w.classList.contains('venter') && document.getElementById('loadbox').dataset.ip === '10.0.0.78'; } finally { S.activeDev = a; w.innerHTML = foer; venterAv(); } })(),
+  hjuletersidens: (() => { const G = nabeGata.tilstand, foer = {...G}, e = document.createElement('div'); e.className = 'al-gate'; e.style.cssText = 'position:fixed;width:300px;height:200px'; document.body.append(e); try { nabeGata.koble(e, {}); const h = (ctrlKey) => { const x = new WheelEvent('wheel', {deltaY: 100, ctrlKey, bubbles: true, cancelable: true}); e.dispatchEvent(x); return x.defaultPrevented; }; return h(false) === false && h(true) === true; } finally { e.remove(); Object.assign(G, foer); } })(),
+  vinduerruller: (() => { const ute = []; for (const x of ['op-modal op-kropp', 'op-modal op-kropp op-bred', 'dl-modal dl-kropp', 'ig-modal ig-kropp', 'li-modal ek-innhold', 'ur-modal ur-innhold', 'rm-modal rm-kropp', 'sv-modal sv-kropp']) { const [m, k, e = ''] = x.split(' '), l = document.createElement('div'); l.className = 'gs-overlay';
+      l.innerHTML = `<div class="gs-modal ${m} ${e}"><div class="gs-head"><span class="gd-tittel">x</span></div><div class="${k}"><div style="height:2500px;flex:0 0 auto">x</div><button type="button" class="btn">x</button></div></div>`; document.body.append(l); const b = l.querySelector('button'); b.scrollIntoView({block: 'end'});
+      const r = b.getBoundingClientRect(); let ok = r.top >= 0 && r.bottom <= innerHeight + 1; for (let p = b.parentElement; p && p !== document.body; p = p.parentElement) if (p.scrollTop > 0 && !/auto|scroll/.test(getComputedStyle(p).overflowY)) ok = false; l.remove(); if (!ok) ute.push(x); } window.__ute = ute; return ute.length === 0; })(),
+  utenbacnet: (() => { const p = window.nabeProtPaa, l = window.nabeLete && window.nabeLete.plassTom, s = S.tomtSkann, d = S.devices, e = document.getElementById('devList'), foer = e.innerHTML, f = window.fetch; const e2 = document.createElement('div'); document.body.append(e2); window.fetch = () => new Promise(() => {}); S.devices = []; S.tomtSkann = {mode: 'who-is', omraader: ['10.1.1.0/24']};
+    try { if (window.nabeLete) window.nabeLete.plassTom = () => e2; window.nabeProtPaa = () => false; tomtSkannResultat('who-is', ['10.1.1.0/24']); const av = !!e2.querySelector('#tomtBacnet') && !e2.querySelector('#tomtGrundig') && /BACnet/.test(e.textContent); e2.innerHTML = ''; e2._tomt = null; window.nabeProtPaa = () => true; tomtSkannResultat('who-is', ['10.1.1.0/24']); return av && !e2.querySelector('#tomtBacnet') && !!e2.querySelector('#tomtGrundig'); }
+    finally { TOMT_GEN++; window.fetch = f; window.nabeProtPaa = p; if (window.nabeLete) window.nabeLete.plassTom = l; S.tomtSkann = s; S.devices = d; e.innerHTML = foer; e2.remove(); } })(),
+  pumpenavn: (() => { const P = (n, d, v, t, u) => ({objid: n, name: 'A_360_003_' + n, description: d, type: t || 'binary-output', value: v, units: u || ''}), C = 'degrees-celsius';
+    const s = nabeSkjema.byggSystemer([P('RT401', 'Temperatur uteluft', 4, 'analog-input', C), P('RT403', 'Temperatur tilluft', 20, 'analog-input', C), P('RT502', 'Temperatur avtrekk', 21, 'analog-input', C), P('JV401_S', 'Vifte Start', 'active'), P('SB401.SB_AU', 'Ventilmotor Varmebatteri', 40, 'analog-output', 'percent'), P('SB401.JP_DO', 'Varmebatteri, JP401 Pumpestart', 'active'), P('JP401_Reset', 'Reset av motorstarter', 'inactive'), P('RY40_A', 'R\u00f8ykf\u00f8ler Tilluft', 'inactive', 'binary-input'), P('JV401_A', '', 'inactive', 'binary-input')]).find((x) => x.id === '360.003');
+    const jp = s.komp.filter((k) => k.art === 'pumpe'), ry = s.komp.find((k) => k.art === 'royk'), jv = s.komp.find((k) => k.kode === 'JV401'), svg = nabeSkjema.tegnAggregat(s).svg; return jp.length === 1 && jp[0].kode === 'JP401' && jp[0].pkt.start.name.endsWith('JP_DO') && !!ry && ry.pkt.alarm.length === 1 && jv.pkt.alarm.length === 0 && /JP401/.test(svg) && /RY40/.test(svg); })(),
+  driftsignal: (() => { const T1 = (k, d, v) => ({objid: k, name: '320_01_' + k, description: d, type: 'analog-input', value: v, units: 'degrees-celsius'}), B = (k, d, v, t, st) => ({objid: k, name: '320_01_' + k, description: d, type: t || 'binary-input', value: v, units: '', state_text: st || ['FALSE', 'TRUE']});
+    const p = [T1('RT401', 'Tur gulvvarme', 38), T1('RT501', 'Retur gulvvarme', 34), B('JP401_S', 'Pumpe gulvvarme', 'active', 'binary-output'), B('JP401_D', '', 'inactive'), T1('RT402', 'Tur ventilasjon', 38), T1('RT502', 'Retur ventilasjon', 34), B('JP402_S', 'Pumpe ventilasjon', 'active', 'binary-output'), B('JP402_D', '', 'inactive', '', ['I drift', 'Stoppet']), T1('RT408', 'Tur gasskjel', 38), T1('RT508', 'Retur gasskjel', 34), B('IP01_A', 'Gasskjele alarm', 'active'), T1('RT410', 'Tur hovedvarmekurs', 38), T1('RT510', 'Retur hovedvarmekurs', 34), B('JP410_Err', '', 'active')];
+    const s = nabeSkjema.byggSystemer(p, ''), r = nabeSkjema.tegnKurser(s, 'varme'), e = document.createElement('div'); e.innerHTML = `<svg>${r.svg}</svg>`; const el = (o) => e.querySelector(`.sk-k[data-o="${o}"]`), a = el('JP401_D'), b = el('JP402_D'), k = el('IP01_A'), en = SPRAAK === 'en';
+    return !!a && !a.classList.contains('drift') && (en ? /told to run/ : /skal g\u00e5/).test(a.textContent) && !!b && b.classList.contains('drift') && !!k && k.classList.contains('alarm') && k.classList.contains('kilde') && r.antall === 2 && nabeSkjema.alarmNavn(p.at(-1)) === (en ? 'JP410 fault' : 'JP410 feil') && nabeSkjema.alarmNavn(p.at(-1), true).startsWith('320.01 JP410') && nabeSkjema.alarmNavn(p[10]) === 'Gasskjele alarm'; })(),
+  staarstille: (() => { const c = S.cache, d = S.devices, B = (k, v, t) => ({objid: k, name: '320.031-' + k, description: '', type: t, value: v, units: '', state_text: ['FALSE', 'TRUE']}), T1 = (k, v) => ({objid: k, name: '320.031-' + k, description: k[2] === '4' ? 'Tur radiatorkurs' : 'Retur radiatorkurs', type: 'analog-input', value: v, units: 'degrees-celsius'}); S.devices = [{address: 't-g', object_name: 'G'}];
+    try { S.cache = {'t-g': [T1('RT401', 40), T1('RT501', 30), B('JP401_S', 'active', 'binary-output'), B('JP401_D', 'inactive', 'binary-input')]}; const a = nabeSkjema.oversiktKort()[0]; S.cache = {'t-g': [T1('RT401', 40), T1('RT501', 30), B('JP401_S', 'active', 'binary-output'), B('JP401_D', 'active', 'binary-input')]}; const b = nabeSkjema.oversiktKort()[0]; return a.gaar === 0 && a.staar.length === 1 && a.staar[0].navn === 'JP401' && b.gaar === 1 && b.staar.length === 0; } finally { S.cache = c; S.devices = d; } })(),
+  utenpunkter: (() => { const f = [S.activeDev, S.points, S.cache, S.cacheMeta, S.devices, S.typeCounts], w = document.getElementById('pointsWrap'), foer = w.innerHTML, d = {address: 't-u', object_name: 'Skjerm'}; S.devices = [d]; S.activeDev = d; S.points = []; S.cache = {'t-u': []}; S.typeCounts = {};
+    try { S.cacheMeta = {'t-u': {total_objects: 1}}; renderPoints(); const a = w.textContent, b = !!w.querySelector('[data-uten]'); S.cacheMeta = {'t-u': {total_objects: 40}}; renderPoints(); return /Skjerm/.test(a) && !/Velg en enhet|Select a device/.test(a) && !b && /40/.test(w.textContent) && !!w.querySelector('[data-uten="typer"]') && !/Punktene|The points/.test(renderDeviceSummary()); } finally { [S.activeDev, S.points, S.cache, S.cacheMeta, S.devices, S.typeCounts] = f; w.innerHTML = foer; } })(),
+  sokforstaar: (() => { const P = (name, description, value, u, type, x) => ({objid: name, name, description, value, unit_symbol: u || '', type: type || 'analog-input', ...x}), c = S.cache, d = S.devices, q = (t) => globalMatches(t).map((h) => h.p.name).sort().join(); S.devices = [{address: 't-q', object_name: 'Q', device_instance: 7}];
+    S.cache = {'t-q': [P('A_360_002_RT43', 'Temperaturf\u00f8ler Tilluft', 24, '\u00b0C'), P('A_360_002_RT43_SP', 'Settpunkt', 25, '\u00b0C', 'analog-value'), P('A_320_010_RT01', 'Temperaturf\u00f8ler Ute', -3, '\u00b0C'), P('320_01_JP02_Err', '', 'active', '', 'binary-input'), P('320_01_JP03_Err', '', 'inactive', '', 'binary-input'), P('A_360_001_A101_RY01_PV', 'Luftkvalitet', 812, 'ppm'), P('A_360_001_A102_RY02_PV', 'Luftkvalitet', 430, 'ppm'), P('A_360_003_JV501_Auto', '1=Av 2=Manuell 3=Auto', 2, '', 'multi-state-value', {state_text: ['State_1', 'State_2', 'State_3']}), P('A_360_003_JV401_Auto', '1=Av 2=Manuell 3=Auto', 3, '', 'multi-state-value', {state_text: ['State_1', 'State_2', 'State_3']})]};
+    try { const f = globalMatches('360.002 rt43').map((h) => h.p.name); return f.join() === 'A_360_002_RT43,A_360_002_RT43_SP' && q('360-002 rt43') === 'A_360_002_RT43,A_360_002_RT43_SP' && q('pumpe') === '320_01_JP02_Err,320_01_JP03_Err' && q('pumpe i alarm') === '320_01_JP02_Err' && q('co2 over 700') === 'A_360_001_A101_RY01_PV' && q('utetemperatur') === 'A_320_010_RT01' && q('temperatur mellom 23 og 24,5') === 'A_360_002_RT43' && q('vifte i h\u00e5nd') === 'A_360_003_JV501_Auto' && q('"i alarm"') === '' && q('360.003 -jv401') === 'A_360_003_JV501_Auto'; } finally { S.cache = c; S.devices = d; } })(),
+  romsettpunkt: (() => { const C = {units: 'degrees-celsius', unit_symbol: '\u00b0C', type: 'analog-value'}, P = (name, description, value, type) => ({...C, objid: name, name, description, value, type: type || C.type});
+    const l = [P('s360_001.A031.RT601_SPK', 'Aktuelt setpunkt tur', 14.2), P('A_360_001_A031_RT03_PV', 'Romtemperatur', 20.9, 'analog-input'), P('A_360_001_A031_RT03_SP', 'Settpunkt dag', 21), P('A_360_001_A032_RT04_PV', 'Romtemperatur', 22, 'analog-input'), P('A_360_001_A032_RT04_SP', 'Settpunkt dag', 21), P('A_360_001_A032_RT04_SPK', 'Arbeidende settpunkt', 19), P('A_360_001_A032_RT04_SPN', 'Settpunkt offset natt', -2), P('Sone_2.M2_107_563214.RT', 'Romtemperatur', 23, 'analog-input'), P('Sone_2.M2_107_563214.RT_SP', 'Basis settpunkt', 21), P('Sone_2.M2_107_563214.RT_WSP', 'Arbeidende settpunkt', 0)];
+    const rom = new Map(nabeSkjema.byggSystemer(l, '').flatMap((s) => [...s.romData.values()]).map((r) => [r.rom, r.tempSp && r.tempSp.value])), av = new Map(settpunktAvvik({'t-s': l}).map((x) => [x.p.name, x.sp.value])); return rom.get('A031') === 21 && rom.get('A032') === 19 && rom.get('214') === 21 && av.get('A_360_001_A031_RT03_PV') === 21 && av.get('A_360_001_A032_RT04_PV') === 19 && av.get('Sone_2.M2_107_563214.RT') === 21 && av.size === 3; })(),
+  hovedplass: (() => { const T1 = (k, d, v) => ({objid: k, name: '320.001-' + k, description: d, type: 'analog-input', value: v, units: 'degrees-celsius', unit_symbol: '\u00b0C'}); const p = [T1('RT401', 'Tur hovedstokk', 58), {objid: 'JP401', name: '320.001-JP401', description: 'Pumpe hovedstokk', type: 'binary-input', value: 'active', units: ''}, {objid: 'OE001', name: '320.001-OE001', description: 'Energim\u00e5ler hovedstokk', type: 'analog-input', value: 1843508, units: 'kilowatt-hours', unit_symbol: 'kWh'}, T1('RT501', 'Retur hovedstokk', 41), T1('RT502', 'Retur hovedstokk etter veksler', 40)];
+    p.push(...['RT401', 'RT501'].map((k, i) => ({...T1(k, (i ? 'Retur' : 'Tur') + ' radiatorkurs', 50 - i), objid: 'r' + k, name: '320.002-' + k}))); const e = document.createElement('div'); e.style.cssText = 'position:fixed;left:0;top:0;width:1200px;visibility:hidden'; e.innerHTML = `<svg width="1200" height="700">${nabeSkjema.tegnKurser(nabeSkjema.byggSystemer(p, ''), 'varme').svg}</svg>`; document.body.append(e);
+    const t = [...e.querySelectorAll('.tg-hodedeler text')].map((x) => x.getBoundingClientRect()).filter((r) => r.width); e.remove(); let n = 0; for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) if (Math.min(t[i].right, t[j].right) - Math.max(t[i].left, t[j].left) > 1 && Math.min(t[i].bottom, t[j].bottom) - Math.max(t[i].top, t[j].top) > 5) n++; return t.length > 6 && n === 0; })(),
+  romtegn: (() => { const P = (n, description, value, type, x) => ({objid: n, name: 'B_360_001_B131_' + n, description, value, type: type || 'analog-value', units: '', unit_symbol: '', ...x}), C = {units: 'degrees-celsius', unit_symbol: '\u00b0C'}, V = {state_text: ['Av', 'Manuell', 'Auto']};
+    const l = (vender, status) => [P('RT01_PV', 'Romtemperatur', 18.9, 'analog-input', {...C, status, event_state: 'low-limit'}), P('RT01_SPK', 'Arbeidende settpunkt', 22, '', C), P('SB07_AM', 'Bryter 1=Av 2=Manuell 3=Auto', vender, 'multi-state-value', V), P('SB07_C', 'P\u00e5drag radiator', 0, 'analog-output', {units: 'percent', unit_symbol: '%'})], rom = (v, s) => nabeSkjema.byggSystemer(l(v, s), '').flatMap((x) => [...x.romData.values()])[0];
+    const a = rom(1, ['in-alarm']), b = rom(3, []), kort = document.createElement('div'); kort.innerHTML = nabeSkjema.romHtml([a]); return nabeSkjema.romHaand(a).length === 1 && nabeSkjema.romHaand(b).length === 0 && nabeSkjema.romHaand(rom(2, [])).length === 1 && nabeSkjema.romAlarm(a).length === 1 && nabeSkjema.romAlarm(b).length === 0 && !!kort.querySelector('.hj-haand') && !!kort.querySelector('.bjelle') && /SB07/.test(kort.querySelector('.hj-haand').parentElement.title); })(),
+  rekkefolge: (() => { const d = S.devices, r = S.scanRanges; S.scanRanges = ['10.2.0.0/24', '10.1.0.0/24']; S.devices = ['10.1.0.10', '10.2.0.30', '10.1.0.9', '10.2.0.4', 'mb:10.2.0.4:502/10', 'mb:10.2.0.4:502/2'].map((address) => ({address, protocol: address.startsWith('mb') ? 'modbus' : undefined, unit: +(address.split('/')[1] || 0), _range: address.includes('10.2.') ? '10.2.0.0/24' : '10.1.0.0/24'}));
+    try { ordneEnheter(); return S.devices.map((x) => x.address).join() === '10.2.0.4,10.2.0.30,mb:10.2.0.4:502/2,mb:10.2.0.4:502/10,10.1.0.9,10.1.0.10'; } finally { S.devices = d; S.scanRanges = r; } })(),
+  romdor: (() => { const P = (n, d, v, u, t) => ({objid: n, name: n, description: d, type: t || 'analog-input', value: v, units: u || ''}), C = 'degrees-celsius'; const l = [P('A_360_001_RT401', 'Inntak', 4, C), P('A_360_001_RT403', 'Tilluft', 20, C), P('A_360_001_RT502', 'Avtrekk', 21, C), P('A_360_001_JV401', 'Tilluftsvifte', 60, 'percent', 'analog-output'), P('A_360_001_A109_RT601', 'Romtemperatur', 22, C), P('A_360_001_A110_RT601', 'Romtemperatur', 21, C)];
+    const s = nabeSkjema.byggSystemer(l, '').find((x) => x.type === 'ventilasjon'), e = document.createElement('div'); e.innerHTML = `<svg>${nabeSkjema.tegnAggregat(s).svg}</svg>`; const d = e.querySelector('.sk-dor'); return s.rom.size === 2 && !!d && d.dataset.dor === 'rom' && d.getAttribute('tabindex') === '0' && /2/.test(d.textContent) && typeof nabeSkjema.finnPunkt === 'function'; })(),
   kurssammen: (() => { const T1 = (o, k, d, v) => ({objid: o, name: '370.001-' + k, description: d, type: 'analog-input', value: v, units: 'degrees-celsius'});
     const s = nabeSkjema.byggSystemer([T1('a', 'RT404', 'Temperatur tur VP mot akku.tank', 6), T1('b', 'RT502', 'Temperatur retur VP fra akku.tank', 9), T1('c', 'RT406', 'Tur Ventilasjon', 7), T1('d', 'RT503', 'Temperatur retur ventilasjonskurs', 12), T1('e', 'RT407', 'Temperatur tur energibr\u00f8nner', 4), T1('f', 'RT501', 'Temperatur retur energibr\u00f8nn', 5)]);
     const d = nabeSkjema.tegnKurser([s.find((x) => x.id === '370.001')], 'kjoling'), hvor = new Set((d.brukt || []).map((x) => x.hvor)); return hvor.size === 3 && ![...hvor].some((h) => / (mot|fra|til)\b/.test(h)); })(),
   tallsagt: visTall(-0.04, 1) === (SPRAAK === 'en' ? '0.0' : '0,0') && visTall(-1.26, 1) === (SPRAAK === 'en' ? '\u22121.3' : '\u22121,3') && tallMed(21, '\u00b0C') === (SPRAAK === 'en' ? '21.0' : '21,0') && tallMed(21, '%') === '21',
+  nabohaand: (() => { const p = {objid: 'analog-value,1', name: '360.001-RT401-SP', type: 'analog-value', instance: 1, description: 'Settpunkt'}, g = naboInnst().haleAuto;
+    const rad = (rett) => naboRad(p, {prefiks: ''}, {...naboInnst(), haleAuto: true}, 'A', 'E', rett), a = rad(), b = rad({hale: true}), c = rad({sti: '360.001.RT499'}), d = rad({des: 3});
+    return a.hale === true && !naboForHaand(a, 'sti') && naboForHaand(b, 'sti') && naboForHaand(c, 'sti') && naboUtenHaand(c, 'sti') === a.sti && !naboForHaand(d, 'sti') && naboForHaand(d, 'des') && naboInnst().haleAuto === g; })(),
   nabocelle: (() => { const t = document.createElement('tbody'), rad = (k, v) => `<tr><td data-felt="sti" data-k="${k}">${v}</td></tr>`, gml = VIST_HTML; let tatt = 0; try { VIST_HTML = [rad('a', 1), rad('b', 2), rad('c', 3)]; t.innerHTML = VIST_HTML.join('');
     const aapne = () => { const td = t.children[1].firstElementChild; td.innerHTML = '<input class="nabo-rett-inn">'; Object.assign(td.firstElementChild, {_ferdig: () => false, _taImot: () => { tatt++; }}); };
     aapne(); settRader(t, [rad('a', 9), rad('b', 9), rad('c', 9)]); const blir = !!t.children[1].querySelector('input') && t.textContent === '99' && !tatt; settRader(t, [rad('a', 9), rad('d', 7)]); return blir && tatt === 1 && t.children.length === 2 && t.textContent === '97'; } finally { VIST_HTML = gml; } })(),
@@ -301,7 +362,8 @@ NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
   kurversammen: typeof window.nabeKurver.aapne === 'function',
   inspektorplass: (() => { const gml = [S.activeDev, S.watch, document.body.className], b = document.body.classList; try { S.watch = []; S.activeDev = null; nabeOrientering.inspektorPlass(); const uten = b.contains('uten-inspektor');
     b.remove('viser-skjema'); S.activeDev = {address: '9.9.9.9'}; nabeOrientering.inspektorPlass(); return uten && !b.contains('uten-inspektor'); } finally { [S.activeDev, S.watch] = gml; document.body.className = gml[2]; } })(),
-  entall: T('1 enheter', '1 devices') === (SPRAAK === 'en' ? '1 device' : '1 enhet') && T('11 enheter', '11 devices') === (SPRAAK === 'en' ? '11 devices' : '11 enheter'),
+  entall: T('SB1 verdier', 'SB1 values') === (SPRAAK === 'en' ? 'SB1 values' : 'SB1 verdier') && T('1 linjer', '1 lines') === (SPRAAK === 'en' ? '1 line' : '1 linje') && T('1 måleenheter er ukjente', '1 units are unknown') === (SPRAAK === 'en' ? '1 unit is unknown' : '1 måleenhet er ukjent')
+    && T('21 nye punkter', '21 new points') === (SPRAAK === 'en' ? '21 new points' : '21 nye punkter') && T('1 nye punkter', '1 new points') === (SPRAAK === 'en' ? '1 new point' : '1 nytt punkt') && T('1 enheter', '1 devices') === (SPRAAK === 'en' ? '1 device' : '1 enhet') && T('11 enheter', '11 devices') === (SPRAAK === 'en' ? '11 devices' : '11 enheter'),
   nettmappe: (() => { const sk = window.nabeSkjema; const P = (n, d, v, i) => ({objid: 'analog-input,' + i, type: 'analog-input', instance: i, name: n, description: d, value: v, units: 'degrees-celsius'});
     const a = sk.byggSystemer([P('OS1/BACnet IP.360001.AI-64', 'Tilluftstemperatur', 18.4, 1), P('OS1/BACnet IP.360001.AI-66', 'Avtrekkstemperatur', 19.1, 2)]).find((x) => x.id === '360.001');
     const b = sk.tolkNavn('NIE/BACnet IP1.V360_04.AI-0').sys === '360.004';
@@ -387,7 +449,7 @@ def royktest():
     prof = tempfile.mkdtemp(prefix="nabe-royk-")
     p = subprocess.Popen([nettleser, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}",
                           "--no-first-run", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    feil, sjekker = [], {}
+    feil, sjekker, kastet = [], {}, ""
     try:
         ws = None
         for _ in range(60):
@@ -463,7 +525,7 @@ def royktest():
               "  const p = nabePendling.partnere([{address:'9.9.9.9', objid:'analog-input,1'}]).map(x => x.objid).join();"
               "  const h = nabePendling.pendlingHtml({serier:[{navn:'360.003-RT401 (C)', enhet:'C', score:90, periode_s:300, amplitude:1.2, sykluser:5, dom:'pendler'}],"
               "    par:[{maling:'360.003-RT401 (C)', padrag:'360.003-SB401 (%)', dom:'sloyfe', forsinkelse_s:12}]});"
-              "  return p === 'analog-output,1,analog-value,1' && !/undefined|NaN/.test(h) && /360.003-RT401/.test(h) && /5,0 min/.test(h); })(),"
+              "  return p === 'analog-output,1,analog-value,1' && !/undefined|NaN/.test(h) && /360.003-RT401/.test(h) && (SPRAAK === 'en' ? /5[.]0 min/ : /5,0 min/).test(h); })(),"
               " kortlas: typeof kortLaast === 'function' && !!document.getElementById('kortAutoBtn') && (() => {"
               "  const sel = document.getElementById('localAddr'), alt = sel.innerHTML;"
               "  const o = document.createElement('option'); o.value = '1.2.3.4/32'; sel.append(o);"
@@ -715,6 +777,9 @@ def royktest():
                 m = motta()
                 if m.get("id") == 3 + forsok:
                     sjekker = m.get("result", {}).get("result", {}).get("value") or {}
+                    # One check that throws takes all the others with it, and an empty answer says nothing about which
+                    d = m.get("result", {}).get("exceptionDetails")
+                    kastet = str((d.get("exception") or {}).get("description") or d.get("text"))[:900] if d else ""
                     break
             if sjekker and all(sjekker.values()):
                 break
@@ -725,7 +790,7 @@ def royktest():
         p.kill()
     sjekk("appen starter i nettleseren uten JavaScript-feil", not feil, "; ".join(feil[:3]))
     sjekk("scan-feltet, NABO og menyene er på plass etter oppstart",
-          bool(sjekker) and all(sjekker.values()), json.dumps(sjekker))
+          bool(sjekker) and all(sjekker.values()), json.dumps(sjekker) if sjekker else kastet)
 
 
 def cov_vakt():
@@ -2971,6 +3036,37 @@ def modbus_import():
     def i_traad(coro):
         with concurrent.futures.ThreadPoolExecutor() as ex:
             return ex.submit(asyncio.run, coro).result(timeout=90)
+    # The other kind says nothing at all about a unit it does not have, takes one question at a time, and is busy with that nothing for a
+    # while. A unit behind it that does not know function 43 used never to be found when there was no unit 1.
+    async def taus_gateway(finnes, units=None, mister=0, serie=False):
+        laas, talt = asyncio.Lock(), {}
+        async def klient(les, skriv):
+            try:
+                while True:
+                    tx, _, lengde, u = struct.unpack("!HHHB", await les.readexactly(7))
+                    pdu = await les.readexactly(lengde - 1)
+                    async with laas:
+                        talt[u] = talt.get(u, 0) + 1
+                        svar = bytes([pdu[0], 2, 0, 7]) if u in finnes and pdu[0] in (3, 4) and talt[u] > mister else None
+                        await asyncio.sleep(.005 if svar else .2)
+                    if svar:
+                        skriv.write(struct.pack("!HHHB", tx, 0, len(svar) + 1, u) + svar)
+                        await skriv.drain()
+            except (asyncio.IncompleteReadError, ConnectionError, OSError):
+                pass
+            finally:
+                skriv.close()
+        server = await asyncio.start_server(klient, "127.0.0.1", 0)
+        try:
+            d = await nm.scan_host("127.0.0.1", server.sockets[0].getsockname()[1], units, 0.2, patient=not serie)
+            return [x["unit"] for x in d], sum(talt.values())
+        finally:
+            server.close()
+    svar = [i_traad(taus_gateway(*a)) for a in (({5},), ({2, 12},), ({2}, [1, 2, 5]), ({2}, [1, 2, 5], 1), (set(),))]
+    sjekk("modbus: bak en gateway som tier om dem den ikke har, finnes enhetene også når enhet 1 mangler og et spørsmål går tapt",
+          [s[0] for s in svar] == [[5], [2, 12], [2], [2], []], str(svar))
+    kort = i_traad(taus_gateway(set(), None, 0, True))
+    sjekk("modbus: der brannmuren sier at porten er åpen overalt, spørres tre enheter og ikke førti", kort[0] == [] and kort[1] == 3, str(kort))
     funn = i_traad(gateway_skann({2: 0, 16: 0, 18: 3, 40: 2, 200: 1}))
     sjekk("modbus: bak en gateway finnes alle enhetene 1-247, også de som ikke svarer på identifikasjon og mister spørsmål", funn == [2, 16, 18, 40, 200], str(funn))
     funn = i_traad(gateway_skann({2: 0, 16: 3, 200: 0}, [16, 17]))
@@ -3480,6 +3576,47 @@ def ukjente_navn():
     sjekk("koden: hvert navn som brukes, finnes", not feil, "; ".join(feil[:5]))
 
 
+def forkjoersrett():
+    """Den du venter på leses først, men bare på sitt eget kort og bare en stund. Går du fra den, står den ikke lenger foran noen."""
+    kode = r'''
+import asyncio, sys, time
+sys.path.insert(0, sys.argv[1])
+import server as s
+A, B, bak = object(), object(), {"background": True}
+async def slipper(kort, maks=.6):
+    try: await asyncio.wait_for(s._gate_for(bak, kort)(), maks)
+    except asyncio.TimeoutError: return False
+    return True
+async def main():
+    foran = lambda: s._FORAN.__setitem__("j", (id(A), time.monotonic()))
+    s.JOBS["j"] = {"status": "running", "background": False, "app": id(A)}
+    foran(); samme, annet = await slipper(A), await slipper(B)
+    s.FORRANG = .3; treg = await slipper(A, 2); s.FORRANG = 12.0
+    foran(); r = s.job_demote("j"); forlatt = await slipper(A)
+    p = s.job_promote("j"); igjen = await slipper(A)
+    print("KO", samme, annet, treg, r["status"], forlatt, p["status"], igjen, s.job_demote("finnes-ikke")["status"])
+asyncio.run(main())
+'''
+    with tempfile.TemporaryDirectory() as d:
+        r = subprocess.run([sys.executable, "-c", kode, str(HER)], capture_output=True, text=True, encoding="utf-8", timeout=90, env={**os.environ, "NABE_DATA": d, "PYTHONUTF8": "1"})
+    sjekk("lesing: en treg enhet du har åpnet holder bare igjen de andre på samme kort, bare en stund, og ikke når du har gått fra den",
+          "KO False True True done True done False error" in r.stdout, (r.stdout + r.stderr)[-300:])
+
+
+def utgivelsen():
+    """Teksten på utgivelsen vises i oppdateringsvinduet i versjonene folk har. Der kunne vinduet ikke rulles, og knappen lå under kanten."""
+    import lag_release as lr
+    src = (HER / "js" / "nabe-start.js").read_text(encoding="utf-8")
+    versjon = re.search(r'VERSJON = "([^"]+)"', (HER / "server.py").read_text(encoding="utf-8")).group(1)
+    lang = [(f"Rettet: del {i} av noe gjorde feil når to ting skjedde samtidig. Så kommer det mer om hvorfor", f"Fixed: part {i} of something went wrong when two things happened at once. And then more about why") for i in range(14)]
+    k = lr.korte(lang)
+    sjekk("utgivelse: fjorten lange linjer blir til de få det er plass til, hele og uten forklaringen", 1 <= len(k) <= lr.MAKS_KORTE and all(nb.startswith("Rettet: del") and nb.endswith("samtidig") and en.endswith("at once") for nb, en in k), str(k)[:200])
+    tekst = lr.notater(versjon, "2.0")
+    synlig = [l[2:] for l in tekst.splitlines() if re.match(r"\s*[-*] ", l)]
+    sjekk("utgivelse: det gamle oppdateringsvinduet får plass til teksten for denne versjonen", 1 <= len(synlig) <= lr.MAKS_KORTE and sum(-(-len(l) // lr.RADBREDDE) for l in synlig) <= lr.MAKS_RADER, f"{len(synlig)} linjer: {synlig[:3]}"[:200])
+    sjekk("utgivelse: hele teksten står lenger nede på siden, og de korte linjene finnes på norsk også", tekst.count("\n+ ") >= len(lr._linjer(src, versjon)) and len(re.findall(r"(?m)^~ ", tekst)) == len(synlig), tekst[:200])
+
+
 def start_samtidig():
     """To vinduer som åpnes samtidig ber begge om BACnet. Den andre skal finne den i gang, ikke få høre at et annet program har porten."""
     kode = r'''
@@ -3679,6 +3816,36 @@ def kontakt_konto():
     for i in range(24):
         s = runde(tap=("10.0.0.4",) if i % 4 == 0 else ())
     sjekk("kontakt: en som faller ut hvert fjerde spørsmål er ustabil, ikke borte", s["10.0.0.4"]["s"] == "ustabil", s["10.0.0.4"]["s"])
+    # The word has a memory. Without it a controller that loses every other answer changed its word two hundred times an hour, and the
+    # window it lives behind blinked with it. A line that loses answers is one thing to say, and a line that is cut is another.
+    def forloep(antall, tapt, sek, kutt=(0, 0), hvert=0):
+        import random
+        R, K, foer, skift, sagt = random.Random(7), Kontakt(None), {}, 0, []
+        enh = [{"adr": f"10.1.0.{i}", "navn": f"E{i}", "gruppe": "A", "kort": "k1"} for i in range(antall)]
+        K.folg(enh, t0)
+        for s in range(sek):
+            t = t0 + s
+            for a in ([enh[0]["adr"]] if hvert and s % hvert == 0 else [] if hvert else K.forfall(t)):
+                K.noter(a, not kutt[0] <= s < kutt[1] and R.random() >= tapt, 50, t)
+            if s % 5:
+                continue
+            naa = {a: x["s"] for a, x in K.status(t).items()}
+            skift += sum(1 for a in naa if s > 900 and foer.get(a) != naa[a])
+            foer = naa
+            sagt.append((s, [x["hva"] for x in K.samlet(t)], [x["hva"] for x in K.ujevne(t)]))
+        return skift, sagt, foer
+    en = [forloep(1, x, 4500, hvert=3)[0] for x in (.3, .5, .7)]
+    sjekk("kontakt: en regulator som mister annethvert svar skifter ord noen få ganger i timen, ikke to hundre", max(en) <= 10, str(en))
+    skift, sagt, _ = forloep(20, .6, 4500)
+    sent = [x for x in sagt if x[0] > 1800]
+    sjekk("kontakt: mister hele linja svar, er det linja som blir nevnt og ikke tjue enheter", skift <= 12 and all(x[2] == ["anlegg"] for x in sent) and sum(len(x[1]) for x in sent) <= .1 * len(sent), f"{skift} skift, {sum(len(x[1]) for x in sent)} av {len(sent)}, {sent[-1]}")
+    _, sagt, slutt = forloep(12, .5, 3000, kutt=(2000, 2400))
+    foerst = next((x[0] for x in sagt if x[0] > 2000 and x[1] == ["anlegg"]), 9999)
+    sjekk("kontakt: blir ei slik linje brutt, sies det like fort som ellers", foerst <= 2150 and all(x[1] == ["anlegg"] for x in sagt if foerst <= x[0] < 2400) and "borte" not in slutt.values(), f"{foerst - 2000} s {slutt}"[:200])
+    _, sagt, slutt = forloep(12, 0, 2400, kutt=(1200, 1800))
+    i_kutt, etterpaa = [x[1] for x in sagt if 1330 < x[0] < 1800], [x[1] for x in sagt if x[0] > 1830]
+    sjekk("kontakt: et brudd på linja er én beskjed så lenge det varer, og borte et halvt minutt etterpå", all(x == ["anlegg"] for x in i_kutt) and not any(etterpaa) and set(slutt.values()) == {"ok"}
+          and max(len(x[1]) for x in sagt) == 1, f"{[x for x in i_kutt if x != ['anlegg']][:3]} {[x for x in etterpaa if x][:3]} {slutt}"[:300])
     # How much it asks: 400 devices, never more than three questions a second for all of them together
     stor = [{"adr": f"10.{i // 250}.0.{i % 250}", "gruppe": "S"} for i in range(400)]
     K = Kontakt(None)
@@ -4420,6 +4587,8 @@ def kjor_tester():
     mbus()
     annet_utstyr()
     start_samtidig()
+    forkjoersrett()
+    utgivelsen()
     ukjente_navn()
     ikke_et_tall()
     feil_med_ord()

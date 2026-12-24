@@ -188,7 +188,7 @@ function tegnSammen() {
       let best = h[0];
       for (const x of h) if (Math.abs(x[0] - t) < Math.abs(best[0] - t)) best = x;
       const p = S.pointIndex.get(o);
-      return `<div><i style="background:${SAMMEN_FARGER[i]}"></i>${esc(p.description || p.name || o)} <b>${esc(String(Number(best[1].toFixed(2))))} ${esc(p.unit_symbol || '')}</b></div>`;
+      return `<div><i style="background:${SAMMEN_FARGER[i]}"></i>${esc(p.description || p.name || o)} <b>${esc(tallMed(best[1], p.unit_symbol))} ${esc(p.unit_symbol || '')}</b></div>`;
     }).join('');
     lapp.innerHTML = `<span>${new Date(t).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO')}</span>${rader}`;
     lapp.hidden = false;

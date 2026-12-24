@@ -35,7 +35,7 @@
     ROT.classList.add(klasse); const faste = (hel ? [] : FASTE).map(([v, n]) => [document.querySelector(v), n]).filter(([e]) => e); faste.forEach(([e, n]) => { e.style.viewTransitionName = n; });
     const vt = naa = document.startViewTransition(gjor), mine = [];
     vt.ready.then(() => { lop = mine; bevegelse(); }).catch(() => { /* ended before it began: the page is there */ });
-    const slutt = () => { mine.forEach((a) => a.cancel()); if (naa === vt) naa = null; if (naa) return; ROT.classList.remove('vei-inn', 'vei-ut', 'vei-om', 'vei-mykt'); faste.forEach(([e]) => { e.style.viewTransitionName = ''; }); };
+    const slutt = () => { mine.forEach((a) => a.cancel()); if (naa === vt) naa = null; if (naa) return; ROT.classList.remove('vei-inn', 'vei-ut', 'vei-om', 'vei-mykt', 'vei-plass'); faste.forEach(([e]) => { e.style.viewTransitionName = ''; }); };
     return vt.finished.then(slutt, slutt);
   }
 
@@ -121,6 +121,46 @@
     const tom = () => satt.splice(0).forEach((e) => { e.style.viewTransitionName = ''; });
     merk(); gaa('vei-om', () => { tom(); gjor(); merk(); ro(); }, () => {}).then(tom);
   }
+  /* A panel that comes in or goes out. Done at once it felt like a blow: the page became a third narrower from one picture to the next.
+     Beside a drawing the panel moves for real, and the drawing is made anew for every width on the way. That takes a couple of
+     milliseconds, so the parts move closer together and the ducts get shorter, sharp all the time and never two pictures at once.
+     Beside anything else the browser moves the two pictures. */
+  let glid = null;
+  function plass(gjor, kommer) {
+    if (glid) glid.ferdig();
+    if (rolig() || naa || ROT.classList.contains('sidebytte')) { gjor(); return; }
+    const side = document.querySelector('.pane-side'), felt = side && side.parentElement, sk = window.nabeSkjema, tegning = document.querySelector('#skjemaWrap:not([hidden]) .sk-lerret');
+    if (!side || !tegning || !sk || !sk.nyBredde) { plassBilder(gjor); return; }
+    if (kommer) gjor();
+    const deler = [document.querySelector('.splitter[data-pane=side]'), side].filter((e) => e && e.getClientRects().length), d = deler.reduce((n, e) => n + e.getBoundingClientRect().width, 0);
+    if (d < 8) { if (!kommer) gjor(); return; }
+    felt.classList.add('glir');
+    const inn = [{marginRight: `${-d}px`, opacity: 0}, {opacity: 1, offset: .55}, {marginRight: '0px', opacity: 1}], bev = side.animate(kommer ? inn : [inn[2], {opacity: 0, offset: .7}, {...inn[0]}], {duration: kommer ? 440 : 340, easing: 'cubic-bezier(.45,.05,.15,1)', fill: 'both'});
+    let gaar = true; const ramme = () => { if (!gaar) return; sk.nyBredde(1); requestAnimationFrame(ramme); };
+    glid = {ferdig: () => { if (!gaar) return; gaar = false; glid = null; if (!kommer) gjor(); bev.cancel(); sk.nyBredde(1); requestAnimationFrame(() => { if (!glid) felt.classList.remove('glir'); }); }};
+    requestAnimationFrame(ramme); bev.finished.then(glid.ferdig, () => {}); setTimeout(glid.ferdig, 900);
+  }
+  /* The device list folds to a strip and out again: the same, from the other side. */
+  function liste(gjor) {
+    if (glid) glid.ferdig();
+    const dev = document.querySelector('.pane-devices'), felt = dev && dev.parentElement, sk = window.nabeSkjema;
+    if (rolig() || naa || ROT.classList.contains('sidebytte')) { gjor(); return; }
+    if (!dev || !sk || !document.querySelector('#skjemaWrap:not([hidden]) .sk-lerret')) { plassBilder(gjor); return; }
+    // The strip has a width that no animation is let past, so it is set by hand for each picture. It is held where it was while the page is
+    // told, or the drawing would have been made for the new width a picture too early.
+    const FELT = ['flex', 'min-width', 'max-width', 'width'], bred = (w) => FELT.forEach((n) => dev.style.setProperty(n, n === 'flex' ? `0 0 ${w}px` : `${w}px`, 'important')), fri = () => FELT.forEach((n) => dev.style.removeProperty(n));
+    const a = dev.getBoundingClientRect().width; bred(a); gjor(); fri(); const b = dev.getBoundingClientRect().width; if (Math.abs(a - b) < 8) { sk.nyBredde(1); return; }
+    felt.classList.add('glir'); const inni = document.getElementById('devList'); if (inni) inni.animate([{opacity: 0}, {opacity: 1}], {duration: 300, easing: 'ease-out'});
+    const t0 = performance.now(), mykt = (u) => u * u * (3 - 2 * u) * .4 + (1 - Math.pow(1 - u, 3)) * .6;
+    let gaar = true; const ramme = (t) => { if (!gaar) return; const u = klem(0, (t - t0) / 420, 1); if (u >= 1) { glid.ferdig(); return; } bred((a + (b - a) * mykt(u)).toFixed(1)); sk.nyBredde(1); requestAnimationFrame(ramme); };
+    glid = {ferdig: () => { if (!gaar) return; gaar = false; glid = null; fri(); sk.nyBredde(1); requestAnimationFrame(() => { if (!glid) felt.classList.remove('glir'); }); }};
+    bred(a); sk.nyBredde(1); requestAnimationFrame(ramme); setTimeout(glid.ferdig, 900);
+  }
+  const PLASS = [['.pane-main', 'plass-m'], ['.pane-side', 'plass-s'], ['.pane-devices', 'plass-v']];
+  function plassBilder(gjor) {
+    const satt = [], merk = () => PLASS.forEach(([v, n]) => { const e = document.querySelector(v); if (e && e.getClientRects().length) { e.style.viewTransitionName = n; satt.push(e); } }), tom = () => satt.splice(0).forEach((e) => { e.style.viewTransitionName = ''; });
+    merk(); gaa('vei-plass', () => { tom(); gjor(); merk(); }, () => {}).then(tom);
+  }
   // What is new on the page would have built itself up; here it has come from somewhere, and is there.
   const ro = () => { for (const a of (document.querySelector('.pane-main') || document.body).getAnimations({subtree: true})) { const t = a.effect && a.effect.getComputedTiming(); if (t && t.iterations !== Infinity) try { a.finish(); } catch { /* it has no end to go to */ } } };
   /* The same page said in another way: the one picture goes over in the other, and nothing else happens. */
@@ -141,5 +181,5 @@
     a.finished.then(() => e.remove(), () => e.remove()); setTimeout(() => e.remove(), 1500);
   }
 
-  window.nabeVei = {inn, ut, omstokk, mykt, nabe, hopp, enhet, tilbake, rekt, slipp, get gaar() { return !!naa; }};
+  window.nabeVei = {inn, ut, omstokk, mykt, plass, liste, nabe, hopp, enhet, tilbake, rekt, slipp, get gaar() { return !!naa; }};
 })();

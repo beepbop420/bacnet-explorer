@@ -464,7 +464,7 @@ function bogKort(rap, d) {
     T('Et analogt punkt trenger grenser for å varsle. Nå er de hoppet over.', 'An analog point needs limits to alarm. For now they are skipped.'),
     BOG.valg.alarmAnalog === 'grenser' ? '' : T(`Bruk ${BOG.valg.alarmLav} og ${BOG.valg.alarmHoy}`, `Use ${BOG.valg.alarmLav} and ${BOG.valg.alarmHoy}`), 'grenser');
   const uk = Object.entries(rap.ukjenteEnheter);
-  if (uk.length) leggTil('bor', T(`${uk.length} enheter er ukjente`, `${uk.length} units are unknown`),
+  if (uk.length) leggTil('bor', T(`${uk.length} måleenheter er ukjente`, `${uk.length} units are unknown`),
     T('Punktene får ingen enhet i Niagara: ', 'Those points get no unit in Niagara: ') + uk.map(([n, c]) => `${n} (${c})`).join(', '));
   if (rap.utenTekst) leggTil('bor', T(`${rap.utenTekst} punkter mangler tilstandstekst`, `${rap.utenTekst} points have no state text`),
     T('De får Av/På, Normal/Alarm eller Av/Manuell/Auto etter hva de er. Legg til _StateTexts hvis anlegget sier noe annet.', 'They get Av/På, Normal/Alarm or Av/Manuell/Auto by what they are. Add _StateTexts if the plant says something else.'));
