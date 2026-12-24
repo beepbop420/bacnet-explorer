@@ -21,7 +21,7 @@
   const AV = new Set(['0', 'false', 'inactive', 'off', 'av', 'stopp', 'stoppet', 'lav', 'low', 'natt', 'standby', 'spar']);
   const klass = (v) => { const s = String(v ?? '').toLowerCase().trim(); return PAA.has(s) ? 'paa' : AV.has(s) ? 'av' : null; };
   const SYS = /(?:^|\D)(\d{3})[._\-](\d{3})(?!\d)/;
-  const sysAv = (n) => { const m = SYS.exec(String(n || '')); return m ? `${m[1]}.${m[2]}` : ''; };
+  const sysAv = (n) => { const m = SYS.exec(String(n || '')); return m ? `${m[1]}.${m[2]}` : window.nabeTolk ? window.nabeTolk.statens(n) : ''; };
   const KJOR = /(^|[^a-z0-9æøå])(drift|gang|kj[øo]r\w*|run\w*|vifte|fan|pumpe|pump|sf|tf|motor|aggr\w*)([^a-z0-9æøå]|$)/i;
   const EKSKL = /alarm|feil|fault|trip|utl[øo]s|sperr|(^|[^a-z0-9])(hand|man|manuell|auto)([^a-z0-9]|$)|overstyr|frost|brann|filter|vakt|program|tidsur/i;
   const tilMin = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? +m[1] * 60 + +m[2] : null; };

@@ -26,7 +26,8 @@
 
   /* Det som står etter systemnummeret i navnet. Uten systemnummer gjelder navnet, uten det alle på enheten begynner med. */
   function haleAv(p, sys, felles) {
-    const n = String(p.name || '').trim();
+    const n = String(p.name || '').trim(), stat = /\d{6}[._]\d{4}[._]\d{3}[._](.+)$/.exec(n);
+    if (stat) return stat[1];                     // 100501_3601_001_04_RTA04_PV beside 100502_3601_001_04_RTA04_PV
     if (nr(sys)) {
       const [a, b] = sys.split('.'), re = new RegExp(`(?<!\\d)${a}[^0-9A-Za-z]{0,2}0*${Number(b)}(?!\\d)`, 'g');
       let m, slutt = -1;

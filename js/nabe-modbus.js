@@ -64,8 +64,9 @@
   let mbPortSist = 502;
   function enhetsDel() {
     const enheter = modbusEnheter();
-    const kartValg = (adr) => `<option value="">${T('Ingen (rå registre)', 'None (raw registers)')}</option>`
-      + kart.map(k => `<option value="${esc(k.id)}"${tilordning[adr] === k.id ? ' selected' : ''}>${esc(pentNavn(k.name))} (${k.points})</option>`).join('');
+    const egne = kart.filter(k => !k.fabrikk), fab = kart.filter(k => k.fabrikk), gruppe = (navn, l) => (l.length ? `<optgroup label="${esc(navn)}">${l.join('')}</optgroup>` : '');
+    const kartValg = (adr) => { const valg = (k) => `<option value="${esc(k.id)}"${tilordning[adr] === k.id ? ' selected' : ''}>${esc(pentNavn(k.name))}${k.fabrikk ? '' : ` (${k.points})`}</option>`;
+      return `<option value="">${T('Ingen (rå registre)', 'None (raw registers)')}</option>` + gruppe(T('Dine', 'Yours'), egne.map(valg)) + gruppe(T('Følger med NABE', 'Come with NABE'), fab.map(valg)); };
     return `<div class="mb-tittel">${T('Enheter', 'Devices')} <span class="sp-meta">${enheter.length || ''}</span></div>
           ${enheter.length ? `<table class="sp-tab"><thead><tr><th>${T('Enhet', 'Device')}</th><th>${T('Adresse', 'Address')}</th><th>${T('Registerkart', 'Register map')}</th><th></th></tr></thead><tbody>
             ${enheter.map(d => `<tr><td>${esc(d.object_name || '')}</td><td class="tr-mono">${esc(d.ip)}:${d.port} #${d.unit}</td>
@@ -76,7 +77,7 @@
   }
 
   function tegn() {
-    const rullet = lag.querySelector('.sp-kropp')?.scrollTop || 0;
+    const rullet = lag.querySelector('.sp-kropp')?.scrollTop || 0, egne = kart.filter(k => !k.fabrikk), fab = kart.filter(k => k.fabrikk), fabApen = !!lag.querySelector('.mb-fab[open]');
     lag.innerHTML = `<div class="gs-modal sp-modal mb-modal"><div class="gs-head"><span class="gd-tittel">Modbus</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
@@ -96,12 +97,16 @@
               : `<button type="button" class="btn primary" data-mb="skann">${T('Skann', 'Scan')}</button>`}</div>
           <div class="sp-meta" id="mbMelding">${esc(melding)}</div></div>
         <div class="mb-sek" id="mbEnhetSek">${enhetsDel()}</div>
-        <div class="mb-sek"><div class="mb-tittel">${T('Registerkart', 'Register maps')} <span class="sp-meta">${kart.length || ''}</span></div>
+        <div class="mb-sek"><div class="mb-tittel">${T('Registerkart', 'Register maps')} <span class="sp-meta">${egne.length || ''}</span></div>
           <div class="sp-meta">${T('Et registerkart gir registrene navn, type, skalering og enhet. CSV, Excel (.xlsx), JSON, Regin EXOL-lister og Niagara-eksport av Modbus-punkter.', 'A register map gives the registers a name, type, scale and unit. CSV, Excel (.xlsx), JSON, Regin EXOL lists and Niagara exports of Modbus points.')}</div>
-          ${kart.length ? `<table class="sp-tab"><tbody>${kart.map(k => `<tr><td>${esc(pentNavn(k.name))}</td><td class="sp-meta">${k.points} ${T('punkter', 'points')}</td>
+          ${egne.length ? `<table class="sp-tab"><tbody>${egne.map(k => `<tr><td>${esc(pentNavn(k.name))}</td><td class="sp-meta">${k.points} ${T('punkter', 'points')}</td>
             <td class="mb-knapper"><button type="button" class="btn" data-mb="last" data-id="${esc(k.id)}" title="${esc(T('Last ned kartet som CSV, med endringene du har gjort i appen', 'Download the map as CSV, with the changes you made in the app'))}">${T('Last ned', 'Download')}</button>
               <button type="button" class="btn" data-mb="oppdater" data-id="${esc(k.id)}" title="${esc(T('Velg en ny versjon av filen. Endringer du har gjort selv i appen beholdes, og du får se hva som er nytt.', 'Pick a new version of the file. Changes you made yourself in the app are kept, and you see what is new.'))}">${T('Oppdater…', 'Update…')}</button>
               <button type="button" class="btn" data-mb="slett" data-id="${esc(k.id)}">${T('Slett', 'Delete')}</button></td></tr>`).join('')}</tbody></table>` : ''}
+          ${fab.length ? `<details class="mb-fab"${fabApen ? ' open' : ''}><summary>${T('Følger med NABE', 'Come with NABE')} <span class="sp-meta">${fab.length}</span></summary>
+            <div class="sp-meta">${T('Et aggregat med ferdig automatikk har de samme registrene i hvert bygg. NABE prøver disse listene på enheter uten registerkart, og bruker den som passer. Bare lesing.', 'An air handling unit with its own controls has the same registers in every building. NABE tries these lists on devices without a register map, and uses the one that fits. Read only.')}</div>
+            <table class="sp-tab"><tbody>${fab.map(k => `<tr><td>${esc(k.name)}</td><td class="sp-meta">${k.points} ${T('punkter', 'points')}</td>
+              <td class="mb-knapper"><button type="button" class="btn" data-mb="last" data-id="${esc(k.id)}" title="${esc(T('Last ned kartet som CSV, med endringene du har gjort i appen', 'Download the map as CSV, with the changes you made in the app'))}">${T('Last ned', 'Download')}</button></td></tr>`).join('')}</tbody></table></details>` : ''}
           <div class="mb-rad mb-valg"><label>${T('Adresser teller fra', 'Addresses count from')}
               <select class="field" id="mbBase"><option value="">${T('Auto', 'Auto')}</option><option value="0">0</option><option value="1">1</option></select></label>
             <label>${T('Reelle verdier (Regin R)', 'Reals (Regin R)')}
@@ -169,9 +174,12 @@
         renderDevices();
         const kjente = funnet.filter(d => d.forslag && d.forslag.brukt);
         if (kjente.length) await hentKart();
+        // Four names are read, eleven are not
+        const navn = [...new Set(kjente.map(d => d.forslag.navn))], hvilke = navn.slice(0, navn.length > 4 ? 3 : 4).join(', ') + (navn.length > 4 ? T(` og ${navn.length - 3} til`, ` and ${navn.length - 3} more`) : ''), sagtSelv = kjente.length && kjente.every(d => d.forslag.fabrikk);
         sett(funnet.length
           ? T(`Fant ${funnet.length} ${funnet.length === 1 ? 'enhet' : 'enheter'} på ${(j.result.open_hosts || []).length} ${(j.result.open_hosts || []).length === 1 ? 'maskin' : 'maskiner'}.`, `Found ${funnet.length} ${funnet.length === 1 ? 'unit' : 'units'} on ${(j.result.open_hosts || []).length} ${(j.result.open_hosts || []).length === 1 ? 'host' : 'hosts'}.`)
-            + (kjente.length ? T(` Brukte kjente registerkart for ${kjente.length}: ${[...new Set(kjente.map(d => d.forslag.navn))].join(', ')}. Bytt i lista hvis det er feil.`, ` Used known register maps for ${kjente.length}: ${[...new Set(kjente.map(d => d.forslag.navn))].join(', ')}. Change it in the list if it is wrong.`) : '')
+            + (sagtSelv ? T(` Kjente igjen ${kjente.length} på registrene: ${hvilke}. Bytt i lista hvis det er feil.`, ` Recognised ${kjente.length} by the registers: ${hvilke}. Change it in the list if it is wrong.`)
+              : kjente.length ? T(` Brukte kjente registerkart for ${kjente.length}: ${hvilke}. Bytt i lista hvis det er feil.`, ` Used known register maps for ${kjente.length}: ${hvilke}. Change it in the list if it is wrong.`) : '')
           : ser ? T('Ingen enheter svarte på bussen. Sjekk baudrate, paritet og at A og B ikke er byttet om.', 'No units answered on the bus. Check the baud rate, the parity and that A and B are not swapped.')
           : T('Ingen Modbus-enheter svarte. Port 502 kan være stengt, eller enheten bruker en annen enhets-ID.', 'No Modbus devices answered. Port 502 may be closed, or the device uses another unit ID.'));
         break;
@@ -270,8 +278,8 @@
   async function lastNed(id) {
     const d = await api2('/api/modbus/kart/innhold?id=' + encodeURIComponent(id));
     if (d.status !== 'done') { toast(d.error || T('Kunne ikke hente kartet', 'Could not fetch the map'), true); return; }
-    const tall = (v) => String(v).replace('.', ',');
-    const rader = ['address;function;type;name;scale;unit;description;order;bit;offset'].concat(d.punkter.map(p => [p.address, p.function, p.type, p.name, tall(p.scale), p.unit, p.description,
+    const tall = (v) => String(v).replace('.', ','), hva = (p) => (p.valg === undefined || !p.koder ? p.description : `${p.description} (${[p.valg, ...p.koder].map((x, i) => (x ? `${i} ${x}` : '')).filter(Boolean).join(', ')})`);      // in a file the numbers have to say themselves what they mean
+    const rader = ['address;function;type;name;scale;unit;description;order;bit;offset'].concat(d.punkter.map(p => [p.address, p.function, p.type, p.name, tall(p.scale), p.unit, hva(p),
       p.order === 'ABCD' ? '' : p.order, p.bit === null || p.bit === undefined ? '' : p.bit, p.offset ? tall(p.offset) : ''].map(x => String(x ?? '').replace(/[;\r\n]+/g, ' ')).join(';')));
     downloadText(rader.join('\r\n') + '\r\n', d.navn.replace(/[^\w.-]+/g, '_') + '.csv');
   }
@@ -350,6 +358,44 @@
     const v = String(d.vendor_name || d.web_vendor || '').toLowerCase().split(/[ ,]/)[0], m = String(d.model_name || '').toLowerCase();
     return kart.filter(k => { const n = k.name.toLowerCase(); return (v.length >= 3 && n.includes(v)) || (m.length >= 4 && n.includes(m)); }).slice(0, 2);
   };
+  /* A unit that answers on both: on BACnet it says its names, its states and its alarms itself, so it is read there, and the same unit on Modbus is
+     not counted once more. Known by the address and the maker: something else on the same address is something else. */
+  const MAKER = {Swegon: /swegon/i, Regin: /regin|systemair/i, 'OJ Electronics': /\boj\b|exhausto/i, Komfovent: /komfovent/i, Flexit: /flexit/i, Systemair: /systemair/i};
+  function tvilling(d) {
+    if (!d || d.protocol !== 'modbus' || !tilordning[d.address]) return null;
+    const k = kart.find(x => x.id === tilordning[d.address]), re = k && k.fabrikk && MAKER[k.lev];
+    return (re && S.devices.find(b => erBacnet(b) && String(b.address).split(':')[0] === d.ip && re.test(`${b.vendor_name || ''} ${b.model_name || ''} ${b.object_name || ''}`))) || null;
+  }
+  /* The words in the lists that came with NABE are in the language they were asked for in. They change with the page. */
+  async function nyttSprak() {
+    await hentKart();
+    const brukt = new Set(Object.values(tilordning).filter(id => kart.some(k => k.fabrikk && k.id === id)));
+    for (const id of brukt) {
+      const her = S.devices.filter(d => tilordning[d.address] === id && S.cache[d.address]); if (!her.length) continue;
+      try {
+        const d = await api2('/api/modbus/kart/innhold?id=' + encodeURIComponent(id)); if (d.status !== 'done') continue;
+        const ord = new Map(d.punkter.map(p => [p.name, p]));
+        for (const e of her) for (const p of S.cache[e.address]) { const q = ord.get(p.name); if (q) { p.description = q.description; if (q.koder) p.state_text = q.koder; for (const k of ['_hay', '_ord', '_biter']) delete p[k]; } }
+      } catch { /* they are read in the new language the next time */ }
+    }
+    if (brukt.size && window.renderPoints) { renderPoints(); renderInspector(); if (window.nabeHjem) window.nabeHjem.oppdater(); }
+  }
+  /* The answer to a reading: which map was used, and that it was recognised just now. The one who knows better can say so there and then. */
+  function lest(adr, m, paaSkjermen) {
+    if (!m || !m.map) return;
+    tilordning[adr] = m.map;
+    const d = m.lev && S.devices.find(x => x.address === adr);
+    if (d && !d.model_name) { d.vendor_name = d.vendor_name || m.lev; d.model_name = m.modell; d.object_name = `${m.lev} ${m.modell}`; }
+    if (!m.nytt) return;
+    if (!kart.some(k => k.id === m.map)) hentKart();
+    if (paaSkjermen) toast(T(`Kjent igjen som ${m.navn}. Registrene har fått navn.`, `Recognised as ${m.navn}. The registers have been given names.`), false, {ord: T('Stemmer ikke', 'That is wrong'), gjor: () => avvis(adr)});
+  }
+  async function avvis(adr) {
+    const d = S.devices.find(x => x.address === adr);
+    if (d) { d.model_name = ''; d.object_name = d.unit === 1 ? d.ip : `${d.ip} #${d.unit}`; if (/^(Swegon|Regin|OJ Electronics|Komfovent|Flexit|Systemair)$/.test(d.vendor_name || '')) d.vendor_name = ''; }
+    await tilordne(adr, '');
+    if (window.renderDevices) renderDevices();
+  }
   async function bruk(adr, id) {
     const dev = S.devices.find(x => x.address === adr) || {};
     await api2('/api/modbus/tilordne', {address: adr, kart: id, vendor: dev.vendor_name || dev.web_vendor || '', model: dev.model_name || ''});
@@ -359,7 +405,7 @@
     if (window.renderDevices) renderDevices();
     toast(T('Registerkartet er koblet til enheten', 'The register map is linked to the device'));
   }
-  window.nabeMbHjelp = {kartId: (adr) => tilordning[adr] || '', lastNed, forslag, bruk, kartNavn, klar: () => klar, harKart: (adr) => !!tilordning[adr], skanner: () => opptatt, importer: velgFilFor, utforsk, avbryt: avbrytUtforsk, utforskStatus: (adr) => utf[adr] || null, aapneSom, importFil};
+  window.nabeMbHjelp = {lest, avvis, tvilling, nyttSprak, kartId: (adr) => tilordning[adr] || '', lastNed, forslag, bruk, kartNavn, klar: () => klar, harKart: (adr) => !!tilordning[adr], skanner: () => opptatt, importer: velgFilFor, utforsk, avbryt: avbrytUtforsk, utforskStatus: (adr) => utf[adr] || null, aapneSom, importFil};
   hentKart().then(() => { klar = true; if (window.renderDevices) renderDevices(); });
 
   window.aapneModbus = async () => {

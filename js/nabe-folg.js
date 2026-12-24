@@ -38,12 +38,13 @@
       const q = window.nabeTolk.stilleRegel(p, mistro); if (q) stille[p.objid] = q;
       if (!p.unread && p.value !== null && p.value !== undefined) verdi[p.objid] = p.value;
       if ((p.status || []).length) flagg[p.objid] = p.status;
-      ord[p.objid] = {name: p.name, description: p.description || '', type: p.type, unit_symbol: p.unit_symbol || '', ...(p.state_text ? {state_text: p.state_text} : {}), ...(p.writable ? {writable: true} : {}), ...(p._rom ? {_rom: p._rom} : {})};
+      ord[p.objid] = {name: p.name, description: p.description || '', type: p.type, unit_symbol: p.unit_symbol || '', ...(p.state_text ? {state_text: p.state_text} : {}), ...(p.writable ? {writable: true} : {}), ...Object.fromEntries(['_rom', '_fab', 'fnavn', 'sagt', 'alarmkode', 'tekst0'].filter((k) => p[k]).map((k) => [k, p[k]]))};
     }
-    return {adr: d.address, navn: navnPaaEnhet(d), gruppe: gruppen(d), instans: typeof d.device_instance === 'number' ? d.device_instance : null, alder: Math.max(0, (Date.now() - (lestAv.get(d.address) || Date.now())) / 1000), punkter: l.map((p) => p.objid), ord, alarm, stille, mistro, verdi, flagg};
+    const summer = Object.fromEntries(l.map((p) => [p.objid, window.nabeTolk.sumTrinn(p)]).filter(([, i]) => i >= 0));
+    return {summer, adr: d.address, navn: navnPaaEnhet(d), gruppe: gruppen(d), instans: typeof d.device_instance === 'number' ? d.device_instance : null, alder: Math.max(0, (Date.now() - (lestAv.get(d.address) || Date.now())) / 1000), punkter: l.map((p) => p.objid), ord, alarm, stille, mistro, verdi, flagg};
   }
   async function send() {
-    const enheter = S.devices.filter((d) => d.address), alle = enheter.map((d) => d.address), liste = alle.join();
+    const enheter = S.devices.filter((d) => d.address && !erTvilling(d)), alle = enheter.map((d) => d.address), liste = alle.join();
     // Told of again when it has been read again, and when it turns out that it flags whatever is switched on: that can be seen first when all of them are read.
     const mistro = (d) => !!window.nabeFlagg && window.nabeFlagg.mistro(d.address);
     const nye = enheter.filter((d) => S.cache[d.address] && (sendt.get(d.address) !== S.cache[d.address] || mis.get(d.address) !== mistro(d))).map((d) => [d, S.cache[d.address]]);
@@ -144,7 +145,7 @@
   /* Is it kept true now, all that is asked about? Then the page says that it is, instead of how old it is. */
   function fersk(ips) {
     if (!PRE.on || !F.runde) return false;
-    const grense = Date.now() - Math.max(60, 3 * F.runde) * 1000, l = S.devices.filter((d) => S.cache[d.address] && !tomme.has(d.address) && (!ips || ips.has(d.address)) && !(window.nabeKontakt && window.nabeKontakt.borte(d.address)));
+    const grense = Date.now() - Math.max(60, 3 * F.runde) * 1000, l = S.devices.filter((d) => S.cache[d.address] && !erTvilling(d) && !tomme.has(d.address) && (!ips || ips.has(d.address)) && !(window.nabeKontakt && window.nabeKontakt.borte(d.address)));
     return l.length > 0 && l.every((d) => (F.lest[d.address] || 0) > grense);
   }
   /* Since when a point has stood in alarm: {siden, etter} in milliseconds. `etter` is the last time it was looked at and did not. One that stood

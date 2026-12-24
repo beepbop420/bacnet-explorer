@@ -491,7 +491,7 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
   const sti = rett.sti ?? stiAuto;
   const sd = varSd((sb && sb.a) || p.description || '');
   const beskrAuto = sd.rest || p.name || '';
-  const beskr = rett.beskr ?? beskrAuto;
+  const beskr = rett.beskr ?? beskrAuto, sagt = sd.rest || typeof sagtOm !== 'function' ? '' : sagtOm(p);
   const enhetAuto = analog ? varEnhet(p.units) : '';
   const enhet = rett.enhet ?? enhetAuto;
   // No unit is a count or a state, never a fraction.
@@ -528,7 +528,7 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
     normert: o.norm.paa && !system ? !!norm : null, system,
     linje: f.map(x => String(x).replace(/[;\r\n]/g, ' ')).join(';'),
     sti, type, typeNavn: shortType(p.type), inst: p.instance, enhet, des,
-    trend: !!trend, klasse, beskr, navn: p.name || '', harSd: sd.rest !== (p.description || '').trim(),
+    trend: !!trend, klasse, beskr, sagt, navn: p.name || '', harSd: sd.rest !== (p.description || '').trim(),
     hale: !!hale, stiRen, grunn, smart: !!smart, sdKode, beskrSd,
     ...(sb ? {merke: sti.replace(/\./g, '_'), fysisk: sb.c, merkeLest: sb.lest && sti === stiAuto, stiNO} : null),
     auto: {sti: stiAuto, beskr: beskrAuto, enhet: enhetAuto, des: desAuto, trend: sd.trend, klasse: sd.klasse},
@@ -1474,7 +1474,7 @@ function tegnNabo(helt) {
       const rettet = Object.keys(x.rett).length;
       const valgt = NABO.valgt.has(x.key);
       const rad = `<tr class="${merk}${rettet ? ' rettet' : ''}${valgt ? ' valgt' : ''}">
-        <td class="velg"><input type="checkbox" class="nabo-velg" data-k="${esc(x.key)}"${valgt ? ' checked' : ''}></td>
+        <td class="velg"><input type="checkbox" class="nabo-velg" data-k="${esc(x.key)}" aria-label="${esc(x.sti || x.navn)}"${valgt ? ' checked' : ''}></td>
         ${celle(x, 'sti', 't', x.sti, x.system ? '<span class="nabo-sys">SYSTEM</span>' : '')}
         <td class="n sel-c" data-k="${esc(x.key)}" title="${esc(x.navn)}">${esc(x.navn)}</td>
         <td class="sel-c" data-k="${esc(x.key)}"><span class="type-tag">${esc(x.typeNavn)}</span></td><td class="h sel-c" data-k="${esc(x.key)}">${esc(x.inst)}</td>

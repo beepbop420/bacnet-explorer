@@ -36,8 +36,9 @@ class SimUnit:
 
 class ModbusSim:
     def __init__(self, units: Dict[int, SimUnit], empty: Optional[List[int]] = None, silent: Optional[List[int]] = None,
-                 answer_any_unit: bool = False, rtu: bool = False):
+                 answer_any_unit: bool = False, rtu: bool = False, room: int = 0):
         self.units = units
+        self.room = room                       # how many it serves at a time, where 0 is all of them: the rest get in, and no answer until somebody leaves
         self.rtu = rtu                         # RTU frames (unit, PDU, CRC) in the TCP stream: a serial gateway that passes bytes through
         self.empty = set(empty or [])          # a gateway's "no device at this unit": exception 0x0B
         self.silent = set(silent or [])        # never answers
@@ -59,6 +60,8 @@ class ModbusSim:
             await self._server.wait_closed()
 
     async def _client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        while self.room and self.connections >= self.room:
+            await asyncio.sleep(0.02)
         self.connections += 1
         try:
             while True:

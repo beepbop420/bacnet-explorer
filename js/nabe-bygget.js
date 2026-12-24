@@ -44,7 +44,7 @@
   // What can be read on it: ink or white, the one that stands out the most. A room far too warm is orange, and white on orange is a guess.
   function blekkPaa(f) {
     const [r, g, b] = f.match(/[\d.]+/g).slice(0, 3).map((x) => { const c = x / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }), l = .2126 * r + .7152 * g + .0722 * b;
-    return (l + .05) / .061 > 1.05 / (l + .05) ? '#141b30' : '#ffffff';
+    return (l + .05) / .0545 > 1.05 / (l + .05) ? '#0b1020' : '#ffffff';
   }
 
   /* ------------------------------------------------------------- the model */
@@ -85,9 +85,10 @@
     if (uten) fl.set('', new Map([[1, []], [2, []]]));
     const antall = (e) => [...e.values()].flat().length, flest = (e) => Math.max(...[...e.values()].map((l) => l.length)), sum = (l) => l.reduce((a, b) => a + b, 0);
     let vinger = [...fl];
-    if (vinger.length > 10) {          // more houses than there is room for side by side: the big ones, and the rest as one
+    const maksHus = klem(3, Math.floor(W / 105), 10);
+    if (vinger.length > maksHus) {          // more houses than there is room for side by side: the big ones, and the rest as one
       vinger.sort((a, b) => (a[0] === ANDRE) - (b[0] === ANDRE) || antall(b[1]) - antall(a[1]));
-      const rest = new Map(); for (const [, e] of vinger.splice(9)) for (const [n, l] of e) rest.set(n, (rest.get(n) || []).concat(l));
+      const rest = new Map(); for (const [, e] of vinger.splice(maksHus - 1)) for (const [n, l] of e) rest.set(n, (rest.get(n) || []).concat(l));
       vinger.push([ANDRE, rest]);
     }
     vinger.sort((a, b) => (a[0] === ANDRE) - (b[0] === ANDRE) || String(a[0]).localeCompare(String(b[0]), 'no', {numeric: true}));
@@ -102,22 +103,32 @@
     const agg = sy.filter((k) => k.type === 'ventilasjon').slice(0, 60), kurs = sy.filter((k) => k.type !== 'ventilasjon' && harRor(k)), antEtg = over.length + under.length;
     const H = vinger.map(([hn, e]) => ({hn, e, navn: hn === ANDRE ? T('Andre', 'Other') : hn, flest: klem(uten ? 14 : 2, flest(e), 140), agg: []}));
     for (const q of agg) {
+      // Where the tag names the building, that is the building.
+      const eget = q.hus && H.find((h) => h.hn === q.hus); if (eget) { eget.agg.push(q); continue; }
       const n = `${q.ip}|${q.nr || q.id}`, t = H.map((h) => [...h.e.values()].flat().filter((r) => r.syser && r.syser.includes(n)).length), m = Math.max(...t);
       (m ? H[t.indexOf(m)] : H.reduce((a, b) => ((b.flest + 2) / (b.agg.length + 1) > (a.flest + 2) / (a.agg.length + 1) ? b : a))).agg.push(q);
     }
     // A house is as wide as its rooms, or as what stands on its roof.
     const merkeW = (h) => (H.length > 1 && h.navn ? 18 + h.navn.length * 8 : 0), ledig = W - MELLOM * (H.length - 1), steg0 = agg.length ? klem(24, (ledig - sum(H.map(merkeW)) - 4) / agg.length, 146) : 0;
-    for (const h of H) h.min = h.agg.length * steg0 + (h.agg.length ? merkeW(h) : 0);
+    const plassPaaTak = (steg) => { for (const h of H) h.min = h.agg.length * steg + (h.agg.length ? merkeW(h) : 0); };
 
     /* A floor with many rooms gets more than one line of windows. The number in a window wants 27 by 20; where that is not to be
        had by any number of lines, the one that gives the largest windows of a window's shape. Never a barcode. */
     const HOY = klem(230, 190 + rom.length * .35, 300), storst = uten ? 46 : 62, bred = (h, n, p) => Math.max(Math.ceil(h.flest / n) * p + 2 * PAD + RENNE, h.min);
     const prov = (n) => {
-      let p = storst; while (p > 5 && sum(H.map((h) => bred(h, n, p))) > ledig) p -= .5;
+      let p = storst, w; while ((w = sum(H.map((h) => bred(h, n, p)))) > ledig && p > 4) p -= .5;
       const cH = klem(9, HOY / (antEtg * n), p >= 52 ? 42 : 32);
-      return {n, p, cH, god: p >= 27 && cH >= 20 ? 100 - n : Math.min(p - klem(2, p * .2, 6), cH - (cH > 18 ? 6 : cH > 12 ? 4 : 3))};
+      // What does not fit is cut off at the edge of the picture, and a house nobody sees is the worst there is.
+      return {n, p, cH, god: w > ledig ? -w : p >= 27 && cH >= 20 ? 100 - n : Math.min(p - klem(2, p * .2, 6), cH - (cH > 18 ? 6 : cH > 12 ? 4 : 3))};
     };
-    const {n: linjer, p, cH} = [1, 2, 3, 4, 5, 6, 8].map(prov).reduce((a, b) => (b.god > a.god + .5 ? b : a)), etgH = cH * linjer + (linjer > 1 ? Math.min(7, cH * .4) : 0);
+    // The units on the roofs are drawn smaller before anything has to go.
+    let valgt = null; const proev = (steg) => { plassPaaTak(steg); valgt = [1, 2, 3, 4, 5, 6, 8, 10].map(prov).reduce((a, b) => (b.god > a.god + .5 ? b : a)); return valgt.god > 0; };
+    // Sixteen units on one roof in a narrow window: those that want something are shown, and how many more there are.
+    if (![steg0, 64, 44, 28].filter((s, i) => !i || s < steg0).some(proev)) {
+      const h = H.reduce((a, b) => (b.agg.length > a.agg.length ? b : a)), bort = Math.min(h.agg.length - 1, Math.ceil((-valgt.god - ledig + 30) / 28));
+      if (bort > 0) { h.agg = h.agg.sort((a, b) => (b.alarm > 0) - (a.alarm > 0) || (b.haand > 0) - (a.haand > 0)).slice(0, h.agg.length - bort); h.navn += ` +${bort}`; proev(28); }
+    }
+    const {n: linjer, p, cH} = valgt, etgH = cH * linjer + (linjer > 1 ? Math.min(7, cH * .4) : 0);
     const topp = agg.length ? (steg0 < 112 ? 56 : 70) : 24, bakke = Math.round(topp + over.length * etgH + 8), GAP = p < 9 ? 2 : p < 16 ? 3 : p < 30 ? 4 : 6, GAPY = cH > 18 ? 6 : cH > 12 ? 4 : 3;
     const yEtg = (n) => (n >= 0 ? bakke - 3 - (over.indexOf(n) + 1) * etgH : bakke + 4 + under.indexOf(n) * etgH);
     let x = 0, bunn = bakke;
@@ -550,8 +561,8 @@
   function fortell(v) {
     if (v.slag === 'rom') {
       const r = v.e.rom, d = iAvvik(r), pr = (n, x) => (x === null || x === undefined ? '' : `${n} ${Math.round(x)} %`);
-      if (r.stille) return [`${T('Rom', 'Room')} ${r.rom}`, `${T('Regulatoren', 'The controller')} ${window.nabeKontakt.linje(r.ip)}${r.t !== null ? `. ${T('Sist lest', 'Last read')} ${tall(r.t)}` : ''}`, r.enhet];
-      return [`${T('Rom', 'Room')} ${r.rom}`, [
+      if (r.stille) return [`${T('Rom', 'Room')} ${[r.rom, r.navn].filter(Boolean).join(', ')}`, `${T('Regulatoren', 'The controller')} ${window.nabeKontakt.linje(r.ip)}${r.t !== null ? `. ${T('Sist lest', 'Last read')} ${tall(r.t)}` : ''}`, r.enhet];
+      return [`${T('Rom', 'Room')} ${[r.rom, r.navn].filter(Boolean).join(', ')}`, [
         r.t !== null ? `${tall(r.t)}${r.sp === null ? '' : `, ${T('mål', 'target')} ${visTall(r.sp, 1)}`}${d !== null && Math.abs(d) >= .1 ? `, ${visTall(Math.abs(d), 1)} ${d > 0 ? T('over', 'above') : T('under', 'below')}` : ''}` : '',
         [pr(T('luft', 'air'), r.luft), r.spj ? (r.spj.apent === null ? r.spj.tekst : `${T('spjeld', 'dampers')} ${r.spj.tekst}`) : '', r.mengde !== null ? `${Math.round(r.mengde)} m³/h` : '', r.co2 !== null ? `${Math.round(r.co2)} ppm CO2` : '', pr(T('varme', 'heat'), r.varme), pr(T('kjøling', 'cooling'), r.kjol), pr(T('persienne nede', 'blinds down'), r.persienne)].filter(Boolean).join(', '),
         [r.vindu === true ? T('Vinduet er åpent', 'The window is open') : '', r.lys === true ? T('Lyset er på', 'The light is on') : r.lys === false ? T('Lyset er av', 'The light is off') : '', r.folk === true ? T('noen er der', 'somebody is there') : r.folk === false ? T('ingen der', 'nobody there') : ''].filter(Boolean).join(', ')].filter(Boolean).map(stor).join('. '), r.enhet];
@@ -582,7 +593,7 @@
     const sk = window.nabeSkjema; if (!v || !sk) return;
     // The thing that was pressed is the door, and what lights it up is the light one goes in through.
     const o = {dor: paaSkjermen(v), hjorne: v.slag === 'rom' ? 7 : 10, finn: () => { const e = B.m && alleDeler(B.m).find((x) => x.key === v.e.key); return e ? paaSkjermen({slag: v.slag, e}) : null; }};
-    if (v.slag === 'rom') { const lys = v.e.rom.folk || v.e.rom.lys ? '#ffdc93' : ''; await sk.aapneKort({dataset: {ip: v.e.rom.ip, fane: 'rom'}}, {...o, lys}); sk.aapneRom(v.e.rom.rom); return; }
+    if (v.slag === 'rom') { const lys = v.e.rom.folk || v.e.rom.lys ? '#ffdc93' : ''; await sk.aapneKort({dataset: {ip: v.e.rom.ip, fane: 'rom'}}, {...o, lys}); sk.aapneRom(v.e.rom.rom, v.e.rom.hus); return; }
     sk.aapneKort({dataset: {ip: v.e.k.ip, fane: v.e.k.fane, key: v.e.k.key}}, o);
   }
   const paaSkjermen = (v) => { const r = B.rot && B.rot.isConnected && B.rot.getBoundingClientRect(), f = flate(v); return r ? {x: r.x + f.x, y: r.y + f.y, w: f.w, h: f.h} : null; };

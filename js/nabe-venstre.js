@@ -29,9 +29,8 @@
     for (const d of S.devices) {
       const navn = `${egetNavn(d)} ${d.object_name || ''}`.toLowerCase();
       for (const p of S.cache[d.address] || []) {
-        const hay = hayFor(p);
         // Minst ett ord må treffe selve punktet, ellers gir enhetsnavnet alene hundrevis av treff.
-        if (!ord.some(o => hay.includes(o)) || !ord.every(o => hay.includes(o) || navn.includes(o))) continue;
+        if (!ord.some(o => punktHar(o, p)) || !ord.every(o => punktHar(o, p) || navn.includes(o))) continue;
         alle++;
         if (ut.length < maks) ut.push({d, p});
       }

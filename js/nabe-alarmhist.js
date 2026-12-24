@@ -87,7 +87,7 @@
     let endret = false;
     for (const d of S.devices) {
       const pts = S.cache[d.address], hele = S.cacheMeta[d.address] && S.cacheMeta[d.address].readAt, lest = hele && Math.max(hele, window.nabeFolg ? window.nabeFolg.tilstand.lest[d.address] || 0 : 0);
-      if (!pts || !lest) continue;
+      if (!pts || !lest || erTvilling(d)) continue;
       // A device is counted once for each time it has been read, by the page or by the round that follows the plant
       if (SETT.get(d.address) === lest) continue;
       SETT.set(d.address, lest);

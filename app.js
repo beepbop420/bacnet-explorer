@@ -2299,8 +2299,11 @@ function prefetchStop() {
 
 /* Modbus uten registerkart leses ikke i bakgrunnen: rå registre sier lite, tar lang tid, og bak en seriell gateway
    deler de bussen med skannet og med enheten du faktisk vil åpne. Mens et Modbus-skann går venter også de andre. */
+/* The same unit as one that is read over BACnet: it can be opened, and is in no count. */
+const erTvilling = (d) => !!d && d.protocol === 'modbus' && !!window.nabeMbHjelp && !!window.nabeMbHjelp.tvilling(d);
 function skalForhaandsleses(d) {
   const mb = window.nabeMbHjelp;
+  if (erTvilling(d)) return false;
   return !(d.protocol === 'modbus' && mb && (!mb.harKart(d.address) || mb.skanner() || (window.nabeProtKjorer && window.nabeProtKjorer('modbus'))));
 }
 
@@ -2355,6 +2358,7 @@ async function prefetchOne(dev) {
       // Also from the background, so the site warnings cover every device
       // that has been read - not only the ones opened by hand.
       if (d.identity && Object.keys(d.identity).length) S.identity[ip] = d.identity;
+      if (d.modbus && window.nabeMbHjelp) window.nabeMbHjelp.lest(ip, d.modbus);
       PRE.forsok.delete(ip);
     } else if (!d || !d.cancelled) {
       prefetchFeilet(ip);
@@ -2772,6 +2776,7 @@ async function selectDevice(ip, opts = {}) {
     S.cacheMeta[ip] = {type_counts: d.type_counts || {}, total_objects: d.total_objects || 0,
                        readAt: Date.now(), alle: loadPrefs().allTypes === true};
     if (d.identity && Object.keys(d.identity).length) S.identity[ip] = d.identity;
+    if (d.modbus && window.nabeMbHjelp) window.nabeMbHjelp.lest(ip, d.modbus, gjelder());
     if (!gjelder()) { renderDevices(); return; }
 
     S.points = d.points || [];
@@ -3231,8 +3236,8 @@ const FLAGS = {
 const PAA_ENHET = Symbol('enhet');           // the address of the device a point belongs to, where nothing that writes points to a file sees it
 const alarmSignal = (p) => !!window.nabeSkjema && window.nabeSkjema.staarIAlarm(p);
 const vanligFlagg = (p) => !!window.nabeTolk && !!p.status && p.status.includes('in-alarm') && window.nabeTolk.vanligFlagg(p, !!window.nabeFlagg && window.nabeFlagg.mistro(p[PAA_ENHET]));
-const hasFlag = (p, f) => (f === 'in-alarm' ? alarmSignal(p) || (!!p.status && p.status.includes(f) && !vanligFlagg(p)) : !!(p.status && p.status.includes(f)));
-const flaggene = (p) => { const s = p.status || [], flagget = s.includes('in-alarm'); return alarmSignal(p) ? (flagget ? s : ['in-alarm', ...s]) : flagget && vanligFlagg(p) ? s.filter((x) => x !== 'in-alarm') : s; };
+const hasFlag = (p, f) => (f === 'in-alarm' ? alarmSignal(p) || (!!p.status && p.status.includes(f) && !vanligFlagg(p) && !window.nabeTolk.bareSum(p)) : !!(p.status && p.status.includes(f)));
+const flaggene = (p) => { const s = p.status || [], flagget = s.includes('in-alarm'); return alarmSignal(p) ? (flagget ? s : ['in-alarm', ...s]) : flagget && (vanligFlagg(p) || window.nabeTolk.bareSum(p)) ? s.filter((x) => x !== 'in-alarm') : s; };
 
 /* An alarm and a fault are not the same thing, and a table that paints them alike
    says "something is wrong" about both. An alarm is the process: a value the
@@ -5503,31 +5508,65 @@ function stateTextFor(p) {
   // A multi-state point is 1-based; a binary one answers "active"/"inactive"
   // and its two labels are inactive first. Subtracting 1 from "active" gives
   // NaN, which is why a binary point showed the raw word and not its label.
-  if (typeof p.value === 'number') return st[p.value - 1] || '';
+  if (typeof p.value === 'number') return (p.value ? st[p.value - 1] : p.tekst0) || '';
   if (p.value === 'inactive') return st[0] || '';
   if (p.value === 'active') return st[1] || '';
   return '';
 }
 
-/* What people call a thing that has only a code: JP02_Err has no words in it, and is a pump that has failed. A code that means different
-   things in different plants (LR, RY) is left out. */
-const KODEORD = {JP: 'pumpe pump', JV: 'vifte fan', RT: 'temperatur temperature', RP: 'trykk pressure', SB: 'ventil valve', SK: 'spjeld damper', KA: 'spjeld damper', SQ: 'spjeld vav damper', LX: 'gjenvinner heat recovery', LV: 'varmebatteri heating coil',
-  LK: 'kjølebatteri cooling coil', QD: 'filtervakt filter', QT: 'frostvakt frost', RB: 'bevegelse nærvær motion presence', RH: 'fukt humidity', IK: 'varmepumpe heat pump', IE: 'elkjel electric boiler', OE: 'energimåler energy meter'};
+/* What a point is found by beside what it is called: the words for what it is, its part, its room and its system. A_360_001_RT50 says none of
+   it, and a plant of 17 000 points answered «utetemperatur» with nothing at all. The reading of the tag is the one the drawing goes by. */
+let ORD_LEST = 0;                                // how many devices had been read: what a number means is settled by all of them together
 const ENHETORD = {'°C': 'grader temperatur degrees temperature', ppm: 'co2 luftkvalitet', Pa: 'trykk pressure', bar: 'trykk pressure', kWh: 'energi energy', lux: 'lys light'};
-function ordFor(p) {
-  const n = String(p.name || ''), ut = [p.unit_symbol || '', ENHETORD[p.unit_symbol] || ''];
-  for (const m of n.matchAll(/(?<![A-Za-z])([A-Z]{2})\d{2,4}(?!\d)/g)) if (KODEORD[m[1]]) ut.push(KODEORD[m[1]]);
-  if (/temp/i.test(p.description || '') && /\b(ute|utend\w*|utelu\w*|outdoor|outside)\b/i.test(p.description || '')) ut.push('utetemperatur uteføler outdoor temperature');
-  return ut.filter(Boolean).join(' ');
+const systemNr = (s) => (/^\d{2,4}[._\-]\d{1,4}$/.test(s) ? s.split(/[._\-]/).map((d) => d.replace(/^0+(?=\d)/, '')).join('.') : '');
+function ordene(p) {
+  if (p._ord && p._ord.lest === ORD_LEST) return p._ord;
+  const [x, d] = lestAv(p);
+  const o = x ? window.nabeTolk.sokeord(x, d ? d.plass : '', d ? d.sys : '') : '', e = ENHETORD[p.unit_symbol];
+  return p._ord = {lest: ORD_LEST, ord: e ? `${o || ' '}${e} ` : o, kode: x ? x.kode.toLowerCase() : '', rom: x ? x.rom.toLowerCase() : '', iRom: x ? x.rom : '', iSys: x ? x.sys : '', sys: x ? systemNr(x.sys || (d && d.sys) || '') : ''};
+}
+const ordFor = (p) => ordene(p).ord;
+// What the tag says, and the part of the drawing it belongs to. What the part as a whole turned out to be goes before what one point of it looks like.
+function lestAv(p) {
+  const d = window.nabeSkjema ? window.nabeSkjema.delFor(p, p[PAA_ENHET]) : null, x = window.nabeTolk ? window.nabeTolk.tolkPunkt(p) : null;
+  if (d && d.k && d.k.kode && !x.under) x.art = d.k.art;
+  return [x, d];
+}
+/* «Avtrekkstemperatur», read out of the tag, for a point the plant itself has not described. It is shown as what it is, and is never written to a file. */
+function sagtOm(p) {
+  if (!p || String(p.description || '').trim() || !window.nabeTolk) return '';
+  const [x, d] = lestAv(p); return window.nabeTolk.sagt(x, d ? d.plass : '', d ? d.sys : '');
+}
+// The room a point is in goes by its name as well: the light in 01-105 is called «Kantine», and the temperature beside it only 01-105.
+const ROMNAVN = new Map();
+function romNavnet(ip, sys, rom) {
+  const l = S.cache[ip]; let h = ROMNAVN.get(ip); if (!l || !window.nabeSkjema) return '';
+  if (!h || h.l !== l) { ROMNAVN.set(ip, h = {l, m: new Map()}); const d = S.devices.find((x) => x.address === ip); for (const s of window.nabeSkjema.systemeneI(l, d ? d.object_name : '')) for (const r of s.romData.values()) { const n = window.nabeTolk.romKalt(r); if (n) h.m.set(`${r.sys}|${r.rom}`, ` ${n.toLowerCase()} `); } }
+  return h.m.get(`${sys}|${rom}`) || '';
+}
+// A point in a line of text: its tag, and what it is, in the plant's words or in those the tag gives.
+const punktMedOrd = (p) => [p.name || p.objid, p.description || sagtOm(p)].filter(Boolean).join(', ');
+// «Pumper», «viftene»: the ending is not what anybody looks for. Kept, for the same few words are asked about for every point.
+const STAMMER = new Map();
+function omOrd(o) {
+  let h = STAMMER.get(o);
+  if (!h) { if (STAMMER.size > 500) STAMMER.clear(); STAMMER.set(o, h = {sys: systemNr(o), stamme: o.length > 4 && !/\d/.test(o) ? o.replace(/(ene|er|en|et|a|r|s)$/, '') : ''}); }
+  return h;
+}
+function iOrdene(o, p) {
+  const x = ordene(p); if (x.ord.includes(' ' + o)) return true;
+  const h = omOrd(o); if ((h.stamme && h.stamme !== o && x.ord.includes(' ' + h.stamme)) || (h.sys && x.sys === h.sys) || (/\d/.test(o) && o.length > 2 && (x.kode.startsWith(o) || x.rom === o))) return true;
+  return !!x.iRom && o.length > 2 && romNavnet(p[PAA_ENHET], x.iSys, x.iRom).includes(' ' + (h.stamme || o));
 }
 function hayFor(p) {
   if (p._hay === undefined) {
     // The number that stands in the table is what people have in front of them, so a register is found by 40012, HR 40012 and HR40012.
     const m = p.modbus || p.knx ? punktMerke(p) : '';
     p._hay = ((p.name || '') + ' ' + (p.description || '') + ' ' + p.objid + ' ' + (m && m + ' ' + m.replace(' ', '') + ' ')
-              + tilstander(p).join(' ') + ' ' + ordFor(p)).toLowerCase();
+              + (p.alarmkode ? '' : tilstander(p).join(' ')) + ' ' + (p.unit_symbol || '')).toLowerCase();
   }
-  return p._hay;
+  // An alarm code can be any of two hundred alarms, and is found by the one it is.
+  return p.alarmkode && p.value > 0 ? `${p._hay} ${window.nabeTolk.verdi(p).toLowerCase()}` : p._hay;
 }
 
 /* Soek med flere ord: alle maa treffe, uansett rekkefolge.
@@ -5550,14 +5589,21 @@ const TALL_ORD = '(-?\\d+(?:[.,]\\d+)?)';
 const SAGT = [
   [/(^|\s)(?:i|in) alarm(?=\s|$)/g, 'in-alarm'], [/(^|\s)(?:i hånd|i hand|overstyrte?|in hand|overridden)(?=\s|$)/g, 'haand'],
   [/(^|\s)(?:med feil|with (?:a )?fault|in fault)(?=\s|$)/g, 'fault'], [/(^|\s)(?:ute av drift|out of service)(?=\s|$)/g, 'out-of-service'],
+  [/(^|\s)(?:(?:som |er )?(?:står stille|står|stoppet|stoppa)|not running|stopped)(?=\s|$)/g, 'staar'], [/(^|\s)(?:(?:som |er )?(?:går|i drift)|running)(?=\s|$)/g, 'gaar'],
 ];
+/* Whether a fan, a pump or another machine runs, asked of the one point of it that says so: the run signal, and what it is told where there is none. */
+function gaarNaa(p) {
+  const k = window.nabeSkjema ? window.nabeSkjema.delFor(p, p[PAA_ENHET]).k : null;
+  return k && ['vifte', 'pumpe', 'varmepumpe', 'kompressor', 'kjel', 'elkjel', 'gjenvinner'].includes(k.art) && p === (k.pkt.drift || k.pkt.start || k.pkt.paadrag) ? window.nabeTolk.meldtDrift(p) : null;
+}
+const SAGT_ER = {haand: (p) => (window.nabeSkjema ? window.nabeSkjema.haandPunkt(p) : hasFlag(p, 'overridden')), gaar: (p) => gaarNaa(p) === true, staar: (p) => gaarNaa(p) === false};
 const SAGT_TALL = [
   [new RegExp(`(^|\\s)(?:mellom|between) ${TALL_ORD} (?:og|and) ${TALL_ORD}(?=\\s|$)`, 'g'), ' $2..$3'],
   [new RegExp(`(^|\\s)(?:over|mer enn|høyere enn|større enn|above|more than|higher than) ${TALL_ORD}(?=\\s|$)`, 'g'), ' >$2'],
   [new RegExp(`(^|\\s)(?:under|mindre enn|lavere enn|kaldere enn|below|less than|lower than|colder than) ${TALL_ORD}(?=\\s|$)`, 'g'), ' <$2'],
 ];
 function sokeOrd(q, ordrett) {
-  const ja = [], nei = [], tall = [], flagg = [], hel = q;
+  const nei = [], tall = [], flagg = [], hel = q; let ja = [], fyll = false;
   if (!ordrett) {
     for (const [re2, f] of SAGT) q = q.replace(re2, () => { flagg.push(f); return ' '; });
     for (const [re2, ny] of SAGT_TALL) q = q.replace(re2, ny);
@@ -5572,7 +5618,9 @@ function sokeOrd(q, ordrett) {
     if (!ord) continue;
     (negativ ? nei : ja).push(ord);
   }
-  return (ja.length || nei.length || tall.length || flagg.length) ? {ja, nei, tall, flagg, tolket: q !== hel} : null;
+  // «Temperaturen i kantina»: the small words hold a sentence together, and stand in no tag.
+  if (!ordrett && ja.length > 1) { const uten = ja.filter((o) => !/^(i|og|til|for|som|er|the|of|in|and)$/.test(o)); if (uten.length && uten.length < ja.length) { ja = uten; fyll = true; } }
+  return (ja.length || nei.length || tall.length || flagg.length) ? {ja, nei, tall, flagg, tolket: fyll || q !== hel} : null;
 }
 
 /* A word that is a comparison on the value instead of a word in the name:
@@ -5608,11 +5656,13 @@ function iTaggen(o, p) {
 }
 function sokTreff(hay, ord, p) {
   for (const o of ord.nei) if (hay.includes(o)) return false;
-  for (const o of ord.ja)  if (!hay.includes(o) && !iTaggen(o, p)) return false;
+  for (const o of ord.ja)  if (!hay.includes(o) && !iTaggen(o, p) && !(p && p.type && iOrdene(o, p))) return false;
   for (const k of ord.tall || []) if (!p || !valgTreff(p.value, k)) return false;
-  for (const f of ord.flagg || []) if (!p || !(f === 'haand' && window.nabeSkjema ? window.nabeSkjema.haandPunkt(p) : hasFlag(p, f === 'haand' ? 'overridden' : f))) return false;
+  for (const f of ord.flagg || []) if (!p || !(SAGT_ER[f] ? SAGT_ER[f](p) : hasFlag(p, f))) return false;
   return true;
 }
+// One word against one point: in what it is called, or in what it is.
+const punktHar = (o, p) => hayFor(p).includes(o) || iTaggen(o, p) || iOrdene(o, p);
 
 /* ---------------------------------------------------------------- filtering */
 
@@ -5662,6 +5712,7 @@ function beregnSynlige() {
   const noekler = [S.sort].concat(S.sortMer || []);
   const felt = (p, key) => {
     if (key === 'objid') return p.type + String(p.instance).padStart(9, '0');
+    if (key === 'description' && !p.description) return sagtOm(p);
     const v = p[key];
     return (v === null || v === undefined) ? '' : v;
   };
@@ -5712,9 +5763,9 @@ const COLS = [
    attrs: p => ` title="${esc(p.name ? punktNavn(p) : '')}"`,
    cell: p => (window.nabeRegister && (nabeRegister.raa(p) || nabeRegister.raaKnx(p)) ? `<span class="uten-navn">${T('uten navn', 'no name')}</span>` : esc(shortName(p) || '–')) + (renderPoints.beskr ? '' : flaggTag(p)) + (window.nabeKurve ? window.nabeKurve.merke(p) : '')},
   {k: 'description', label: 'Beskrivelse', menu: 'Beskrivelse', cls: 'c-desc', col: '',
-   attrs: p => ` title="${esc(p.description || '')}"`,
+   attrs: p => ` title="${esc(p.description || (sagtOm(p) && T('Lest av taggen. Enheten gir ingen beskrivelse.', 'Read from the tag. The device gives no description.')))}"`,
    // Why it is in alarm is about what it measures, and there is room for it here.
-   cell: p => beskrHtml((window.nabeRegister && nabeRegister.tekst(p)) ?? (p.description || '')) + flaggTag(p)},
+   cell: p => { const b = (window.nabeRegister && nabeRegister.tekst(p)) ?? (p.description || ''), s = b ? '' : sagtOm(p); return (s ? `<span class="av-taggen">${esc(s)}</span>` : beskrHtml(b)) + flaggTag(p); }},
   {k: 'value', label: 'Verdi', menu: 'Verdi', cls: 'c-val', col: 'w-val',
    extraCls: p => fmtVal(p.value).c + (p.unread ? ' unread' : '') + (p.sist && Date.now() / 1000 - p.sist > 3600 ? ' gammel' : '')
      + (typeof rarVerdi === 'function' && rarVerdi(p) ? ' rar' : '')
@@ -6139,12 +6190,12 @@ function cmdPunkter(q) {
   if (!q || q.length < 2 || !S.points || !S.points.length) return [];
   const ut = [];
   for (const p of S.points) {
-    if (!hayFor(p).includes(q)) continue;
+    if (!q.split(/\s+/).every(o => punktHar(o, p))) continue;
     ut.push({
       art: 'punkt',
       gruppe: 'Punkter',
       etikett: p.name || p.objid,
-      undertekst: () => p.description || '',
+      undertekst: () => p.description || sagtOm(p),
       merke: shortType(p.type),
       verdi: verdiOrd(p),
       kjor: () => { closeCmd(); selectPoint(p.objid); },
@@ -6532,7 +6583,7 @@ function renderPoints() {
       const g = tabellGruppe(p), sys = g.k;
       if (sys !== forrigeSys) {
         forrigeSys = sys;
-        const type = typeof SYSTEMTYPE === 'object' && SYSTEMTYPE[(g.sys.match(/\d{3}/) || [])[0]];
+        const type = typeof SYSTEMTYPE === 'object' && SYSTEMTYPE[(g.sys.match(/^\d\d/) || [''])[0] + '0'];
         hode = `<tr class="sys-hode"><td></td><td colspan="${cols.length}">${esc(g.t || T('Uten system', 'No system'))}${type ? `<em>${esc(T(type[0], type[1]))}</em>` : ''}<span>${sysAntall[sys]}</span></td></tr>`;
       }
     }
@@ -6555,7 +6606,7 @@ function renderPoints() {
     const vil = (f) => { const l = rows.slice(0, 3000).map(f).sort((x, y) => x.length - y.length), maal = (n) => m.measureText(n || '').width; return Math.max(maal(l[Math.floor(l.length * .9)]), maal(l[Math.floor(l.length * .88)])) + 34; };
     const vilN = vil(p => shortName(p) || '');
     m.font = '500 13px Lexend, "Segoe UI", sans-serif';
-    const fri = plass - (plass < 760 ? 280 : 308), vilB = vil(p => (plass < 760 ? (p.description || '').replace(SD_KODE, '') : p.description || ''));
+    const fri = plass - (plass < 760 ? 280 : 308), vilB = vil(p => (p.description ? (plass < 760 ? p.description.replace(SD_KODE, '') : p.description) : sagtOm(p)));
     navnB = Math.round(Math.max(150, Math.min(vilN, Math.max(fri * .5, fri - vilB))));
   }
   const colgroup = '<colgroup><col class="w-act">'
@@ -6805,10 +6856,12 @@ function syncMenuStates() {
    have not been opened yet simply are not in the cache - the result header
    says so rather than pretending the search was exhaustive. */
 function cachePoints(ip, points) {
+  if (!S.cache[ip]) ORD_LEST++;
   // A pinned point on this device has a value now, whether Live runs or not.
   if (S.watch.some(w => w.ip === ip)) { for (const w of S.watch) if (w.ip === ip) w._p = null; setTimeout(renderWatch, 0); }
   S.cache[ip] = points;
   for (const p of points) if (p) p[PAA_ENHET] = ip;
+  if (window.nabeTolk) window.nabeTolk.fabrikkAv(points);
 }
 
 function globalMatches(term, maks = 300) {
@@ -6841,8 +6894,9 @@ function globalMatches(term, maks = 300) {
 }
 /* What one is most likely after stands first: the part that is called just this, and what it reads or does before what it is set to. */
 function sokRang(p, ord, sp, noye) {
-  const n = String(p.name || '').toLowerCase(), biter = p._biter || (p._biter = n.split(/[^a-z0-9æøå]+/)), t = String(p.type); let r = 0;
-  for (const o of ord.ja) r += biter.includes(o) ? 4 : n.includes(o) ? 2 : 0;
+  const n = String(p.name || '').toLowerCase(), biter = p._biter || (p._biter = ` ${n.split(/[^a-z0-9æøå]+/).join(' ')} `), t = String(p.type), b = ' ' + String(p.description || '').toLowerCase(), x = ordene(p); let r = 0;
+  // By its name first, then by what it is. A word in the middle of another says least: «tur» stands in every temperature.
+  for (const o of ord.ja) r += biter.includes(` ${o} `) || (o.length > 1 && x.rom === o) ? 4 : biter.includes(' ' + o) ? 3 : n.includes(o) && (o.length > 3 || /\d/.test(o)) ? 2 : x.ord.includes(` ${o} `) || b.includes(' ' + o) ? 1.8 : x.ord.includes(' ' + o) || (x.sys && x.sys === omOrd(o).sys) ? 1.4 : .2;
   r += /-(input|output)$/.test(t) ? 1 : 0;
   if (noye && window.nabeSkjema) { const x = window.nabeSkjema.tolkPunkt(p).rolle; r += x === 'pv' ? 3 : x === 'paadrag' ? 2.5 : x === 'drift' || x === 'start' ? 2 : x === 'sp' ? (sp ? 5 : 1) : x === 'alarm' ? .5 : 0; }
   return r + (hasFlag(p, 'in-alarm') ? 1.5 : 0);
@@ -6916,22 +6970,29 @@ function gsLys(tekst, ord) {
 document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#tbSok')) openGlobal(); });
 
 /* Anlegg og rom er det en tekniker tenker i, så de står i det samme søket som enheter og punkter. */
-function gsAnlegg(ord) {
-  const H = window.nabeHjem, M = window.nabeModerne;
+function gsAnlegg(term) {
+  const H = window.nabeHjem, M = window.nabeModerne, o = sokeOrd(term.trim().toLowerCase()) || {ja: [], nei: [], tall: [], flagg: []};
   const ORD = {ventilasjon: 'ventilasjon aggregat ventilation air handling', varme: 'varme kurs heating circuit', kjoling: 'kjøling cooling'};
-  const passer = (tekst) => ord.every(o => { const t = tekst.toLowerCase(); return t.includes(o) || (/\d[._\-]?\d/.test(o) && o.length > 4 && utenSkille(t).includes(utenSkille(o))); });
+  const har = (tekst, l) => l.every(o => { const t = tekst.toLowerCase(); return t.includes(o) || (/\d[._\-]?\d/.test(o) && o.length > 4 && utenSkille(t).includes(utenSkille(o))) || (!!omOrd(o).sys && omOrd(o).sys === systemNr(t.split(' ')[0])); });
+  /* A room is asked for by its name, and by what it is like: «varme rom», «kalde rom», «rom over 24», «co2 over 800», «rom i alarm». */
+  const om = o.ja.some(w => /^(rom(met|mene)?|rooms?)$/.test(w)), l = o.ja.filter(w => !/^(rom(met|mene)?|rooms?|for|som|er)$/.test(w)), co2 = l.includes('co2') && o.tall.length > 0, navn = l.filter(w => !(co2 && w === 'co2'));
+  const er = (x) => `${x.avvik > 0 ? 'varmt varme hot warm' : x.avvik < 0 ? 'kaldt kalde cold' : ''} ${x.avvik ? 'avvik deviation' : ''} ${x.vindu === true ? 'åpent åpne vindu vinduer open window' : ''}`;
+  const passer = (x) => har(`${x.rom} ${x.enhet} ${x.navn || ''} ${x.hus ? `bygg ${x.hus} building` : ''} ${om ? er(x) : ''}`, navn) && o.tall.every(k => valgTreff(co2 ? x.co2 : x.t, k)) && o.flagg.every(f => (f === 'in-alarm' ? x.alarm > 0 : f === 'haand' ? x.haand > 0 : false)) && !o.nei.length;
+  const rom = M && (o.ja.length || o.flagg.length) && (om || co2 || (!o.tall.length && !o.flagg.length)) ? M.rom().filter(passer) : [];
+  const hvor = co2 ? (x) => -x.co2 : om && navn.some(w => /^(varm|hot|warm)/.test(w)) ? (x) => (x.sp ?? 21) - x.t : om && navn.some(w => /^(kald|cold)/.test(w)) ? (x) => x.t - (x.sp ?? 21) : om && o.tall.length ? (x) => (o.tall[0].op[0] === '<' ? x.t : -x.t) : null;
   return {
-    anlegg: H ? H.systemer().filter(k => passer(`${k.id} ${k.navn} ${k.enhet} ${ORD[k.type] || ''}`)) : [],
-    rom: M && ord.length ? M.rom().filter(x => passer(`${x.rom} ${x.enhet} rom room`)) : [],
+    anlegg: H && !o.tall.length && !o.nei.length && o.flagg.every(f => f === 'in-alarm') ? H.systemer().filter(k => har(`${k.id} ${k.navn} ${k.enhet} ${ORD[k.type] || ''}`, o.ja) && (!o.flagg.length || k.alarm > 0)) : [],
+    rom: hvor ? rom.sort((a, b) => hvor(a) - hvor(b)) : rom, co2, maks: hvor || o.flagg.length ? 24 : 8,
   };
 }
-function gsAnleggHtml({anlegg, rom}) {
+function gsAnleggHtml({anlegg, rom, co2, maks = 8}) {
+  const maaler = (x) => (co2 || typeof x.t !== 'number' ? (typeof x.co2 === 'number' ? Math.round(x.co2) + ' ppm' : '') : `${visTall(x.t, 1)} °C${x.avvik && x.sp !== null ? `, ${T('mål', 'target')} ${visTall(x.sp, 1)}` : ''}`);
   return (anlegg.length ? `<div class="gs-nett">${T('Anlegg', 'Systems')}</div>`
       + anlegg.slice(0, 8).map(k => `<button class="gs-enhet gs-anlegg" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}" data-key="${esc(k.key)}"><span>${esc([k.id, k.navn].filter(Boolean).join(', '))}</span>`
         + `<small>${esc(k.enhet)}</small><small>${k.alarm ? `${k.alarm} ${T('i alarm', 'in alarm')}` : ''}</small></button>`).join('') : '')
-    + (rom.length ? `<div class="gs-nett">${T('Rom', 'Rooms')}</div>`
-      + rom.slice(0, 8).map(x => `<button class="gs-enhet gs-rom" data-ip="${esc(x.ip)}" data-rom="${esc(x.rom)}"><span>${esc(x.rom)}</span>`
-        + `<small>${esc(x.enhet)}</small><small>${typeof x.t === 'number' ? visTall(x.t, 1) + ' °C' : typeof x.co2 === 'number' ? Math.round(x.co2) + ' ppm' : ''}</small></button>`).join('') : '');
+    + (rom.length ? `<div class="gs-nett">${T('Rom', 'Rooms')}${rom.length > maks ? ` <small>${T(`${maks} av ${rom.length}`, `${maks} of ${rom.length}`)}</small>` : ''}</div>`
+      + rom.slice(0, maks).map(x => `<button class="gs-enhet gs-rom" data-ip="${esc(x.ip)}" data-rom="${esc(x.rom)}" data-hus="${esc(x.hus || '')}"><span>${esc([x.rom, x.navn].filter(Boolean).join(', '))}</span>`
+        + `<small>${esc(x.hus ? `${T('Bygg', 'Building')} ${x.hus}` : x.enhet)}</small><small>${maaler(x)}</small></button>`).join('') : '');
 }
 function gsKobleAnlegg(box) {
   box.querySelectorAll('.gs-anlegg').forEach(b => b.onclick = () => {
@@ -6939,7 +7000,7 @@ function gsKobleAnlegg(box) {
   });
   box.querySelectorAll('.gs-rom').forEach(b => b.onclick = async () => {
     closeGlobal(); await window.nabeSkjema.aapneKort({dataset: {ip: b.dataset.ip, fane: 'rom'}});
-    window.nabeSkjema.aapneRom(b.dataset.rom);
+    window.nabeSkjema.aapneRom(b.dataset.rom, b.dataset.hus);
   });
 }
 
@@ -6974,8 +7035,8 @@ function renderGlobal() {
     const punkter = Object.values(S.cache).reduce((n, l) => n + l.length, 0);
     box.innerHTML = !S.devices.length
       ? `<div class="gs-empty">${T('Skann et anlegg først, så kan alt i det søkes her.', 'Scan a site first, then everything in it can be searched here.')}</div>`
-      : `<div class="gs-hint">${T(`Skriv for å søke i ${punkter} punkter. «360.001 rt401», «pumpe i alarm» og «co2 over 800» virker.`, `Type to search ${punkter} points. “360.001 rt401”, “pump in alarm” and “co2 above 800” work.`)}</div>`
-        + gsAnleggHtml(gsAnlegg([])) + [...per].map(([nett, enheter]) => `<div class="gs-nett">${esc(nett)}</div>`
+      : `<div class="gs-hint">${T(`Skriv for å søke i ${punkter} punkter. «avtrekkstemperatur 360.001», «vifter som står» og «varme rom» virker.`, `Type to search ${punkter} points. “extract temperature 360.001”, “fans stopped” and “warm rooms” work.`)}</div>`
+        + gsAnleggHtml(gsAnlegg('')) + [...per].map(([nett, enheter]) => `<div class="gs-nett">${esc(nett)}</div>`
           + enheter.map(d => `<button class="gs-enhet" data-ip="${esc(d.address)}"><span>${esc(navnPaaEnhet(d))}</span>`
             + `<small>${esc(gsAdr(d))}</small>`
             + `<small>${S.cache[d.address] ? T(`${S.cache[d.address].length} pkt`, `${S.cache[d.address].length} pts`) : T('ikke lest', 'not read')}</small></button>`).join('')).join('');
@@ -6994,7 +7055,7 @@ function renderGlobal() {
   const handlinger = S.gsFlag ? [] : commands().filter(x => x.gruppe !== 'Enheter' && x.gruppe !== 'Punkter' && (!x.when || x.when()))
     .map(x => [cmdScore(x, term.trim()), x]).filter(([s]) => s >= 60)
     .sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, x]) => x);
-  const anl = S.gsFlag ? '' : gsAnleggHtml(gsAnlegg(ord)), enh = enheter.length ? `<div class="gs-nett">${T('Enheter', 'Devices')}</div>`
+  const anl = S.gsFlag ? '' : gsAnleggHtml(gsAnlegg(term)), enh = enheter.length ? `<div class="gs-nett">${T('Enheter', 'Devices')}</div>`
       + enheter.map(d => `<button class="gs-enhet" data-ip="${esc(d.address)}"><span>${esc(navnPaaEnhet(d))}</span>`
         + `<small>${esc(gsAdr(d))}</small>`
         + `<small>${S.cache[d.address] ? T(`${S.cache[d.address].length} pkt`, `${S.cache[d.address].length} pts`) : T('ikke lest', 'not read')}</small></button>`).join('') : '';
@@ -7020,7 +7081,7 @@ function renderGlobal() {
     return `<button class="gs-row" data-i="${i}">
       <span class="gs-dev" title="${esc(h.dev ? String(h.dev.device_instance) : '')}">${gsLys(h.dev ? (enhNavn(h.dev) || h.dev.device_instance) : '?', lyse)}</span>
       <span class="gs-name">${gsLys(punktNavn(h.p), lyse)}</span>
-      <span class="gs-desc">${gsLys(h.p.description || '', lyse)}</span>
+      <span class="gs-desc${h.p.description ? '' : ' av-taggen'}">${gsLys(h.p.description || sagtOm(h.p), lyse)}</span>
       <span class="gs-val ${v.c}">${esc(verdiOrd(h.p))}</span>
       <span class="gs-ip" title="${esc(adrVis(h.ip))}">${esc(adrVis(h.ip))}</span>
     </button>`;
@@ -7469,7 +7530,7 @@ function renderInspector() {
       <span>${esc(navn)}</span>
       <button class="cp" data-cp="${esc(navn)}" title="${T('Kopier taggen', 'Copy the tag')}">${strek('kopi')}</button>
     </div>
-    <div class="insp-sub">${esc(navnlos ? T('uten navn', 'no name') : p.description || '')}</div>
+    <div class="insp-sub">${esc(navnlos ? T('uten navn', 'no name') : p.description || sagtOm(p))}</div>
     ${uten ? '' : `<div class="insp-val${p.writable ? ' adjustable' : ''}" aria-live="off"${
       p.writable ? ` title="${T('Kommanderbart punkt: kan skrives', 'Commandable point: can be written')}"` : ''
       } data-rull="${kanRulle(shown) ? '1' : ''}">${
@@ -8860,7 +8921,7 @@ function exportCSV() {
   rows.forEach(p => lines.push([
     p.objid, p.type, p.instance, p.name || '', p.value ?? '',
     stateTextFor(p) || schedTekst(p),
-    tilstander(p).map((t, i) => `${i + 1}=${t}`).join(' | '),
+    p.alarmkode ? '' : tilstander(p).map((t, i) => `${i + 1}=${t}`).join(' | '),
     p.unit_symbol || '', p.description || '', (p.status || []).join('|'),
   ].map(x => `"${String(x).replace(/"/g, '""')}"`).join(';')));
   // BOM so Excel opens the Norwegian characters correctly
@@ -9043,7 +9104,10 @@ $('rapKopi').onclick = () => {
 $('helpBtn').onclick = e => {
   e.stopPropagation();
   $('helpPop').hidden = !$('helpPop').hidden;
+  // The keyboard goes with it: else the Tab key went on in the page behind, on buttons nobody could see.
+  if (!$('helpPop').hidden) { $('helpPop').tabIndex = -1; $('helpPop').focus({preventScroll: true}); }
 };
+$('helpPop').addEventListener('focusout', e => { if (e.relatedTarget && !$('helpPop').contains(e.relatedTarget) && e.relatedTarget !== $('helpBtn')) $('helpPop').hidden = true; });
 document.addEventListener('click', e => {
   if (!$('helpPop').hidden && !$('helpPop').contains(e.target) && e.target !== $('helpBtn')) {
     $('helpPop').hidden = true;
@@ -9249,7 +9313,8 @@ $('themeBtn').onclick = (ev) => {
      switched off, the theme changes the way it always did. */
   if (!document.startViewTransition || bevegelseAv()) { applyTheme(lys); return; }
   visHimmel(lys);
-  document.startViewTransition(() => applyTheme(lys));
+  // Cut short by the next one, and that is no fault
+  document.startViewTransition(() => applyTheme(lys)).ready.catch(() => {});
 };
 
 /* The sun or the moon crossing while the theme changes under it. Restarted by
@@ -9508,7 +9573,7 @@ document.addEventListener('keydown', e => {
     if (!$('colsOverlay').hidden) { closeCols(); return; }
     if (!$('gsOverlay').hidden) { closeGlobal(); return; }
     if (!$('zoomOverlay').hidden) { closeZoom(); return; }
-    if (!$('helpPop').hidden) { $('helpPop').hidden = true; return; }
+    if (!$('helpPop').hidden) { $('helpPop').hidden = true; $('helpBtn').focus(); return; }
     $('q').blur(); return;
   }
   if (typing || e.ctrlKey || e.metaKey) return;
@@ -10898,18 +10963,19 @@ function settSprak(kode, lagre) {
   }
   document.documentElement.lang = til ? 'en' : 'no';
   if (window.nabeKartSprak) window.nabeKartSprak();
+  if (byttet && window.nabeMbHjelp) window.nabeMbHjelp.nyttSprak();
 }
 
 /* Det koden selv har tegnet (systemlappene, tooltips, lista, inspektøren) bygges på nytt på det nye språket.
    Ved oppstart er det ikke noe å tegne ennå, så en visning som ikke er klar hoppes over. */
 function tegnPaaNytt() {
   if (STATUS_NY) { try { STATUS_NY(); } catch { /* meldingen er borte */ } }
-  for (const navn of ['renderDevices', 'renderPoints', 'renderInspector', 'renderWatch', 'renderPrefetchStatus', 'tegnAnleggNu', 'oppdaterDiagKjapp', 'nabeProtMeny']) {
+  for (const navn of ['renderDevices', 'renderPoints', 'renderInspector', 'renderWatch', 'renderPrefetchStatus', 'tegnAnleggNu', 'oppdaterDiagKjapp', 'nabeProtMeny', 'lokalRad']) {
     try { if (typeof window[navn] === 'function') window[navn](); } catch { /* ikke klar ennå */ }
   }
   // Skannefeltet ligger i en sone sveipet går utenom (adressene er data), så knappene og hjelpetekstene der tas for seg
   const en = SPRAAK === 'en';
-  for (const id of ['rangeInput', 'scanBtn', 'scanMeny', 'lokalRad']) {
+  for (const id of ['rangeInput', 'scanBtn', 'scanMeny']) {
     const rot = $(id);
     if (!rot) continue;
     for (const el of [rot, ...rot.querySelectorAll('*')]) {

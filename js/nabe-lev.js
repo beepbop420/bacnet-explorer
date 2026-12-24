@@ -149,11 +149,12 @@ function levLogo(label, farge) {
 /* Systemene etter NS 3451 og taggene som viser hvilke en enhet har punkter i. Delt med mobilsiden, så de heter det samme begge steder.
    Fargen bærer ingenting: nummeret og navnet står i teksten. */
 const SYSTEMTYPE = {'310': ['Sanitær', 'Plumbing'], '320': ['Varme', 'Heating'], '330': ['Brannslokking', 'Fire fighting'], '340': ['Gass og trykkluft', 'Gas and compressed air'],
-  '350': ['Prosesskjøling', 'Process cooling'], '360': ['Luftbehandling', 'Air handling'], '370': ['Kjøling', 'Cooling'], '380': ['Vannbehandling', 'Water treatment']};
+  '350': ['Prosesskjøling', 'Process cooling'], '360': ['Luftbehandling', 'Air handling'], '370': ['Kjøling', 'Cooling'], '380': ['Vannbehandling', 'Water treatment'], '430': ['Elkraft', 'Power'], '440': ['Lys', 'Lighting']};
 /* To skrivemåter: med skilletegn (360.026, 360_026, A_360_001) og kompakt (S36026, s36026, 36026), der en bokstav foran bare kan være S.
-   Den kompakte må stå først i ordet, ellers ville RT36012 bli lest som system 360. */
-const SYS_RE = /(?:^|[^0-9])(3[1-8]0)[._-][0-9]{3}(?![0-9])|(?:^|[^0-9A-Za-z])[Ss]?(3[1-8]0)[0-9]{2,3}(?![0-9])/;
-const sysFra = (m) => (m ? (m[1] || m[2]) : '');
+   Den kompakte må stå først i ordet, ellers ville RT36012 bli lest som system 360. I statens bygg står byggnummeret foran og systemet
+   med fire siffer: 100501_3601_001_04_RTA04 er 360. Det samme uttrykket står i server.py (_SYSTEM_RE). */
+const SYS_RE = /(?:^|[^0-9])(3[1-8]0)[._-][0-9]{3}(?![0-9])|(?:^|[^0-9A-Za-z])[Ss]?(3[1-8]0)[0-9]{2,3}(?![0-9])|(?:^|[^0-9])[0-9]{6}[._](3[1-8])[0-9]{2}[._][0-9]{3}[._]/;
+const sysFra = (m) => (m ? (m[1] || m[2] || m[3] + '0') : '');
 const SYS_MINNE = new WeakMap();
 function systemerAv(punkter) {
   if (!punkter || !punkter.length) return [];

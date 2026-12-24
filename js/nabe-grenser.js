@@ -91,11 +91,17 @@
     document.addEventListener('visibilitychange', slutt);
     window.addEventListener('focus', slutt);
   }
+  // The window of NABE gives the notification itself (nabe_app.py), and comes back here with which it was when it is pressed.
+  const VARSLET = new Map(), vinduet = () => (window.pywebview && window.pywebview.api) || null;
+  window.nabeVarselTrykk = (merke) => { const g = VARSLET.get(merke); if (g) g(); };
   // For somebody who is not looking at the window: its button on the taskbar, the title of it, a tone, and a notification where they are allowed.
   function utenfor(navn, melding, merke, gaaTil) {
     if (lyd()) pip();
     blink(navn);
-    try { const a = window.pywebview && window.pywebview.api; if (a && a.lys_opp) a.lys_opp(); } catch { /* only the desktop window has one */ }
+    try {
+      const a = vinduet(); if (a && a.lys_opp) a.lys_opp();
+      if (a && a.varsle) { if (VARSLET.size > 40) VARSLET.clear(); VARSLET.set(merke, gaaTil || null); a.varsle(navn, melding, merke); return; }
+    } catch { /* only the desktop window has these */ }
     try {
       if ('Notification' in window && Notification.permission === 'granted') {
         const n = new Notification(navn, {body: melding, tag: merke, silent: true});
@@ -105,7 +111,7 @@
   }
   // The press on the button is the moment a browser lets us ask about notifications, and start a sound.
   function spoerOmLov() {
-    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* none */ }
+    try { if (!vinduet() && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* none */ }
     if (lyd()) { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch { /* none */ } }
   }
   function varsle(e) {
@@ -204,7 +210,7 @@
   const felt = (id, etikett, verdi, enhet) => `<label><span>${etikett}</span><input type="text" inputmode="decimal" id="${id}" value="${verdi == null ? '' : vistTall(verdi)}" placeholder="${esc(T('ingen', 'none'))}"><i class="gr-enhet">${esc(enhet || '')}</i></label>`;
   function aapnePop(knapp, w) {
     const g = {...TOM, ...(hent(w.ip, w.objid) || {})}, sl = slag(w);
-    const blokkert = 'Notification' in window && Notification.permission === 'denied';
+    const blokkert = !vinduet() && 'Notification' in window && Notification.permission === 'denied';
     const mer = [sl.binar ? felt('grPaa', T('På lenger enn', 'On for more than'), g.paa, 'min') : '', felt('grStille', T('Ikke lest på', 'Unread for'), g.stille, 'min'),
       sl.tall ? felt('grFart', T('Endrer seg mer enn', 'Changes more than'), g.fart, (w.unit || '') + T('/min', '/min')) : ''].filter(Boolean).join('');
     pop.innerHTML = `<div class="gr-tittel">${esc(utenEnhet(w.name))}<small>${T('nå ', 'now ')}${watchVerdi(w)}</small></div>
@@ -213,7 +219,7 @@
         <span class="gr-enhet">${esc(w.unit || '')}</span></div>` : ''}
       <div class="gr-mer"><div class="gr-mer-h">${T('Flere varsler', 'More alerts')}</div>${mer}</div>
       <label class="gr-lyd"><input type="checkbox" id="grLyd" ${lyd() ? 'checked' : ''}> ${T('Kort lyd ved varsel', 'A short tone on an alert')}</label>
-      <div class="sp-meta">${T('Du får beskjed i vinduet, og som skrivebordsvarsel hvis nettleseren tillater det, også når vinduet ikke er foran. NABE må være åpen.', 'You are told in the window, and as a desktop notification if the browser allows it, also when the window is not in front. NABE has to be open.')}
+      <div class="sp-meta">${vinduet() ? T('Du får beskjed i vinduet, og som varsel fra Windows når et annet vindu er foran. NABE må være åpen.', 'You are told in the window, and by a notification from Windows when another window is in front. NABE has to be open.') : T('Du får beskjed i vinduet, og som skrivebordsvarsel hvis nettleseren tillater det, også når vinduet ikke er foran. NABE må være åpen.', 'You are told in the window, and as a desktop notification if the browser allows it, also when the window is not in front. NABE has to be open.')}
         ${blokkert ? ' ' + T('Skrivebordsvarsel er blokkert i nettleseren.', 'Desktop notifications are blocked in the browser.') : ''}</div>
       <div class="gr-knapper"><button type="button" class="btn" data-gr="fjern">${T('Fjern', 'Remove')}</button>
         <button type="button" class="btn primary" data-gr="lagre">${T('Lagre', 'Save')}</button></div>`;

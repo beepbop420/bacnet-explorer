@@ -45,14 +45,14 @@
     if (!sk) return [];
     return sk.oversiktKort().map((k) => ({
       // A system nobody gave a number is known by its controller: four rows that all say «Aggregat» tell nothing.
-      key: `${k.ip}|${k.s.type}|${k.s.id || k.navn}`, ip: k.ip, type: k.s.type, id: k.s.id || k.avEnhet || (GENERISK.has(k.navn) ? merke(k.ip) : k.navn), nr: k.s.id || k.avEnhet || '',
+      key: `${k.ip}|${k.s.type}|${k.s.id || k.navn}`, ip: k.ip, hus: k.hus || '', type: k.s.type, id: k.s.id || k.avEnhet || (GENERISK.has(k.navn) ? merke(k.ip) : k.navn), nr: k.s.id || k.avEnhet || '',
       fane: k.s.type === 'ventilasjon' ? 'v:' + k.s.id : k.s.type,
       navn: GENERISK.has(k.navn) ? (k.s.id || k.avEnhet ? '' : k.navn) : (k.s.id || k.avEnhet ? k.navn : ''), enhet: merke(k.ip), tall: k.tall, hoved: k.hoved, hoved2: k.hoved2,
       alarm: k.alarm, alarmO: k.alarmO, haand: k.haand, gaar: k.gaar, drift: k.drift, fart: k.fart, deler: k.deler, rom: k.rom, alder: alder(k.ip), gjv: k.gjv, samtidig: k.samtidig, staar: k.staar, folere: k.folere, stille: !!window.nabeKontakt && window.nabeKontakt.borte(k.ip),
     }));
   });
   /* What stands in alarm, point by point. Most of them belong to a card. The rest (a common alarm, a system nothing is drawn of) are known by their controller. */
-  const alarmene = enGang(() => S.devices.flatMap((d) => (S.cache[d.address] || []).filter((p) => hasFlag(p, 'in-alarm')).map((p) => ({ip: d.address, p, sys: window.nabeSkjema ? window.nabeSkjema.tolkPunkt(p).sys : ''}))));
+  const alarmene = enGang(() => S.devices.filter((d) => !erTvilling(d)).flatMap((d) => (S.cache[d.address] || []).filter((p) => hasFlag(p, 'in-alarm')).map((p) => ({ip: d.address, p, sys: window.nabeSkjema ? window.nabeSkjema.tolkPunkt(p).sys : ''}))));
   // The part it is, as it is marked in the plant: three of them can be called «Spjeldposisjon ikke oppnådd innen tidsgrense». Its whole tag where that says no code.
   const alarmTagg = (p) => { const k = window.nabeSkjema.tolkPunkt(p).kode, n = window.nabeSkjema.alarmNavn(p); return k ? (n.includes(k) ? '' : k) : n === p.name ? '' : p.name || ''; };
   const alarmSiden = (ip, o) => (window.nabeFolg ? window.nabeFolg.sidenTekst(ip, o) : '');
@@ -293,13 +293,14 @@
     const paaKort = new Set(alle.flatMap((k) => k.alarmO || [])), romIAlarm = window.nabeModerne ? window.nabeModerne.rom().filter((r) => r.alarmO.some((o) => !paaKort.has(o)) && (!ips || ips.has(r.ip))) : [], iRom = new Set(romIAlarm.flatMap((r) => r.alarmO));
     const paaEnhet = new Map(); staar.forEach((a) => { const o = `${a.ip}|${a.p.objid}`; if (!paaKort.has(o) && !iRom.has(o)) paaEnhet.set(a.ip, (paaEnhet.get(a.ip) || 0) + 1); });
     const loese = [...paaEnhet].map(([ip, n]) => ({ip, n}));
-    const chip = (kl, attr, tegn, hvem, hva, hvor) => `<button type="button" class="hj-chip ${kl}" ${attr}>${tegn}<b>${esc(hvem)}</b><em>${hva}</em><small>${esc(hvor)}</small></button>`;
+    const chip = (kl, attr, tegn, hvem, hva, hvor) => `<button type="button" class="hj-chip ${kl}" ${attr} title="${esc(hvem)}: ${hva}">${tegn}<b>${esc(hvem)}</b><em>${hva}</em><small>${esc(hvor)}</small></button>`;
     const H = '<i class="hj-haand" aria-hidden="true">H</i>';
+    const alarmOrd = (k) => { const p = k.alarm === 1 && k.alarmO && (S.cache[k.ip] || []).find((q) => `${k.ip}|${q.objid}` === k.alarmO[0]); return p ? esc(window.nabeSkjema.alarmNavn(p)) : `${k.alarm} ${T('i alarm', 'in alarm')}`; };
     const chips = [...trenger.map((k) => [k.alarm ? 100 + k.alarm : k.haand ? 50 : 0, chip(k.alarm ? 'a' : 'h', `data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}" data-key="${esc(k.key)}"${!k.alarm && !k.haand && funn(k)[0].o ? ` data-se="${esc(funn(k)[0].o)}"` : ''}`, k.alarm ? bjelle : k.haand ? H : '<i class="hj-lupe" aria-hidden="true"></i>', k.id,
-      k.alarm ? `${k.alarm} ${T('i alarm', 'in alarm')}` : k.haand ? `${k.haand} ${T('i hånd', 'in hand')}` : esc(funn(k)[0].kort), flereEnheter && k.enhet !== k.id ? k.enhet : '')]),
+      k.alarm ? alarmOrd(k) : k.haand ? `${k.haand} ${T('i hånd', 'in hand')}` : esc(funn(k)[0].kort), flereEnheter && k.enhet !== k.id ? k.enhet : '')]),
     // A few rooms are named, many are counted: then the press shows them all.
-    ...(romIAlarm.length > 3 ? [[100 + romIAlarm.reduce((n, r) => n + r.alarm, 0), chip('a', 'data-filter="alarm"', bjelle, `${romIAlarm.length} ${T('rom', 'rooms')}`, T('i alarm', 'in alarm'), '')]] : romIAlarm.map((r) => [100 + r.alarm, chip('a', `data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}"`, bjelle, `${T('Rom', 'Room')} ${r.rom}`, `${r.alarm > 1 ? r.alarm + ' ' : ''}${T('i alarm', 'in alarm')}`, flereEnheter ? merke(r.ip) : '')])),
-    ...(romIHaand.length > 3 ? [[40, chip('h', 'data-filter="haand"', H, `${romIHaand.length} ${T('rom', 'rooms')}`, T('i hånd', 'in hand'), '')]] : romIHaand.map((r) => [40, chip('h', `data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}"`, H, `${T('Rom', 'Room')} ${r.rom}`, `${T('i hånd', 'in hand')}${r.avvik ? `, ${r.avvik < 0 ? T('for kaldt', 'too cold') : T('for varmt', 'too warm')}` : ''}`, flereEnheter ? merke(r.ip) : '')])),
+    ...(romIAlarm.length > 3 ? [[100 + romIAlarm.reduce((n, r) => n + r.alarm, 0), chip('a', 'data-filter="alarm"', bjelle, `${romIAlarm.length} ${T('rom', 'rooms')}`, T('i alarm', 'in alarm'), '')]] : romIAlarm.map((r) => [100 + r.alarm, chip('a', `data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}" data-hus="${esc(r.hus)}"`, bjelle, `${T('Rom', 'Room')} ${[r.rom, r.navn].filter(Boolean).join(', ')}`, `${r.alarm > 1 ? r.alarm + ' ' : ''}${T('i alarm', 'in alarm')}`, r.hus ? `${T('Bygg', 'Building')} ${r.hus}` : flereEnheter ? merke(r.ip) : '')])),
+    ...(romIHaand.length > 3 ? [[40, chip('h', 'data-filter="haand"', H, `${romIHaand.length} ${T('rom', 'rooms')}`, T('i hånd', 'in hand'), '')]] : romIHaand.map((r) => [40, chip('h', `data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}" data-hus="${esc(r.hus)}"`, H, `${T('Rom', 'Room')} ${[r.rom, r.navn].filter(Boolean).join(', ')}`, `${T('i hånd', 'in hand')}${r.avvik ? `, ${r.avvik < 0 ? T('for kaldt', 'too cold') : T('for varmt', 'too warm')}` : ''}`, r.hus ? `${T('Bygg', 'Building')} ${r.hus}` : flereEnheter ? merke(r.ip) : '')])),
     ...loese.map((x) => [100 + x.n, chip('a', `data-alarmer="${esc(x.ip)}"`, bjelle, merke(x.ip), `${x.n} ${T('i alarm', 'in alarm')}`, '')])].sort((a, b) => b[0] - a[0]).map(([, h]) => h);
     // Flagged by the controller for being switched on. Left out of the count, and told of: the number was another one yesterday.
     const nVanlig = window.nabeFlagg ? window.nabeFlagg.vanlige(ips).reduce((n, x) => n + x.l.length, 0) : 0;

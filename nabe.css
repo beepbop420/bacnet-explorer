@@ -6009,9 +6009,9 @@ body.uten-bevegelse .nn *{transition:none !important}
 .nk-rad.oppe .nk-hode i{transform:translateY(2px) rotate(225deg)}
 .nk-hode:hover i{border-color:var(--fg)}
 .nk-inn{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--vf-t3) var(--vf-inn)}
-.nk-inn>div{min-height:0;overflow:hidden;opacity:0;transition:opacity var(--vf-t3) var(--vf-inn)}
+.nk-inn>div{min-height:0;overflow:hidden;opacity:0;visibility:hidden;transition:opacity var(--vf-t3) var(--vf-inn),visibility 0s var(--vf-t3)}
 .nk-rad.oppe>.nk-inn{grid-template-rows:1fr}
-.nk-rad.oppe>.nk-inn>div{opacity:1}
+.nk-rad.oppe>.nk-inn>div{opacity:1;visibility:visible;transition:opacity var(--vf-t3) var(--vf-inn),visibility 0s}
 .nk-inn>div>*{padding:4px 2px 26px}
 .uten-bevegelse .nk-inn,.uten-bevegelse .nk-inn>div,.uten-bevegelse .nk-hode i{transition:none}
 .nk .bog-kilde-boks{border:0;background:none;padding:0 0 8px}
@@ -6534,7 +6534,7 @@ body.side-nabo .topbar #naboHus,body.side-bog .topbar #bogHus{color:var(--fg)}
 #devList{padding:0 10px 18px 10px}
 .vgroup{margin-top:10px}
 .vgroup-head{gap:9px;min-height:38px;padding:0 10px;border-radius:var(--vf-r2);background:var(--panel);font:500 var(--s3)/1 var(--sans);color:var(--fg)}
-.vgroup-n{font:400 var(--s2)/1 var(--sans);color:var(--fg-3)} .vsub-knapp .vsub-navn{margin-right:auto} .vsub-knapp .vsub-n{margin-left:0} :is(.vgroup-head,.vsub-knapp) .dev-st{line-height:1}
+.vgroup-name{line-height:1.45} .vgroup-n{font:400 var(--s2)/1 var(--sans);color:var(--fg-3)} .vsub-knapp .vsub-navn{margin-right:auto} .vsub-knapp .vsub-n{margin-left:0} :is(.vgroup-head,.vsub-knapp) .dev-st{line-height:1}
 .vgroup-chev,.prot-chev{font-size:0;width:12px;height:12px;padding:0;background:currentColor;opacity:.75;-webkit-mask:var(--pil) center/12px no-repeat;mask:var(--pil) center/12px no-repeat;transform:rotate(180deg)}
 .vgroup.av .vgroup-chev,button:is(.prot-skille,.vsub-knapp)[aria-expanded=false] .prot-chev{transform:none}
 /* The maker's colour is one line down the whole group, not a mark on every card. */
@@ -6648,6 +6648,9 @@ html::view-transition-group(vei-topp),html::view-transition-group(vei-bunn){z-in
 html::view-transition-group(vei-nabe){z-index:9;animation:none} html::view-transition-new(vei-nabe){animation:none;opacity:1} html::view-transition-old(vei-nabe){display:none}
 .vei-lys{position:absolute;inset:0;z-index:30;border-radius:inherit;pointer-events:none}
 #sbMsg.trang{visibility:hidden}
+/* The keyboard sees where it is on the type filter too, and the help is read, not framed. */
+.filterbar #typeSel:focus-visible{outline:2px solid var(--accent);outline-offset:-2px} #helpPop:focus{outline:none}
+#devList .dev:focus-visible{outline-offset:-2px}
 
 /* =====================================================================================================================
    ONE DEVICE: what it is, what can be done with the list, the points, and the one you have chosen.
@@ -6880,6 +6883,12 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 @media (max-width:1360px){.insp .sum-grid,#inspBody .sum-grid,.sum-grid{grid-template-columns:minmax(0,1fr)}}
 /* A narrow panel: the button goes under the words, not out of the panel. */
 .alle-hode{flex-wrap:wrap;row-gap:8px}
+/* What was read a while ago stands back, but is still to be read. */
+:root[data-theme=light] body.stale-values td.c-val{opacity:.74} :root[data-theme=light] .st-tall{color:var(--fg-2)}
+/* A word that is pressed: the surface is larger than the word. */
+.ctx-gi{position:relative} .ctx-gi::after{content:'';position:absolute;inset:-6px -5px}
+/* What NABE has read out of the tag, where the device gives no description: the same line, a step quieter than what the plant says itself. */
+.av-taggen{color:var(--fg-3)} tr:is(.sel,.picked,:hover) .av-taggen{color:var(--fg-2)}
 /* =====================================================================================================================
    THE PLANT: the page you come to. One sheet. The name and one sentence, the building, what needs a hand, and then the systems
    as a list to read down. Everything stands on the same left edge, and space and a thin line are what keeps things apart.
@@ -6937,9 +6946,9 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 .hj-opp{display:block;margin:32px 0 0;padding:0;border:0;background:none}
 .hj-opp.tom{display:none}
 .hj-opp-t{margin:0 0 6px;font:600 var(--s4)/1.4 var(--sans);color:var(--fg)}
-.hj-opp-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:0 32px}
-.hj-chip,.hj-chip:is(.a,.h){display:grid;grid-template-columns:16px auto auto minmax(0,1fr);align-items:baseline;gap:0 10px;height:auto;min-height:0;padding:11px 0 10px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;box-shadow:none;color:var(--fg);font:400 var(--s3)/1.4 var(--sans);text-align:left}
-.hj-chip b{font:500 var(--s3)/1.4 var(--sans)} .hj-chip em{font:400 var(--s3)/1.4 var(--sans);font-style:normal;color:var(--fg-2)}
+.hj-opp-liste{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,310px),1fr));gap:0 32px}
+.hj-chip,.hj-chip:is(.a,.h){display:grid;grid-template-columns:16px auto minmax(0,auto) minmax(0,1fr);align-items:baseline;gap:0 10px;height:auto;min-height:0;padding:11px 0 10px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;box-shadow:none;color:var(--fg);font:400 var(--s3)/1.4 var(--sans);text-align:left}
+.hj-chip b{font:500 var(--s3)/1.4 var(--sans);white-space:nowrap} .hj-chip em{font:400 var(--s3)/1.4 var(--sans);font-style:normal;color:var(--fg-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .hj-chip small:empty{display:none}
 .hj-chip small{font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3);text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hj-chip .bjelle{align-self:center;color:var(--err)}
 .hj-haand{align-self:center;display:grid;place-items:center;width:15px;height:15px;border-radius:5px;background:var(--warn);color:var(--panel);font:700 10px/1 var(--sans);font-style:normal}
@@ -7119,6 +7128,9 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 /* Which line is which is said where the number stands. */
 .hj-kort:has(.tr-b) .hj-hoved>i::after{content:'';display:inline-block;width:15px;margin-left:7px;vertical-align:3px;border-top:1.5px solid currentColor;opacity:.8} .hj-kort:has(.tr-b) .hj-hoved+.hj-hoved>i::after{border-top-style:dashed}
 .hj-kort .tr-rot+.ov-rad{margin-top:8px}
+/* Words that are pressed: the surface is larger than the word. */
+.hj-gi,button.hj-igjen{position:relative} :is(.hj-gi,button.hj-igjen)::after{content:'';position:absolute;inset:-6px -5px}
+.rl-navn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg-2)} .rl-rom button b{flex:none;max-width:100%}
 
 /* =====================================================================================================================
    THE DIALOGS: one margin all the way down, text and tables on the same line as the title.
@@ -7126,6 +7138,12 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 .gs-modal>.sp-kropp,.gs-modal>.fo-kropp,.gs-modal>.dl-kropp,.gs-modal>.op-kropp,.gs-modal>.lk-innhold,.gs-modal>.ek-innhold,.gs-modal>.sim-kropp,.gs-modal>.cols-list,.gs-modal>.wl-liste{padding:20px 24px 24px}
 /* Whatever a dialog holds can be reached: what is in it rolls, and its head and its buttons stay. The update window did neither, and with a
    long list in it the button lay below the edge in every size of window. */
+/* What rolls up under the head goes out softly, and only once something has rolled: a row used to be cut in two right under the title. */
+@property --kant{syntax:'<length>';inherits:false;initial-value:0px}
+@supports (animation-timeline:scroll()){
+  .gs-modal>.sp-kropp,.gs-modal>.fo-kropp,.gs-modal>.dl-kropp,.gs-modal>.op-kropp,.gs-modal>.sim-kropp,.gs-modal>.cols-list,.gs-modal>.wl-liste{-webkit-mask-image:linear-gradient(transparent calc(var(--kant) - 8px),#000 var(--kant));mask-image:linear-gradient(transparent calc(var(--kant) - 8px),#000 var(--kant));animation:kant-topp linear both;animation-timeline:scroll(self block);animation-range:0 40px}
+  @keyframes kant-topp{from{--kant:0px}to{--kant:20px}}
+}
 .gs-modal>.op-kropp,.gs-modal>.cols-list{min-height:0;overflow-y:auto;overscroll-behavior:contain} .gs-modal>.gs-head,.gs-modal>.gs-meta,.gs-modal>.cols-foot,.gs-modal>.op-knapper,.op-kropp>.op-knapper{flex:0 0 auto}
 .op-kropp>.oppd-nytt{flex:0 1 auto;min-height:5.4em;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin} .op-kropp>:not(.oppd-nytt){flex:0 0 auto}
 .gs-overlay .dlg-modal{max-height:calc(100vh - 48px);overflow-y:auto} .gs-overlay .dlg-modal>*{flex:0 0 auto} .gs-overlay .dlg-modal>.dlg-tekst,.gs-overlay .dlg-modal>.dlg-advarsel{flex:0 1 auto;min-height:3.4em;max-height:none;overflow-y:auto;overscroll-behavior:contain} .gs-overlay .dlg-modal>.op-knapper{position:sticky;bottom:0;background:var(--panel)}
@@ -7224,7 +7242,7 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 .tr-sum-tab .tr-sum-kort td:first-child{font-weight:500;color:var(--fg)}
 .tr-sum-tab td.tr-feil-tall{color:var(--fg);font-weight:600}
 .mt-skjema{grid-template-columns:repeat(5,minmax(0,1fr))} .mt-hvert{display:inline-flex;align-items:center;gap:8px;margin:0 10px 0 2px;font:400 var(--s2)/1 var(--sans);color:var(--fg-2)} .mt-hvert .field{width:64px;height:34px;text-align:right} @media (max-width:760px){.mt-skjema{grid-template-columns:1fr 1fr}}
-.gs-modal .mb-knapper{white-space:nowrap}
+.gs-modal .mb-knapper{white-space:nowrap} .mb-fab{margin-top:14px} .mb-fab>summary{cursor:pointer;width:max-content;padding:6px 0;font-weight:500;color:var(--fg)} .mb-fab>.sp-meta{margin:4px 0 8px} .mb-modal .mb-kart{width:260px}
 /* Curves together: a new one is drawn from left to right, the way it was logged. */
 .ks-kurve.ny{animation:ks-inn 700ms var(--vf-inn) both} @keyframes ks-inn{from{clip-path:inset(-20px 100% -20px 0)}to{clip-path:inset(-20px 0 -20px 0)}} .ks-merke.dag{fill:var(--fg-2)}
 .gs-enhet{min-height:36px;align-items:center;padding:0 10px;border-radius:12px;font:400 var(--s3)/1.3 var(--sans)} .gs-enhet small{font:400 var(--s2)/1.3 var(--sans)} .gs-enhet:is(.sel,:focus-visible){background:var(--accent-dim)} .gs-enhet:hover{background:var(--accent-dim)}
@@ -7554,6 +7572,8 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .zoom-kurve{position:relative;flex:0 0 40vh;display:flex;flex-direction:column;margin:26px -44px 0} .zoom-kurve svg.trend{flex:1;width:100%;min-height:0;height:auto;animation:zk-inn 900ms var(--vf-inn) both} @keyframes zk-inn{from{clip-path:inset(-10px 100% 0 0)}to{clip-path:inset(-10px 0 0 0)}}
 .zoom-kurve svg.trend polyline,.zoom-kurve svg.trend polygon,.zoom-kurve svg.trend line{animation:none;opacity:1} .zoom-kurve polyline{stroke-width:3;vector-effect:non-scaling-stroke;stroke-dasharray:none} .zoom-kurve .trend-sp{vector-effect:non-scaling-stroke;stroke-width:1.5}
 .zoom-akse{display:flex;gap:28px;padding:14px 44px 18px;font:400 var(--s3)/1.3 var(--sans);color:var(--fg-2)} .zoom-akse span:first-child{flex:1} .zoom-kurve>:is(p,.btn){margin:auto 44px 60px;align-self:flex-start;color:var(--fg-2);font:400 var(--s3)/1.4 var(--sans)}
+/* The way back, and «now»: small words with room around them to hit. */
+.tp-sti button{padding:5px 0;margin:-5px 0} .tp-tid-naa{padding:4px 6px;margin:-4px -6px}
 
 /* =====================================================================================================================
    THE DRAWING OF A SYSTEM (js/nabe-tegning.js): the house from the plant page, closer up. In the dark it is evening there too.
@@ -7633,11 +7653,15 @@ body.viser-skjema .sk-linje{visibility:visible}
 :root{--tg-brann:#d9513f} .tg-varsel{fill:var(--warn)}
 /* The rooms of a device: one window each, lit when somebody is in it or the light is on. */
 .sk-romgitter{gap:12px;padding:22px 28px 0} .sk-romkort{gap:5px;padding:14px 16px 13px;border:0;border-radius:var(--vf-r3);background:var(--raised);box-shadow:none;transition:background-color var(--vf-t3),box-shadow var(--vf-t2)} .sk-romkort:is(:hover,:focus-visible){background:var(--hover)} .sk-romkort.valgt{box-shadow:inset 0 0 0 1.5px var(--fg)}
-.sk-romkort.lys{background:var(--rom-lys);--fg:var(--paa-vindu,#2b2210);--fg-2:#5a4a1e;--fg-3:#7a682f;--line:rgba(43,34,16,.18);color:var(--fg)}
+.sk-romkort.lys{background:var(--rom-lys);--fg:var(--paa-vindu,#2b2210);--fg-2:#5a4a1e;--fg-3:#665522;--line:rgba(43,34,16,.18);color:var(--fg)}
 .rk-topp b{font:600 var(--s4)/1.3 var(--sans)} .rk-topp i{font:400 var(--s2)/1.3 var(--sans);color:var(--fg-3)} .rk-temp{font:500 var(--s6)/1.15 var(--sans);letter-spacing:-.02em;color:var(--fg)} .rk-sp,.rk-linje,.rk-co2{font:400 var(--s2)/1.45 var(--sans)} .rk-linje{grid-template-columns:54px minmax(0,1fr) 46px} .rk-co2{gap:8px} .rk-co2 i{flex:0 0 auto;width:auto;min-width:54px;font:inherit}
 .sk-spredning{margin:26px 28px 0} #skjemaWrap>.sk-fot{padding:18px 28px 36px}
 /* The rooms of one plant, in their own window: how rooms are found is told on the page that holds all of them. */
 .rm-kropp .sk-fot{display:none}
+/* With the keyboard: the part that is chosen is framed, and so is the door. */
+.sk-k:focus-visible>.tg-felt{opacity:1;stroke:var(--tg-strek);stroke-width:2} .sk-dor:focus-visible .tg-rute{stroke:var(--tg-strek);stroke-width:2.500}
+/* The name of the room, where it has one: beside its number, and the first to give way. */
+.rk-topp{justify-content:flex-start} .rk-topp>i{margin-left:auto;flex:none} .rk-navn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 var(--s3)/1.3 var(--sans);color:var(--fg-2)} .rk-topp>b{flex:none}
 /* ================================================================
    THE SCHEDULES. A week is drawn as light: lit where it runs, dark where it stands, the same light as in the windows of the street.
    Nothing here is red or green.

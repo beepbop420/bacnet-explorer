@@ -42,6 +42,7 @@
     else if ((m = /(?<![A-Za-z0-9])(?:gren|r)(\d{2})[._](\d{2,3})(?!\d)/.exec(n))) rom = `${m[1]}-${m[2]}`;                             // pLysStyring.r02.96.Padrag
     else if (iOrd && (del || /^s?Rom[._]/.test(n) || /(^|[._ ])(RT|temp|CO2|PIR|VAV)\b/i.test(n))) rom = iOrd[1] + (iOrd[3] ? ' ' + iOrd[3].toLowerCase() : '');
     else if ((m = /(?:^|[._])R(\d{3}[a-zA-Z]?)[._](RT|SB|SQ|SK|RB|RY|LR|SP|CO2)(?![a-z])/.exec(n))) { rom = m[1]; uten = m[2]; }                  // 320.003.R116.SB.AU
+    else if (del && (m = /(?:^|[._])Plan (?:[UK]|U?\d{1,2})\.(\d{2,4}[A-Za-z]?|\dXX)\.(?=-?[A-Z]{2}\d)/.exec(n))) rom = m[1];                              // …OU001.Plan 1.103.RT601: the folders of a station
     else if (del && (m = INNI.exec(n))) rom = `${m[1]}-${m[2]}${m[3] ? ' ' + m[3].toLowerCase() : ''}`;
     if (!rom) return null;
     // SQ401 and SQ401_2 are two dampers in the same room. A room number behind the code is not such a figure: SQ403_10_23.
@@ -108,7 +109,7 @@
     // 1012, 2034, 0103: two figures for the floor when they are 10, 20, 30, or when they begin with a nought; else one.
     const fire = av('fire'), to = new Set(fire.map((x) => x.to));
     const tiere = fire.length > 1 && [...to].every((t) => +t < 10 || +t % 10 === 0) && [...to].filter((t) => +t >= 10).length >= 2;
-    const nuller = [...to].some((t) => t[0] === '0') && [...to].every((t) => +t <= 15);
+    const nuller = [...to].some((t) => /^0[1-9]$/.test(t)) && [...to].every((t) => +t <= 15);          // 0002 beside 1101 is the ground floor and the first, not 0 and 11
     for (const [, x] of d) {
       if (x.slag === 'delt' && somTi) { x.hus = ''; x.etg = x.forst; } else if (x.slag === 'delt' && somEtg) x.hus = '';
       if (x.slag === 'fire' && (tiere || nuller)) { x.etg = x.to; x.nr = x.nr.slice(1); }

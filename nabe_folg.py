@@ -15,6 +15,7 @@ No network and no clock of its own in here: times come in from outside, so all o
 from __future__ import annotations
 
 import collections
+import functools
 import math
 import re
 from typing import Any, Container, Deque, Dict, Iterable, List, Optional, Tuple
@@ -29,13 +30,14 @@ BORTE_ALDER = 12 * 3600.0
 
 
 class _Enhet:
-    __slots__ = ("navn", "gruppe", "instans", "punkter", "ord", "alarm", "stille", "mistro", "verdi", "flagg", "nr", "lest", "forsok", "bom", "brukt", "spurt", "inne", "ganger", "hendelser")
+    __slots__ = ("navn", "gruppe", "instans", "punkter", "ord", "alarm", "summer", "stille", "mistro", "verdi", "flagg", "nr", "lest", "forsok", "bom", "brukt", "spurt", "inne", "ganger", "hendelser")
 
     def __init__(self) -> None:
         self.navn, self.gruppe, self.instans = "", "", None  # type: str, str, Optional[int]
         self.punkter: List[str] = []
         self.ord: Dict[str, Dict[str, Any]] = {}         # point -> what it is called, for the phone
         self.alarm: Dict[str, str] = {}                  # point -> the value it has in alarm, or >0 for one that is a number
+        self.summer: Dict[str, int] = {}                 # those that stand whenever one of the others does, the widest at 0
         self.stille: Dict[str, List[Any]] = {}           # point -> when a flag on it says nothing (stilleRegel in js/nabe-tolk.js)
         self.mistro = False                              # it flags whatever is switched on
         self.verdi: Dict[str, Any] = {}
@@ -78,6 +80,7 @@ class Folg:
             er = set(e.punkter)
             e.ord = {str(o): dict(x) for o, x in (d.get("ord") or {}).items() if o in er}
             e.alarm = {str(o): str(v) for o, v in (d.get("alarm") or {}).items() if o in er}
+            e.summer = {str(o): int(n) for o, n in (d.get("summer") or {}).items() if o in er}
             e.stille = {str(o): list(r) for o, r in (d.get("stille") or {}).items() if o in er and r}
             e.mistro = bool(d.get("mistro"))
             # What was taken for an alarm until it was seen that the plant flags whatever is switched on. It has not cleared, for it never was one.
@@ -170,7 +173,7 @@ class Folg:
     @staticmethod
     def _staar(e: _Enhet, o: str, v: str) -> bool:
         x = e.verdi.get(o)
-        return isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 if v == ">0" else x == v
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and x > int(v[1:]) if v in (">0", ">1", ">2") else x == v
 
     @staticmethod
     def _stille(e: _Enhet, o: str) -> bool:
@@ -193,6 +196,13 @@ class Folg:
                     e.hendelser.add(o)
                     staar.setdefault(o, {}).update({k: h[k] for k in ("tilstand", "ukvittert", "kom") if h.get(k)})
         n = 0
+        # One dirty filter is one alarm. The common ones step back while it stands, and have not cleared for that.
+        naermest = max((e.summer.get(o, 99) for o in staar), default=0) if e.summer else 0
+        for o, trinn in e.summer.items():
+            if trinn < naermest:
+                staar.pop(o, None)
+                if e.inne.pop(o, None):
+                    self.nr += 1
         for o, mer in staar.items():
             x = e.inne.get(o)
             if x is None:
@@ -239,6 +249,31 @@ class Folg:
 _SKILLE = re.compile(r"[\s_.\-/]+")
 _TALL = re.compile(r"(\d+)")
 _ROM = {"rom", "room", "romnr"}
+# «Avtrekkstemperatur» is RT5xx, and that is all the tag says. The page on the PC reads the whole of it (js/nabe-tolk.js); of the words a
+# telephone is asked with, these are enough. A side is a number: which it is, and in what systems the word is used.
+_SIDER = (("tilluft", "4", "36"), ("supply", "4", "36"), ("avtrekk", "5", "36"), ("fraluft", "5", "36"), ("extract", "5", "36"), ("retur", "5", "3[1257]"), ("return", "5", "3[1257]"),
+          ("tur", "4", "3[1257]"), ("flow", "4", "3[1257]"), ("ute", "9", ""), ("outdoor", "9", ""), ("rom", "6", ""), ("room", "6", ""))
+_DELER = (("temp", "rt"), ("føler", "rt"), ("trykk", "rp|rd"), ("pressure", "rp|rd"), ("vift", "jv"), ("fan", "jv"), ("pump", "jp"), ("ventil", "sb|sc"), ("valve", "sb|sc"), ("spjeld", "sk|ka|sq"), ("damper", "sk|ka|sq"),
+          ("filter", "qd|qf"), ("frost", "qt"), ("røyk", "ry"), ("smoke", "ry"), ("co2", "ry"), ("gjenvinn", "lx"), ("varmegjenvinn", "lx"), ("recovery", "lx"), ("bevegelse", "rb"), ("motion", "rb"), ("fukt", "rh"), ("humidity", "rh"),
+          ("varmepump", "ik"), ("elkjel", "ie"), ("kjel", "ib|ie"), ("boiler", "ib|ie"), ("energimåler", "oe"), ("måler", "oe"), ("meter", "oe"))
+_HALER = (("feil", r"err|error|feil|fault|al|alarm|a\d?"), ("fault", r"err|error|feil|fault|al|alarm|a\d?"), ("drift", "d|drift|run"), ("running", "d|drift|run"), ("settpunkt", r"sp\w*"), ("setpoint", r"sp\w*"), ("pådrag", r"ao|au|c|gn|pos|\w\w_a[ou]"), ("output", r"ao|au|c|gn|pos|\w\w_a[ou]"))
+
+
+@functools.lru_cache(maxsize=256)
+def _kode(o: str) -> Optional[Tuple[Optional["re.Pattern[str]"], "re.Pattern[str]"]]:
+    """What a word is in a tag: the system it has to stand in, if it matters, and the part. None when it is only a word."""
+    hale = next((h for s, h in _HALER if o.startswith(s)), None)
+    if hale:
+        return None, re.compile(rf"[._\s-](?:{hale})$")
+    side, sys_, rest = next(((nr, s, o[len(p):]) for p, nr, s in _SIDER if o.startswith(p)), ("", "", o))
+    k = next((k for r in ([rest, rest[1:]] if side and rest.startswith("s") else [rest]) for s, k in _DELER if r.startswith(s)), "")
+    if not k and (rest or not side):
+        return None
+    k = k or ("rt|rp|rf|rd|rh|ry|jv|sk|ka|sq|qd" if sys_ == "36" else "rt|rp|rf")            # «tur» alone is what is read on the flow
+    # The usual tag, and the one of the state's buildings, where the side stands in front (04_RTA04) or in the letter behind (RTC in a room, RTD out of doors).
+    pa = "|".join("rta" if x == "rt" and sys_ == "36" else x + "[a-z]" for x in (k.replace("jv", "jv|lr") if side in ("4", "5") else k).split("|"))
+    andre = rf"[._]0{side}[._](?:{pa})\d\d" if side in ("4", "5") else rf"rt{'d' if side == '9' else 'c'}\d\d" if side else rf"(?<![a-z])(?:{pa})\d\d(?!\d)" + (r"|36\d\d[._]\d{3}[._]0[45][._]lra\d\d" if k == "jv" else "")
+    return re.compile(rf"(?<!\d){sys_}") if sys_ else None, re.compile(rf"(?<![a-z])(?:{k}){side}\d{{1,3}}(?!\d)|{andre}")
 
 
 def finn(enheter: Iterable[Tuple[str, str, Dict[str, Dict[str, Any]]]], q: str, maks: int = 60) -> Tuple[List[Dict[str, Any]], int]:
@@ -249,18 +284,21 @@ def finn(enheter: Iterable[Tuple[str, str, Dict[str, Dict[str, Any]]]], q: str, 
     ord_ = [o for o in alle if o not in _ROM] or alle           # «rom 213» is asked for by somebody who wants 213
     if not ord_:
         return [], 0
-    treff = []
+    treff, koder = [], [(o, _kode(o)) for o in ord_]
     for adr, navn, punkter in enheter:
         hvem = navn.lower()
         for oid, p in punkter.items():
             n, b = str(p.get("name") or "").lower(), str(p.get("description") or "").lower()
             hel = f"{n} {b} {hvem}"
             tett, deler, poeng = "", None, 0
-            for o in ord_:
+            for o, kode in koder:
                 if o in hel:
                     if deler is None:
                         deler = set(_SKILLE.split(f"{n} {b}"))
                     poeng += 4 if o in deler else 3 if any(d.startswith(o) for d in deler) else 2 if o in n or o in b else 1
+                    continue
+                if kode and kode[1].search(n) and (kode[0] is None or kode[0].search(n)):
+                    poeng += 2
                     continue
                 tett = tett or _SKILLE.sub("", hel)
                 if _SKILLE.sub("", o) not in tett:

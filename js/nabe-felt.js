@@ -141,23 +141,20 @@ setTimeout(async () => {
 }, 8000);
 
 /* ----------------------------------------------- grouping, odd values */
-// "360.003-RT401" and "360_003_RT401" both live in system 360.003.
+// "360.003-RT401", "360_003_RT401" and "s36003.RT401" live in a system each, and which one is read where everything else about a tag is read.
 function systemAv(p) {
-  // Three digits, a separator, three digits, and no digits either side -
-  // so 360.003 and 360_003 count, and 563100 inside a longer number does not.
-  const m = /(?:^|\D)(\d{3})[._\-](\d{3})(?!\d)/.exec(p.name || '');
-  if (m) return `${m[1]}.${m[2]}`;
-  const k = /(?:^|[^0-9A-Za-z])[Ss]?(3[1-8]0)([0-9]{2,3})(?!\d)/.exec(p.name || '');   // S36026: system 360, nummer 026
-  return k ? `${k[1]}.${k[2].padStart(3, '0')}` : '';
+  const s = window.nabeTolk ? window.nabeTolk.tolkPunkt(p).sys : ''; return /^\d{2,4}\.\w{1,4}$/.test(s) ? s : '';
 }
 /* What a point is listed under in the table: its system, and where the name has none, the room or the meter it belongs to. A room
    controller with five hundred points and not one system number was one long heap called «No system». k is what it is sorted by. */
 const TABELLGRUPPE = new WeakMap();
 function tabellGruppe(p) {
-  const n = `${p.name}\u0001${p.description}`, h = TABELLGRUPPE.get(p);
+  const n = `${T(0, 1)}${p.name}\u0001${p.description}\u0001${p._rom || ''}`, h = TABELLGRUPPE.get(p);
   if (h && h.n === n) return h.g;
-  const sys = systemAv(p), r = !sys && window.nabeRom ? window.nabeRom.finn(p.name, p.description) : null, m = !sys && !r && window.nabeMaaler && window.nabeMaaler.nummer ? window.nabeMaaler.nummer(p) : '';
-  const g = sys ? {k: sys, sys, t: sys} : r ? {k: `~1${/X$/.test(r.rom) ? 'z' : ''}${r.rom.replace(/\d+/g, (x) => x.padStart(5, '0'))}`, sys: '', t: `${T('Rom', 'Room')} ${r.rom}`} : m ? {k: `~2${m.padStart(5, '0')}`, sys: '', t: `${T('Måler', 'Meter')} ${m}`} : {k: '~3', sys: '', t: ''};
+  const x = window.nabeTolk ? window.nabeTolk.tolkPunkt(p) : {rom: '', sys: ''}, sys0 = systemAv(p), sys = x.rom && /^56/.test(sys0) ? '' : sys0;
+  const r = !sys && x.rom, hus = r ? window.nabeTolk.husAv(x.sys) : '', m = !sys && !r && window.nabeMaaler && window.nabeMaaler.nummer ? window.nabeMaaler.nummer(p) : '';
+  const lang = (t) => String(t).replace(/\d+/g, (y) => y.padStart(6, '0'));
+  const g = sys ? {k: lang(sys), sys, t: sys} : r ? {k: `~1${/X$/.test(r) ? 'z' : ''}${lang(hus)}|${lang(r)}`, sys: '', t: `${T('Rom', 'Room')} ${r}${hus ? `, ${T('bygg', 'building')} ${hus}` : ''}`} : m ? {k: `~2${m.padStart(5, '0')}`, sys: '', t: `${T('Måler', 'Meter')} ${m}`} : {k: '~3', sys: '', t: ''};
   TABELLGRUPPE.set(p, {n, g}); return g;
 }
 function grupperEtterSystem(rader) {

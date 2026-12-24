@@ -79,6 +79,116 @@ def lys_opp_knappen(tittel: str) -> bool:
         return False
 
 
+class Varsel:
+    """A notification from Windows, for somebody who has another window in front.
+
+    The page cannot give one by itself: WebView2 answers «denied» before anybody has been asked, so in the window of NABE no
+    notification was ever seen. The window gives it instead. There is an icon by the clock for as long as the notification stands, and
+    not after. A press on it brings NABE forward, and `trykket` is told which it was."""
+
+    class Data(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("hWnd", ctypes.c_void_p), ("uID", ctypes.c_uint), ("uFlags", ctypes.c_uint), ("uCallbackMessage", ctypes.c_uint), ("hIcon", ctypes.c_void_p),
+                    ("szTip", ctypes.c_wchar * 128), ("dwState", ctypes.c_uint), ("dwStateMask", ctypes.c_uint), ("szInfo", ctypes.c_wchar * 256), ("uVersion", ctypes.c_uint),
+                    ("szInfoTitle", ctypes.c_wchar * 64), ("dwInfoFlags", ctypes.c_uint), ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", ctypes.c_void_p)]
+
+    def __init__(self, tittel: str, ikon: Path, trykket):
+        self.tittel, self.ikon, self.trykket = tittel, ikon, trykket
+        self.hwnd, self.merke, self.oppe, self.vist, self.klar = None, "", False, 0, threading.Event()
+        self.neste = None
+        self.laas = threading.Lock()
+
+    def foran(self) -> bool:
+        u = ctypes.windll.user32
+        u.FindWindowW.restype = u.GetForegroundWindow.restype = ctypes.c_void_p
+        return u.FindWindowW(None, self.tittel) == u.GetForegroundWindow()
+
+    def vis(self, overskrift: str, tekst: str, merke: str = "") -> bool:
+        """False when nothing is shown: somebody is looking at NABE already, or Windows would not."""
+        try:
+            if self.foran():
+                return False
+            with self.laas:
+                if self.hwnd is None and not self.klar.is_set():
+                    threading.Thread(target=self._traad, daemon=True).start()
+                if not self.klar.wait(3) or not self.hwnd:
+                    return False
+            self.neste = (str(overskrift)[:63], str(tekst)[:255] or " ", str(merke)[:200])
+            return bool(ctypes.windll.user32.PostMessageW(ctypes.c_void_p(self.hwnd), 0x8002, 0, 0))
+        except Exception:
+            return False
+
+    def _navn(self):
+        """What Windows calls the one who says it. Without a name of its own it is said by «Python»."""
+        try:
+            import winreg
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\{APP_ID}") as k:
+                winreg.SetValueEx(k, "DisplayName", 0, winreg.REG_SZ, "NABE")
+                winreg.SetValueEx(k, "IconUri", 0, winreg.REG_SZ, str(self.ikon))
+        except OSError:
+            pass
+
+    def _traad(self):
+        u, s = ctypes.windll.user32, ctypes.windll.shell32
+        PROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
+        u.DefWindowProcW.restype, u.DefWindowProcW.argtypes = ctypes.c_ssize_t, [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        u.LoadImageW.restype = u.CreateWindowExW.restype = u.FindWindowW.restype = ctypes.c_void_p
+        s.Shell_NotifyIconW.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        u.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+
+        class Klasse(ctypes.Structure):
+            _fields_ = [("style", ctypes.c_uint), ("proc", PROC), ("a", ctypes.c_int), ("b", ctypes.c_int), ("inst", ctypes.c_void_p), ("ikon", ctypes.c_void_p), ("peker", ctypes.c_void_p),
+                        ("bak", ctypes.c_void_p), ("meny", ctypes.c_wchar_p), ("navn", ctypes.c_wchar_p)]
+
+        def data(flagg):
+            return self.Data(ctypes.sizeof(self.Data), self.hwnd, 1, flagg, 0x8001, liten, "NABE", hBalloonIcon=stor)
+
+        def bort():
+            if self.oppe:
+                self.oppe = False
+                s.Shell_NotifyIconW(2, ctypes.byref(data(0)))
+
+        def proc(h, m, w, l):
+            if m == 0x8002 and self.neste:
+                (overskrift, tekst, self.merke), self.neste = self.neste, None
+                bort()                                              # one at a time: the last that happened is what there is to know
+                d = data(0x1 | 0x2 | 0x4 | 0x10)
+                # NABE's own icon, no sound, and not at all while Windows is told to be quiet.
+                d.szInfoTitle, d.szInfo, d.dwInfoFlags = overskrift, tekst, 0x4 | 0x20 | 0x10 | 0x80
+                self.oppe = bool(s.Shell_NotifyIconW(0, ctypes.byref(d)))
+                return 0
+            if m == 0x8001:
+                hva = l & 0xFFFF
+                if hva == 0x402:                                    # it is on the screen
+                    self.vist += 1
+                elif hva in (0x405, 0x202):                         # pressed, it or the icon
+                    merke = self.merke
+                    bort()
+                    v = u.FindWindowW(None, self.tittel)
+                    if v:
+                        if u.IsIconic(ctypes.c_void_p(v)):
+                            u.ShowWindow(ctypes.c_void_p(v), 9)
+                        u.SetForegroundWindow(ctypes.c_void_p(v))
+                    threading.Thread(target=self.trykket, args=(merke,), daemon=True).start()
+                elif hva in (0x403, 0x404):                         # gone, by itself or put away
+                    bort()
+                return 0
+            return u.DefWindowProcW(h, m, w, l)
+
+        try:
+            self._navn()
+            stor, liten = (u.LoadImageW(None, str(self.ikon), 1, n, n, 0x10) for n in (48, 16))
+            self._proc = PROC(proc)                                 # kept: Windows calls it for as long as the window lives
+            k = Klasse(0, self._proc, 0, 0, None, None, None, None, None, "NabeVarsel")
+            u.RegisterClassW(ctypes.byref(k))
+            self.hwnd = u.CreateWindowExW(0, "NabeVarsel", "NabeVarsel", 0, 0, 0, 0, 0, None, None, None, None)
+        finally:
+            self.klar.set()
+        from ctypes import wintypes
+        m = wintypes.MSG()
+        while self.hwnd and u.GetMessageW(ctypes.byref(m), None, 0, 0) > 0:
+            u.DispatchMessageW(ctypes.byref(m))
+
+
 def sett_ikon(tittel: str, ikon: Path):
     """Put NABE's own icon on the window and its taskbar button. WebView2
     windows otherwise carry the icon of the program that opened them -
@@ -201,11 +311,15 @@ def main():
         def lys_opp(self):
             return lys_opp_knappen("NABE")
 
+        def varsle(self, overskrift, tekst, merke=""):
+            return varsel.vis(overskrift, tekst, merke)
+
         def velg_mappe(self, start=""):
             """Windows' folder dialog, owned by this window."""
             valgt = vindu.create_file_dialog(webview.FOLDER_DIALOG, directory=start or "")
             return valgt[0] if valgt else None
 
+    varsel = Varsel("NABE", HER / "nabe.ico", lambda merke: vindu.evaluate_js(f"window.nabeVarselTrykk && window.nabeVarselTrykk({json.dumps(merke)})"))
     vindu = webview.create_window(
         "NABE", html="<body style='background:#111113'></body>", width=geo.get("b", 1440), height=geo.get("h", 900),
         x=geo.get("x"), y=geo.get("y"), min_size=(960, 600), maximized=TILSTAND["maks"],

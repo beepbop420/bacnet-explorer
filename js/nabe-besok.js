@@ -274,10 +274,10 @@
 
   function rapportData() {
     const t = anleggTall();
-    const flagg = (f) => t.flagg[f].map(({d, p}) => [navnPaaEnhet(d), [p.name || p.objid, p.description].filter(Boolean).join(', '), anVerdi(p)]);
+    const flagg = (f) => t.flagg[f].map(({d, p}) => [navnPaaEnhet(d), punktMedOrd(p), anVerdi(p)]);
     const klokker = siteWarnings().filter(s => s.nokkel === 'klokke').flatMap(s => s.rader.map(r => [r.navn || r.id, r.adresse, r.tekst]));
     const avvik = settpunktAvvik(S.cache).sort((a, b) => b.rel - a.rel).slice(0, 15)
-      .map(a => [navnPaaEnhet(a.ip), a.p.name || a.p.objid,
+      .map(a => [navnPaaEnhet(a.ip), punktMedOrd(a.p),
                  `${tallMed(a.p.value, a.p.unit_symbol)} ${T('mot', 'against')} ${tallMed(a.sp.value, a.p.unit_symbol)} ${a.p.unit_symbol || ''}`.trim()]);
     const notater = S.devices.map(d => [navnPaaEnhet(d), d.address, noteFor(d)]).filter(x => x[2]);
     const diff = BES.forrige && !BES.kilde ? besokDiff(BES.forrige, BES.naa || besokNaa(), false) : null;
@@ -316,7 +316,7 @@
      igangkjøringsprotokollen er der den alltid har vært. */
   let SVAR = [], TELEFON = [], MINE = [], SKREVET = [];
   const navnFor = (ip) => navnPaaEnhet(ip);
-  const punktFor = (ip, o) => { const p = (S.cache[ip] || []).find((q) => q.objid === o); return p ? [p.name || o, p.description].filter(Boolean).join(', ') : o; };
+  const punktFor = (ip, o) => { const p = (S.cache[ip] || []).find((q) => q.objid === o); return p ? punktMedOrd(p) : o; };
   const hmKort = (t) => new Date(t * 1000).toLocaleTimeString(T('no', 'en-GB'), {hour: '2-digit', minute: '2-digit'});
   function svarRader(l) {
     return (l || []).map((t) => {

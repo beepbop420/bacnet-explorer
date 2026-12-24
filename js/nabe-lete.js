@@ -140,7 +140,8 @@
   const AK = window.nabeAdressekart;
   if (AK) { const s0 = AK.start, e0 = AK.slutt; AK.start = (o) => { s0(o); if (!S._kunOmraade && !S._kunProt) start(o); }; AK.slutt = () => { e0(); slutt(); }; }
   document.addEventListener('nabe-kart-lukket', () => { if (L.paa) { koble(); if (L.hviler) hvil(); } });
-  etter('renderDevices', () => { if (L.paa && L.tom && S.devices.length) { L.tom = false; el('.le-tom').hidden = true; el('.le-hud').hidden = false; tikk(); setTimeout(forlat, 700); } });
+  // A device can come in without a search, by its address. It was found behind the empty street for as much as three seconds.
+  etter('renderDevices', () => { if (L.paa && L.hviler && S.devices.length && !document.body.classList.contains('skanner')) skjul(); if (L.paa && L.tom && S.devices.length) { L.tom = false; el('.le-tom').hidden = true; el('.le-hud').hidden = false; tikk(); setTimeout(forlat, 700); } });
 
   window.nabeLete = {hvile, spillplass: () => (L.paa && L.hviler ? el('.le-spill') : null), paa: () => L.paa, plassTom: () => (L.paa ? el('.le-tom') : null), skjul, tilstand: L};
 })();

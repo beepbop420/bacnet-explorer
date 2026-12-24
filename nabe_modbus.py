@@ -29,7 +29,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from xml.etree import ElementTree as ET
 
 MODBUS_PORT = 502
@@ -51,7 +51,7 @@ UNIT_NAMES = {
     "pa": "pascals", "kpa": "kilopascals", "bar": "bars", "mbar": "millibars", "psi": "pounds-force-per-square-inch",
     "m3/h": "cubic-meters-per-hour", "m³/h": "cubic-meters-per-hour", "l/s": "liters-per-second", "l/min": "liters-per-minute",
     "ppm": "parts-per-million", "v": "volts", "a": "amperes", "w": "watts", "kw": "kilowatts", "kwh": "kilowatt-hours",
-    "hz": "hertz", "rpm": "revolutions-per-minute", "s": "seconds", "min": "minutes", "h": "hours",
+    "hz": "hertz", "rpm": "revolutions-per-minute", "s": "seconds", "min": "minutes", "h": "hours", "d": "days",
 }
 
 
@@ -392,16 +392,31 @@ async def probe_unit2(client: ModbusClient, unit: int, quick: bool = False):
 
 
 async def scan_host(host: str, port: int = MODBUS_PORT, units: Optional[Iterable[int]] = None, timeout: float = 1.0,
-                    framing: str = "tcp", progress=None, on_found=None, first: Optional[Iterable[int]] = None, patient: bool = True) -> List[Dict[str, Any]]:
+                    framing: str = "tcp", progress=None, on_found=None, first: Optional[Iterable[int]] = None, patient: bool = True, after=None,
+                    client: Optional[ModbusClient] = None) -> List[Dict[str, Any]]:
     """The units that answer on one host. A device that ignores the unit and answers the same for all of them
     is reported once, not nine times. `framing` is "tcp" (Modbus TCP) or "rtu" (RTU bytes in a TCP socket).
     Without `units` a few common ids are asked first, and behind a gateway then every id 1-247.
     `progress(unit, round, found)` is told what is being asked, and `on_found(device)` gets each unit as soon as it
     answers, since the whole range takes minutes. `first` are the units that answered here before: they are asked
     before anything else. A host that is silent for the common ids is asked further when `patient`: not where a firewall answers for
-    a whole range that the port is open."""
-    client = ModbusClient(host, port, timeout) if framing != "rtu" else RtuClient(host, port, timeout)
-    return await _scan_units(client, units, timeout, lambda f: device_record(host, port, f, "mr" if framing == "rtu" else "mb"), progress, on_found, first, patient)
+    a whole range that the port is open. `after(client, devices)` gets to ask its own questions on the same connection before it is closed:
+    there are units with room for one at a time, which let nobody in for a second after the last one has left (Komfovent C5). `client` is
+    a connection somebody has to the host already, which is used and left as it was: to such a unit there is no other way in."""
+    theirs, client = client, client or (ModbusClient(host, port, timeout) if framing != "rtu" else RtuClient(host, port, timeout))
+    before = client.timeout
+    try:
+        found = await _scan_units(client, units, timeout, lambda f: device_record(host, port, f, "mr" if framing == "rtu" else "mb"), progress, on_found, first, patient, close=after is None and not theirs)
+        if after and found:
+            try:
+                await after(client, found)
+            except ModbusError:
+                pass
+        return found
+    finally:
+        client.timeout = before
+        if not theirs:
+            await client.close()
 
 
 async def scan_serial(port: str, baud: int = 19200, parity: str = "N", stopbits: int = 1, units: Optional[Iterable[int]] = None,
@@ -455,7 +470,7 @@ async def _ignores_unit(client: ModbusClient, unit: int) -> bool:
 
 
 async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], timeout: float, make, progress=None,
-                      on_found=None, first: Optional[Iterable[int]] = None, patient: bool = True) -> List[Dict[str, Any]]:
+                      on_found=None, first: Optional[Iterable[int]] = None, patient: bool = True, close: bool = True) -> List[Dict[str, Any]]:
     """Which units answer behind one connection. Without `units` the common ids are asked first. When there turns out to
     be more than one unit, or a gateway, the whole range 1-247 is asked: a plant puts its units on whatever ids it likes.
     A list given by the caller is asked in full.
@@ -501,6 +516,8 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
     try:
         # A gateway often has room for one or two at a time, and somebody has just been in to see whether the door was open.
         for forsok in range(3):
+            if client._writer is not None:
+                break                           # somebody was in already
             try:
                 await client.connect()
                 break
@@ -609,18 +626,21 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
         pass
     finally:
         client.timeout = voksent_tid
-        await client.close()
+        if close:
+            await client.close()
     if not getattr(client, "bak_gateway", False) and len(units) >= 3 and len(found) == len(units) and alike():
         found = [{**found[0], "answers_any_unit": True}]
     if len(found) > 1 and any(f["unit"] == 255 for f in found):
         # 255 that shows the same settings as another unit is that unit asked by another number
-        await client.connect()
+        if client._writer is None:
+            await client.connect()
         try:
             last = await _block(client, 255)
             if last is not None and any([await _block(client, f["unit"]) == last for f in found if f["unit"] != 255][:1]):
                 found = [f for f in found if f["unit"] != 255]
         finally:
-            await client.close()
+            if close:
+                await client.close()
     if getattr(client, "bak_gateway", False) and len(found) > 1:
         found = [f for f in found if f["unit"] != 255]
     return [make(f) for f in sorted(found, key=lambda f: f["unit"])]
@@ -737,7 +757,7 @@ def normalise_point(p: Dict[str, Any]) -> Dict[str, Any]:
     if bit is not None and not 0 <= bit <= 15:
         raise MapError("bit must be 0 to 15")
     unit = str(p.get("unit") or "").strip()
-    return {"function": kind, "address": address, "type": typ, "order": order, "scale": scale, "offset": offset, "bit": bit,
+    return {"function": kind, "address": address, "type": typ, "order": order, "scale": scale, "offset": offset, "bit": bit, **({"tom": True} if p.get("tom") else {}), **({"koder": p["koder"]} if p.get("koder") else {}), **({"valg": p["valg"]} if p.get("valg") is not None else {}), **({"hel": True} if p.get("hel") else {}),
             "name": str(p.get("name") or "").strip() or f"{KORT_NAVN[kind]}{address}",      # a register without a name is called by its number
             "description": str(p.get("description") or "").strip(), "unit": unit,
             "units": UNIT_NAMES.get(unit.lower(), unit if unit else "no-units")}
@@ -1094,6 +1114,8 @@ def decode_value(point: Dict[str, Any], words: List[int]) -> Any:
         value = struct.unpack("!f", raw)[0]
     if point.get("bit") is not None:
         return bool(int(value) >> point["bit"] & 1)
+    if n == 1 and point.get("tom") and words[0] in (0x7FFF, 0x8000):
+        return None                               # the ends of the scale: nothing is connected, or the counter is full
     if point.get("scale", 1.0) == 1.0 and point.get("offset", 0.0) == 0.0 and typ != "f32":
         return int(value)
     value = value * point.get("scale", 1.0) + point.get("offset", 0.0)
@@ -1116,10 +1138,13 @@ def _reorder(raw: bytes, order: str, n: int) -> bytes:
 def point_record(point: Dict[str, Any], value: Any = None) -> Dict[str, Any]:
     """A map point as the flat record the UI consumes, in the shape of a BACnet point."""
     kind = point["function"]
-    instance = point["address"] if point["bit"] is None else 1_000_000 + point["address"] * 16 + point["bit"]
+    # `hel`: a whole register that says yes or no, in a list that has discrete inputs by the same numbers
+    instance = 1_000_000 + point["address"] * 16 + point["bit"] if point["bit"] is not None else (2_000_000 if point.get("hel") else 0) + point["address"]
     otype = OBJ_TYPE[kind]
     if point["type"] == "bool" or point["bit"] is not None:
         otype = {"input": "binary-input", "holding": "binary-value", "coil": "binary-value", "discrete": "binary-input"}[kind]
+    if point.get("koder"):                         # a number that says which alarm it is, or which mode: the texts go with it, as they do for a state on BACnet
+        otype = "multi-state-value" if kind == "holding" and "valg" in point else "multi-state-input"
     is_bool = otype.startswith("binary")
     shown = ("active" if value else "inactive") if is_bool and value is not None else value
     return {
@@ -1128,24 +1153,27 @@ def point_record(point: Dict[str, Any], value: Any = None) -> Dict[str, Any]:
         "units": point["units"] if not is_bool else None, "unit_symbol": point["unit"] if not is_bool else "",
         "status": [], "status_lest": False, "writable": False, "numeric": not is_bool and isinstance(value, (int, float)),
         "modbus": {"function": kind, "address": point["address"]},
+        # A state on BACnet counts from one. A register counts from nought, and what nought is called goes beside the list.
+        **({"state_text": point["koder"], **({"tekst0": point["valg"]} if "valg" in point else {"alarmkode": True})} if point.get("koder") else {}),
     }
 
 
-def blocks(points: Sequence[Dict[str, Any]], gap: int = 4) -> List[Tuple[str, int, int, List[Dict[str, Any]]]]:
-    """The reads needed for these points: contiguous blocks per function, with small gaps read through."""
+def blocks(points: Sequence[Dict[str, Any]], gap: int = 4, maks: int = 0, gap_bit: int = 0) -> List[Tuple[str, int, int, List[Dict[str, Any]]]]:
+    """The reads needed for these points: contiguous blocks per function, with small gaps read through. `maks` is what the device gives in
+    one answer where its maker says less than the protocol does, and `gap_bit` the gap for bits, which cost next to nothing to read through."""
     by_kind: Dict[str, List[Dict[str, Any]]] = {}
     for p in points:
         by_kind.setdefault(p["function"], []).append(p)
     out = []
     for kind, plist in by_kind.items():
         bits = kind in ("coil", "discrete")
-        limit = MAX_BITS if bits else MAX_REGISTERS
+        limit, rom = (MAX_BITS, gap_bit or gap) if bits else (min(maks or MAX_REGISTERS, MAX_REGISTERS), gap)
         plist = sorted(plist, key=lambda p: p["address"])
         cur: List[Dict[str, Any]] = []
         start = end = 0
         for p in plist:
             width = 1 if bits else TYPES[p["type"]]
-            if cur and (p["address"] - end > gap or p["address"] + width - start > limit):
+            if cur and (p["address"] - end > rom or p["address"] + width - start > limit):
                 out.append((kind, start, end - start, cur))
                 cur = []
             if not cur:
@@ -1158,25 +1186,48 @@ def blocks(points: Sequence[Dict[str, Any]], gap: int = 4) -> List[Tuple[str, in
     return out
 
 
-async def read_points(client: ModbusClient, unit: int, points: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+async def read_points(client: ModbusClient, unit: int, points: Sequence[Dict[str, Any]], maks: int = 0, gap_bit: int = 0,
+                      nektet: Optional[set] = None) -> Dict[str, Any]:
     """Read map points. Returns {objid: value} for what could be read; a block that fails is left out, so an
-    unread point is never shown as a value."""
+    unread point is never shown as a value. `nektet` is given the points the device said it does not have: that is
+    another thing than one it did not answer for."""
     out: Dict[str, Any] = {}
-    for kind, start, count, plist in blocks(points):
-        cells = await _read_range(client, unit, kind, start, count)
+    tett = client.__dict__.setdefault("tett", set())          # units that have said no to being asked for what lies between the points
+    arbeid = blocks(points, maks=maks, **({"gap": 0} if unit in tett else {"gap_bit": gap_bit}))
+    while arbeid:
+        kind, start, count, plist = arbeid.pop(0)
+        nei: set = set()
+        try:
+            cells = await _read_range(client, unit, kind, start, count, nei, hull=unit not in tett and _har_hull(kind, count, plist))
+        except _Hull:
+            # Halving its way to the holes took a device with holes everywhere two thousand questions. Without them it takes a hundred.
+            tett.add(unit)
+            arbeid = blocks(plist + [p for b in arbeid for p in b[3]], gap=0, maks=maks)
+            continue
         for p in plist:
             width = 1 if kind in ("coil", "discrete") else TYPES[p["type"]]
             addrs = range(p["address"], p["address"] + width)
             if not all(a in cells for a in addrs):
+                if nektet is not None and any(a in nei for a in addrs):
+                    nektet.add(point_record(p)["objid"])
                 continue                      # not read: left out, never shown as a value
             out[point_record(p)["objid"]] = (cells[p["address"]] if width == 1 and kind in ("coil", "discrete")
                                              else decode_value(p, [cells[a] for a in addrs]))
     return {k: ("active" if v is True else "inactive" if v is False else v) for k, v in out.items()}
 
 
-async def _read_range(client: ModbusClient, unit: int, kind: str, start: int, count: int) -> Dict[int, Any]:
+class _Hull(Exception):
+    """A block with holes in it was refused as a whole."""
+
+
+def _har_hull(kind: str, count: int, plist: Sequence[Dict[str, Any]]) -> bool:
+    return len({p["address"] + i for p in plist for i in range(1 if kind in ("coil", "discrete") else TYPES[p["type"]])}) < count
+
+
+async def _read_range(client: ModbusClient, unit: int, kind: str, start: int, count: int, nei: Optional[set] = None, hull: bool = False) -> Dict[int, Any]:
     """address -> register word or bit for what could be read. A range with an address the device does not have
-    answers "illegal data address" for all of it, so it is split until the readable part is found."""
+    answers "illegal data address" for all of it, so it is split until the readable part is found. What it does not
+    have is put in `nei`."""
     for forsok in range(3):
         try:
             if kind in ("coil", "discrete"):
@@ -1188,11 +1239,15 @@ async def _read_range(client: ModbusClient, unit: int, kind: str, start: int, co
             if e.code == 0x0B and forsok < 2:       # a busy serial gateway: the same question again usually gets an answer
                 await asyncio.sleep(0.2)
                 continue
+            if e.code in (0x02, 0x03) and hull:
+                raise _Hull()
             if e.code in (0x02, 0x03) and count > 1:
                 half = count // 2
-                a = await _read_range(client, unit, kind, start, half)
-                b = await _read_range(client, unit, kind, start + half, count - half)
+                a = await _read_range(client, unit, kind, start, half, nei)
+                b = await _read_range(client, unit, kind, start + half, count - half, nei)
                 return {**a, **b}
+            if nei is not None and e.code in (0x01, 0x02, 0x03):
+                nei.update(range(start, start + count))
             return {}
         except ModbusError:
             return {}
@@ -1289,10 +1344,13 @@ def en_om_gangen(f):
 
 
 class MapStore:
-    """Register maps and which device uses which, as plain JSON files under the NABE data folder."""
+    """Register maps and which device uses which, as plain JSON files under the NABE data folder. `innebygd` is where the lists of the
+    makers come from (nabe_fabrikk): they have no file, and what somebody changes in one of them is kept beside it. `engelsk` says which
+    language their descriptions are wanted in."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, innebygd: Any = None, engelsk: Optional[Callable[[], bool]] = None):
         self.laas = threading.RLock()
+        self.innebygd, self.engelsk = innebygd, engelsk or (lambda: False)
         self.folder = Path(folder) / "modbus"
         self.maps = self.folder / "kart"
         self.assign_file = self.folder / "tilordning.json"
@@ -1300,6 +1358,15 @@ class MapStore:
 
     def _ensure(self) -> None:
         self.maps.mkdir(parents=True, exist_ok=True)
+
+    def fabrikk(self, map_id: Optional[str]) -> Optional[Dict[str, Any]]:
+        """The product behind a map that came with NABE, or nothing for one that is a file."""
+        return self.innebygd.produkt(map_id) if self.innebygd and map_id and not (self.maps / f"{map_id}.json").exists() else None
+
+    def lesing(self, address: str) -> Dict[str, int]:
+        """How the device wants to be read, when its maker has said so."""
+        p = self.fabrikk(self.assignments().get(address))
+        return {"maks": p.get("maks", 0), "gap_bit": 16} if p else {}
 
     def save_map(self, name: str, parsed: Dict[str, Any]) -> str:
         self._ensure()
@@ -1352,29 +1419,38 @@ class MapStore:
         """What there is to say about a stored register map: where it is, what it came from, what is in it and who uses it."""
         slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", map_id)
         f = self.maps / f"{slug}.json"
+        fra = self.fabrikk(map_id)
         try:
-            d = json.loads(f.read_text(encoding="utf-8"))
+            d = self.load_map(map_id) if fra else json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
         pts = d.get("points", [])
         a = self.assignments()
-        return {"id": map_id, "navn": d.get("name") or map_id, "punkter": len(pts), "meta": d.get("meta") or {}, "sti": str(f), "stoerrelse": f.stat().st_size,
+        return {"id": map_id, "navn": d.get("name") or map_id, "punkter": len(pts), "meta": d.get("meta") or {},
+                **({"fabrikk": True, "kilde": fra["kilde"], "egne": len(self._egne().get(slug, {}))} if fra else {"sti": str(f), "stoerrelse": f.stat().st_size}),
                 "per_funksjon": {k: sum(1 for p in pts if p.get("function") == k) for k in ("holding", "input", "coil", "discrete")},
                 "brukes_av": [k for k, v in a.items() if v == map_id]}
 
     def list_maps(self) -> List[Dict[str, Any]]:
-        if not self.maps.exists():
-            return []
-        out = []
-        for f in sorted(self.maps.glob("*.json")):
+        out: List[Dict[str, Any]] = []
+        for f in sorted(self.maps.glob("*.json")) if self.maps.exists() else []:
             try:
                 d = json.loads(f.read_text(encoding="utf-8"))
                 out.append({"id": f.stem, "name": d.get("name") or f.stem, "points": len(d.get("points", []))})
             except (OSError, ValueError):
                 continue
-        return out
+        return out + ([x for x in self.innebygd.liste(self.engelsk()) if not any(o["id"] == x["id"] for o in out)] if self.innebygd else [])
 
     def load_map(self, map_id: str) -> Optional[Dict[str, Any]]:
+        fra = self.fabrikk(map_id)
+        if fra:
+            en, egne = self.engelsk(), self._egne().get(map_id, {})
+            pts = self.innebygd.punkter(map_id, en) or []
+            for i, p in enumerate(pts if egne else ()):
+                ch = egne.get(point_record(p)["objid"])
+                if ch:
+                    pts[i] = normalise_point({**p, **ch})
+            return {"name": self.innebygd.navn(map_id, en), "points": pts, "meta": {}}
         f = self.maps / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', map_id)}.json"
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
@@ -1426,8 +1502,9 @@ class MapStore:
             raise MapError("the point is not in the register map")
         self._noter_egen(re.sub(r"[^A-Za-z0-9_.-]+", "_", mid), objid, allowed)
         self._ensure()
-        skriv_hel(self.maps / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', mid)}.json",
-                  json.dumps({"name": m["name"], "points": m["points"], **({"meta": m["meta"]} if m.get("meta") else {})}, ensure_ascii=False, indent=1))
+        if not self.fabrikk(mid):               # the list of a maker is left as it is, with the change laid over it
+            skriv_hel(self.maps / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', mid)}.json",
+                      json.dumps({"name": m["name"], "points": m["points"], **({"meta": m["meta"]} if m.get("meta") else {})}, ensure_ascii=False, indent=1))
         self.assign(address, mid)
         return mid, sum(1 for v in self.assignments().values() if v == mid)
 
@@ -1447,6 +1524,24 @@ class MapStore:
             a.pop(address, None)
         skriv_hel(self.assign_file, json.dumps(a, ensure_ascii=False, indent=1))
 
+    def avvist(self, address: str) -> bool:
+        """Has somebody said that this device is to show its raw registers? Then it is not recognised as anything the next time either."""
+        try:
+            return address in json.loads((self.folder / "uten_kart.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+
+    @en_om_gangen
+    def avvis(self, address: str, ja: bool) -> None:
+        if ja == self.avvist(address):
+            return
+        self._ensure()
+        try:
+            l = json.loads((self.folder / "uten_kart.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            l = []
+        skriv_hel(self.folder / "uten_kart.json", json.dumps(sorted((set(l) | {address}) if ja else (set(l) - {address}))))
+
     def points_for(self, address: str) -> Tuple[List[Dict[str, Any]], bool]:
         """The points to read for a device, and whether they come from a map (False: the unnamed first registers).
         Polling asks every few seconds, so the parsed points are kept until a file changes."""
@@ -1458,6 +1553,11 @@ class MapStore:
                 key = (mid, f.stat().st_mtime_ns)
             except OSError:
                 key = None
+                if self.fabrikk(mid):
+                    try:
+                        key = (mid, self.engelsk(), (self.maps.parent / "egne.json").stat().st_mtime_ns)
+                    except OSError:
+                        key = (mid, self.engelsk(), 0)
         cache = self.__dict__.setdefault("_cache", {})
         hit = cache.get(address)
         if hit and hit[0] == key:

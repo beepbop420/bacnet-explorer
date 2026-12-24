@@ -229,6 +229,12 @@ function finnRaad(r) {
   if (mulige.length) legg('mulige', 'bor', T(mulige.length === 1 ? '1 tagg NABO er usikker på' : `${mulige.length} tagger NABO er usikker på`, mulige.length === 1 ? '1 tag NABO is not sure about' : `${mulige.length} tags NABO is not sure about`),
     T('Se over dem ett for ett.', 'Look through them one by one.'), T('Vis dem', 'Show them'), () => { NABO.filter = 'forslag'; NABO.visning = 'var'; });
 
+  // Where the plant gives no description the tag stands there as well, and in the operator's picture it says «s36041.RT501». What the tag means is known.
+  const uten = rader.filter(x => x.sagt && x.rett.beskr === undefined && x.beskr === x.navn);
+  if (uten.length) legg('beskr', 'bor', T(`${flere(uten.length, 'punkt', 'punkter')} mangler beskrivelse`, uten.length === 1 ? '1 point has no description' : `${uten.length} points have no description`),
+    T('Taggen sier hva de er, så NABO kan skrive det.', 'The tag says what they are, so NABO can write it.'), T('Skriv beskrivelser', 'Write descriptions'),
+    () => retteMange(uten, 'beskr', x => x.sagt, rader), [uten[0].navn, uten[0].sagt], uten);
+
   const alarm = rader.filter(x => x.type >= 3 && x.type <= 5 && !x.klasse && x.rett.klasse === undefined && /\b(feil|alarm|fault)|(feil|alarm)\b/i.test(`${x.beskr} ${x.navn}`));
   if (alarm.length) legg('alarm', 'bor', T(`${alarm.length} feil- og alarmpunkter uten alarm`, `${alarm.length} fault and alarm points without an alarm`),
     alarm[0].beskr || alarm[0].navn, T('Sett alarmklasse 2', 'Set alarm class 2'), () => retteMange(alarm, 'klasse', () => 2, rader), null, alarm);

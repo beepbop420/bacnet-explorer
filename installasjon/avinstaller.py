@@ -17,6 +17,7 @@ from pathlib import Path
 HER = Path(__file__).parent
 DATA = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "NABE"
 NOKKEL = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\NABE"
+VARSELNAVN = r"Software\Classes\AppUserModelId\Lillebo.NABE"          # what Windows calls NABE in a notification (nabe_app.py)
 
 
 def spor(tekst: str, tittel: str = "Avinstaller NABE", knapper: int = 4) -> int:
@@ -38,10 +39,11 @@ def main():
             Path(lnk).unlink(missing_ok=True)
     except Exception:
         pass
-    try:
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, NOKKEL)
-    except OSError:
-        pass
+    for nokkel in (NOKKEL, VARSELNAVN):
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, nokkel)
+        except OSError:
+            pass
     if slett_data:
         shutil.rmtree(DATA, ignore_errors=True)
 

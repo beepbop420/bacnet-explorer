@@ -408,6 +408,8 @@
           <span class="utf-tall">${u.total ? T(`${u.done} av ${u.total}`, `${u.done} of ${u.total}`) : ''}</span>
           <button type="button" data-prot="mb-avbryt" data-adr="${esc(d.address)}">${T('Stopp', 'Stop')}</button></div>`;
       }
+      const tv = window.nabeMbHjelp.tvilling(d);
+      if (tv) return `<div class="dev-hint"><span>${T('Samme aggregat som ', 'The same unit as ')}${esc(navnPaaEnhet(tv))}${T(', som leses over BACnet.', ', which is read over BACnet.')}</span></div>`;
       if (!window.nabeMbHjelp.harKart(d.address)) {
         const lev = d.vendor_name || d.web_vendor;
         const kart = window.nabeMbHjelp.forslag(d);
@@ -577,22 +579,24 @@
     infoLag.innerHTML = `<div class="gs-modal op-modal op-bred"><div class="gs-head"><span class="gd-tittel">${knx ? T('ETS-liste', 'ETS list') : T('Registerkart', 'Register map')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="op-kropp">
-        <div><div class="sim-h">${esc(i.navn)}</div><div class="sp-meta">${knx ? T('Én ETS-fil dekker hele anlegget', 'One ETS file covers the whole plant') : T('Kartet brukes av enheten du åpnet', 'The map is used by the device you opened')}</div></div>
+        <div><div class="sim-h">${esc(i.navn)}</div><div class="sp-meta">${knx ? T('Én ETS-fil dekker hele anlegget', 'One ETS file covers the whole plant') : i.fabrikk ? T('Følger med NABE. Enheten ble kjent igjen på registrene sine, og navnene er de fabrikken bruker', 'Comes with NABE. The device was recognised by its registers, and the names are those its maker uses') : T('Kartet brukes av enheten du åpnet', 'The map is used by the device you opened')}</div></div>
         <table class="liste-tab"><tbody>
           ${rad(T('Opprinnelig fil', 'Original file'), esc(m.filnavn || ''))}
           ${rad(T('Importert', 'Imported'), dato(m.importert))}
+          ${rad(T('Tatt fra', 'Taken from'), esc(i.kilde || ''))}
+          ${rad(T('Endret av deg', 'Changed by you'), i.egne || '')}
           ${rad(T('Punkter', 'Points'), i.punkter + (knx ? `, ${i.lesbare} ${T('kan leses', 'can be read')}, ${i.med_dpt} ${T('med datapunkttype', 'with a datapoint type')}` : ''))}
           ${knx ? rad(T('Linjer i prosjektet', 'Lines in the project'), i.antall_linjer ? `${i.antall_linjer} (${Object.entries(i.linjer).map(([l, n]) => `${l}: ${n}`).join(', ')}${i.antall_linjer > 8 ? ' …' : ''})` : T('ingen. Importer .knxproj-fila på nytt for å få dem, så spør hver gateway sin egen linje først', 'none. Import the .knxproj file again to get them, so each gateway asks its own line first')) : ''}
           ${!knx ? rad(T('Per type', 'By kind'), Object.entries(i.per_funksjon || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ')) : ''}
           ${rad(T('Brukes av', 'Used by'), brukere)}
-          ${rad(T('Lagret som', 'Stored as'), `<code class="liste-sti">${esc(i.sti)}</code>, ${stor(i.stoerrelse)}`)}
+          ${rad(T('Lagret som', 'Stored as'), i.sti ? `<code class="liste-sti">${esc(i.sti)}</code>, ${stor(i.stoerrelse)}` : '')}
         </tbody></table>
         <div class="op-knapper">
-          <button type="button" class="btn" data-li="mappe">${T('Vis i mappen', 'Show in folder')}</button>
+          ${i.fabrikk ? `<button type="button" class="btn" data-li="avvis">${T('Det er ikke dette', 'That is not what it is')}</button>` : `<button type="button" class="btn" data-li="mappe">${T('Vis i mappen', 'Show in folder')}</button>`}
           <button type="button" class="btn" data-li="last">${T('Last ned CSV', 'Download CSV')}</button>
           <button type="button" class="btn primary" data-li="vindu">${T('Bytt eller oppdater…', 'Change or update…')}</button>
         </div></div></div>`;
-    infoLag.dataset.type = prot; infoLag.dataset.id = id;
+    infoLag.dataset.type = prot; infoLag.dataset.id = id; infoLag.dataset.adr = adr;
     infoLag.hidden = false;
   };
   infoLag.addEventListener('click', async (e) => {
@@ -603,6 +607,8 @@
     if (b.dataset.li === 'mappe') {
       const r = await api2('/api/apne-mappe', {type: infoLag.dataset.type, id: infoLag.dataset.id});
       if (r.status !== 'done') toast(r.error || T('Kunne ikke åpne mappen', 'Could not open the folder'), true);
+    } else if (b.dataset.li === 'avvis') {
+      infoLag.hidden = true; window.nabeMbHjelp.avvis(infoLag.dataset.adr);
     } else if (b.dataset.li === 'last') {
       if (knx) window.nabeKnxHjelp.lastNed(infoLag.dataset.id); else window.nabeMbHjelp.lastNed(infoLag.dataset.id);
     } else if (b.dataset.li === 'vindu') {

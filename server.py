@@ -65,6 +65,7 @@ import bacnet_core as bc
 import nabe_ur as nur
 from bacnet_core import COMM_ERRORS
 import nabe_modbus as nm
+import nabe_fabrikk as nf
 import nabe_mbus as nmu
 import nabe_sok
 import nabe_annet
@@ -312,7 +313,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.73"
+VERSJON = "2.74"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -3428,6 +3429,7 @@ async def _punkter_fra_minnet(job, bacnet_app, addr, device_objid: str, body: "L
     """The device has been read before: the list is shown at once from what it said then, and only the values are fetched.
     None when it has been changed since, and then everything is read as if it were new."""
     punkter = nabe_punktminne.som_punkter(m)
+    nf.merk(punkter)
     by_id = {p["objid"]: p for p in punkter}
     ider = list(by_id)
     evner = bc.caps_for(str(addr))
@@ -3598,13 +3600,15 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
         if not got:
             return
         publishes[0] += 1
+        hittil = [bc.shape_point(o, raw[o]) for o in got]
+        nf.merk(hittil)
         job["result"] = {
             "status": "done", "partial": True,
             "address": body.address, "device_instance": body.device_instance,
             "total_objects": len(objids), "type_counts": type_counts,
             "count": len(got), "unread": 0, "rpm": caps.get("rpm"),
             "identity": job.get("identity") or {},
-            "points": [bc.shape_point(o, raw[o]) for o in got],
+            "points": hittil,
         }
 
     def on_progress(done, total):
@@ -3633,6 +3637,7 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
         except COMM_ERRORS:
             pass
     points = [bc.shape_point(o, raw.get(o, {})) for o in wanted]
+    nf.merk(points)                              # before the list is shown: the drawing is made of it, and goes by what the maker calls the points
     try:
         _systemer_husk(body.address, body.device_instance, points)
     except Exception:
@@ -3760,6 +3765,7 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
                              {k: bc.caps_for(str(addr)).get(k) for k in ("rpm", "batch", "batch_props", "bunt_verdi")})
     except Exception:
         _feil("punktminne")
+    nf.merk(points)
     return _points_result(partial=False)
 
 
@@ -4934,7 +4940,7 @@ def _save_sites() -> bool:
 SYSTEMER_FIL = DATA_DIR / "systemer.json"
 SYSTEMER: Dict[str, List[str]] = {}
 SYSTEMER_MAKS = 4000
-_SYSTEM_RE = re.compile(r"(?:^|[^0-9])(3[1-8]0)[._-][0-9]{3}(?![0-9])|(?:^|[^0-9A-Za-z])[Ss]?(3[1-8]0)[0-9]{2,3}(?![0-9])")
+_SYSTEM_RE = re.compile(r"(?:^|[^0-9])(3[1-8]0)[._-][0-9]{3}(?![0-9])|(?:^|[^0-9A-Za-z])[Ss]?(3[1-8]0)[0-9]{2,3}(?![0-9])|(?:^|[^0-9])[0-9]{6}[._](3[1-8])[0-9]{2}[._][0-9]{3}[._]")
 
 
 def _systemer_av(punkter: List[Dict[str, Any]]) -> List[str]:
@@ -4942,7 +4948,7 @@ def _systemer_av(punkter: List[Dict[str, Any]]) -> List[str]:
     for p in punkter:
         m = _SYSTEM_RE.search(str(p.get("name") or "")) or _SYSTEM_RE.search(str(p.get("description") or ""))
         if m:
-            funnet.add(m.group(1) or m.group(2))
+            funnet.add(m.group(1) or m.group(2) or m.group(3) + "0")
     return sorted(funnet)
 
 
@@ -7878,6 +7884,7 @@ class FolgEnhet(BaseModel):
     punkter: List[str] = []
     ord: Dict[str, Dict[str, Any]] = {}
     alarm: Dict[str, str] = {}
+    summer: Dict[str, int] = {}                 # the alarms that are the sum of others, the widest at 0
     stille: Dict[str, List[Any]] = {}
     mistro: bool = False
     verdi: Dict[str, Any] = {}
@@ -7951,7 +7958,7 @@ def _kjente_punkter(adr: str, instans: Optional[int]) -> Dict[str, Dict[str, Any
     h = _KJENTE.get(adr)
     if h and time.time() - h[0] < 60:
         return h[1]
-    felt = ("name", "description", "type", "units", "unit_symbol", "state_text", "writable")
+    felt = ("name", "description", "type", "units", "unit_symbol", "state_text", "writable", "sagt", "fnavn", "alarmkode", "tekst0")
     try:
         if adr[:3] in ("mb:", "mr:", "ms:"):
             punkter = [nm.point_record(p) for p in MODBUS_KART.points_for(adr)[0]] if MODBUS_KART.points_for(adr)[1] else []
@@ -7961,6 +7968,7 @@ def _kjente_punkter(adr: str, instans: Optional[int]) -> Dict[str, Dict[str, Any
             punkter = nmu.punkter(_MU_LEST[adr]["telegram"], _mu_sprak()) if adr in _MU_LEST else []
         else:
             punkter = (PUNKTMINNE.hent(adr, instans) or {}).get("punkter") or []
+            nf.merk(punkter)
     except Exception:
         _feil("_kjente_punkter")
         punkter = []
@@ -8980,7 +8988,7 @@ async def ping_range(body: PingBody):
 # Read only, and by construction: nabe_modbus has no function code that writes. A device is an address of the form
 # mb:host:port/unit; its points have the shape of BACnet points, so the table, the watch list, recording, export and
 # the schematic need nothing special. Names, types and scale come from a register map the technician imports.
-MODBUS_KART = nm.MapStore(DATA_DIR)
+MODBUS_KART = nm.MapStore(DATA_DIR, nf, lambda: SPRAAK_VAR.get() == "en")
 _MB_KLIENTER: Dict[str, "nm.ModbusClient"] = {}
 
 
@@ -9115,7 +9123,11 @@ async def modbus_scan(body: ModbusScanBody):
 
     async def run():
         try:
-            open_hosts = await nm.tcp_sweep(hosts, port, 0.6)
+            # A host NABE is connected to is there. It is not knocked on, and it is asked over the connection there is: a unit with room for one
+            # at a time was gone from the list when somebody scanned again.
+            inne = {k.host: k for k in _MB_KLIENTER.values() if k.port == port and k._writer is not None and isinstance(k, nm.RtuClient) == (body.framing == "rtu") and k.host in hosts}
+            open_hosts = await nm.tcp_sweep([h for h in hosts if h not in inne], port, 0.6)
+            open_hosts = sorted([*open_hosts, *inne], key=lambda h: tuple(int(x) for x in h.split(".")) if re.fullmatch(r"[\d.]+", h) else (0,))
             job["done"], job["phase"], job["total"] = len(hosts), t("enheter", "units"), len(open_hosts)
             devices: List[Dict[str, Any]] = []
             job["done"] = 0
@@ -9134,8 +9146,9 @@ async def modbus_scan(body: ModbusScanBody):
                         sett.append(d["unit"])
                         funnet(d)
                     try:
-                        devices.extend(await nm.scan_host(h, port, body.units, max(0.3, min(5.0, body.timeout)), "rtu" if body.framing == "rtu" else "tcp",
-                                                          framdrift, meld, _mb_husket().get(nokkel), patient=len(open_hosts) <= 40))
+                        her = await nm.scan_host(h, port, body.units, max(0.3, min(5.0, body.timeout)), "rtu" if body.framing == "rtu" else "tcp",
+                                                 framdrift, meld, _mb_husket().get(nokkel), patient=len(open_hosts) <= 40, after=lambda k, l: _mb_kjenn_igjen(k, l, funnet), client=inne.get(h))
+                        devices.extend(her)
                     finally:
                         _mb_husk(nokkel, sett)      # også når skannet stoppes
                 job["done"] += 1
@@ -9195,6 +9208,10 @@ async def modbus_serial_skann(body: ModbusSerialBody):
         try:
             def framdrift(u: int, runde: int, antall: int):
                 job["phase"] = t(f"{body.port}: spør enhet {u}", f"{body.port}: asking unit {u}")
+            for nk, k in list(_MB_KLIENTER.items()):         # Windows gives a serial port to one at a time, and NABE can be the one that has it
+                if nk.startswith(f"ms:{body.port}@"):
+                    async with k._lock:
+                        await k.close()
             devices = await nm.scan_serial(body.port, baud, body.parity, body.stopbits, units, max(0.3, min(3.0, body.timeout)),
                                            framdrift, _modbus_funnet(job))
             _modbus_kjente(devices)
@@ -9256,10 +9273,57 @@ def _modbus_funnet(job: Dict[str, Any]):
     return funnet
 
 
+def _mb_kalt(d: Dict[str, Any], p: Dict[str, Any]) -> None:
+    """A device that did not say what it is, is called what its registers say it is."""
+    d["vendor_name"] = d.get("vendor_name") or p["lev"]
+    if not d.get("model_name"):
+        d["model_name"], d["object_name"] = p["navn"], f"{p['lev']} {p['navn']}"
+
+
+_MB_PROVD: Dict[str, float] = {}               # held against the lists of the makers without being any of them, and when
+
+
+async def _mb_hvem(klient: "nm.ModbusClient", adr: str, enhet: int, leverandor: str = "") -> bool:
+    """Is it an air handling unit whose register list came with NABE? Then it is given the list. Asked of a device nobody has given a map, or
+    taken one from, and not again within the hour. Only reads."""
+    if adr in MODBUS_KART.assignments() or MODBUS_KART.avvist(adr) or time.monotonic() - _MB_PROVD.get(adr, -9e9) < 3600:
+        return False
+    try:
+        treff = await nf.kjenn_igjen(klient, enhet, leverandor)
+    except nm.ModbusError as e:
+        # It stopped answering in the middle, and that is no answer: it is asked again in five minutes, or as soon as there is a connection
+        if not str(e).startswith("connect"):
+            _MB_PROVD[adr] = time.monotonic() - 3300
+        return False
+    if not treff:
+        _MB_PROVD[adr] = time.monotonic()
+        return False
+    MODBUS_KART.assign(adr, treff["kart"])
+    _MB_NETTOPP_BRUKT.add(adr)
+    return True
+
+
+async def _mb_kjenn_igjen(klient: "nm.ModbusClient", enheter: List[Dict[str, Any]], funnet) -> None:
+    """The units of one host have answered. A bus with many of them on it is not kept waiting: there each is looked at when it is opened."""
+    if len(enheter) > 3:
+        return
+    klient.timeout = max(1.0, klient.timeout)
+    for d in enheter:
+        if d["address"] not in MODBUS_KART.assignments() and await _mb_hvem(klient, d["address"], d["unit"], d.get("vendor_name", "")):
+            funnet(d)
+
+
 def _modbus_kjente(devices: List[Dict[str, Any]]) -> None:
-    """A device of a kind that has had a register map before gets it again, with a note on the device saying so."""
+    """A device of a kind that has had a register map before gets it again, with a note on the device saying so. One that uses the list of a
+    maker is called what it is."""
     tilordnet = MODBUS_KART.assignments()
     for d in devices:
+        fra = MODBUS_KART.fabrikk(tilordnet.get(d["address"]))
+        if fra:
+            _mb_kalt(d, fra)
+            if d["address"] in _MB_NETTOPP_BRUKT:
+                d["forslag"] = {"kart": tilordnet[d["address"]], "navn": nf.navn(tilordnet[d["address"]], SPRAAK_VAR.get() == "en"), "brukt": True, "fabrikk": True}
+            continue
         mid = MODBUS_KART.profile_for(d.get("vendor_name", ""), d.get("model_name", ""))
         if not mid:
             continue
@@ -9281,15 +9345,26 @@ def _modbus_points_job(body) -> Dict[str, Any]:
             pts, har_kart = MODBUS_KART.points_for(body.address)
             client = _mb_klient(mp)
             ident: Dict[str, Any] = {}
+            i: Dict[str, Any] = {}
             try:
                 i = await client.device_identification(unit)
                 ident = {"model-name": " ".join(x for x in (i.get("vendor"), i.get("product_name") or i.get("model_name")) if x),
                          "firmware-revision": i.get("revision", ""), "description": "Modbus TCP"}
             except (nm.ModbusError, nm.ModbusException):
                 ident = {"description": "Modbus TCP"}
+            nytt = not har_kart and await _mb_hvem(client, body.address, unit, i.get("vendor") or "")
+            if nytt:
+                pts, har_kart = MODBUS_KART.points_for(body.address)
+            kid = MODBUS_KART.assignments().get(body.address)
+            fra = MODBUS_KART.fabrikk(kid)
+            if fra and not (i.get("product_name") or i.get("model_name")):
+                ident["model-name"] = f"{fra['lev']} {fra['navn']}"
             job["identity"] = ident
             job["total"], job["done"] = len(pts), 0
-            vals = await nm.read_points(client, unit, pts)
+            nektet: set = set()
+            vals = await nm.read_points(client, unit, pts, nektet=nektet, **MODBUS_KART.lesing(body.address))
+            if fra:
+                nf.rett(body.address, kid, pts, vals)
             if not vals:
                 # Nothing at all: is anybody there? One that says no is there, and has nothing. One that says nothing is not an empty device.
                 try:
@@ -9299,7 +9374,8 @@ def _modbus_points_job(body) -> Dict[str, Any]:
                         raise
             # A device whose registers were named by hand has a map of its own, and in it stand the first hundred, whether the device has them
             # or not. One that has no name and gives no answer is not there: it is neither unread nor asked for again.
-            egen = str(MODBUS_KART.assignments().get(body.address) or "").startswith("Egen_")
+            # And the list of a maker is for every size and age of the product: what this one says it does not have, it does not have.
+            egen = str(kid or "").startswith("Egen_")
             records, unread = [], 0
             for p in pts:
                 rec = nm.point_record(p)
@@ -9307,7 +9383,7 @@ def _modbus_points_job(body) -> Dict[str, Any]:
                     v = vals[rec["objid"]]
                     rec["value"] = v
                     rec["numeric"] = isinstance(v, (int, float)) and not isinstance(v, bool)
-                elif har_kart and not (egen and nm.uten_navn(p)):
+                elif har_kart and not (egen and nm.uten_navn(p)) and not (fra and rec["objid"] in nektet):
                     rec["unread"] = True
                     unread += 1
                 else:
@@ -9318,9 +9394,9 @@ def _modbus_points_job(body) -> Dict[str, Any]:
                 counts[r["type"]] = counts.get(r["type"], 0) + 1
             job["counts"] = counts
             job["result"] = {"status": "done", "partial": False, "address": body.address, "device_instance": unit,
-                             "total_objects": len(pts) if har_kart and not egen else len(records), "type_counts": counts, "count": len(records), "unread": unread,
+                             "total_objects": len(pts) if har_kart and not egen and not fra else len(records), "type_counts": counts, "count": len(records), "unread": unread,
                              "rpm": None, "identity": ident, "points": records,
-                             "modbus": {"map": MODBUS_KART.assignments().get(body.address), "raw": not har_kart}}
+                             "modbus": {"map": kid, "raw": not har_kart, **({"lev": fra["lev"], "modell": fra["navn"], "navn": nf.navn(kid, SPRAAK_VAR.get() == "en"), "nytt": nytt} if fra else {})}}
             job["status"] = "done"
         except asyncio.CancelledError:
             job["status"] = "cancelled"
@@ -9346,7 +9422,9 @@ async def _modbus_poll(targets: Dict[str, List[str]]) -> Dict[str, Dict[str, Any
         sel = [p for p in pts if nm.point_record(p)["objid"] in want]
         try:
             t0 = time.perf_counter()
-            out[address] = await nm.read_points(_mb_klient(parsed), unit, sel) if sel else {}
+            out[address] = await nm.read_points(_mb_klient(parsed), unit, sel, **MODBUS_KART.lesing(address)) if sel else {}
+            if sel and MODBUS_KART.fabrikk(MODBUS_KART.assignments().get(address)):
+                nf.rett(address, MODBUS_KART.assignments()[address], sel, out[address])
             if sel:
                 KONTAKT.noter(address, bool(out[address]), (time.perf_counter() - t0) * 1000, time.time())
         except Exception:
@@ -9710,11 +9788,19 @@ async def modbus_utforsk(body: ModbusUtforsk):
         try:
             def fremdrift(n, tot):
                 job["done"], job["total"] = n, tot
+            await _mb_hvem(_mb_klient(p), body.address, p["unit"])
             pts = await nm.discover(_mb_klient(p), p["unit"], til, progress=fremdrift)
             if not pts:
                 job["status"] = "error"
                 job["error"] = t("Ingen registre svarte i dette området.", "No registers answered in this range.")
                 return
+            # The registers of a known product keep the names they have in its list, beside what else was found
+            fra = MODBUS_KART.assignments().get(body.address)
+            if MODBUS_KART.fabrikk(fra):
+                svarte = {(x["function"], x["address"]) for x in pts}
+                kjent = [x for x in (MODBUS_KART.load_map(fra) or {"points": []})["points"] if x["address"] >= til or (x["function"], x["address"]) in svarte]
+                tatt = {(x["function"], x["address"] + n) for x in kjent for n in range(1 if x["type"] == "bool" else nm.TYPES[x["type"]])}
+                pts = sorted(kjent + [x for x in pts if (x["function"], x["address"]) not in tatt], key=lambda x: (x["function"], x["address"]))
             kid = MODBUS_KART.save_map(f"Utforsket {body.address}", {"points": pts})
             MODBUS_KART.assign(body.address, kid)
             job["result"] = {"status": "done", "count": len(pts), "kart": kid,
@@ -9854,7 +9940,9 @@ def modbus_tilordne(body: ModbusTilordne):
     if body.kart and MODBUS_KART.load_map(body.kart) is None:
         return {"status": "error", "error": t("Ukjent registerkart", "Unknown register map")}
     MODBUS_KART.assign(body.address, body.kart)
-    MODBUS_KART.learn(body.vendor, body.model, body.kart)
+    MODBUS_KART.avvis(body.address, not body.kart)      # said no to: it is not to be recognised as the same again the next time
+    if not MODBUS_KART.fabrikk(body.kart):              # a maker's list goes with the registers it fits, not with a name
+        MODBUS_KART.learn(body.vendor, body.model, body.kart)
     return {"status": "done"}
 
 

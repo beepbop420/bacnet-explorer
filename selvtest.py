@@ -548,7 +548,118 @@ NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
     const V = nabeTolk.romVindu, D = [{address: '10.0.9.2', object_name: 'US42'}], F = nabeForslagsregler.vinduVarme, apen = [p('s36042.Kantine.Vindu', 'active', LA), v(1)];
     return V(rom(apen)) === true && V(rom([p('s36042.Kantine.Vindu', 'inactive', LA)])) === false && V(rom([p('s36042.Kantine.Vindu', 'active')])) === null && V(rom([v(2)])) === null
       && F(D, {'10.0.9.2': apen})[0].l[0].rom === 'Kantine' && !F(D, {'10.0.9.2': [p('s36042.Kantine.Vindu', 'inactive', LA), v(3)]}).length && nabeTolk.tolkPunkt({name: 'x', type: 'binary-value', description: 'Tidsvindu start', value: 'active'}).art !== 'vindu';
-  })(),'''
+  })(),
+  /* The same controller is sent to a thousand buildings with the same names. One of each kind, by the names its maker has written, with a setting or
+     two beside them that look like a part of the plant and are none. */
+  fabrikkliste: (() => {
+    const p = ([name, value, unit_symbol = '', type = 'analog-input'], i) => ({name, value, unit_symbol, units: '', type, description: '', objid: `${type},${i}`, status: []}), D = 'binary-input', C = '°C';
+    const deler = (l) => { const s = nabeSkjema.byggSystemer(l.map(p), 'x'); return s.filter((q) => q.komp.length).map((q) => `${q.type} ${q.komp.map((k) => [k.art, k.sted || k.hvor].join(':')).sort().join(' ')}`).join(' | '); };
+    const VENT = 'temp:avtrekk temp:tilluft temp:ute vifte:avtrekk vifte:tilluft', T3 = (a, b, c) => [[a, -4.2, C], [b, 19.4, C], [c, 21.8, C]];
+    const L = {
+      corrigo3: [[...T3('OutDoorTemp(0)', 'SupplyAirTemp', 'ExtractAirTemp'), ['SAF', 6.2], ['EAF', 5.8], ['SAFPID_Output', 62, '%'], ['EAFPID_Output', 58, '%'], ['ExchCV1', 10], ['HeatCV1(0)', 2.9], ['SAFFullspeedPressure', 200, 'Pa'], ['EAFHalfspeedPressure', 100, 'Pa'], ['HeatCoilAutoMode', 3]], `gjenvinner:gjenvinner ${VENT} ventil:varmebatteri`],
+      corrigo: [[...T3('AI_OutDoorTemp', 'AI_SupplyAirTemp', 'AI_ExtractAirTemp'), ['AO_SAF', 62, '%'], ['AO_EAF', 58, '%'], ['AO_SeqY1', 22, '%'], ['AO_SeqY2', 100, '%'], ['AO_SeqY3', 0, '%'], ['SAFLowSpeedPressure', 100, 'Pa']], `gjenvinner:gjenvinner ${VENT} varmebatteri:varmebatteri`],
+      gold: [[...T3('Outdoor temperature', 'SA temperature', 'EA temperature RX'), ['SA fan level', 62, '%'], ['EA fan level', 58, '%'], ['RHX operation level', 80, '%'], ['Reheat output level', 12, '%'], ['Cool output level', 0, '%'], ['Room temperature 1', 0, C], ['SA AHU filter pressure level', 74, 'Pa'], ['EA AHU filter pressure level', 61, 'Pa'], ['SA AHU filter pressure alarm limit', 150, 'Pa']],
+        `filter:avtrekk filter:inntak gjenvinner:gjenvinner ${VENT} varmebatteri:varmebatteri`],
+      komfovent: [[...T3('Outdoor air temperature', 'Supply air temperature', 'Extract air temperature'), ['Supply fan level', 62, '%'], ['Exhaust fan level', 58, '%'], ['Heat exchanger level', 100, '%'], ['DX level', 0, '%'], ['AQC setpoint 1', 800], ['OVR mode', 0], ['SNC start', 0]], `gjenvinner:gjenvinner ${VENT}`],
+      oj: [[...T3('OutDoorTemp', 'SupTemp', 'ExtTemp'), ['SupMotorSet', 62, '%'], ['ExtMotorSet', 58, '%'], ['HeatEXCPower', 100, '%'], ['CoolPower', 0, '%'], ['SWTC_WintX1', -15, C], ['SWTC_WintX2', 0, C], ['BattEXC_Temp', 0, C], ['Alr_Released00', 0]], `gjenvinner:gjenvinner ${VENT}`],
+      climatix: [[...T3('OutTmp', 'SupplyTmp', 'ExtractTmp'), ['SplyFanVarPos', 62, '%'], ['ExhFanVarPos', 58, '%'], ['HrecPos', 100, '%'], ['CoolingPos', 0, '%'], ['SplyFanSpvHigh', 80], ['ExhFanSpvHigh', 80], ['SuCmpTmpMax', 3, C]], `gjenvinner:gjenvinner ${VENT}`],
+      flexit: [[...T3('OutdoorAirTemp', 'SupplyAirTemp', 'ExtractAirTemp'), ['RegulationFanSpeed', 2], ['SupplyAirSpeed2', 55, '%'], ['ExtractAirSpeed2', 55, '%'], ['HeatExchanger', 100, '%'], ['Cooling', 0, '%'], ['ReplaceFilterAlarm', 'inactive', '', D]], `filter:inntak gjenvinner:gjenvinner ${VENT}`],
+      nordic: [[...T3("R(1)'TOa", "R(1)'TSu", "R(1)'TEx"), ["R(1)'FanSuSpd", 62, '%'], ["R(1)'FanEhSpd", 58, '%'], ["R(1)'RotHExgSpd", 100, '%'], ["R(1)'HVAC'Hcl'HclElPwr", 0, 'kW']], `gjenvinner:gjenvinner ${VENT}`],
+      save: [[...T3('REG_SENSOR_OAT', 'REG_SENSOR_SAT', 'REG_SENSOR_PDM_EAT_VALUE'), ['REG_OUTPUT_SAF', 62, '%'], ['REG_OUTPUT_EAF', 58, '%'], ['REG_OUTPUT_Y2_ANALOG', 100, '%'], ['REG_OUTPUT_Y3_ANALOG', 0, '%'], ['REG_TC_SP', 20, C]], `gjenvinner:gjenvinner ${VENT}`],
+      global: [[...T3('T° out', 'T° supply', 'T° extract/room'), ['T° antifrost external hydraulic postcooler', 999, C], ['Actual Supply Flow', 420, 'l/s'], ['Actual Exhaust Flow', 405, 'l/s'], ['Bypass Status', 0], ['OUT EXT HYDRAULIC POSTHEAT', 0]], `gjenvinner:gjenvinner mengde:avtrekk mengde:tilluft ${VENT}`],
+    };
+    const feil = Object.entries(L).map(([k, [l, vent]]) => [k, deler(l), `ventilasjon ${vent.split(' ').sort().join(' ')}`]).filter(([, a, b]) => a !== b);
+    // The heat pump is the machine it is, and what makes no air is not an air handler with nothing in it.
+    const vp = nabeSkjema.byggSystemer([['GENUNIT_CTRL_PNT', 42, C], ['TEMP_LWT', 42.1, C], ['TEMP_EWT', 37.4, C], ['PUMPSTAT_CL_PUMP_1', 'active', '', D], ['GENUNIT_CAP_T', 40, '%'], ['LOADFACT_x', 1], ['PUMPSTAT_y', 1]].map(p), 'x').filter((s) => s.komp.length);
+    const kurs = nabeSkjema.tegnKurser(vp, 'varme'), tekst = kurs.svg || kurs.html || '';
+    return !feil.length && vp.length === 1 && vp[0].type === 'varme' && vp[0].maskin === true && /Heat pump/.test(tekst) && !deler([['SplyTmpAlarm limit', 3], ['Air pressure setpoint', 20], ['CO2 limit', 800]]).includes('vifte') || JSON.stringify([feil, vp.map((s) => s.type), tekst.length]).slice(0, 900);
+  })(),
+  // 0 to 10 V where the unit says nothing of what it counts in, 0 degrees on a cold day and 0 from an input with nothing on it, and a valve that is wired though it rests.
+  fabrikktall: (() => {
+    const p = ([name, value, unit_symbol = '', type = 'analog-value', mer], i) => ({name, value, unit_symbol, units: '', type, description: '', objid: `${type},${i}`, status: [], ...mer}), C = '°C', komp = (l) => nabeSkjema.byggSystemer(l, 'x')[0].komp;
+    const gen = [['SupplyAirTemp', 19.4, C], ['ExtractAirTemp', 21.8, C], ['SAFPID_Output', 62, '%'], ['EAFPID_Output', 58, '%'], ['ExchCV1', 10], ['HeatCV1(0)', 2.9], ['CoolCV1', 0], ['SAFFullspeedPressure', 200, 'Pa'], ['EAFFullspeedPressure', 200, 'Pa']];
+    const a = [...gen, ['OutDoorTemp(0)', 0, C], ['ExhaustAirTemp', 0, C], ['EfficiencyTemp', 0, C], ['RoomTemp', 0, C]].map(p), ka = komp(a), h = a.find((q) => q.name === 'HeatCV1(0)');
+    const b = [...gen, ['OutDoorTemp(0)', 15, C], ['ExhaustAirTemp', 0, C], ['Ao1', 1], ['Ao2', 2], ['Do3', 5]].map((q, i) => p([q[0], q[1], q[2] || '%', 'analog-input', {modbus: {function: 'input', address: i}}], i)), kb = komp(b);
+    const sted = (l) => l.filter((k) => k.art === 'temp').map((k) => k.sted).sort().join(), har = (l, art, hvor) => l.some((k) => k.art === art && k.hvor === hvor);
+    return h.unit_symbol === 'V' && nabeTolk.andel(h) === 29 && nabeTolk.andel({value: 62, unit_symbol: '%'}) === 62 && sted(ka) === 'avkast,avtrekk,ettergjenvinner,tilluft,ute' && sted(kb) === 'avtrekk,tilluft,ute'
+      && har(ka, 'ventil', 'kjolebatteri') && !har(kb, 'ventil', 'kjolebatteri') && har(kb, 'ventil', 'varmebatteri') || JSON.stringify([h.unit_symbol, nabeTolk.andel(h), sted(ka), sted(kb), ka.map((k) => k.art + ':' + k.hvor), kb.map((k) => k.art + ':' + k.hvor)]);
+  })(),
+  // One dirty filter on a Corrigo sets its own alarm, the B alarm and the common alarm. It is one alarm, and it is called what it is.
+  fabrikkalarm: (() => {
+    const b = (l) => { const u = [['SAFFullspeedPressure', 200], ['EAFFullspeedPressure', 200], ['HeatCoilAutoMode', 3], ...l].map(([name, value, mer], i) => ({name, value, type: typeof value === 'number' ? 'analog-value' : 'binary-value', description: '', units: '', unit_symbol: '', objid: `x,${i}`, status: [], ...mer})); nabeTolk.fabrikkAv(u); return u.filter((p) => hasFlag(p, 'in-alarm')).map((p) => nabeTolk.alarmNavn(p)).join('|'); };
+    const S = [['SumAlarm', 'active'], ['SumAlarmA', 'inactive'], ['SumAlarmB', 'active']], sagt = {sagt: ['Filtervakt tilluft', 'Supply filter guard']};
+    const kode = {type: 'multi-state-input', alarmkode: true, state_text: ['1B', 'Too little extract air (2B)'], name: 'Active alarm 1', objid: 'y,1', status: []}, tall = {type: 'analog-input', name: 'Present tripped alarm', description: 'Active alarm, number', value: 398, units: 'no-units', objid: 'y,2', status: []};
+    return b([['TimeForService', 'active', {description: 'Time For Service, extra', sagt: ['Tid for service, alarm', 'Time for service, alarm']}]]) === 'Time for service' && b([...S, ['FilterGuard', 'active', sagt]]) === 'Supply filter guard' && b([...S, ['TimeForService', 'active', {status: ['in-alarm'], sagt: ['Tid for service', 'Time for service']}]]) === 'Time for service' && /^SumAlarmB$|B alarm/.test(b(S)) && b([...S.slice(0, 2), ['VVXFault', 1024]]) === 'SumAlarm'
+      && nabeTolk.staarIAlarm({...kode, value: 2}) && !nabeTolk.staarIAlarm({...kode, value: 0}) && nabeTolk.alarmNavn({...kode, value: 2}) === 'Too little extract air (2B)' && verdiOrd({...kode, value: 0}) !== '' && nabeTolk.alarmNavn(tall) === 'Active alarm, number 398' || JSON.stringify([b([...S, ['FilterGuard', 'active', sagt]]), b(S), b([...S.slice(0, 2), ['VVXFault', 1024]]), nabeTolk.alarmNavn(tall)]);
+  })(),
+  // A Climatix whose maker has given the points names of his own is drawn by what the program calls them. Its alarm classes are 1 when all is well and
+  // 2 in alarm, and step back for the alarm that says what it is.
+  fabrikknavn: (() => {
+    const p = ([name, fnavn, value, type = 'analog-input', unit_symbol = ''], i) => ({name, ...(fnavn ? {fnavn} : {}), value, unit_symbol, units: '', type, description: '', objid: `${type},${i}`, status: []}), C = '°C';
+    const grunn = [['T1', 'OutTmp', -4, , C], ['T2', 'SupplyTmp', 19.4, , C], ['Tur avtrekk', 'ExtractTmp', 21.8, , C], ['Vifte inn', 'SplyFanVarPos', 62, 'analog-output', '%'], ['Vifte ut', 'ExhFanVarPos', 58, 'analog-output', '%'], ['Trykk F1', 'SplyFilAlm', 74, , 'Pa'],
+      ['Rotor', 'HrecPos', 100, 'analog-output', '%'], ['K1', 'ActCascSpvHtg', 19.5, 'analog-value', C], ['K2', 'SplyFanSpvSt1Spv', 40, 'analog-value'], ['K3', 'ExhFanSpvSt1Spv', 40, 'analog-value'], ['Klasse B', 'AlmCl2', 2, 'multi-state-value'], ['Klasse A', 'AlmCl1', 1, 'multi-state-value']];
+    const a = grunn.map(p), k = nabeSkjema.byggSystemer(a, 'x')[0].komp, har = (art, sted, r) => k.some((x) => x.art === art && x.sted === sted && x.pkt[r]);
+    const b = [...grunn, ['Filter 1', 'SplyFilterAlm', 'active', 'binary-input']].map(p); nabeTolk.fabrikkAv(b); const al = (l) => l.filter((q) => hasFlag(q, 'in-alarm')).map((q) => q.name).join('|');
+    return har('temp', 'ute', 'pv') && har('temp', 'tilluft', 'sp') && har('vifte', 'tilluft', 'paadrag') && har('filter', 'inntak', 'pv') && k.some((x) => x.art === 'gjenvinner') && al(a) === 'Klasse B' && al(b) === 'Filter 1' && nabeTolk.alarmVed(a.find((q) => q.name === 'Klasse B')) === '>1'
+      || JSON.stringify([al(a), al(b), k.map((x) => x.art + ':' + x.sted + ':' + Object.keys(x.pkt).join('+'))]);
+  })(),
+  // A register counts its states from nought, and nought has a name as well. A unit without a wheel shows its regulator, and one with a wheel the wheel.
+  fabrikkmodus: (() => {
+    const m = {type: 'multi-state-input', name: 'Operation mode 1', objid: 'm,1', status: [], tekst0: 'stopped on the panel', state_text: ['stopped from outside', '', 'high speed']}, v = (value) => nabeTolk.verdi({...m, value});
+    const p = ([name, value, unit_symbol = '%'], i) => ({name, value, unit_symbol, units: '', type: 'analog-input', description: '', objid: `analog-input,${i}`, status: [], modbus: {function: 'input', address: i}}), felles = [['SA AHU filter pressure level', 74, 'Pa'], ['EA AHU filter pressure level', 61, 'Pa'], ['SA AHU filter pressure alarm limit', 200, 'Pa'], ['SA Fan level', 62], ['EA Fan level', 58], ['SA temperature', 19, '°C'], ['EA temperature', 22, '°C'], ['Outdoor temperature', -4, '°C']];
+    const g = (l) => { const k = nabeSkjema.byggSystemer([...felles, ...l].map(p), 'x')[0].komp.find((x) => x.art === 'gjenvinner'); return k && k.pkt.paadrag ? k.pkt.paadrag.value : null; }, R = (x) => ['RHX operation level', x], N = (x) => ['Heat exchanger regulator level', x];
+    const al = ['Alarm 41', 'Alarm 27:8', 'LowEfficiency'].map((name, i) => ({name, _fab: i < 2 ? 'gold' : 'corrigo3', description: 'The supply air is below its setpoint', type: 'binary-input', value: 'active', objid: 'a,' + i, status: []}));
+    return v(0) === 'stopped on the panel' && v(1) === 'stopped from outside' && v(2) === '2' && v(3) === 'high speed' && v(9) === '9' && !nabeTolk.erAlarmpunkt({...m, value: 3})
+      && g([R(0), N(64)]) === 64 && g([N(64), R(0)]) === 64 && g([R(80), N(64)]) === 80 && g([N(64), R(80)]) === 80 && g([N(0), R(0)]) === 0 && al.every((q) => nabeTolk.alarmstand(q) === true) || JSON.stringify([[0, 1, 2, 3, 9].map(v), g([R(0), N(64)]), g([N(64), R(0)]), g([R(80), N(64)]), g([N(64), R(80)]), g([N(0), R(0)]), al.map((q) => nabeTolk.alarmstand(q))]);
+  })(),
+  // An energy valve is a valve and a meter in one. What it counts in is a number from a list, which side is warm is told by the heat, and one that has
+  // counted both ways has two counters.
+  energiventil: (() => {
+    const lag = (o) => Object.entries({UnitSelFlow: 5, UnitSelPower: 2, UnitSelEnergy: 6, UnitSelVolume: 1, UnitSelTemperature: 1, SummaryStatus: 1, RelPos: 100, SpAbsFlow_UnitSel: 1500, AbsFlow_UnitSel: 45, T1_UnitSel: 53, T2_UnitSel: 14, HeatingPower_UnitSel: 2.1, CoolingPower_UnitSel: 0, HeatingEnergy_UnitSel: 5000, CoolingEnergy_UnitSel: 12, Volume_UnitSel: 900, ...o})
+      .map(([name, value], i) => ({name, value, type: /^UnitSel|Status/.test(name) ? 'multi-state-value' : 'analog-value', description: '', units: '', unit_symbol: '', objid: `x,${i}`, status: []}));
+    const d = {address: 'ev', object_name: 'EV', protocol: 'bacnet'}, for_ = S.cache.ev, les = (o) => { S.cache.ev = lag(o); const l = nabeMaaler.avEnhet(d); return [l, l.map((m) => nabeMaaler.lesAv(m))]; };
+    const [a, oa] = les({}), [b, ob] = les({UnitSelFlow: 3, AbsFlow_UnitSel: .5, CoolingPower_UnitSel: 9, HeatingPower_UnitSel: 0, CoolingEnergy_UnitSel: 4000, T1_UnitSel: 14, T2_UnitSel: 9, RelPos: 40}), [c] = les({SummaryStatus: 3}), q = S.cache.ev.find((p) => p.name === 'SummaryStatus');
+    const st = [nabeTolk.alarmstand(q), nabeTolk.alarmstand({...q, value: 2}), nabeTolk.alarmVed(q)].join(); if (for_) S.cache.ev = for_; else delete S.cache.ev;
+    return a.length === 1 && a[0].slag === 'varme' && Math.abs(oa[0].flow - .045) < 1e-9 && oa[0].tur === 53 && oa[0].retur === 14 && oa[0].energi === 5000 && /3 %/.test(a[0].merknad) && b.map((m) => m.slag).join() === 'kjol,varme' && Math.abs(ob[0].flow - 1.8) < 1e-9 && ob[0].tur === 9 && ob[1].energi === 5000 && !b[0].merknad
+      && /fault/.test(c[0].merknad) && st === 'true,false,>2' || JSON.stringify([a.map((m) => [m.slag, m.merknad]), oa, b.map((m) => [m.slag, m.merknad]), ob, st]);
+  })(),
+  // A unit that answers on both BACnet and Modbus is one unit. The maker has to fit: a PLC on the same address is something else.
+  tvilling: (() => {
+    const M = nabeMbHjelp, a = 'mb:10.0.9.9:502/1', d = {address: a, protocol: 'modbus', ip: '10.0.9.9', unit: 1, object_name: '10.0.9.9', vendor_name: '', model_name: ''}, b = {address: '10.0.9.9', vendor_name: 'AB Regin', object_name: 'x'}, foer = S.devices;
+    try { S.devices = [d]; M.lest(a, {map: 'fabrikk_corrigo3', lev: 'Regin', modell: 'Corrigo E'}); const alene = erTvilling(d); S.devices = [d, b]; const to = erTvilling(d), les = skalForhaandsleses(d); b.vendor_name = 'Beckhoff Automation';
+      return !alene && to && !les && !erTvilling(d) && !erTvilling(b) && d.object_name === 'Regin Corrigo E' || JSON.stringify([alene, to, les, d]); } finally { S.devices = foer; }
+  })(),
+  /* The buildings of the state are tagged by a manual of their own: building, system with four figures, number, side, part. It is the same plant, and
+     is read and drawn as the same. */
+  statensmerking: (() => {
+    const t = (n, b) => { const x = nabeTolk.tolkNavn(n, b); return [x.sys, x.kode, x.rom].join('/'); }, p = (name, value, unit_symbol = '', type = 'analog-input', description = '') => ({name, value, unit_symbol, units: '', type, description, objid: `${type},${name}`, status: []});
+    const F = '100501_3601_004_', s = nabeSkjema.byggSystemer([p(F + '04_RTA04_AV', 19.4, '°C'), p(F + '05_RTA05_AV', 21.8, '°C'), p(F + '04_LRA04_AO', 62, '%', 'analog-output'), p(F + '05_LRA05_AO', 58, '%', 'analog-output'), p(F + '05_LRA04_AO', 100, '%', 'analog-output'), p(F + '01_KAA01_DO', 'active', '', 'binary-output')], 'x').find((q) => q.type === 'ventilasjon');
+    const arter = s ? s.komp.map((k) => k.art).sort().join() : '';
+    return t('100501_3601_004_04_RTA04_AV') === '360.004/RT404/' && t('100501_5640_001_01_RTC01_PV_R1108').endsWith('/1108') && nabeTolk.statens('100501_3103_005_04_RTA01_PV') === '3103.005' && nabeTolk.statens('360.001-RT401') === ''
+      && !!s && s.id.startsWith('360.004') && (arter.match(/vifte/g) || []).length === 2 && /gjenvinner/.test(arter) || JSON.stringify([t('100501_3601_004_04_RTA04_AV'), t('100501_5640_001_01_RTC01_PV_R1108'), arter]);
+  })(),
+  // Two houses on one controller can each have a room 201 and a system 001. They are not the same one.
+  tohus: (() => {
+    const p = (name, value, unit_symbol = '°C') => ({name, value, unit_symbol, units: unit_symbol === '°C' ? 'degrees-celsius' : '', type: 'analog-input', description: '', objid: `analog-input,${name}`, status: []});
+    const s = nabeSkjema.byggSystemer(['100501', '100502'].flatMap((b, i) => [p(`${b}_3601_001_04_RTA04_AV`, 19 + i), p(`${b}_3601_001_05_RTA05_AV`, 21 + i), p(`${b}_3601_001_04_LRA04_AO`, 60 + i, '%')]), 'x').filter((q) => q.id.startsWith('360.001'));
+    return s.length === 2 && s[0].hus !== s[1].hus && s.every((q) => q.komp.length === 3) || JSON.stringify(s.map((q) => [q.id, q.hus, q.komp.length]));
+  })(),
+  // A point the plant has not described is told of by its tag, and is found by those words. What the plant has written itself is never talked over.
+  sagtavtaggen: (() => {
+    const p = (name, value, unit_symbol, type = 'analog-input', description = '') => ({name, value, unit_symbol, units: unit_symbol === '°C' ? 'degrees-celsius' : '', type, description, objid: `${type},${name}`, status: []});
+    const t = p('360.004-RT501_PV', 21, '°C'), v = p('360.004-JV401_D', 'active', '', 'binary-input'), e = p('360.004-RT501_PV', 21, '°C', 'analog-input', 'My own words'), o = p('Verdi 17', 3, '');
+    return /extract/i.test(sagtOm(t)) && /temperature/i.test(sagtOm(t)) && /fan/i.test(sagtOm(v)) && sagtOm(e) === '' && sagtOm(o) === '' && punktHar('avtrekkstemperatur', t) && punktHar('temperature', t) && punktHar('vifter', v) && !punktHar('pumpe', v) || JSON.stringify([sagtOm(t), sagtOm(v), sagtOm(e), sagtOm(o)]);
+  })(),
+  // LR400 beside JV400 is the drive of that fan. The wheel is the one with an output.
+  omformerenshjem: (() => {
+    const p = (name, value, unit_symbol = '', type = 'analog-output') => ({name, value, unit_symbol, units: '', type, description: '', objid: `${type},${name}`, status: []}), I = 'binary-input';
+    const s = nabeSkjema.byggSystemer([p('s36041.JV400.JV_AU', 80, '%'), p('s36041.JV500.JV_AU', 78, '%'), p('s36041.LR400_D', 'inactive', '', I), p('s36041.LR500_D', 'active', '', I), p('s36041.VGV.LX_AO', 100, '%'), p('s36041.RT400', 20, '°C', 'analog-input'), p('s36042.JV401.JV_AU', 60, '%'), p('s36042.LR412.LX_AO', 40, '%')], 'x');
+    const a = s.find((q) => q.id.includes('360.41') || q.id.includes('360.041')), b = s.find((q) => q !== a);
+    return !!a && !!b && a.komp.filter((k) => k.art === 'gjenvinner').length === 1 && !a.komp.some((k) => /^LR/.test(k.kode)) && a.komp.find((k) => k.kode === 'JV400').pkt.annet.some((q) => q.name.includes('LR400')) && b.komp.filter((k) => k.art === 'gjenvinner').length === 1 && b.komp.length === 2 || JSON.stringify(s.map((q) => [q.id, q.komp.map((k) => k.kode + ':' + k.art)]));
+  })(),
+  // The help comes up with the keyboard in it, and lets go of it again.
+  hjelpfokus: (() => { const h = $('helpPop'), var_ = h.hidden; $('helpBtn').click(); const inne = h.contains(document.activeElement); h.hidden = true; if (!var_) h.hidden = false; $('helpBtn').blur(); return inne; })(),
+'''
 
 
 class Nettleser:
@@ -3286,6 +3397,168 @@ def redigering():
           str(r2) + str(sorted(pk)[:6]))
     sjekk("knx: redigeringen skrev ingenting til bussen", KXSIM.writes_received == [])
 
+def fabrikk_enhet(k, streng=False, **mer):
+    """An air handling unit of a kind NABE has the register list of, as it stands on a day in January. `streng` says no to an address that is not
+    in the list, as some of them do. `mer` is what else its registers are to read, "i85" as in the document."""
+    import nabe_fabrikk as nf
+    import nabe_modbus_sim as ms
+    naa = time.localtime()
+    leser = {"Utetemperatur": -4.2, "Tilluftstemperatur": 19.4, "Avtrekkstemperatur": 21.8, "Avtrekkstemperatur, RX": 21.8, "Avkasttemperatur": 3.6, "Returtemperatur varmebatteri": 31.5, "Settpunkt tilluftstemperatur nå": 19.5,
+             "Luftmengde tilluft": 42000, "Luftmengde avtrekk": 40500, "Pådrag tilluftsvifte": 62, "Pådrag avtrekksvifte": 58, "Pådrag gjenvinner": 100, "CO2": 540}
+    # What each is known by, beside its temperatures
+    iq = {**{f"h{i + 1}": v for i, v in enumerate([2000, 4000, 7200, 0, 2000, 4000, 7200, 0, 150, 250, 0, 0, 150, 250, 0, 0])}, "h41": 1800, "h42": 2100, "h43": 1600, "h44": 2800}
+    ur = {"h1": naa.tm_sec % 60, "h2": naa.tm_min, "h3": naa.tm_hour, "h4": naa.tm_mday, "h5": naa.tm_wday + 1, "h6": naa.tm_mon, "h7": naa.tm_year}
+    kjennes = {
+        "compact": {**{f"i{i}": 0 for i in (9, 11, 18, 19, 20, 21, 24)}, **iq, "i83": 3, "i84": 3}, "gold_b": {**ur, "i25": 2}, "gold_a": {**ur, "i22": 0, "i23": 0, "i25": 1}, "climatix": {"i17": 3, "i71": 14, "h22": 210, "h23": 240},
+        "gold": {"i1": 25, "i2": 10, "i3": 1, "i12": 0, "i13": 0, "i14": 0, "i15": 0, "i65": 0, "i67": 0},
+        "gold_cd": {**{f"i{i}": 0 for i in (20, 21, 24)}, **iq, "i83": 12, "i84": 12},
+        "corrigo3": {**{f"h{i + 2}": -200 + 50 * i for i in range(8)}, **{f"h{i + 10}": 230 - 10 * i for i in range(8)}, "i3": 5, "i34": 2, "i35": 3, "i36": 1, "i38": 8},
+        "corrigo4": {**{f"i{i}": 1 for i in range(61)}, "i396": 5, "i433": 195}, "corrigo5": {**{f"i{i + 1}": 1 for i in range(61)}, "i429": 3, "i466": 195},
+        "oj": {"h50": naa.tm_year, "h51": naa.tm_mon, "h52": naa.tm_mday, "h53": naa.tm_hour, "h54": naa.tm_min}, "komfovent5": {**{f"h{i}": 0 for i in (121, 122, 123, 124, 126, 129, 131)}, "h100": 1, **{f"h{i}": 200 for i in (105, 110, 115, 120, 125)}, "h128": 1, "h130": 1800, "h2000": 2},
+        "komfovent6": {"h29": naa.tm_hour * 256 + naa.tm_min, "h30": naa.tm_year, "h31": naa.tm_mon * 256 + naa.tm_mday},
+        "flexit66": {"h1": 30, "h2": 55, "h3": 90, "h4": 3, "h5": 30, "h6": 55, "h7": 90, "h8": 3, "h9": 200, "h10": 150, "h11": 280, "h12": 100}, "save": {"h2001": 200, "h12104": 0, "h12105": 0, "h12106": 0}}
+    reg = {"input": {}, "holding": {}, "discrete": {}, "coil": {}}
+    for p in nf.punkter(nf.FORSTE + k):
+        raa = round(leser.get(p["description"], 0) / p["scale"] / (10 if p["unit"] == "l/s" else 1))
+        if p["type"] == "u32":
+            reg[p["function"]].update({p["address"]: raa >> 16, p["address"] + 1: raa & 0xFFFF})
+        else:
+            reg[p["function"]][p["address"]] = bool(raa) if p["function"] in ("discrete", "coil") else raa & 0xFFFF
+    for nr, v in {**kjennes[k], **mer}.items():
+        f = {"i": "input", "h": "holding", "d": "discrete"}[nr[0]]
+        reg[f][int(nr[1:]) - nf.PRODUKTER[k]["base"]] = bool(v) if f == "discrete" else v & 0xFFFF
+    if not streng:                                  # a unit that answers for all it is asked for, and 0 for what is not in use
+        for f, til in (("input", 700), ("holding", 2100), ("discrete", 1900)):
+            for a in range(til):
+                reg[f].setdefault(a, 0)
+    return ms.SimUnit(vendor="", product="", holding=reg["holding"], input_=reg["input"], discrete=reg["discrete"], coils=reg["coil"], identification=False, server_id=False)
+
+
+def fabrikk():
+    """The units that come with their controls have the same registers in every building. NABE has the lists, knows each unit by what it reads, and
+    says nothing of one it is not sure of."""
+    import concurrent.futures
+    import random
+    import nabe_fabrikk as nf
+    import nabe_modbus as nm
+    import nabe_modbus_sim as ms
+
+    def kjor(coro):
+        with concurrent.futures.ThreadPoolExecutor() as ex:
+            return ex.submit(asyncio.run, coro).result(timeout=90)
+    kinds = [k for k, p in nf.PRODUKTER.items() if not p.get("skjult")]
+    rart = []
+    for k in kinds:
+        nb, en = nf.punkter(nf.FORSTE + k), nf.punkter(nf.FORSTE + k, True)
+        ider = [nm.point_record(p)["objid"] for p in nb]
+        if len(set(ider)) != len(ider) or len({p["name"] for p in nb}) != len(nb):
+            rart.append(f"{k}: det samme to ganger")
+        rart += [f"{k}: {p['name']}" for p, q in zip(nb, en) if not p["description"] or not q["description"] or p["scale"] <= 0 or "\u2014" in p["description"] + q["description"]
+                 or (p["unit"] and p["units"] == p["unit"] and p["unit"] not in ("kW/m³/s", "J/m³"))]
+    al = nf.gold_alarmer()
+    sjekk("fabrikk: registerlistene som følger med er hele, med norsk og engelsk på hvert register", len(kinds) == 14 and not rart, str(rart)[:300])
+    sjekk("fabrikk: hver alarm på en GOLD har navn på begge språk, og nummeret gir registeret", len(al) == 585 and al[(27, 8)] == ("Avtrekksfilteret er tett", "The extract filter is dirty") and al[(55, 1)][0] == "Avtrekksvifte 1A, ingen kontakt"
+          and next(p["address"] for p in nf.punkter("fabrikk_gold") if p["name"] == "Alarm 27:8") == 897, str(len(al)))
+
+    async def hvem(enhet, lev="", les=None):
+        s = ms.ModbusSim({1: enhet}, answer_any_unit=True)
+        c = nm.ModbusClient("127.0.0.1", await s.start(), 1.0)
+        try:
+            await c.connect()
+            r, n = await nf.kjenn_igjen(c, 1, lev), s.requests
+            if not les:
+                return (r or {}).get("kart"), n
+            pts, nei = nf.punkter(les), set()
+            v = await nm.read_points(c, 1, pts, maks=nf.produkt(les).get("maks", 0), gap_bit=16, nektet=nei)
+            forst = s.requests - n
+            await nm.read_points(c, 1, pts, maks=nf.produkt(les).get("maks", 0), gap_bit=16)
+            return v, nei, forst, s.requests - n - forst, len(pts)
+        finally:
+            await c.close()
+            await s.stop()
+    feil = {}
+    for k in kinds:
+        for streng in (False, True):
+            r = kjor(hvem(fabrikk_enhet(k, streng and k not in ("corrigo3", "corrigo4", "corrigo5", "climatix"))))      # these answer for all addresses, by their own documents
+            if r[0] != nf.FORSTE + k or r[1] > 20:
+                feil[(k, streng)] = r
+    sjekk("fabrikk: hvert aggregat kjennes igjen på registrene sine, også når det sier nei til adresser som ikke finnes", not feil, str(feil))
+    tall = random.Random(7)
+    andre = [ms.SimUnit(holding={a: f(a) for a in range(2100)}, input_={a: f(a + 5000) for a in range(700)}, identification=False, server_id=False)
+             for f in (lambda a: 0, lambda a: 1, lambda a: 200, lambda a: a, lambda a: 65535)]
+    for hoyest in (3, 60, 400, 3000, 65535):
+        r = [tall.randint(0, hoyest) for _ in range(9000)]
+        andre += [ms.SimUnit(holding={a: r[(a * 7 + n) % 9000] for a in range(2100)}, input_={a: r[(a * 11 + 3 * n) % 9000] for a in range(700)}, identification=False, server_id=False) for n in range(6)]
+    svar = [kjor(hvem(e))[0] for e in andre] + [kjor(hvem(fabrikk_enhet("gold"), "Beckhoff"))[0], kjor(hvem(fabrikk_enhet("corrigo3"), "AB Regin"))[0]]
+    sjekk("fabrikk: det som ikke er et av dem blir ikke tatt for det, og en leverandør som sier hvem den er blir trodd", svar == [None] * (len(andre) + 1) + ["fabrikk_corrigo3"], str([s for s in svar if s]))
+    v, nei, forst, siden, n = kjor(hvem(fabrikk_enhet("gold", True), les="fabrikk_gold"))
+    sjekk("fabrikk: en enhet som nekter hull i spørsmålet får hvert stykke for seg, og blir ikke spurt to tusen ganger", len(v) == n and not nei and forst < 260 and siden < 200, f"{len(v)} av {n}, {forst} og {siden} spørsmål")
+    navn = {p["name"]: nm.point_record(p)["objid"] for p in nf.punkter("fabrikk_corrigo3")}
+    v = kjor(hvem(fabrikk_enhet("corrigo3", i7=194), les="fabrikk_corrigo3"))[0]
+    nf.rett("x", "fabrikk_corrigo3", nf.punkter("fabrikk_corrigo3"), v)
+    kaldt = kjor(hvem(fabrikk_enhet("corrigo3", i1=0, i7=194, i11=32767), les="fabrikk_corrigo3"))[0]
+    nf.rett("y", "fabrikk_corrigo3", nf.punkter("fabrikk_corrigo3"), kaldt)
+    bare = {navn["OutDoorTemp"]: 0.0, navn["RoomTemp1"]: 0.0}
+    nf.rett("y", "fabrikk_corrigo3", nf.punkter("fabrikk_corrigo3"), bare)
+    sjekk("fabrikk: 0 fra en inngang uten føler er ingen verdi, men 0 grader ute er 0 grader", v[navn["RoomTemp1"]] is None and v[navn["SupplyAirTemp"]] == 19.4 and kaldt[navn["OutDoorTemp"]] == 0 and kaldt[navn["RoomTemp2"]] is None
+          and bare == {navn["OutDoorTemp"]: 0.0, navn["RoomTemp1"]: None}, str({k: v.get(o) for k, o in navn.items() if "Temp" in k}))
+    pk = [{"name": f"Alarm {g}:{n_} cut to fit", "type": "binary-input"} for g, n_ in list(al)[:120]] + [{"name": "SA temperature", "type": "analog-input"}]
+    sjekk("fabrikk: alarmene til en GOLD på BACnet får de samme ordene, og et par punkter som heter likt hos andre får ingen", nf.merk(pk) == 120 and pk[0]["sagt"] == list(al[list(al)[0]]) and "sagt" not in pk[-1] and nf.merk(pk[:3]) == 0)
+
+    # Siemens' application for air handlers: the number of the object says what it is, whatever the maker has called it
+    pk = [{"objid": nf._TYPE[o[:2]] + o[2:], "name": "Tur avtrekk" if n_ == "ExtractTmp" else n_} for o, n_, _nb, _en in (x.split(";") for x in nf._CLIMATIX_BAC.strip().splitlines())]
+    fremmed = [{"objid": f"analog-value,{i}", "name": f"P{i}"} for i in range(20000)]
+    faa, n_, f_ = nf.merk([dict(p) for p in pk[:14]]), nf.merk(pk), nf.merk(fremmed)
+    tur = next(p for p in pk if p["name"] == "Tur avtrekk")
+    sjekk("fabrikk: en Climatix kjennes på nummeret til objektene, også når fabrikken har døpt dem om", (faa, n_, f_) == (0, len(pk), 0) and tur["sagt"] == ["Avtrekkstemperatur", "Extract air temperature"] and tur["fnavn"] == "ExtractTmp"
+          and all(p["sagt"][0] and p["sagt"][1] for p in pk), str((faa, n_, f_, tur)))
+    kart = {en: {p["name"]: nm.point_record(p) for p in nf.punkter("fabrikk_gold_cd", en)} for en in (False, True)}
+    m, a_ = kart[False]["Operation mode 1"], kart[False]["Present tripped alarm"]
+    sjekk("fabrikk: driftsmodus sies med ord, også når den er 0, og er ingen alarm", (m["description"], m["tekst0"], m["state_text"][11], kart[True]["Operation mode 1"]["state_text"][11]) == ("Driftsmodus", "stoppet på panelet", "høy hastighet av tidskanal", "high speed by time channel")
+          and "alarmkode" not in m and a_["alarmkode"] is True and a_["state_text"][51] == kart[False]["Alarm 52"]["description"] == "Tilluftsfilteret er tett", str(m)[:300])
+
+    # The whole way, through the server: found, named, said no to, given back, and with a name of one's own
+    # and the first of them has room for one connection at a time, as it has in the field
+    enheter = {k: ms.ModbusSim({1: fabrikk_enhet(k, k == "komfovent5", **m)}, answer_any_unit=True, room=int(k == "komfovent5")) for k, m in (("komfovent5", {"h1000": 1, "h1001": 5}), ("corrigo3", {"d38": 1, "d184": 1}))}
+    porter = {}
+    for k, s in enheter.items():
+        i_loop(lambda s=s, k=k: porter.setdefault(k, asyncio.ensure_future(s.start())))
+    for _ in range(100):
+        if len(porter) == 2 and all(f.done() for f in porter.values()):
+            break
+        time.sleep(0.05)
+    skann = lambda k: vent_jobb(kall("/api/modbus/scan", {"subnet": "127.0.0.1", "port": porter[k].result(), "timeout": 1.0})["job_id"])["result"]["devices"][0]
+    les = lambda adr: vent_jobb(kall("/api/device/points", {"address": adr, "device_instance": 1})["job_id"])["result"]
+    d = skann("komfovent5")
+    r = les(d["address"])
+    p = {x["name"]: x for x in r["points"]}
+    sjekk("fabrikk: skannet sier hva enheten er, og registrene har navn uten at noen har importert noe", (d["object_name"], d["vendor_name"], (d.get("forslag") or {}).get("fabrikk")) == ("Komfovent C5", "Komfovent", True)
+          and r["modbus"]["raw"] is False and r["unread"] == 0 and p["Supply air temperature"]["value"] == 19.4 and p["Supply air temperature"]["description"] == "Tilluftstemperatur" and p["Supply air flow"]["value"] == 42000, str(d)[:300])
+    om = skann("komfovent5")
+    sjekk("fabrikk: en enhet med plass til én er der også når NABE er den som er inne", om["address"] == d["address"] and om["object_name"] == "Komfovent C5" and enheter["komfovent5"].connections == 1, str(om)[:200])
+    a = p["Active alarm 1"]
+    sjekk("fabrikk: en alarmkode har ordene sine med seg", a["type"].startswith("multi") and a["value"] == 5 and a["state_text"][4] == "Bytt avtrekksfilteret (5B)" and a.get("alarmkode") is True, str(a)[:200])
+    d = skann("corrigo3")
+    adr = d["address"]
+    kall("/api/modbus/tilordne", {"address": adr, "kart": None})
+    raa = les(adr)["modbus"]["raw"]
+    igjen = skann("corrigo3")
+    kall("/api/modbus/tilordne", {"address": adr, "kart": "fabrikk_corrigo3"})
+    e = kall("/api/modbus/punkt", {"address": adr, "objid": navn["SupplyAirTemp"], "felter": {"name": "Tilluft kantine"}})
+    p = {x["objid"]: x["name"] for x in les(adr)["points"]}
+    liste = kall("/api/modbus/kart")["kart"]
+    sjekk("fabrikk: en gjenkjenning noen har sagt nei til kommer ikke tilbake av seg selv", raa is True and not igjen.get("forslag") and igjen["model_name"] == "", str(igjen)[:200])
+    sjekk("fabrikk: et eget navn legges over lista, som blir stående som den er", e.get("status") == "done" and p[navn["SupplyAirTemp"]] == "Tilluft kantine" and p[navn["ExtractAirTemp"]] == "ExtractAirTemp"
+          and not (Path(DATAMAPPE) / "modbus" / "kart" / "fabrikk_corrigo3.json").exists() and sum(1 for x in liste if x.get("fabrikk")) == 14, str(e))
+    u = vent_jobb(kall("/api/modbus/utforsk", {"address": adr, "til": 700})["job_id"])["result"]
+    p = {x["objid"]: x["name"] for x in les(adr)["points"]}
+    sjekk("fabrikk: «Finn registre» beholder navnene på dem som er kjent, og viser resten ved siden av", u["count"] > 1500 and p[navn["SupplyAirTemp"]] == "Tilluft kantine" and p[navn["ExtractAirTemp"]] == "ExtractAirTemp" and "HR600" in p.values(), str(u)[:200])
+    kall("/api/modbus/slett", {"kart": u["kart"]})
+    kall("/api/modbus/tilordne", {"address": adr, "kart": None})
+    sjekk("fabrikk: ingenting ble skrevet til dem", not any(s.writes_received for s in enheter.values()))
+    for s in enheter.values():
+        i_loop(lambda s=s: asyncio.ensure_future(s.stop()))
+
 
 def standardregler():
     """Reglene som følger med for varme, kjøling og ventilasjon: gyldige, på norsk og engelsk, med egne id-er."""
@@ -4140,6 +4413,16 @@ def folg_konto():
     stopp = sorted(e.inne)
     K.ta_imot("K", {**gikk, "lys,1": "inactive"}, {}, 1040.0)
     sjekk("følger: startsignalet er i alarm når driftssignalet er borte, og en feil som er et tall teller når den ikke er null", stopp == ["err,1", "ry,1", "st,2"] and sorted(e.inne) == ["lys,1", "ry,1"], f"{stopp} {sorted(e.inne)}")
+    # The common alarms of a unit stand with every one of its own: they step back while one of those is told of, and have not cleared for that.
+    S_, alle = nf.Folg(), ["filter", "sum", "sumb"]
+    pk = {"adr": "S", "punkter": alle, "alarm": {o: "active" for o in alle}, "summer": {"sum": 0, "sumb": 1}, "verdi": {o: "inactive" for o in alle}}
+    S_.sett([pk], ["S"], 1000.0)
+    S_.ta_imot("S", {"filter": "active", "sum": "active", "sumb": "active"}, {}, 1020.0)
+    en, e = sorted(S_.enheter["S"].inne), S_.enheter["S"]
+    S_.ta_imot("S", {"filter": "inactive", "sum": "active", "sumb": "active"}, {}, 1040.0)
+    bare = sorted(e.inne)
+    S_.ta_imot("S", {"filter": "active", "sum": "active", "sumb": "active"}, {}, 1060.0)
+    sjekk("følger: ett tett filter er én alarm, og ikke tre", en == ["filter"] and bare == ["sumb"] and sorted(e.inne) == ["filter"] and [b["objid"] for b in S_.borte] == [], f"{en} {bare} {sorted(e.inne)} {list(S_.borte)}")
     # Thirty devices with three questions each: they are asked evenly, all as often, and no more in a second than is allowed.
     H, naa, tider = nf.Folg(), 0.0, []
     H.sett([dev(f"E{i}", punkter=[f"p,{j}" for j in range(70)]) for i in range(30)], [f"E{i}" for i in range(30)], 0.0)
@@ -4163,7 +4446,11 @@ def folg_konto():
     # The search in names, for the phone
     E = [("10.0.0.1", "434.001 Varmesentral", {"bi,1": {"name": "320.001-JP401_Err", "description": "Feil pumpe hovedstokk"}, "ai,1": {"name": "320.001-RT401", "description": "Temperatur tur"}}),
          ("10.0.0.2", "Romkontroll", {"ai,2": {"name": "360.001-A101-RT601", "description": "Temperatur resepsjon"}})]
+    E.append(("10.0.0.3", "Kantine", {"ai,3": {"name": "360.004-RT501_PV"}, "bv,4": {"name": "360.004-JV401_D"}, "ai,5": {"name": "100501_3601_004_05_RTA05_AV"}, "av,6": {"name": "360.004-RT401_SP"}}))
     q = lambda s: [t_["objid"] for t_ in nf.finn(E, s)[0]]
+    # Asked for by what it is, where nobody has written what it is: the tag says it
+    sagt = (sorted(q("avtrekkstemperatur")), q("tilluftsvifte drift"), q("settpunkt tilluftstemperatur"), "bi,1" in q("pumpe feil"))
+    sjekk("punktsøk: vanlige ord finner punkter som bare har en tagg, også med statens merking", sagt == (["ai,3", "ai,5"], ["bv,4"], ["av,6"], True), str(sagt))
     sjekk("punktsøk: tagg, ord, rom og enhet, med og uten skilletegn", q("jp401") == ["bi,1"] and q("320001 jp401") == ["bi,1"] and q("rom a101") == ["ai,2"] and q("varmesentral temperatur") == ["ai,1"] and q("finnes ikke") == [] and nf.finn(E, " ")[1] == 0,
           str([q("jp401"), q("320001 jp401"), q("rom a101"), q("varmesentral temperatur")]))
 
@@ -4411,6 +4698,7 @@ def kjor_tester():
     ny_liste()
     modbus_import()
     redigering()
+    fabrikk()
     flere_kort()
     simulator()
     ur_og_inn()
