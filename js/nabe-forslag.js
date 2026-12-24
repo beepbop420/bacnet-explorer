@@ -14,6 +14,36 @@
   const utenEnhet = (n) => String(n).replace(/ \([^)]*\)$/, '');
   const minTid = (s) => (s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1).replace('.', ',')} t`);
 
+  /* A sensor that reads one kind of thing and is to have another: 152 % where the target is 150 Pa. A pressure in kPa beside one in Pa is
+     the same kind, and nobody's business. */
+  const SLAG = [['temp', /^°[CF]$|^K$|celsius|fahrenheit|kelvin/i], ['trykk', /^(k|h|m)?(pa|bar)$|psi|pascal/i], ['prosent', /^%|percent/i], ['mengde', /^(m³|m3|l|cfm)\/?(h|s|min)?$|per-(hour|second|minute)/i], ['gass', /^pp[mb]$|parts-per/i], ['effekt', /^[kM]?W$|watts$/], ['energi', /^[kMG]?(Wh|J)$|-hours$|joule/]];
+  const slagAv = (p) => { const u = String((p && (p.unit_symbol || p.unit || p.units)) || '').trim(), s = u && SLAG.find(([, re]) => re.test(u)); return s ? s[0] : ''; };
+  function ulikEnhet(devices, cache) {
+    const ut = [];
+    for (const d of window.nabeSkjema ? devices : []) {
+      for (const s of window.nabeSkjema.systemeneI(cache[d.address] || [], d.object_name)) {
+        const par = [...s.komp.filter((k) => ['temp', 'trykk', 'difftrykk', 'mengde', 'co2', 'fukt'].includes(k.art)).map((k) => [k.pkt.pv, k.pkt.sp]), ...[...s.romData.values()].flatMap((r) => [[r.temp, r.tempSp], [r.co2, r.co2Sp]])];
+        for (const [p, sp] of par) { const a = slagAv(p), b = slagAv(sp); if (a && b && a !== b && !ut.some((x) => x.p === p)) ut.push({ip: d.address, p, sp}); }
+      }
+    }
+    return ut;
+  }
+  /* The hours when a building is empty: at night, on Saturdays and Sundays, and on the days that are red in the calendar. */
+  function tomtHus(t) {
+    const y = t.getFullYear(), a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
+    const fra = Math.round((new Date(y, t.getMonth(), t.getDate(), 12) - new Date(y, Math.floor(n / 31) - 1, (n % 31) + 1, 12)) / 864e5);           // days from Easter Sunday
+    return t.getHours() >= 22 || t.getHours() < 5 || [0, 6].includes(t.getDay()) || [-3, -2, 0, 1, 39, 49, 50].includes(fra) || ['1.1', '1.5', '17.5', '24.12', '25.12', '26.12', '31.12'].includes(`${t.getDate()}.${t.getMonth() + 1}`);
+  }
+  /* Every motion sensor of a device says that somebody is there, at an hour when nobody should be. Half of them are contacts that are
+     closed while nothing moves, and a point that reads one the wrong way round keeps the light and the air on for ever. */
+  function alleHjemme(devices, cache, t) {
+    if (!window.nabeSkjema || !tomtHus(t)) return [];
+    return devices.map((d) => {
+      const l = [...new Set(window.nabeSkjema.systemeneI(cache[d.address] || [], d.object_name).flatMap((s) => [...s.romData.values()].flatMap((r) => r.beveg || [])))].filter((p) => !p.unread && window.nabeTolk.folkVed(p) !== null);
+      return {ip: d.address, l};
+    }).filter((x) => x.l.length >= 4 && x.l.every((p) => window.nabeTolk.folkVed(p)));
+  }
+
   /* data: {devices, cache, failed, varsler, avvik}
      varsler is what siteWarnings() gives, avvik what settpunktAvvik() gives. */
   function bygForslag(data) {
@@ -102,6 +132,25 @@
       sjekk: [T('Er pådraget på 0 eller 100 %: aktuator, ventil eller spjeld gjør ikke jobben, eller kapasiteten er for liten.', 'If the output is at 0 or 100 %: the actuator, valve or damper is not doing the job, or the capacity is too small.'),
               T('Er pådraget midt i: se etter overstyring og om føleren sitter riktig.', 'If the output is somewhere in between: look for an override and whether the sensor sits right.')],
       rader: avvik.slice(0, 30).map((a) => rad(a.ip, (a.p.name || a.p.objid) + ', ' + Math.round(a.rel * 100) + ' %', a.p.objid, [P(a.p)]))});
+
+    // Read in one unit and wanted in another
+    const enh = (data.ulikEnhet || []).filter((x) => !L('maalenhet', x.ip, x.p.objid, x.p.name));
+    legg({id: 'maalenhet', prio: 2,
+      tittel: T(`${enh.length} ${enh.length === 1 ? 'føler har' : 'følere har'} en annen måleenhet enn målet sitt`, `${enh.length} ${enh.length === 1 ? 'sensor has' : 'sensors have'} another unit than the target`),
+      hvorfor: T('Føleren og målet skal være det samme slaget. Som regel er tallet riktig og enheten valgt feil, og da blir kurver, grenser og SD-bildet feil også.', 'The sensor and its target should be the same kind. As a rule the number is right and the unit was picked wrong, and then trends, limits and the graphics are wrong too.'),
+      sjekk: [T('Rett måleenheten på punktet i regulatoren (units).', 'Correct the unit of the point in the controller (units).'),
+              T('Hent punktet på nytt i toppsystemet etterpå. Mange tar vare på enheten fra første gang.', 'Fetch the point again in the supervisor afterwards. Many of them keep the unit from the first time.')],
+      rader: enh.slice(0, 30).map((x) => rad(x.ip, `${x.p.name || x.p.objid}, ${window.nabeTolk.verdi(x.p)}, ${T('målet er', 'the target is')} ${window.nabeTolk.verdi(x.sp)}`, x.p.objid, [P(x.p)]))});
+
+    // Motion everywhere, at an hour when nobody is there
+    const hj = (data.alleHjemme || []).filter((x) => !L('beveg', x.ip, ''));
+    legg({id: 'beveg', prio: 2,
+      tittel: T('Alle bevegelsesfølerne melder at noen er der', 'Every motion sensor says that somebody is there'),
+      hvorfor: T('Bygget burde være tomt nå, og likevel melder hver eneste føler bevegelse. Mange følere har en kontakt som er lukket når det er rolig. Leses den feil vei, står lys og luft på hele døgnet.', 'The building should be empty now, and still every sensor reports motion. Many sensors have a contact that is closed while nothing moves. Read the wrong way round, it keeps the light and the air on all day and night.'),
+      sjekk: [T('Stå i et av rommene og følg punktet. Går det av når du beveger deg, er det snudd.', 'Stand in one of the rooms and watch the point. If it goes off when you move, it is the wrong way round.'),
+              T('Snu det på punktet (polarity) eller i programmet.', 'Turn it round on the point (polarity) or in the program.'),
+              T('Er det folk i bygget nå, er alt som det skal.', 'If there are people in the building now, all is well.')],
+      rader: hj.map((x) => rad(x.ip, T(`${x.l.length} av ${x.l.length} følere`, `${x.l.length} of ${x.l.length} sensors`), x.l[0].objid, x.l.map(P)))});
 
     // Overrides: someone put the plant in hand, and it is easy to leave it there
     // BACnet does not say when an override was set. The visits NABE kept say the earliest they saw it, which is "at least this long"
@@ -368,7 +417,7 @@
     const N = window.nabeNett;
     const rutere = Array.isArray(S.rutere) ? S.rutere : [];
     const alarmvei = window.nabeAlarmvei ? window.nabeAlarmvei.poster(S.devices, window.nabeLaer ? window.nabeLaer.skjult : null) : [];
-    return {alarmvei, overAlder: ekstra.overAlder || {}, overBesok: ekstra.overBesok || 0, devices: S.devices, cache: S.cache, failed: PRE.failed, varsler, avvik, urimelig, flate, sykluser, virkning, virkningTips, egne, driftstid, dode,
+    return {alarmvei, ulikEnhet: ulikEnhet(S.devices, S.cache), alleHjemme: alleHjemme(S.devices, S.cache, new Date()), overAlder: ekstra.overAlder || {}, overBesok: ekstra.overBesok || 0, devices: S.devices, cache: S.cache, failed: PRE.failed, varsler, avvik, urimelig, flate, sykluser, virkning, virkningTips, egne, driftstid, dode,
       regelfeil: R ? R.feil : [],
       storm: window.nabeStorm ? {aktiv: window.nabeStorm.siste().aktiv || [], ferdige: window.nabeStorm.ferdige()} : {aktiv: [], ferdige: []},
       tips: sykluser.length ? [] : tips.slice(0, 30),
@@ -537,6 +586,7 @@
     return linjer.join('\n');
   };
   window.bygForslag = bygForslag;
+  window.nabeForslagsregler = {ulikEnhet, tomtHus, alleHjemme};
   /* What is open and what is done, as the list stands now (the visit report uses it) */
   window.forslagNaa = () => {
     if (!S.devices || !S.devices.length) return {synlige: [], skjulte: [], laert: 0, lest: 0, totalt: 0};

@@ -245,7 +245,7 @@ function tegnAnleggNu() {
       const skjult = g.rader.length - vis;
       return `<div class="as-gruppe">
         <button type="button" class="as-ghode" data-apne="${esc(g.d.address)}" title="${T('Åpne regulatoren med disse punktene', 'Open the controller with these points')}">
-          <span>${esc(g.d.object_name || g.d.address)}</span><b>${g.rader.length}</b></button>
+          <span>${esc(navnPaaEnhet(g.d))}</span><b>${g.rader.length}</b></button>
         ${g.klynger.map(k => `<button type="button" class="as-felles" data-apne="${esc(g.d.address)}" data-q="${esc(k.vis)}" title="${T('Åpne regulatoren med bare disse punktene', 'Open the controller with only these points')}"><b>${k.alle ? T('alle', 'all') : k.n}</b> ${T('under', 'under')} ${esc(k.vis)}</button>`).join('')}
         ${g.klynger.length ? `<div class="as-aarsak">${g.klynger.length === 1
             ? T('Trolig én felles årsak, som en forbindelse som er nede.', 'Probably one cause, like a link that is down.')
@@ -462,7 +462,7 @@ function anTekst(t) {
   for (const f of med) {
     linjer.push('', `${t.flagg[f].length} ${anFlaggNavn(f)}:`);
     for (const g of anGrupper(t.flagg[f])) {
-      linjer.push(`  ${g.d.object_name || g.d.address} (${g.rader.length})`);
+      linjer.push(`  ${navnPaaEnhet(g.d)} (${g.rader.length})`);
       for (const k of g.klynger) linjer.push(`    ${k.alle ? T('alle', 'all') : k.n} ${T('under', 'under')} ${k.vis}`);
       const vis = g.enkle.length <= 8 ? g.enkle.length : 5;
       for (const x of g.enkle.slice(0, vis)) linjer.push(`    ${anKort(x.d, x.p)}  ${anVerdi(x.p)}`);
@@ -540,7 +540,7 @@ function anSammenlign(t) {
     const d = forste && sist && !S.activeDev && S.devices.find(x => x.address === sist.ip && x.device_instance === sist.inst);
     if (d) {
       selectDevice(d.address);
-      nabeSier(T(`Åpnet ${d.object_name || d.address} igjen, der du slapp.`, `Opened ${d.object_name || d.address} again, where you left off.`), null, 'fortsett');
+      nabeSier(T(`Åpnet ${navnPaaEnhet(d)} igjen, der du slapp.`, `Opened ${navnPaaEnhet(d)} again, where you left off.`), null, 'fortsett');
     }
     return r;
   };

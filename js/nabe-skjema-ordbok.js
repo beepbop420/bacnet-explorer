@@ -27,7 +27,7 @@ const SKJEMA_ORDBOK = {
     IK: 'varmepumpe', IE: 'elkjel', IV: 'system', IB: 'kjel', IF: 'fjernvarme',
     OE: 'energimaaler', OF: 'energimaaler', OM: 'energimaaler',
     XZ: 'system', OU: 'system', OS: 'system', XS: 'system', XO: 'system', DI: 'system',
-    FO: 'omformer', UP: 'system', LZ: 'system', NT: 'tank', LI: 'varmekabel',
+    FO: 'omformer', UP: 'system', LZ: 'system', NT: 'tank', LI: 'varmekabel', ML: 'avgasser',
   },
 
   /* What a component is, said in words. Used when there is no code, and to
@@ -46,6 +46,8 @@ const SKJEMA_ORDBOK = {
     [/tilluftsvifte|avtrekksvifte|vifte|\bsaf\b|\beaf\b|\bfan\b|ventilator|\bmtr\s*fan|\bblower\b|\bmotor\b|\bmtr\b/, 'vifte'],
     [/sirkulasjonspumpe|sirk\.?\s*pumpe|(?<!varme)pumpe|\bpump(?!\s*varme)/, 'pumpe'],
     [/ekspansjon|expansion/, 'ekspansjon'],
+    // What takes the air out of the water. «Avgass» alone is the flue gas of a boiler.
+    [/avgassing|avgasser|degass|luftutskill/, 'avgasser'],
     [/stengeventil|serviceventil|sperreventil|avstengningsventil|shut-?off|isolation valve|isolasjonsventil/, 'stengeventil'],
     [/ventilmotor|reguleringsventil|varmeventil|ventil(?!asjon)|\bvalve/, 'ventil'],
     [/spjeldmotor|spjeld|\bdamper|\bdamp\b|\bbd\b|\bflap\b/, 'spjeld'],
@@ -167,6 +169,8 @@ const SKJEMA_ORDBOK = {
   ROLLE: [
     // The alarm tables of a controller (Regin: AlaData.Ala_SensorErrorOutdoorTemp_Status) are states, not readings.
     [/\bala\s*data\b|\bala\s+\w+\s+status\b|sensor\s*error|\bmalfunction\b|\bwarning\s+(freq|saf|eaf|fan)|\balarm\s+(freq|saf|eaf|fan)/, 'alarm'],
+    // «Spjeldposisjon ikke oppnådd innen tidsgrense» is no limit to be set.
+    [/ikke oppn[åa]dd|\bnot reached|failed to (open|close|reach)/, 'alarm'],
     [/arbeidende settpunkt|aktuelt? \w*settpunkt|kalkulert settpunkt|calculated setpoint|working setpoint/, 'sp'],
     [/(pressure|humidity|filter|co2|voc|temperature)\s+level|level\b.*(pa|ppm)\b/, 'pv'],
     [/\blevel\b|operation level|output level|input level|regulator level/, 'paadrag'],

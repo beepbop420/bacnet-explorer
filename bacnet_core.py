@@ -27,7 +27,12 @@ def _hold_udp_i_gang() -> None:
 
     Windows can be told not to report it at all, and that is done on the first read of every socket. Where that does not
     take, asking again is what it takes: at once, for a scan over dead addresses leaves thousands of them in line, and
-    the answers wait behind them."""
+    the answers wait behind them.
+
+    The sending has the same fault, twice. A datagram that cannot be sent (a plant whose VPN has dropped, a loopback address)
+    is reported, and all that stood in line behind it is left standing until somebody sends again: with two plants open, the
+    one that was gone held back the questions to the one beside it, and it looked gone too. And a socket that is closed while
+    something is on its way out is never let go, so the port was taken, by NABE, when it was to be opened again."""
     try:
         from asyncio import proactor_events as pe
         klasse = pe._ProactorDatagramTransport
@@ -36,6 +41,7 @@ def _hold_udp_i_gang() -> None:
     if getattr(klasse, "_nabe_i_gang", False):
         return
     original = klasse._loop_reading
+    skriv = klasse._loop_writing
 
     def uten_melding(sock) -> None:
         import ctypes
@@ -57,7 +63,27 @@ def _hold_udp_i_gang() -> None:
             original(self, None)
         self._loop.call_soon(self._loop_reading)
 
+    def _loop_writing(self, fut=None):
+        if self._closing and self._conn_lost:                       # closed with something on its way: nobody waits for it any more
+            if fut is not None and not fut.cancelled():
+                fut.exception()
+            self._write_fut = None
+            self._buffer.clear()
+            self._loop.call_soon(self._call_connection_lost, None)
+            return
+        skriv(self, fut)
+        for _ in range(500):
+            if self._write_fut is not None or not self._buffer or self._conn_lost:
+                return
+            skriv(self, None)
+        self._loop.call_soon(videre, self)
+
+    def videre(self) -> None:
+        if self._write_fut is None and self._buffer and not self._conn_lost:
+            self._loop_writing()
+
     klasse._loop_reading = _loop_reading
+    klasse._loop_writing = _loop_writing
     klasse._nabe_i_gang = True
 
 
@@ -917,6 +943,39 @@ async def poll_values(app, addr: Address, objids: Sequence[str],
         oid: serialize(vals.get("present-value"))
         for oid, vals in raw.items()
     }
+
+
+async def les_rolig(app, addr: Address, objids: Sequence[str], timeout: float = 6.0, gate=None) -> Tuple[Dict[str, Dict[str, Any]], int]:
+    """
+    Values and flags read when nobody waits for them: one question after the other, and given up at the first that gets no answer
+    (TimeoutError). read_objects_bulk is for somebody who waits. It cuts a question that fell into smaller ones and asks them
+    all, and at a device that has been switched off that is sixty questions into the dark.
+    Returns what was read, and how many questions it took.
+    """
+    caps = caps_for(str(addr))
+    ut: Dict[str, Dict[str, Any]] = {}
+    i = spurt = 0
+    while i < len(objids):
+        if gate is not None:
+            await gate()
+        spurt += 1
+        if caps.get("rpm") is False:
+            # One value a question is all it can do, so the flags are left to its own list of events.
+            ut[objids[i]] = {"present-value": await spor(lambda: app.read_property(addr, objids[i], "present-value"), addr, timeout)}
+            i += 1
+            continue
+        bunt = list(objids[i:i + min(VERDI_BUNT, caps.get("bunt_verdi") or VERDI_BUNT)])
+        data = await _rpm_chunk(app, addr, bunt, ("present-value", "status-flags"), timeout)
+        if data is None:
+            if "timeout" in SISTE_RPM_FEIL or "no-response" in SISTE_RPM_FEIL or "noresponse" in SISTE_RPM_FEIL:
+                raise asyncio.TimeoutError()
+            if _kan_ikke_segmentere() and len(bunt) > 1:
+                caps["bunt_verdi"] = max(1, len(bunt) // 2)
+                continue
+            data = await read_objects_bulk(app, addr, bunt, props=("present-value", "status-flags"), batch_size=max(1, len(bunt) // 2), concurrency=2, timeout=timeout, laert_som="bunt_verdi", gate=gate)
+        ut.update(data)
+        i += len(bunt)
+    return ut, spurt
 
 
 async def write_value(app, addr: Address, objid: str, value: Any,

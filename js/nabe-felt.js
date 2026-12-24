@@ -48,7 +48,7 @@ async function visLukkVakt() {
   // The point and the controller by name where they are known, the ids as
   // the small print - the list is read in a hurry, on the way out.
   const navn = (o) => ((S.cache[o.address] || []).find(p => p.objid === o.objid) || {}).name || o.objid;
-  const enhet = (o) => (S.devices.find(d => d.address === o.address) || {}).object_name || o.address;
+  const enhet = (o) => navnPaaEnhet(o.address);
   const nokkel = (o) => `${o.address}|${o.objid}|${o.priority}`;
   const rad = (o) => `
       <div class="lv-rad${o.naabar === false ? ' utenfor' : ''}" data-k="${esc(nokkel(o))}">
@@ -297,7 +297,7 @@ setInterval(() => {
   const p = S.pointIndex && S.pointIndex.get(o);
   const liste = sistePunkter().filter(x => !(x.ip === d.address && x.objid === o));
   liste.unshift({ip: d.address, objid: o, navn: (p && (p.name || p.description)) || o,
-                 enhet: d.object_name || String(d.device_instance)});
+                 enhet: navnPaaEnhet(d)});
   try { localStorage.setItem(SISTE_NOKKEL, JSON.stringify(liste.slice(0, 10))); } catch {}
 }, 1000);
 
@@ -394,10 +394,7 @@ setInterval(() => {
     const m = Math.round((Date.now() - t) / 60000);
     return m < 1 ? T('nå', 'now') : T(`${m} min siden`, `${m} min ago`);
   };
-  const enhetNavn = (ip) => {
-    const d = (S.devices || []).find(x => x.address === ip);
-    return d ? (d.object_name || String(d.device_instance)) : ip;
-  };
+  const enhetNavn = (ip) => navnPaaEnhet(ip);
 
   function rader() {
     const alle = settpunktAvvik(S.cache);

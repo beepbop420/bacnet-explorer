@@ -89,7 +89,7 @@
   /* One device in one line: what it is, and what that is built on. */
   function linje(adr) {
     const e = K.enheter[adr]; if (!e || !ORD[e.s]) return '';
-    if (e.s === 'borte') return `${ORD.borte()} ${T('siden', 'since')} ${kl(e.siden)}${ANNET[e.annet] ? `, ${ANNET[e.annet]} ${T('svarer', 'answers')}` : e.annet === 'ping' ? T(', svarer på ping', ', answers a ping') : ''}`;
+    if (e.s === 'borte') return `${T('har ikke svart siden', 'has not answered since')} ${kl(e.siden)}${ANNET[e.annet] ? `, ${ANNET[e.annet]} ${T('svarer', 'answers')}` : e.annet === 'ping' ? T(', svarer på ping', ', answers a ping') : ''}`;
     if (e.s === 'treg') return T(`svarer tregt, ${Math.round(e.ms)} ms mot vanlig ${Math.round(e.normal)}`, `answers slowly, ${Math.round(e.ms)} ms against its usual ${Math.round(e.normal)}`);
     return e.tap > 1 ? `${ORD.ustabil()}, ${andel(adr, e)}` : T(`ustabil, falt ut ${e.fall} ganger`, `unsteady, dropped out ${e.fall} times`);
   }
@@ -148,5 +148,5 @@
 
   // Where to look for the one that is gone. When it went with others, it is what they have in common that is said.
   const raad = (adr) => { const x = (K.enheter[adr] || {}).s === 'borte' && K.samlet.find((y) => y.enheter && y.enheter.includes(adr)); return x ? problem(x).raad : ''; };
-  window.nabeKontakt = {hent, linje, problem, ujevnt, gammelt, raad, tegn, varighet, kl, naa, stripe, navnAv, stand: (adr) => (K.enheter[adr] || {}).s || 'ukjent', borte: (adr) => (K.enheter[adr] || {}).s === 'borte', lytt: (f) => { K.lyttere.add(f); return () => K.lyttere.delete(f); }, tilstand: K};
+  window.nabeKontakt = {hent, stedAv, stedNavn, linje, problem, ujevnt, gammelt, raad, tegn, varighet, kl, naa, stripe, navnAv, stand: (adr) => (K.enheter[adr] || {}).s || 'ukjent', borte: (adr) => (K.enheter[adr] || {}).s === 'borte', lytt: (f) => { K.lyttere.add(f); return () => K.lyttere.delete(f); }, tilstand: K};
 })();

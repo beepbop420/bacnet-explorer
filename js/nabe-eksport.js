@@ -61,7 +61,7 @@
       let ekstra = null;
       if (valg.les && erBacnet(dev)) {
         try {
-          ekstra = await hentEkstra(dev, med, (i, tot) => si(T(`${dev.object_name || dev.address} (${n + 1}/${enheter.length}): leser ${i} av ${tot}…`, `${dev.object_name || dev.address} (${n + 1}/${enheter.length}): reading ${i} of ${tot}…`)));
+          ekstra = await hentEkstra(dev, med, (i, tot) => si(T(`${navnPaaEnhet(dev)} (${n + 1}/${enheter.length}): leser ${i} av ${tot}…`, `${navnPaaEnhet(dev)} (${n + 1}/${enheter.length}): reading ${i} of ${tot}…`)));
         } catch { mislyktes++; }
       }
       const {filer} = byggEde(dev, med, hele ? trygt(dev.object_name) : '', {ekstra, mal: valg.mal.trim(), abc: valg.abc});

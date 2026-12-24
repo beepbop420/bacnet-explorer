@@ -131,7 +131,7 @@
     etter('selectDevice', () => {
       const d = S.activeDev;
       if (!d) return;
-      dia('enhetApnet', {v: d.vendor_name || '', navn: d.object_name || d.address, punkter: (S.points || []).length}, {reaktiv: true});
+      dia('enhetApnet', {v: d.vendor_name || '', navn: navnPaaEnhet(d), punkter: (S.points || []).length}, {reaktiv: true});
     });
   }
   if (typeof selectPoint === 'function') {

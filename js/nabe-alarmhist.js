@@ -38,8 +38,8 @@
     const dag = dagAv(nu), ip = d.address;
     // The first time a device is looked at, what is in alarm has been so for a while: that is where we start from, not news.
     const grunnlag = !a.enh[ip];
-    const e = (a.enh[ip] = a.enh[ip] || {navn: d.object_name || ip, dager: []});
-    e.navn = d.object_name || e.navn || ip;
+    const e = (a.enh[ip] = a.enh[ip] || {navn: navnPaaEnhet(d) || ip, dager: []});
+    e.navn = navnPaaEnhet(d) || e.navn || ip;
     legg(e.dager, dag);
     // Alarm points without a flag were not counted before 2.70. The ones that stand the first time they are, have stood a while too.
     const uteSignal = !e.signal; e.signal = 1;
@@ -86,9 +86,9 @@
     const a = anlegg(LAGER, nokkel);
     let endret = false;
     for (const d of S.devices) {
-      const pts = S.cache[d.address], lest = S.cacheMeta[d.address] && S.cacheMeta[d.address].readAt;
+      const pts = S.cache[d.address], hele = S.cacheMeta[d.address] && S.cacheMeta[d.address].readAt, lest = hele && Math.max(hele, window.nabeFolg ? window.nabeFolg.tilstand.lest[d.address] || 0 : 0);
       if (!pts || !lest) continue;
-      // A device is counted once per reading, and the status flags only change when it is read again
+      // A device is counted once for each time it has been read, by the page or by the round that follows the plant
       if (SETT.get(d.address) === lest) continue;
       SETT.set(d.address, lest);
       registrerEnhet(a, d, pts, nu);

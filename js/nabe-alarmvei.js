@@ -62,7 +62,7 @@
     for (const d of devices || []) {
       const c = CACHE.get(nokkelFor(d.address));
       if (!c || c.feil || c.status !== 'done') continue;
-      const a = analyserEnhet(c, instanser), navn = d.object_name || d.address;
+      const a = analyserEnhet(c, instanser), navn = navnPaaEnhet(d);
       const rad = (tekst, objid) => ({ip: d.address, navn, tekst, objid: objid || '', pts: []});
       const eks = (l) => l.slice(0, 2).map((s) => s.navn).join(', ');
       if (!sk('alarmvei-tom', d.address, '')) {

@@ -67,17 +67,15 @@ function morfInn(el, html) {
       if (!x) { a.appendChild(y.cloneNode(true)); continue; }
       if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { x.replaceWith(y.cloneNode(true)); continue; }
       if (y.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
-      if (x.dataset.levende && x.dataset.levende === y.dataset.levende) continue;       // a picture that keeps itself up to date
+      if (x.dataset.levende !== y.dataset.levende) { x.replaceWith(y.cloneNode(true)); continue; }       // it leaves nothing behind: the height of the building stood there as a hole when the building was gone
+      if (x.dataset.levende) continue;                                                  // a picture that keeps itself up to date
       if (x.isEqualNode(y)) continue;                                                   // det meste er som det var, og det sjekker nettleseren fortere enn vi gjør
       for (const at of [...x.attributes]) if (!y.hasAttribute(at.name) && at.name !== 'style' && at.name !== 'class') x.removeAttribute(at.name);
-      for (const at of [...y.attributes]) {
-        if (at.name === 'class') {
-          // Klassene bevegelseslaget la på underveis (gl-...) står; fjernes de, starter en annen animasjon forfra.
-          const gl = [...x.classList].filter((c) => c.startsWith('gl-')).join(' ');
-          const ny = (at.value + ' ' + gl).trim();
-          if (x.getAttribute('class') !== ny) x.setAttribute('class', ny);
-        } else if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
-      }
+      // Klassene bevegelseslaget la på underveis (gl-...) står; fjernes de, starter en annen animasjon forfra. Resten følger det nye, også
+      // når det ikke har noen: ellers ble en linje i alarmlista stående med skriften til det kortet som sto på plassen før.
+      const ny = [y.getAttribute('class') || '', ...[...x.classList].filter((c) => c.startsWith('gl-'))].join(' ').trim();
+      if ((x.getAttribute('class') || '') !== ny) { if (ny) x.setAttribute('class', ny); else x.removeAttribute('class'); }
+      for (const at of [...y.attributes]) if (at.name !== 'class' && x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
       if (x.nodeName === 'TEXTAREA' || x.nodeName === 'INPUT' || x.nodeName === 'SELECT') continue;
       if (hopp(x)) continue;
       morf(x, y);
@@ -1470,7 +1468,7 @@ function siteWarnings() {
         alvorlig: false,
         id: String(e.device_instance ?? '?'),
         adresse: e.address, ip: e.address,
-        navn: e.object_name || '', omr: e._range || '',
+        navn: enhNavn(e), omr: e._range || '',
         tekst: e.vendor || '',
         savnet: true,
       })),
@@ -1494,7 +1492,7 @@ function siteWarnings() {
       rader: skjeve.map(({d, sek}) => ({
         alvorlig: Math.abs(sek) > CLOCK_SEVERE,
         id: String(d.device_instance ?? '?'), adresse: d.address, ip: d.address,
-        navn: d.object_name || '', omr: d._range || '',
+        navn: enhNavn(d), omr: d._range || '',
         tekst: klokkeTekst(sek, (S.identity[d.address] || {})['device-time']),
         viser: klokkeViser((S.identity[d.address] || {})['device-time']),
       })),
@@ -3031,7 +3029,7 @@ async function refreshMany(objids) {
   if (!v) return;
   for (const [objid, val] of Object.entries(v)) {
     const p = S.pointIndex.get(objid);
-    if (p) p.value = val;
+    if (p) { p.value = val; p._t = Date.now(); }
   }
   renderPoints(); renderInspector();
 }
@@ -3202,10 +3200,11 @@ function ageText(sek) {
 }
 
 /* Live polling rewrites the visible values, so while it runs they are current
-   whatever the cache timestamp says. */
+   whatever the cache timestamp says. So are the ones in a drawing: nabe-folg.js
+   reads all that is drawn again, round and round. The table has more in it. */
 function markFreshness() {
-  const ip = S.activeDev && S.activeDev.address;
-  const sek = ip ? valuesAge(ip) : null;
+  const ip = S.activeDev && S.activeDev.address, fulgt = !!ip && document.body.classList.contains('viser-skjema') && !!window.nabeFolg && window.nabeFolg.fersk(new Set([ip]));
+  const sek = ip && !fulgt ? valuesAge(ip) : null;
   const gammel = !S.live && sek !== null && sek > FRESH_SECONDS;
   document.body.classList.toggle('stale-values', !!gammel);
   const el = $('sbLive');
@@ -5495,20 +5494,6 @@ function renderColsList() {
 /* The label the device gives for the state it is currently in. Read in the
    background pass, so it is present for display, for search and for export
    without anyone waiting on it. */
-/* What the states of a multi-state point are called. Where nobody wrote them the controller answers State_1, State_2, and as a rule the key
-   stands in the description instead: «1=Av 2=Manuell 3=Auto 4=Høy». Taken at its word a fan in «State_3» was said to be run by hand. */
-const TOM_TILSTAND = /^((state|value|text|status|tilstand)?[\s_-]*\d+)?$/i, TILSTANDER = new WeakMap();
-function tilstander(p) {
-  const st = Array.isArray(p.state_text) ? p.state_text : [];
-  if (!String(p.type).startsWith('multi') || !st.every(x => TOM_TILSTAND.test(String(x ?? '').trim()))) return st;
-  let h = TILSTANDER.get(p);
-  if (!h || h.st !== p.state_text || h.b !== p.description) {
-    const ut = [];
-    for (const [, n, ord] of String(p.description || '').matchAll(/(?<![\d.,])(\d{1,2})\s*=\s*([A-Za-zÆØÅæøå].*?)(?=[\s.,;|/]*(?<![\d.,])\d{1,2}\s*=|\s*$)/g)) ut[n - 1] = ord.replace(/[\s.,;|/]+$/, '');
-    TILSTANDER.set(p, h = {st: p.state_text, b: p.description, ut: Object.keys(ut).length > 1 && !('-1' in ut) ? Array.from(ut, (x, i) => x || st[i] || '') : st});
-  }
-  return h.ut;
-}
 function stateTextFor(p) {
   const st = tilstander(p);
   if (!st.length) return '';
@@ -5545,10 +5530,10 @@ function hayFor(p) {
 /* Soek med flere ord: alle maa treffe, uansett rekkefolge.
 
    Punktnavn er satt sammen av anlegg, system og komponent i en rekkefolge man
-   ikke husker - "+KG32=360.001-RT601". Et sammenhengende soek fant bare det du
+   ikke husker - "+AB12=360.001-RT601". Et sammenhengende soek fant bare det du
    skrev i riktig rekkefolge, saa du maatte kjenne navnet for aa lete etter det.
 
-   Naa er mellomrom "og": KG32 RT601 finner alle RT601 paa KG32, uansett hva
+   Naa er mellomrom "og": AB12 RT601 finner alle RT601 paa AB12, uansett hva
    som staar mellom dem. I tillegg:
      -ord      utelater treff som inneholder ordet
      "to ord"  soeker etter dem som en sammenhengende frase
@@ -6013,7 +5998,7 @@ function visSnapshotrapport() {
     toast(T('Ta et snapshot først. Rapporten viser hva som har endret seg siden da.', 'Take a snapshot first. The report shows what has changed since then.'), true);
     return;
   }
-  const ip = S.activeDev.address, navn = S.activeDev.object_name || utenPrefiks(ip), kl = S.snapAt.toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {hour: '2-digit', minute: '2-digit'});
+  const ip = S.activeDev.address, navn = navnPaaEnhet(S.activeDev), kl = S.snapAt.toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {hour: '2-digit', minute: '2-digit'});
   const endret = [], nye = [], sett = new Set(), lik = (a, c) => (typeof a === 'number' && typeof c === 'number' ? Math.abs(a - c) <= 1e-9 : String(a) === String(c));
   for (const p of S.points) {
     const n = ip + '|' + p.objid; sett.add(n);
@@ -6863,8 +6848,8 @@ function globaleTreff(ord, maks = 5000) {
   for (const [ip, pts] of Object.entries(S.cache)) {
     const dev = S.devices.find(d => d.address === ip);
     /* Enheten er med i hoystakken her, men ikke i det lokale soeket - der har
-       du alt valgt hvilken regulator du staar paa. "KG32 RT601" skal finne alle
-       RT601 paa KG32 selv naar KG32 er navnet paa enheten og ikke en del av
+       du alt valgt hvilken regulator du staar paa. "AB12 RT601" skal finne alle
+       RT601 paa AB12 selv naar AB12 er navnet paa enheten og ikke en del av
        punktnavnet. Bygges en gang per enhet, ikke en gang per punkt. */
     const devHay = (' ' + (dev ? egetNavn(dev) + ' ' + (dev.object_name || '') + ' ' + dev.device_instance : '')
                     + ' ' + ip).toLowerCase();
@@ -7464,9 +7449,10 @@ function renderInspector() {
       `</div></div>`;
   }
 
-  // What the flags say, in words, with the reason the device gives.
-  const alarmHtml = p.status && p.status.length
-    ? `<div class="insp-flagg ${flaggKlasse(p)}">${p.status.map(f => `<b>${esc(FLAGS[f] ? FLAGS[f].kort.charAt(0).toUpperCase() + FLAGS[f].kort.slice(1) : f)}</b>`).join(', ')}${flaggArsak(p) ? `<span>${esc(flaggArsak(p))}</span>` : ''}</div>`
+  // What the flags say, in words, with the reason the device gives and since when it has stood so. An alarm point that is on is an alarm here too.
+  const flagg = flaggene(p), naar = flagg.includes('in-alarm') && window.nabeFolg && S.activeDev ? window.nabeFolg.sidenTekst(S.activeDev.address, p.objid) : '';
+  const alarmHtml = flagg.length
+    ? `<div class="insp-flagg ${flaggKlasse(p)}">${flagg.map(f => `<b>${esc(FLAGS[f] ? FLAGS[f].kort.charAt(0).toUpperCase() + FLAGS[f].kort.slice(1) : f)}</b>`).join(', ')}${flaggArsak(p) ? `<span>${esc(flaggArsak(p))}</span>` : ''}${naar ? `<span>${esc(naar)}</span>` : ''}</div>`
     : '';
 
   const innKey = (S.activeDev ? S.activeDev.address : '') + '|' + S.selected;
@@ -8163,7 +8149,7 @@ async function showWriteLog() {
   const rader = (d.entries || []).slice().sort((x, y) => y.ts - x.ts);
   if (!rader.length) { toast(T('Ingen skrivinger logget', 'No writes logged')); return; }
   const lokal = SPRAAK === 'en' ? 'en-GB' : 'nb-NO';
-  const navn = (ip) => (S.devices.find(x => x.address === ip) || {}).object_name || '';
+  const navn = (ip) => enhNavn(S.devices.find(x => x.address === ip));
   const pkt = (ip, oid) => (S.cache[ip] || []).find(x => x.objid === oid), punkt = (ip, oid) => (pkt(ip, oid) || {}).name || '';
   const vist = (e, v) => { if (v === null || v === undefined) return '–'; const p = pkt(e.address, e.objid), n = typeof v === 'number' ? v : lesTall(v); return p ? verdiOrd({...p, value: /^binary/.test(p.type) ? (/^(1|active|true)$/i.test(String(v)) ? 'active' : 'inactive') : Number.isFinite(n) ? n : v, unread: false}) : typeof v === 'number' ? visTall(v) : String(v); };
   const dager = new Map();
@@ -8339,7 +8325,7 @@ async function refreshOne(objid) {
   if (v && objid in v) {
     const p = S.pointIndex.get(objid);
     if (p) {
-      p.value = v[objid]; renderPoints(); renderInspector();
+      p.value = v[objid]; p._t = Date.now(); renderPoints(); renderInspector();
       bekreftEffekt(objid);
     }
   }
@@ -8578,6 +8564,7 @@ async function pollTick() {
           if (p && (p.unread || p.value === null || p.value === undefined) && val !== null && val !== undefined) nyttPunkt = true;
           if (p && p.unread && val !== null && val !== undefined) { p.unread = false; changed.push(objid); }
           if (p && p.value !== val) { p.value = val; changed.push(objid); }
+          if (p) p._t = Date.now();                    // when it was last said, for whoever comes with an older one
           if (p && d.tider && d.tider[ip] && d.tider[ip][objid]) p.sist = d.tider[ip][objid];
           if (objid === S.selected && typeof val === 'number') {
             S.selHist.push(val);
@@ -10737,6 +10724,7 @@ function revOrdbok() {
 
 /* Whitespace is preserved around the match so a text node that is only
    padding inside markup does not collapse when it is swapped. */
+Object.setPrototypeOf(ORDBOK, null);          // a device called «constructor» is not in it
 function oversettTekst(s, tilEn) {
   if (!s) return s;
   const kjerne = s.trim();
@@ -10770,7 +10758,7 @@ const HOPP_OVER = /^(SCRIPT|STYLE|CODE|SVG|PATH)$/;
    own empty state, and both of those are the tool talking. */
 const DATA_SONE = 'tbody, .nn-tre, .nn-ark, .ns-smuler, .nn-hode b, .nn-hode code, .nabo-kliste, .nf-ek, .nr-eks, .nabe-boble, .startskjerm, #alarmSect, .ruter-info, .dev-name, .dev-ip, .dev-note, '
   + '.watch-name, .watch-ip, .insp-title, .insp-sub, .insp-val, .data-verdier, .cmp-navn, .cmp-v, .omr-forslag, #naboOverlay, .skann-ny, .fo-post.egen, '
-  + '.nx-side, .nn-sti code, .nn-hode code, .nn-kursnr, .nn-ark-liste, .bog-rapport-kropp';
+  + '.nx-side, .nn-sti code, .nn-hode code, .nn-kursnr, .nn-ark-liste, .bog-rapport-kropp, .hj-topp > b, .hj-alarm > b, .sk-alarmer b, .sk-tagrad, .rk-topp > b, .rp-rad';
 
 function iDataSone(n) {
   const el = n.nodeType === 1 ? n : n.parentElement;

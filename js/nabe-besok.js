@@ -32,7 +32,7 @@
       if (!pts) continue;
       const p = {};
       for (const x of pts) p[x.objid] = [x.name || '', rund(x.value), (hasFlag(x, 'in-alarm') && !(x.status || []).includes('in-alarm') ? ['alarmpunkt', ...(x.status || [])] : x.status || []).join(','), x.unit || ''];
-      enheter[d.address] = {n: d.object_name || '', i: d.device_instance ?? null, p};
+      enheter[d.address] = {n: navnPaaEnhet(d), i: d.device_instance ?? null, p};
     }
     return {t: Date.now() / 1000, key: asNokkel(), navn: asNavn(), enheter};
   }

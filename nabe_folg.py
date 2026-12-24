@@ -1,0 +1,251 @@
+"""NABE - the whole plant followed, for as long as somebody is looking at it.
+
+A device is read from end to end when the plant is opened. After that only the one on the screen was read again, and the front
+page stands on all of them: a pump that failed a minute after the plant was opened was not on it, under a line that said «read now».
+
+So what the front page says is read again, round and round, for every device that is open. The page tells which points that is, and
+for the alarm points which value means alarm. The words are read in one place, by the page (js/nabe-tolk.js), and in here there is
+only comparing. The page and the phone ask what has changed, and when nobody has asked for a while nothing is read.
+
+This is the account: what was read when, whose turn it is, which alarms stand and since when. An alarm that was there when the
+plant was opened has no time, for nobody saw it come. One that comes later is known to within a round, and both ends of that are
+kept, so that nothing more exact is said than what is known.
+
+No network and no clock of its own in here: times come in from outside, so all of it can be tested."""
+from __future__ import annotations
+
+import collections
+import math
+import re
+from typing import Any, Container, Deque, Dict, Iterable, List, Optional, Tuple
+
+BASE = 15.0                       # seconds between two looks at the same device, when there is room for it
+TAKT = 3.0                        # requests a second at the most, for all of them together
+BUNT = 36                         # points in one request
+BEHOV = 45.0                      # seconds after somebody last asked before the round stands still
+MAKS_PUNKT = 1500                 # points of one device
+BORTE_MAKS = 60                   # alarms that have gone again, kept to be told of
+BORTE_ALDER = 12 * 3600.0
+
+
+class _Enhet:
+    __slots__ = ("navn", "gruppe", "instans", "punkter", "ord", "alarm", "verdi", "flagg", "nr", "lest", "forsok", "bom", "brukt", "spurt", "inne", "ganger", "hendelser")
+
+    def __init__(self) -> None:
+        self.navn, self.gruppe, self.instans = "", "", None  # type: str, str, Optional[int]
+        self.punkter: List[str] = []
+        self.ord: Dict[str, Dict[str, Any]] = {}         # point -> what it is called, for the phone
+        self.alarm: Dict[str, str] = {}                  # point -> the value it has in alarm
+        self.verdi: Dict[str, Any] = {}
+        self.flagg: Dict[str, List[str]] = {}
+        self.nr: Dict[str, int] = {}                     # point -> the number of its last change
+        self.lest = 0.0                                  # when all of it was read, by the page or by the round
+        self.forsok = 0.0
+        self.bom = 0
+        self.brukt = 0.0                                 # seconds it took the last time,
+        self.spurt = 0                                   # and questions
+        self.inne: Dict[str, Dict[str, Any]] = {}        # the alarms that stand
+        self.ganger: Dict[str, int] = {}
+        self.hendelser: set = set()                      # those only its own event list tells about
+
+
+class Folg:
+    def __init__(self) -> None:
+        self.enheter: Dict[str, _Enhet] = {}
+        self.nr = 0
+        self.spurt = 0.0
+        self.ledig = 0.0                                 # when there is room for the next one
+        self.borte: Deque[Dict[str, Any]] = collections.deque(maxlen=BORTE_MAKS)
+
+    # ------------------------------------------------------------ what is followed
+    def sett(self, enheter: List[Dict[str, Any]], alle: List[str], naa: float) -> None:
+        """`alle` is every device that is open, and the others are let go. `enheter` is those the page has read since last time: what to
+        follow of each, and what it said when the page read it."""
+        har = set(alle)
+        for a in [a for a in self.enheter if a not in har]:
+            del self.enheter[a]
+        self.borte = collections.deque((b for b in self.borte if b["address"] in har), maxlen=BORTE_MAKS)
+        for d in enheter:
+            adr = str(d.get("adr") or "")
+            if adr not in har:
+                continue
+            ny = adr not in self.enheter
+            e = self.enheter.setdefault(adr, _Enhet())
+            e.navn, e.gruppe, e.instans = str(d.get("navn") or ""), str(d.get("gruppe") or ""), d.get("instans")
+            e.punkter = list(dict.fromkeys(str(o) for o in d.get("punkter") or []))[:MAKS_PUNKT]
+            er = set(e.punkter)
+            e.ord = {str(o): dict(x) for o, x in (d.get("ord") or {}).items() if o in er}
+            e.alarm = {str(o): str(v) for o, v in (d.get("alarm") or {}).items() if o in er}
+            verdi = {str(o): v for o, v in (d.get("verdi") or {}).items() if o in er}
+            flagg = {str(o): [str(x) for x in f] for o, f in (d.get("flagg") or {}).items() if o in er}
+            for o in [o for o in e.verdi if o not in er]:
+                e.verdi.pop(o, None), e.flagg.pop(o, None), e.nr.pop(o, None)
+            t = min(naa, float(d.get("t") or naa))
+            if t < e.lest:
+                continue                                 # the round has read it after the page did
+            foer, e.lest = e.lest, t
+            # They were all read at once, and are not to be due at once: a new one begins somewhere in the round.
+            e.forsok = t - BASE * (len(self.enheter) * .618 % 1) if ny else max(e.forsok, t)
+            e.bom = 0
+            e.verdi.update(verdi)                        # known to the page already: no new number
+            e.flagg.update(flagg)
+            self._alarmer(adr, e, t, foer, set(verdi), None, grunnlag=ny)
+
+    # ------------------------------------------------------------ whose turn it is
+    def trengs(self, naa: float) -> bool:
+        return naa - self.spurt < BEHOV
+
+    @staticmethod
+    def _kostnad(e: _Enhet) -> int:
+        return 0 if not e.punkter else e.spurt or math.ceil(len(e.punkter) / BUNT) + 1
+
+    def runde(self) -> float:
+        """Seconds the whole round takes. The larger the plant, the longer between two looks at the same device."""
+        return max(BASE, sum(self._kostnad(e) for e in self.enheter.values()) / TAKT)
+
+    def mellom(self, e: _Enhet, runde: float) -> float:
+        # A slow one is left alone for longer, and one that does not answer for longer and longer.
+        return min(600.0, max(runde, 12 * e.brukt) * min(8, 2 ** e.bom))
+
+    def neste(self, naa: float, opptatt: Container[str] = ()) -> Optional[str]:
+        """The one that has waited longest past its time. None when nobody has, and while the last one asked is given the time it is
+        allowed: they were all read at once when the plant was opened, and would else be read at once ever after."""
+        if naa < self.ledig:
+            return None
+        runde, best, mest = self.runde(), None, 1.0
+        for adr, e in self.enheter.items():
+            if adr in opptatt or not e.punkter:
+                continue
+            over = (naa - e.forsok) / self.mellom(e, runde)
+            if over >= mest:
+                best, mest = adr, over
+        return best
+
+    def startet(self, adr: str, naa: float) -> None:
+        e = self.enheter.get(adr)
+        if e:
+            # Somebody who comes back after a while is not to wait a whole round for each of them: then it goes faster until they are caught up with.
+            fort = 4 if naa - e.lest > 2.5 * self.runde() and not e.bom else 1
+            e.forsok = naa
+            self.ledig = max(naa - 1.0, self.ledig) + self._kostnad(e) / (TAKT * fort)        # it is looked at now and then, and what is lost in between is made up for
+
+    def bommet(self, adr: str, naa: float) -> None:
+        """It was asked and nothing came back. What it said last still stands, with the time it was said."""
+        e = self.enheter.get(adr)
+        if e:
+            e.forsok, e.bom = naa, min(e.bom + 1, 8)
+
+    # ------------------------------------------------------------ what it said
+    def ta_imot(self, adr: str, verdi: Dict[str, Any], flagg: Dict[str, List[str]], naa: float, brukt: float = 0.0, spurt: int = 0, hendelser: Optional[List[Dict[str, Any]]] = None) -> int:
+        """The values and flags of one device, and its own event list where it keeps one (None: it does not, or did not answer).
+        `brukt` is the seconds it took and `spurt` the questions. Returns how many alarms came and went."""
+        e = self.enheter.get(adr)
+        if e is None:
+            return 0
+        if not verdi:
+            self.bommet(adr, naa)
+            return 0
+        foer, e.lest, e.forsok, e.bom, e.brukt, e.spurt = e.lest, naa, naa, 0, brukt, spurt
+        for o, v in verdi.items():
+            if v is None:
+                continue
+            f = flagg.get(o)
+            if e.verdi.get(o) != v or (f is not None and f != e.flagg.get(o, [])):
+                self.nr += 1
+                e.nr[o] = self.nr
+            e.verdi[o] = v
+            if f is not None:
+                e.flagg[o] = f
+        return self._alarmer(adr, e, naa, foer, set(verdi), hendelser)
+
+    def _alarmer(self, adr: str, e: _Enhet, naa: float, foer: float, lest: set, hendelser: Optional[List[Dict[str, Any]]], grunnlag: bool = False) -> int:
+        staar: Dict[str, Dict[str, Any]] = {o: {} for o, v in e.alarm.items() if e.verdi.get(o) == v}
+        for o, f in e.flagg.items():
+            if "in-alarm" in f:
+                staar.setdefault(o, {})
+        if hendelser is not None:
+            e.hendelser = set()
+            for h in hendelser:
+                o = str(h.get("objid") or "")
+                if o and h.get("tilstand") not in (None, "normal"):
+                    e.hendelser.add(o)
+                    staar.setdefault(o, {}).update({k: h[k] for k in ("tilstand", "ukvittert", "kom") if h.get(k)})
+        n = 0
+        for o, mer in staar.items():
+            x = e.inne.get(o)
+            if x is None:
+                self.nr += 1
+                n += 1
+                e.ganger[o] = e.ganger.get(o, 0) + 1
+                # `siden` is the look that found it, `etter` the one before, when it was not there.
+                e.inne[o] = {"nr": self.nr, "siden": None if grunnlag else naa, "etter": None if grunnlag or not foer else foer, "sett": naa, **mer}
+                self.borte = collections.deque((b for b in self.borte if (b["address"], b["objid"]) != (adr, o)), maxlen=BORTE_MAKS)
+            else:
+                x.update(mer)
+        for o in [o for o in e.inne if o not in staar and (o in lest or (hendelser is not None and o not in e.verdi))]:
+            x = e.inne.pop(o)
+            self.nr += 1
+            n += 1
+            self.borte.append({"address": adr, "objid": o, "nr": self.nr, "siden": x["siden"], "etter": x["etter"], "til": naa, "ganger": e.ganger.get(o, 1)})
+        return n
+
+    # ------------------------------------------------------------ what is told
+    def endret(self, etter: int, naa: float) -> Dict[str, Any]:
+        """What has changed since the number `etter`, for the page that has the points already. Asking is what keeps the round going."""
+        self.spurt = naa
+        verdier: Dict[str, Dict[str, Any]] = {}
+        for adr, e in self.enheter.items():
+            nye = {o: [e.verdi.get(o), e.flagg.get(o)] for o, n in e.nr.items() if n > etter}
+            if nye:
+                verdier[adr] = nye
+        return {"nr": self.nr, "runde": round(self.runde(), 1), "verdier": verdier,
+                "enheter": {a: {"lest": round(e.lest, 1), "bom": e.bom, "hendelser": sorted(e.hendelser),
+                                "alarm": {o: [x["siden"] and round(x["siden"], 1), x["etter"] and round(x["etter"], 1), e.ganger.get(o, 1), x.get("kom")] for o, x in e.inne.items()}} for a, e in self.enheter.items()}}
+
+    def alarmer(self, naa: float) -> Dict[str, Any]:
+        """The alarms that stand, those that have gone again, and the devices they are looked for in: for the phone."""
+        self.spurt = naa
+        while self.borte and naa - self.borte[0]["til"] > BORTE_ALDER:
+            self.borte.popleft()
+        staar = [{"address": a, "objid": o, **e.ord.get(o, {}), "siden": x["siden"], "etter": x["etter"], "ganger": e.ganger.get(o, 1), "value": e.verdi.get(o), "status": e.flagg.get(o) or [],
+                  **{k: x[k] for k in ("tilstand", "ukvittert", "kom") if x.get(k)}} for a, e in self.enheter.items() for o, x in e.inne.items()]
+        return {"nr": self.nr, "runde": round(self.runde(), 1), "alarmer": staar, "borte": [{**self.enheter[b["address"]].ord.get(b["objid"], {}), **b} for b in reversed(self.borte)],
+                "enheter": [{"address": a, "navn": e.navn, "gruppe": e.gruppe, "instans": e.instans, "lest": round(e.lest, 1) if e.lest else None, "bom": e.bom, "alarm": len(e.inne), "vakter": len(e.alarm)} for a, e in self.enheter.items()]}
+
+
+# ------------------------------------------------------------ where is it
+_SKILLE = re.compile(r"[\s_.\-/]+")
+_TALL = re.compile(r"(\d+)")
+_ROM = {"rom", "room", "romnr"}
+
+
+def finn(enheter: Iterable[Tuple[str, str, Dict[str, Dict[str, Any]]]], q: str, maks: int = 60) -> Tuple[List[Dict[str, Any]], int]:
+    """The points that go by all the words in `q`, in the name, the description or the name of the device, and how many there were. A word
+    that is a part of the tag by itself (JP401, A101) counts for more than one that only stands inside another. 360001 and 360.001 is
+    the same number. `enheter` is (address, name, {point: what it is called})."""
+    alle = q.lower().split()
+    ord_ = [o for o in alle if o not in _ROM] or alle           # «rom 213» is asked for by somebody who wants 213
+    if not ord_:
+        return [], 0
+    treff = []
+    for adr, navn, punkter in enheter:
+        hvem = navn.lower()
+        for oid, p in punkter.items():
+            n, b = str(p.get("name") or "").lower(), str(p.get("description") or "").lower()
+            hel = f"{n} {b} {hvem}"
+            tett, deler, poeng = "", None, 0
+            for o in ord_:
+                if o in hel:
+                    if deler is None:
+                        deler = set(_SKILLE.split(f"{n} {b}"))
+                    poeng += 4 if o in deler else 3 if any(d.startswith(o) for d in deler) else 2 if o in n or o in b else 1
+                    continue
+                tett = tett or _SKILLE.sub("", hel)
+                if _SKILLE.sub("", o) not in tett:
+                    break
+                poeng += 2
+            else:
+                treff.append((-poeng, [int(x) if x.isdigit() else x for x in _TALL.split(f"{hvem} {n}")], {"address": adr, "enhet": navn, "objid": oid, **p}))
+    # The words of two names can differ in kind at the same place (a number against a letter), and those are not to be compared.
+    treff.sort(key=lambda x: (x[0], [(0, y, "") if isinstance(y, int) else (1, 0, y) for y in x[1]]))
+    return [x[2] for x in treff[:maks]], len(treff)

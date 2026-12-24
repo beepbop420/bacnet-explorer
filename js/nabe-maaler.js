@@ -23,6 +23,11 @@
     const b = SIST.exec(String(p.description || '').trim()), n = BAK.exec(p.name || ''), hva = b ? b[1] : n ? n[1] : ''; if (!hva) return null;
     const r = HVA.find(([, re]) => re.test(hva)); return r ? {rolle: r[0], nr: b ? b[3] : n[2], slag: /cool|kj[oø]l/i.test(`${p.name} ${b ? b[2] : ''}`) ? 'kjol' : /heat|varme/i.test(`${p.name} ${b ? b[2] : ''}`) ? 'varme' : /str[oø]m/i.test(b ? b[2] : '') ? 'el' : /vann|water/i.test(`${p.name} ${b ? b[2] : ''}`) ? 'vann' : ''} : null;
   }
+  /* «Energimåler - Aktiv effekt»: where the tail of the tag is only a number (OE001_MV2) it is the description that says which of its values it is. */
+  const ETTER = /(?:energi|varme|kj[oø]le|str[oø]m|vann)?m[aå]ler\w*\s*[-:,]\s*(.+)$/i;
+  const VERDIORD = [['tur', /^(turtemp|tur\b|flow temp|supply temp)/i], ['retur', /^(returtemp|retur\b|return temp)/i], ['dt', /^(temp\w*\s*(diff|forskj)|delta|diff)/i], ['energi', /^(total\w*\s+)?(energi|energy|varmemengde|m[aå]lerstand)/i], ['effekt', /^((aktiv|aktuell|[oø]yeblikks|active|current)\w*\s+)?(effekt|power)/i],
+    ['volum', /^(total\w*\s+)?volum/i], ['flow', /^(gjennomstr[oø]mning|vannmengde|mengde|flow)/i], ['feil', /^(feil|error|fault)/i]];
+  const iOrd = (p) => { const m = ETTER.exec(String(p.description || '')); return m ? VERDIORD.find(([, re]) => re.test(m[1].trim())) || null : null; };
   const MBUS = {energi: 'energi', effekt: 'effekt', mengde: 'flow', volum: 'volum', tur: 'tur', retur: 'retur', dt: 'dt', spenning: 'volt', strom: 'amp', frekvens: 'hz'};
   const FAKTOR = {W: .001, kW: 1, MW: 1000, Wh: .001, kWh: 1, MWh: 1000, GJ: 277.778, MJ: .277778, 'l/s': 3.6, 'l/h': .001, 'm³/s': 3600, 'm3/s': 3600};
   const paa = (p) => p.value === 'active' || p.value === true || p.value === 1;
@@ -38,7 +43,7 @@
       if (Object.keys(m.r).length) ut.set('', m);
     } else {
       for (const p of pts) {
-        const x = TAGG.exec(p.name || ''), rolle = x && ROLLE.find(([, re]) => re.test(x[3]));
+        const x = TAGG.exec(p.name || ''), rolle = x && (ROLLE.find(([, re]) => re.test(x[3])) || iOrd(p));
         if (!rolle) {
           const o = omvendt(p); if (!o) continue; const tag = `${T('Måler', 'Meter')} ${o.nr}`, m = ut.get(tag) || {key: `${d.address}|${tag}`, ip: d.address, tag: /m[aå]ler\s+\d/i.test(p.description || '') ? (p.description.match(/m[aå]ler\s+\d+$/i) || [''])[0] : '', id: tag, navn: '', r: {}, bak: true};
           if (!m.r[o.rolle]) m.r[o.rolle] = p; if (o.slag) m.er = o.slag; ut.set(tag, m); continue;
@@ -97,7 +102,7 @@
   function skive(o, stille) { const p = Math.max(o.effekt || 0, (o.flow || 0) * 10), s = stille || p <= 0 ? 0 : Math.max(.9, 9 / (.4 + Math.log10(1 + p) * 1.6)); return `<span class="ml-skive${s ? ' gaar' : ''}"${s ? ` style="--tid:${s.toFixed(1)}s"` : ''} aria-hidden="true"><svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="8.600"/><path d="M11 2.400v4.200M11 11l0 0"/><circle cx="11" cy="11" r="1.600" class="nav"/></svg></span>`; }
   const f = (v, u, d) => (v === null || v === undefined ? '' : `${esc(visTall(v, d ?? (Math.abs(v) >= 100 ? 0 : 1)))} ${u}`);
   // A main can have a meter of each kind; the number of its system alone does not tell which this is.
-  function navnFor(m, systemer) { if (m.navn) return m.navn; const s = systemer && systemer.find((k) => k.ip === m.ip && k.nr && m.sys && m.sys.includes(k.nr)); return s && s.navn ? s.navn : NAVN[m.slag](); }
+  function navnFor(m, systemer) { if (m.navn) return m.navn; const s = systemer && systemer.find((k) => k.ip === m.ip && k.nr && m.sys && m.sys.includes(k.nr) && k.hoved); return s && s.navn ? s.navn : NAVN[m.slag](); }
   const temp = (o) => (o.retur === null && o.tur !== null ? `<span class="ml-ror"><b${window.nabeBygget ? ` style="--f:${window.nabeBygget.farge(o.tur)}"` : ''}>${f(o.tur, '°', 1).replace(' ', '')}</b></span>` : o.tur !== null || o.retur !== null ? `<span class="ml-ror"><b${window.nabeBygget && o.tur !== null ? ` style="--f:${window.nabeBygget.farge(o.tur)}"` : ''}>${f(o.tur, '°', 1).replace(' ', '')}</b><svg viewBox="0 0 34 8" aria-hidden="true"><path d="M1 4h30M27.500 1l3.500 3-3.500 3"/></svg><b${window.nabeBygget && o.retur !== null ? ` style="--f:${window.nabeBygget.farge(o.retur)}"` : ''}>${f(o.retur, '°', 1).replace(' ', '')}</b></span>` : '');
   function linje(o, slag) { return [slag !== 'el' && o.flow !== null ? f(o.flow, 'm³/h', 2) : '', o.amp.length ? `${o.amp.map((a) => visTall(a, a >= 100 ? 0 : 1)).join(', ')} A` : '', o.volt !== null && slag === 'el' ? f(o.volt, 'V', 0) : '', o.dag !== null ? `${T('i dag', 'today')} ${f(o.dag, 'kWh')}` : '', o.mnd !== null ? `${T('denne måneden', 'this month')} ${f(o.mnd, 'kWh')}` : ''].filter(Boolean); }
   const borte = (ip) => !!window.nabeKontakt && window.nabeKontakt.borte(ip);
@@ -138,7 +143,7 @@
     return `<div class="hj-gruppe${lukket ? ' lukket' : ''}"><div class="hj-ghode"><button type="button" class="hj-gt" data-grupper="andre" aria-expanded="${!lukket}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg><span>${T('Andre enheter', 'Other devices')}</span><small>${l.length}</small></button></div>${lukket ? '' : `<div class="ov-gitter hj-gitter">${l.map((d, i) => {
       const pts = S.cache[d.address], R = window.nabeRegister, raa = R ? pts.filter((p) => R.raa(p) || R.raaKnx(p)) : [], v = raa.length > pts.length / 2 ? [] : verdier(pts), v0 = v[0] && typeof v[0].value === 'number' ? v[0] : null, g = gruppeFor(d);
       const hva = raa.length > pts.length / 2 ? (d.protocol === 'knx' ? T(`${pts.length} adresser hørt på bussen, ingen har navn ennå. Importer ETS-lista, eller gi dem navn selv.`, `${pts.length} addresses heard on the bus, none has a name yet. Import the ETS list, or name them yourself.`) : T(`${pts.length} registre svarer, ingen har navn ennå. NABE har forslag til hva de kan være.`, `${pts.length} registers answer, none has a name yet. NABE has ideas about what they may be.`)) : '';
-      return `<button type="button" class="hj-kort an-kort${borte(d.address) ? ' stille' : ''}" style="--i:${Math.min(i, 12)}" data-enhet="${esc(d.address)}"><span class="hj-topp"><b>${esc(d.object_name || utenPrefiks(d.address))}</b></span><span class="hj-navn">${esc([g.label, `${pts.length} ${pts.length === 1 ? T('punkt', 'point') : T('punkter', 'points')}`].filter(Boolean).join(', '))}</span>${v0 ? `<span class="hj-hoved"><i>${esc(v0.description || v0.name)}</i><b class="hj-tall">${esc(visTall(v0.value, 1))}<small>${esc(v0.unit_symbol || '')}</small></b></span>` : ''}${v.slice(v0 ? 1 : 0).map((p) => `<span class="ov-rad"><i>${esc(p.description || p.name)}</i><b>${esc(fmtVal(p.value).t)}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''}</b></span>`).join('')}${hva ? `<span class="an-hva">${esc(hva)}</span>` : ''}</button>`;
+      return `<button type="button" class="hj-kort an-kort${borte(d.address) ? ' stille' : ''}" style="--i:${Math.min(i, 12)}" data-enhet="${esc(d.address)}"><span class="hj-topp"><b>${esc(navnPaaEnhet(d))}</b></span><span class="hj-navn">${esc([g.label, `${pts.length} ${pts.length === 1 ? T('punkt', 'point') : T('punkter', 'points')}`].filter(Boolean).join(', '))}</span>${v0 ? `<span class="hj-hoved"><i>${esc(v0.description || v0.name)}</i><b class="hj-tall">${esc(visTall(v0.value, 1))}<small>${esc(v0.unit_symbol || '')}</small></b></span>` : ''}${v.slice(v0 ? 1 : 0).map((p) => `<span class="ov-rad"><i>${esc(p.description || p.name)}</i><b>${esc(fmtVal(p.value).t)}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''}</b></span>`).join('')}${hva ? `<span class="an-hva">${esc(hva)}</span>` : ''}</button>`;
     }).join('')}</div>`}</div>`;
   }
 

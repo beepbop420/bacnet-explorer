@@ -1,9 +1,9 @@
 /* NABE - the schematic: an air handling unit or a set of heating circuits
    drawn from what the points are called.
 
-   Nobody draws anything. A point's name and description are read against the
-   dictionaries in nabe-skjema-ordbok.js, the points are gathered into
-   components (a fan with its signal, its run state and its alarm), the
+   Nobody draws anything. What each point is, is read from its name and
+   description (nabe-tolk.js). The points are gathered into components (a fan
+   with its signal, its run state and its alarm), the
    components into systems (360.001, 320.012), and a system is laid out the
    way such a plant is always laid out: outdoor air in on the left of the
    supply duct, extract air back along the duct above it, heat recovery
@@ -14,201 +14,13 @@
    technician is looking for is hidden by a guess.
 
    Read-only. Clicking a component selects its point, and the inspector does
-   the rest. Loaded after nabe-skjema-ordbok.js. */
+   the rest. Loaded after nabe-tolk.js. */
 'use strict';
 
 (function skjema() {
   const O = SKJEMA_ORDBOK;
-  const slaa = (liste, tekst) => { for (const [re, v] of liste) if (re.test(tekst)) return v; return null; };
-  const kamel = (s) => String(s || '').replace(/([a-zæøå])([A-ZÆØÅ])/g, '$1 $2').replace(/([A-Z]{2,})([A-Z][a-z])/g, '$1 $2').replace(/[_.\-/]+/g, ' ');
-  const MAALT = [[/celsius|kelvin|fahrenheit|°c/, 'temp'], [/pascal|\bbar\b|\bpa\b|kpa/, 'trykk'],
-                 [/cubic|liters?-per|m³\/h|l\/s/, 'mengde'], [/parts-per-million|ppm/, 'co2'], [/relative-humidity|%rh/, 'fukt']];
-
-  // "…/BACnet IP.360001.AI-64": the folder a point was brought in through is not what the point is. Left in, the
-  // word "bacnet" made every reading under it a setting.
-  const utenNett = (navn) => String(navn || '').replace(/(^|[\/.])(?:bacnet|modbus)[^.\/]*(?=\.)/gi, '$1');
-
-  /* ----------------------------------------------------------- one name */
-  function tolkNavn(navn, beskr) {
-    let n = String(navn || '');
-    let sys = '', etterSys = 0, m, romNavn = '';
-    // A room unit: "OU601.613.-RT601" is room 613 on unit OU601, and "KJ12_BOS1.325.-RT600" is room 325.
-    // The room number sits between two dots with the code of the part after it.
-    // An ETS group name in a common pattern: "563.9-303-RT601 HtrGn SDw" is system 563.9, room 303, part RT601.
-    // Two rooms share a name as 303/304, and 99999 means no room.
-    const mk = /^(\d{3}\.\d{1,3})-(\d{3}[A-Za-z]?(?:\/\d{3}[A-Za-z]?)*|\d{5})-([A-Z]{2}\d{3})\s*/.exec(n);
-    if (mk) {
-      return {sys: mk[1], rom: /^\d{5}$/.test(mk[2]) ? '' : mk[2], kode: mk[3], bokstav: mk[3].slice(0, 2), nr: mk[3].slice(2), hale: n.slice(mk[0].length).trim(), under: '', knx: true};
-    }
-    // The other KNX naming: "01-212 VAV m3/s Tilluft", "04-021 lys bevegelse SD", "07-M08 lys av/på": building, room, then what it is
-    const mk2 = /^(\d{2})-(\d{3}[A-Za-z]?|[A-Z]\d{2,3})(?:-\d{1,2})?\s+(.+)$/.exec(n);     // 07-108-1 is the first window of room 108
-    if (mk2) return {sys: 'Bygg ' + mk2[1], rom: mk2[2], kode: '', bokstav: '', nr: '', hale: mk2[3].trim(), under: '', knx: true};
-    // The many other ways a room is written, with its floor in front or in the description (nabe-rom.js).
-    const fri = window.nabeRom ? window.nabeRom.finn(n, beskr) : null;
-    if (fri) return fri;
-    const mr = /(?:O[US](\d{3})\.)?(?<![0-9])(\d{3})\.-(?=[A-Z]{2}\d{2,4})/.exec(n);
-    if (mr) { romNavn = mr[2]; sys = mr[1] || ''; etterSys = mr.index + mr[0].length; }
-    // A room module on a bus driver: "Drivers.Modbus_3_1.S563.R_338.points.RT600" is room 338, the part is RT600.
-    const mb = !mr && /(?:^|[._])R_(\d{2,4}[A-Za-z]?)\.(?:points\.)?(?=[A-Z]{2}\d{2,4})/.exec(n);
-    if (mb) { romNavn = mb[1]; etterSys = mb.index + mb[0].length; }
-    const reS = /(?<![0-9A-Za-z])(\d{3})[._](\d{3})(?![0-9])|(?<![0-9A-Za-z])(\d{2})[._](\d{2})(?![0-9])/g;
-    // The place in front of the system: +123=360.001-RT401 is written 123.360.001.RT401 in the controller.
-    const plass = !mr && !mb && /(?<![0-9A-Za-z])(\d{1,4})[._](3[1-9]\d|4[3-6]\d|56\d|7[34]\d)[._](\d{2,3})(?![0-9])/.exec(n);
-    if (plass && (!/^3[1-9]\d$/.test(plass[1]) || /^3/.test(plass[2]))) { sys = plass[2] + '.' + plass[3]; etterSys = plass.index + plass[0].length; }
-    else if (!mr && !mb) while ((m = reS.exec(n))) { sys = m[1] ? m[1] + '.' + m[2] : m[3] + '.' + m[4]; etterSys = m.index + m[0].length; }
-    // Other ways a system stands in a tag: "+KG32=350 002-RT401" with a space, or "350002-RP401" as one number.
-    // A building and unit code in front of the part (564001-OU601) is not a system.
-    // A system with a hyphen between the two numbers: "OU01.1OX01 - 320-002-RT401" is system 320.002.
-    if (!sys && !mr && (m = /(?<![0-9])(3\d{2}) (\d{3})(?=-[A-Z]{2}\d)/.exec(n) || /(?<![0-9])(3\d{2})(\d{3})(?=-(?!O[US]\d)[A-Z]{2}\d)/.exec(n)
-        || /(?<![0-9A-Za-z])(3\d{2})-(\d{3})(?=-[A-Z]{2}\d)/.exec(n))) {
-      sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length;
-    }
-    // A system written as one number between dots, "BACnet IP.360001.AI-64", or as a unit tag, "V360_04".
-    if (!sys && !mr && (m = /(?<=\.)(3\d{2})(\d{3})(?=\.)/.exec(n))) { sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length; }
-    if (!sys && !mr && (m = /(?<![A-Za-z0-9])V(3\d{2})_(\d{2})(?![0-9])/.exec(n))) { sys = m[1] + '.0' + m[2]; etterSys = m.index + m[0].length; }
-    // Two figures for the number: 320_01_RT408 is system 320.01.
-    if (!sys && !mr && !mb && (m = /(?<![0-9A-Za-z])(3\d{2})[._](\d{2})(?=[._-][A-Z]{2}\d{2,4}(?!\d))/.exec(n))) { sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length; }
-    // The way some Beckhoff projects write the system into a variable: s36001 is 360.01, s433_1001 is 433.1001.
-    if (!sys && (m = /(?<![A-Za-z0-9])s(\d{3})_(\d{3,4})(?![0-9])/.exec(n) || /(?<![A-Za-z0-9])s(\d{3})(\d{2})(?![0-9])/.exec(n))) {
-      sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length;
-    }
-    // Where the name carries no system, the description often does: "SD2T 433.1001-QE001 ...", "+10-00=332.001-SM401 ...".
-    if (!sys && beskr && (m = /(?<![0-9])(\d{3})\.(\d{3,4}|00X)\b[^A-Za-z0-9]{0,2}([A-Z]{2}\d{2,4})\b/.exec(String(beskr)))) {
-      sys = m[1] + '.' + m[2]; n = n + ' ' + m[3];
-    }
-    // A room controller named by its bus position, with the room in the description: "SQ401-02.85 Spjeldposisjon".
-    if (!sys && !romNavn && beskr && (m = /(?<![A-Za-z0-9])([A-Z]{2}\d{3})-(\d{2}\.\d{1,3}[a-z]?)(?![0-9])/.exec(String(beskr)))) {
-      romNavn = m[2]; n = n + ' ' + m[1];
-    }
-    const reK = /(?<![A-Za-z0-9])([A-Z]{2})(\d{2,4})(?![0-9])/g;
-    reK.lastIndex = etterSys;
-    let valgt = null;
-    while ((m = reK.exec(n))) {
-      const art = O.KODE[m[1]];
-      if (!art) continue;
-      if (!valgt || (O.KODE[valgt[1]] === 'system' && art !== 'system')) valgt = m;
-      if (art !== 'system') break;
-    }
-    const mellom = n.slice(etterSys, valgt ? valgt.index : n.length);
-    // Room codes as they stand in the tag: A109, A219_A, or two rooms that share a zone (A031/A142).
-    const rom = romNavn || [...new Set(mellom.match(/(?<![A-Za-z0-9])[A-Z]\d{3}(?:_[A-Z](?![A-Za-z0-9]))?(?![0-9])/g) || [])].join('/');
-    let hale = valgt ? n.slice(valgt.index + valgt[0].length) : (sys ? n.slice(etterSys) : '');
-    hale = hale.replace(/^[\s_.\-/]+/, '').trim();
-    let under = '';
-    const u = /^([A-Z]{2})_(.+)$/.exec(hale);
-    if (u && O.KODE[u[1]] && (!valgt || u[1] !== valgt[1])) under = u[1];
-    return {sys, rom, kode: valgt ? valgt[1] + valgt[2] : '', bokstav: valgt ? valgt[1] : '', nr: valgt ? valgt[2] : '', hale, under};
-  }
-
-  /* ---------------------------------------------------------- one point */
-  /* Reading a name against the dictionaries is the dearest thing the front page does, and the answer only changes
-     when the name does. Kept per point: the page is drawn again every few seconds with thousands of them. */
-  const TOLKET = new WeakMap();
-  function tolkPunkt(p) {
-    const n = `${p.name}\u0001${p.description}\u0001${p.type}\u0001${p.units || p.unit}`;
-    let h = TOLKET.get(p);
-    if (!h || h.n !== n) { h = {n, x: tolkPunktNytt(p)}; TOLKET.set(p, h); }
-    return {...h.x};
-  }
-  function tolkPunktNytt(p) {
-    const t = tolkNavn(p.name, p.description);
-    if (t.knx) {
-      // The tail of a KNX name says what the point is; the code in front only says which kind of device it sits on.
-      const k = t.rom ? (slaa(O.KNXHALE, t.hale.toLowerCase()) || {art: 'rompunkt', rolle: 'annet'}) : {art: '', rolle: 'annet'};
-      // A KNX point that is not a part of a room is not a part of anything here: an air handler is never made of group addresses
-      return {p, sys: t.sys, rom: t.rom, kode: t.kode, under: '', art: k.art, rolle: k.rolle, sted: 'rom', hvor: '', beskr: String(p.description || ''), maalt: '', spr: false, ord: t.hale.toLowerCase(), enhet: String(p.units || p.unit || '').toLowerCase()};
-    }
-    if (t.rom && t.bokstav === 'SX') {
-      const hale = t.hale.toLowerCase().replace(/^nr[._]/, ''), k = slaa(O.ROMKONTROLL, hale) || {art: 'rompunkt', rolle: 'annet'};
-      return {p, sys: t.sys, rom: t.rom, kode: t.kode, under: '', art: k.art, rolle: k.rolle, sted: 'rom', hvor: '', beskr: String(p.description || ''), maalt: '', spr: false, ord: hale, enhet: String(p.units || p.unit || '').toLowerCase()};
-    }
-    // «0=Utekomp. 1=Avtrekk 2=Fast tilluftstemp.» is the key to a mode, and what it reads is a number in that key. Taken for a
-    // temperature in the extract it was drawn as one, at one degree.
-    if (!t.kode && (String(p.description || '').match(/(^|[\s,;(])\d{1,2}\s*=\s*[A-Za-zÆØÅæøå]/g) || []).length > 1) return {p, sys: t.sys, rom: t.rom, kode: '', under: '', art: '', rolle: 'annet', sted: '', hvor: '', beskr: String(p.description || ''), maalt: '', spr: false, ord: '', enhet: ''};
-    // "min:-50.0, max:+120.0, error: -32768" is the range of the point, not what it is
-    const beskr = String(p.description || '').replace(/\bmin:\s*[-+]?[\d.]+,?\s*max:\s*[-+]?[\d.]+(,?\s*error:\s*[-+]?[\d.]+)?/gi, '').trim().replace(/^SD\w{2}\s+/, '').replace(/^[+=A-Za-z0-9\/.\-]*?\d{3}\.\d{2,4}[\s-]*[A-Z]{2}\d{2,4}\s*/, '');
-    const b = beskr.toLowerCase();
-    const ord = (kamel(t.kode ? t.hale : utenNett(p.name)) + ' ' + beskr).toLowerCase();
-    const enhet = String(p.units || p.unit || '').toLowerCase();
-    const maalt = slaa(MAALT, enhet);
-
-    // What it is to its component: the tail of the name, then the description, then the object type.
-    // «RT403/GT1_PV»: GT1 is what the sensor was called before the plant was tagged anew, and says nothing about what the point is.
-    const haleRen = (t.under ? t.hale.slice(3) : t.hale).toLowerCase().replace(/^g[a-z]\d{1,2}[\s_.\-]+(?=\S)/, '');
-    let rolle = haleRen ? slaa(O.HALE, haleRen) : null;
-    if (!rolle) rolle = slaa(O.ROLLE, ord);
-    if (!rolle && t.kode && haleRen) rolle = 'annet';
-    const type = String(p.type || '');
-
-    // What kind of thing: the code, corrected by the words where the code is used for several things.
-    let art = t.under ? O.KODE[t.under] : (t.bokstav ? O.KODE[t.bokstav] : null);
-    const iOrd = slaa(O.TYPE, ord);
-    // LR is a radiator in some plants and the recovery unit in others. Where the description says recovery, it is.
-    // So is the damper that leads the air past a plate exchanger: it is what the recovery unit is run by, not a damper in the duct.
-    if ((art === 'radiator' || (art === 'spjeld' && t.kode)) && /varmegjenvinn|gjenvinner|heat\s*recovery/.test(b)) art = 'gjenvinner';
-    if (art === 'kvalitet') art = iOrd === 'royk' || iOrd === 'co2' ? iOrd : (maalt === 'co2' ? 'co2' : 'royk');
-    if ((art === 'trykk' || art === 'difftrykk') && iOrd === 'filter') art = 'filter';
-    if ((art === 'trykk' || art === 'difftrykk') && iOrd === 'ekspansjon') art = 'ekspansjon';
-    // A yes/no pressure input is a pressure switch: on an air handler the filter guard. A setting for the sensor («auto zero calibration») is not.
-    if ((art === 'trykk' || art === 'difftrykk') && type.startsWith('binary')) { if (/calibrat|kalibrer|\bzero\b|nullpunkt/.test(ord)) { art = ''; rolle = 'innstilling'; } else art = iOrd === 'ekspansjon' ? 'ekspansjon' : 'filter'; }
-    // In a room: the airflow behind a damper, and the light. A sensor for motion is a yes or a no, whatever its tail is called.
-    if (t.rom && /^(m3h|m3_?h|airflow\w*|luftmengde|aktm3h|flow)$/.test(haleRen)) { art = 'mengde'; rolle = 'pv'; }
-    if (t.rom && art === 'bevegelse' && (type.startsWith('binary') || type.startsWith('multi')) && !/fors|delay|settp|sp\b/.test(ord)) rolle = 'pv';
-    if (art === 'frost') rolle = 'alarm';
-    // RY40_A, QD40_A: A for alarm. Said of the guards, where the contact is all there is. A pump has an _Err beside it that says the same,
-    // and one fault is not to be counted as two.
-    if (rolle === 'annet' && haleRen === 'a' && /^binary-(input|value)/.test(type) && (art === 'royk' || art === 'filter')) rolle = 'alarm';
-    if (!art) art = maalt && (!rolle || rolle === 'pv' || rolle === 'sp' || rolle === 'innstilling') ? maalt : iOrd;
-    // A position is a position whatever unit the programmer gave it: "Spjeldposisjon" in degrees is still a damper.
-    if (!t.kode && maalt === 'temp' && ['ventil', 'spjeld', 'vifte'].includes(iOrd) && /posisjon|position|åpning|pådrag/.test(ord)) { art = iOrd; rolle = 'paadrag'; }
-    // The refrigerant circuit of a heat pump or a DX coil is its own thing, not a reading in the duct.
-    // Not the water temperatures of a chiller: those are what the plant is read by.
-    if (['temp', 'trykk', 'difftrykk', 'mengde', 'fukt'].includes(art) && !t.kode && !(art === 'temp' && /water\s*temp|vanntemp/.test(ord))
-        && /heat\s*pump|heatpump|compressor|\bevap|\bcond\b|condens|suction|discharge|superheat|\bh\/c\b|\bhc\s+in\b|defrost|\bdx\b|outdoor\s*coil|outd\s*coil/.test(ord)) art = 'varmepumpe';
-    // A pressure that says "filter" is the pressure drop across a filter.
-    if ((art === 'trykk' || art === 'difftrykk') && iOrd === 'filter') art = 'filter';
-    // A reading of a part of a coil or a recovery unit that is not itself a coil: keep it a reading.
-
-    if (!rolle) {
-      rolle = type === 'analog-input' ? 'pv' : type === 'analog-output' ? 'paadrag'
-        : type === 'binary-output' ? 'start'
-        : type.startsWith('multi-state') ? 'vender'
-        : type.startsWith('binary') ? (art === 'filter' || art === 'royk' || art === 'frost' ? 'alarm' : 'drift')
-        : type === 'analog-value' ? 'pv' : 'annet';
-    }
-    if (rolle === 'pv' && type.startsWith('binary') && !(t.rom && art === 'bevegelse')) rolle = art === 'filter' || art === 'royk' ? 'alarm' : 'drift';
-    if (rolle === 'pv' && ['vifte', 'ventil', 'spjeld', 'pumpe', 'gjenvinner'].includes(art) && /percent|%/.test(enhet)) rolle = 'paadrag';
-    if (rolle === 'pv' && ['vav', 'spjeld', 'ventil', 'vifte'].includes(art) && /posisjon|position|pådrag/.test(b)) rolle = 'paadrag';
-    // A valve or damper that is read in percent with a tail like "_P" is what it is told: its output.
-    if (rolle === 'annet' && t.kode && type.startsWith('analog') && ['vav', 'spjeld', 'ventil', 'vifte', 'radiator'].includes(art) && /percent|%/.test(enhet)) rolle = 'paadrag';
-    // What is measured is a reading, whatever words the place is called by: «Room temperature open office» is no command to open anything.
-    if (type === 'analog-input' && maalt && ['start', 'drift', 'vender'].includes(rolle)) rolle = 'pv';
-    // A number cannot be a run state or a switch. Without a code to say otherwise it is a setting.
-    if (!t.kode && type.startsWith('analog') && ['start', 'drift', 'vender'].includes(rolle)) rolle = 'annet';
-
-    // Where: the words, then what the number usually means.
-    let sted = slaa(O.STED, ord);
-    const hvorOrd = (tekst) => slaa(O.HVOR, tekst);
-    let hvor = hvorOrd(b) || (t.kode ? null : hvorOrd(ord));
-    if (!sted && t.nr) {
-      if (art === 'temp' && /^9\d\d?$|^0?01$/.test(t.nr) && !b) sted = 'ute';
-      else if (art === 'temp' && /^6\d\d?$/.test(t.nr)) sted = 'rom';
-      else if (/^4/.test(t.nr)) sted = '4';
-      else if (/^5/.test(t.nr)) sted = '5';
-    }
-    // Air quality in an air handler is measured in the extract air, the room air coming back.
-    if (!sted && art === 'co2' && !t.rom && rolle === 'pv') sted = 'avtrekk';
-    // Names a vendor builds from a prefix (BDInletRelPos, BVHeat1SetPrc) are read from the dictionary.
-    const nv = slaa(O.NAVN, String(p.name || ''));
-    if (nv) {
-      art = nv.art;
-      if (nv.sted) sted = nv.sted;
-      if (nv.hvor) hvor = nv.hvor;
-      rolle = slaa(O.NAVNROLLE, String(p.name || '')) || rolle;
-    }
-    const spr = /sprink|brannslukk|slokke|slukk|brannvann|fire\s*(suppress|sprink)/.test(ord + ' ' + String(p.name || '').toLowerCase());
-    return {p, sys: t.sys, rom: t.rom, kode: t.kode, under: t.under, art: art || '', rolle, sted: sted || '', hvor: hvor || '', beskr, maalt: maalt || '', spr, ord, enhet};
-  }
+  // What a point is and what it says is worked out in nabe-tolk.js. The phone asks there too.
+  const {slaa, MAALT, utenNett, tolkNavn, tolkPunkt, paa, des, verdi, venderSier, haandPunkt, erAlarmpunkt, alarmstand, staarIAlarm, alarmNavn, meldtDrift, nyttRom, iRommet, romFerdig} = window.nabeTolk;
 
   /* Is this point something the plant reads or does right now, as opposed to a setting? */
   function levende(p, x) {
@@ -239,10 +51,11 @@
   function byggSystemer(punkter, enhetsnavn) {
     // Every point belongs to a system, also the ones no drawing shows: a common alarm rings for its own plant.
     const systemer = new Map(), hjemme = new Map(), hjem = (sk, p) => { const l = hjemme.get(sk); if (l) l.push(p); else hjemme.set(sk, [p]); };
+    window.nabeTolk.naboer(punkter);
     for (const p of punkter || []) {
       if (!p || p.type === 'schedule' || p.type === 'calendar' || String(p.type).startsWith('trend')) continue;
       const x = tolkPunkt(p);
-      if (!x.art || (p.knx && !x.rom)) { hjem(x.sys, p); continue; }
+      if ((!x.art && !(x.rom && p._rom)) || (p.knx && !x.rom)) { hjem(x.sys, p); continue; }
       // Sprinkler points (a shut-off valve, a low-pressure switch, the word itself) are their own system,
       // so they do not pull a whole unnamed group of points with them into a drawing.
       const sprinkler = x.spr || x.art === 'stengeventil';
@@ -252,32 +65,8 @@
       const s = systemer.get(sk);
       if (x.rom) {
         s.rom.add(x.rom);
-        // A room is its temperature, its setpoint, what the valve or damper is told, and its air quality.
-        if (!s.romData.has(x.rom)) s.romData.set(x.rom, {rom: x.rom, sys: x.sys, n: 0, alle: []});
-        const r = s.romData.get(x.rom), hale = tolkNavn(p.name).hale.toLowerCase();
-        r.n++;
-        if (!/avvik|diff|deviation/i.test(p.name)) r.alle.push(p);
-        if (/avvik|diff|deviation/i.test(p.name)) { /* a calculated difference, not a reading */ }
-        // RT401 and RT501 are the water in and out of what cools or heats the room. The room itself is RT6xx.
-        else if (x.art === 'temp' && x.rolle === 'pv') { if (!/^[A-Z]{2}[459]\d/.test(x.kode)) r.temp = r.temp || p; }
-        // The one that is used now goes before the one it is worked out from, and what the occupant has turned it by is no setpoint.
-        else if (x.art === 'temp' && x.rolle === 'sp') {
-          // Nor is what the air or the water that goes to the room is to have: «Aktuelt settpunkt tur», 14 degrees, made a room of 21 the hottest in the building.
-          if (/adj|offset|forskyv|juster/.test(hale) || /\b(tur|retur|tilluft\w*|innblås\w*|supply|flow)\b/i.test(x.beskr)) { /* a couple of degrees up or down, or another setpoint */ }
-          else (r.spAlle = r.spAlle || []).push({p, kode: x.kode, arb: /spk|akt|arb|wsp/.test(hale)});
-        }
-        else if (x.rolle === 'vender' && ['ventil', 'radiator', 'spjeld', 'vav', 'varmebatteri', 'kjolebatteri', 'varmekabel'].includes(x.art)) (r.vendere = r.vendere || []).push(p);
-        else if (x.art === 'co2' && x.rolle === 'pv') r.co2 = r.co2 || p;
-        else if (x.art === 'co2' && x.rolle === 'sp') r.co2Sp = r.co2Sp || p;
-        else if (x.rolle === 'paadrag' && (x.art === 'ventil' || x.art === 'radiator')) r.varme = r.varme || p;
-        else if (x.rolle === 'paadrag' && (x.art === 'spjeld' || x.art === 'vav')) r.luft = r.luft || p;
-        else if (x.art === 'bevegelse' && x.rolle !== 'innstilling' && x.rolle !== 'alarm') { r.bevegelse = r.bevegelse || p; (r.beveg = r.beveg || []).push(p); }
-        else if (x.art === 'persienne') r.persienne = r.persienne || p;
-        else if (x.rolle === 'paadrag' && x.art === 'kjolebatteri') r.kjol = r.kjol || p;
-        else if (x.art === 'lys' && ['pv', 'paadrag', 'drift', 'start'].includes(x.rolle)) { r.lys = r.lys || p; (r.lysene = r.lysene || []).push(p); }
-        else if (x.art === 'mengde' && x.rolle === 'pv') r.mengde = r.mengde || p;
-        else if (x.art === 'lux' && x.rolle === 'pv') r.lux = r.lux || p;
-        else if (x.art === 'lux' && x.rolle === 'sp') r.luxSp = r.luxSp || p;
+        if (!s.romData.has(x.rom)) s.romData.set(x.rom, nyttRom(x));
+        iRommet(s.romData.get(x.rom), p, x);
         continue;
       }
       if (x.art === 'lys') continue;                 // light outside a room is not a part of a plant with pipes or ducts
@@ -310,11 +99,7 @@
       else if (x.rolle === 'pv' && k.pkt.pv.type !== 'analog-input' && p.type === 'analog-input') { k.pkt.annet.push(k.pkt.pv); k.pkt.pv = p; }
       else k.pkt.annet.push(p);
     }
-    // The setpoint of the sensor itself before that of another, and the one that is used now before the one that is set. Exactly nothing is not in use.
-    for (const s of systemer.values()) for (const r of s.romData.values()) if (r.spAlle) {
-      const kode = r.temp ? tolkNavn(r.temp.name).kode : '', rang = (q) => (q.kode && q.kode === kode ? 4 : 0) + (q.arb ? 2 : 1) - (q.p.value === 0 ? 8 : 0);
-      r.tempSp = r.spAlle.sort((a, b) => rang(b) - rang(a))[0].p; delete r.spAlle;
-    }
+    for (const s of systemer.values()) for (const r of s.romData.values()) romFerdig(r);
     const ut = [];
     for (const [sk, s] of systemer) {
       s.alle = hjemme.get(sk) || [];
@@ -427,37 +212,13 @@
     kjolebatteri: ['Kjølebatteri', 'Cooling coil'], royk: ['Røyk', 'Smoke'], frost: ['Frost', 'Frost'], varmepumpe: ['Varmepumpe', 'Heat pump'],
     elkjel: ['Elkjel', 'Electric boiler'], tank: ['Tank', 'Tank'], veksler: ['Veksler', 'Exchanger'], energimaaler: ['Energimåler', 'Energy meter'],
     bevegelse: ['Bevegelse', 'Motion'], vav: ['VAV', 'VAV'], kjel: ['Kjel', 'Boiler'], varmekabel: ['Varmekabel', 'Heating cable'],
-    stengeventil: ['Stengeventil', 'Shutoff valve'], ekspansjon: ['Ekspansjonskar', 'Expansion vessel'], kompressor: ['Kompressor', 'Compressor'], radiator: ['Radiator', 'Radiator'], omformer: ['Omformer', 'Drive'], fjernvarme: ['Fjernvarme', 'District heating'],
+    stengeventil: ['Stengeventil', 'Shutoff valve'], ekspansjon: ['Ekspansjonskar', 'Expansion vessel'], avgasser: ['Avgasser', 'Degasser'], kompressor: ['Kompressor', 'Compressor'], radiator: ['Radiator', 'Radiator'], omformer: ['Omformer', 'Drive'], fjernvarme: ['Fjernvarme', 'District heating'],
   };
   const tn = (tabell, k) => tabell[k] ? T(tabell[k][0], tabell[k][1]) : k;
   // In a drawing the label has a few centimetres: the code when there is one, else a short word.
   const KORT = {temp: ['Temp', 'Temp'], varmebatteri: ['Varme', 'Heating'], kjolebatteri: ['Kjøling', 'Cooling'], difftrykk: ['ΔP', 'ΔP']};
   const merke = (k) => k.merkeTekst || k.kode || k.eier || (['temp', 'fukt', 'co2'].includes(k.art) && k.sted && NAVN[k.sted] ? tn(NAVN, k.sted) : tn(KORT[k.art] ? KORT : ART, k.art));
 
-  /* --- reading a component's state from its points --- */
-  const paa = (p) => !!p && (p.value === 'active' || p.value === true || p.value === 1 || (typeof p.value === 'number' && p.value > 0.5 && !String(p.type).startsWith('multi')));
-  // Samme desimaltegn som på kortene: komma på norsk, punktum på engelsk.
-  const des = (s) => T(String(s).replace('.', ','), String(s)).replace(/^-(?=0([.,]0*)?$)/, '').replace(/^-/, '\u2212');
-  function verdi(p) {
-    if (!p) return '';
-    const v = p.value;
-    if (v === 'active' || v === 'inactive') {
-      const st = Array.isArray(p.state_text) ? p.state_text[v === 'active' ? 1 : 0] : null;
-      // A PLC that never wrote state texts answers TRUE and FALSE: said as on and off like everything else.
-      return st && !/^(true|false)$/i.test(st) ? st : (v === 'active' ? T('på', 'on') : T('av', 'off'));
-    }
-    if (String(p.type).startsWith('multi') && typeof v === 'number') return tilstander(p)[v - 1] || String(v);
-    if (v === null || v === undefined) return '–';
-    const u = p.unit_symbol || p.unit || '';
-    // A temperature has one decimal, always: 21,0 beside 22,5. 462 ppm, 71 Pa and 64 % have none. A small air flow, 0.04 m³/s, would be nought with one.
-    const a = Math.abs(v), tall = typeof v === 'number' ? des(/^(°C|K)$/.test(u) ? v.toFixed(1) : a >= 100 || (a >= 10 && /^(%|Pa|ppm|lux)$/.test(u)) ? v.toFixed(0) : a > 0 && a < 1 && u !== '%' ? String(+v.toFixed(2)) : v.toFixed(1).replace(/\.0$/, '')) : String(v);
-    return tall + (u ? ' ' + u : '');
-  }
-  // What a switch says: true when somebody has taken over, false when it is in automatic, and null when «State_3» says nothing about who is in charge.
-  function venderSier(v) {
-    const navn = v && typeof v.value === 'number' ? String(tilstander(v)[v.value - 1] || '').toLowerCase().trim() : '';
-    return navn && !TOM_TILSTAND.test(navn) ? !O.AUTO.test(navn) : null;
-  }
   function iHaand(k) {
     return venderSier(k.pkt.vender) ?? Object.values(k.pkt).flat().some(p => p && (p.status || []).includes('overridden'));
   }
@@ -465,72 +226,14 @@
   const romHaand = (r) => (r.vendere || []).filter(p => venderSier(p) === true || (p.status || []).includes('overridden'));
   const romAlarm = (r) => (r.alle || []).filter(p => hasFlag(p, 'in-alarm'));
   const HAANDTEGN = '<i class="hj-haand" aria-hidden="true">H</i>';
-  // The same about one point, for the search: the switch itself, on a part of the plant, or something the controller says is overridden.
-  function haandPunkt(p) {
-    if ((p.status || []).includes('overridden')) return true;
-    if (!String(p.type).startsWith('multi')) return false;
-    const x = tolkPunkt(p); return x.rolle === 'vender' && !!x.kode && !['system', ''].includes(x.art) && venderSier(p) === true;
-  }
-  /* What stands in alarm. Most PLCs never set the BACnet alarm flag: there an alarm is a point of its own, told by its tag (JP403_Err,
-     «Feilsignal», «Utløst»), and it stands when it reads active. Its own state texts have the last word: where «active» is written
-     «Normal», it is the other way round. A point that acknowledges, blocks or resets an alarm is no alarm.
-     A guard is another matter. A frost thermostat, a filter guard and a flow switch are contacts, and half of them are closed when all is
-     well: 6 of 6 frost guards at one plant read active in the middle of the day. Where neither the words nor the state texts say which way
-     it goes, nothing is claimed, and what is shown is what it reads.
-     The whole program asks here, by way of hasFlag: the table, the device list, the home, the drawings and the side panel mean the same points. */
-  const GREIT = /^\s*(ok\b|okay|normal|ingen|ikke|klar|i orden|healthy|good|no\b|not\b|nei\b|uten)/i;
-  const OM_ALARM = /\b(resett?|resetting|kvitt\w*|ack|acknowledge\w*|enabled?|disabled?|inhibit\w*|mute\w*|suppress\w*|test|simul\w*|blokker\w*|tillat\w*|calibrat\w*|kalibrer\w*)\b|(alarm|feil|al)[\s_]?(sperr|block)|(sperr\w*|block\w*)\s+(av\s+|of\s+)?alarm/;
-  const SIKKERT = /alarm|feil|fail|fault|\berr|\bal\b|utl[øo]st|tripp?e?d?\b|fare\b|brudd|overload|defect|malfunction|\bfrost\b/, SIER_ALARM = /alarm|feil|fail|fault|error|utl[øo]st|tripped|brudd/i;
-  // Asked for every point in every list, so the answer is kept with the point, for as long as it is called the same: the words can come after the point.
-  const ALARMPUNKT = new WeakMap();
-  function alarmslag(p) {
-    let h = ALARMPUNKT.get(p);
-    if (!h || h.navn !== p.name || h.beskr !== p.description) {
-      const x = String(p.type || '').startsWith('binary') ? tolkPunkt(p) : null, ord = x ? `${x.ord} ${kamel(String(p.description || '')).toLowerCase()}` : '', er = !!x && x.rolle === 'alarm' && !OM_ALARM.test(ord);
-      ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, er, sikkert: er && SIKKERT.test(ord)});
-    }
-    return h;
-  }
-  const erAlarmpunkt = (p) => alarmslag(p).er;
-  // true and false where it is known, null where only the plant knows which way the contact goes.
-  function alarmstand(p) {
-    if (!p || (p.value !== 'active' && p.value !== 'inactive')) return null;
-    const h = alarmslag(p); if (!h.er) return null;
-    const t = Array.isArray(p.state_text) && p.state_text.length > 1 ? p.state_text.map(String) : null;
-    if (t) {
-      const naa = t[p.value === 'active' ? 1 : 0], ellers = t[p.value === 'active' ? 0 : 1];
-      if (GREIT.test(naa) && !GREIT.test(ellers)) return false;
-      if (SIER_ALARM.test(naa) && !GREIT.test(naa)) return true;
-      if (GREIT.test(ellers) && !GREIT.test(naa)) return true;
-    }
-    return h.sikkert ? p.value === 'active' : null;
-  }
-  const staarIAlarm = (p) => alarmstand(p) === true;
   // What a part with nothing but alarm points is said to be: in alarm, ok, or what the contact reads where that is all there is to know.
   const vaktOrd = (k) => (iAlarm(k) ? T('alarm', 'alarm') : k.pkt.alarm.every(p => alarmstand(p) === false) ? 'ok' : verdi(k.pkt.alarm.find(p => alarmstand(p) !== false)));
   const iAlarm = (k) => k.pkt.alarm.some(staarIAlarm) || Object.values(k.pkt).flat().some(p => p && (p.status || []).includes('in-alarm'));
   // What stands in alarm in one system, and what such a point is called where there is room for words: its description, without the class in front.
   const alarmerI = (s) => s.alle.filter(p => hasFlag(p, 'in-alarm'));
-  /* An alarm is called what the plant says in words. Where there are none, 320_01_JP02_Err is the pump JP02, and the fault in it. The whole
-     tag stands in the title, and the system beside it: `hel` is for the places that have no room for that. */
-  function alarmNavn(p, hel) {
-    const b = String(p.description || '').replace(/^SD[0-9A-Z]{2}\s+/, '').trim(), t = tolkNavn(p.name || '', p.description || '');
-    // «Romtemperatur» is said by forty points. Which room it is, is in the tag.
-    if (b) return t.rom && !b.toLowerCase().includes(String(t.rom).toLowerCase()) ? `${b}, ${t.rom}` : b;
-    const h = String(t.hale || '').toLowerCase(), slag = /^(feil|err|error|fault)$/.test(h) ? T('feil', 'fault') : /^(al|alarm)$/.test(h) ? 'alarm' : '';
-    return t.kode && slag ? `${hel && t.sys ? t.sys + ' ' : ''}${t.kode} ${slag}` : p.name || p.objid;
-  }
   // How many of them the controller has set no flag for. Said where the number is explained.
   const alarmSignaler = (punkter) => (punkter || []).reduce((n, p) => n + (staarIAlarm(p) && !(p.status || []).includes('in-alarm') ? 1 : 0), 0);
   const iFeil = (k) => Object.values(k.pkt).flat().some(p => p && (p.status || []).includes('fault'));
-  /* Does it run? Where the plant sends back that it does, that is the answer. A start command is what it has been asked to do: three pumps
-     that stood in fault were told of as «3 of 3 running». What the two states are called has the last word on which way round it goes. */
-  const STAAR_ORD = /^(av|off|stopp?(et|ped)?|står|ikke|nei|no|not|inaktiv|inactive|idle|false)\b/i, GAAR_ORD = /^(på|on|i drift|drift|går|run|running|start(et|ed)?|ja|yes|aktiv|active|true)\b/i;
-  function meldtDrift(p) {
-    if (!p || p.unread || p.value === null || p.value === undefined) return null;
-    const t = tilstander(p), i = p.value === 'active' ? 1 : p.value === 'inactive' ? 0 : typeof p.value === 'number' && String(p.type).startsWith('multi') ? p.value - 1 : -1, ord = i >= 0 ? String(t[i] || '').trim() : '';
-    return STAAR_ORD.test(ord) ? false : GAAR_ORD.test(ord) ? true : paa(p);
-  }
   const iDrift = (k) => meldtDrift(k.pkt.drift) ?? (paa(k.pkt.start) || (!!k.pkt.paadrag && typeof k.pkt.paadrag.value === 'number' && k.pkt.paadrag.value > 0.5));
   // It has been told to run, on the output that starts it, and says that it does not.
   const skalGaa = (k) => (k.art === 'pumpe' || k.art === 'vifte') && !!k.pkt.start && k.pkt.start.type === 'binary-output' && paa(k.pkt.start) && meldtDrift(k.pkt.drift) === false;
@@ -892,7 +595,13 @@
       .sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0];
     return best ? best[0].charAt(0).toUpperCase() + best[0].slice(1) : '';
   }
+  const utenKurs = (s) => s.komp.length > 0 && s.komp.every(k => k.art === 'energimaaler' || k.art === 'avgasser');
   function kursNavn(s) {
+    // A meter and a degasser are no circuit: it is known by what it is, or by what the meter is said to measure («Energimåler radiatorer - Aktiv effekt»).
+    if (utenKurs(s)) {
+      const m = s.komp.every(z => z.art === 'energimaaler') && String(s.komp[0].beskr || '').split(/\s+[-–]\s+|:\s/)[0].trim();
+      return m && /m[åa]ler/i.test(m) ? pen(m) : tn(ART, m === false ? 'avgasser' : 'energimaaler');
+    }
     // "Flow temperature radiators" names the circuit "radiators", but "flow" alone is a generic word.
     const ren = (b) => String(b || '').replace(/\b(flow|return)\s+temp(erature)?\b\.?/gi, ' ').trim();
     const god = (z) => !GENERISK.test(ren(z.beskr)) && !/\bsetpoint\b|\bcalculated\b/i.test(z.beskr || '');
@@ -919,12 +628,12 @@
   function tegnKurser(systemer, type) {
     const kol = systemer.flatMap(delkretser), rest = [], brukt = [], ut = [], tanker = [];
     const maal = ['temp', 'trykk', 'difftrykk', 'mengde', 'ekspansjon'], tur = (k) => retningAv(k) === 'tur', ret = (k) => retningAv(k) === 'retur', innst = (k) => INNST_KURS.test(k.beskr || '');
-    const rang = (k) => (k.art === 'temp' ? 0 : 1);
+    const rang = (k) => (k.art === 'temp' ? 0 : 1), bareStokk = kol.every(utenKurs);
     for (const s of kol) {
       // What there is no room for is not taken: it stands in the list under the drawing, and does not count as drawn.
       const tatt = new Set(), ta = (f, n = 99, orden) => { let l = s.komp.filter(k => !tatt.has(k) && f(k)); if (orden) l.sort(orden); l = l.slice(0, n); l.forEach(k => tatt.add(k)); return l; };
       // What it is comes first, and its number under it.
-      const kn = s.del ? '' : kursNavn(s), t1 = s.del ? pen(s.del) : kn || s.id || T('Kurs', 'Circuit'), t2 = s.del || kn ? s.id || '' : '', navn = `${t1} ${t2}`, vis = s.del && /akku?tank|akkumulator|buffer ?tank|\btank\b/i.test(s.del) ? 'tank' : ER_HODE.test(navn) ? 'hode' : ER_KILDE[type].test(navn) ? 'kilde' : '', maks = vis ? 8 : 4;
+      const kn = s.del ? '' : bareStokk ? T(type === 'varme' ? 'Varmeanlegg' : 'Kjøleanlegg', type === 'varme' ? 'Heating plant' : 'Cooling plant') : kursNavn(s), t1 = s.del ? pen(s.del) : kn || s.id || T('Kurs', 'Circuit'), t2 = s.del || kn ? s.id || '' : '', navn = `${t1} ${t2}`, vis = s.del && /akku?tank|akkumulator|buffer ?tank|\btank\b/i.test(s.del) ? 'tank' : bareStokk || ER_HODE.test(navn) ? 'hode' : ER_KILDE[type].test(navn) ? 'kilde' : '', maks = vis ? 8 : 4;
       ta(k => k.art === 'temp' && k.sted === 'ute');
       // The levels of a tank: a sensor in it is on no pipe.
       const nivaa = ta(k => k.art === 'temp' && k.pkt.pv && !innst(k) && !retningAv(k) && /akk(u|umulator)?[. ]*tank|akkumulator|buffer ?tank/i.test(k.beskr || '')); if (nivaa.length) tanker.push(...nivaa);
@@ -936,23 +645,25 @@
       // Two that are called the same and sit on the same pipe share the work: one runs, or both. Beside each other, not after each other.
       const par = !vis && pumper.length > 1 && pumper[0].side === pumper[1].side && likt(pumper[0].k) === likt(pumper[1].k);
       const ventiler = ta(k => k.art === 'ventil' && (k.pkt.paadrag || k.pkt.pv) && !innst(k) && !romDel(k), vis ? 4 : 3).map(k => ({k, side: retningAv(k) || (/^5/.test(String(k.kode || '').replace(/\D/g, '')) ? 'retur' : pumper.length ? 'tur' : 'retur')}));
-      const maaler = ta(k => k.art === 'energimaaler' && k.pkt.pv && !innst(k), 1);
+      const maaler = ta(k => k.art === 'energimaaler' && k.pkt.pv && !innst(k), 1), avgassere = ta(k => k.art === 'avgasser', 2);
       const annet = ta(k => ['varmepumpe', 'elkjel', 'kjel', 'tank', 'veksler', 'energimaaler', 'fjernvarme', 'kompressor'].includes(k.art) && !innst(k)), tell = new Map();
       annet.forEach(k => tell.set(k.art, (tell.get(k.art) || 0) + 1));
       const linje = [...tell].map(([a, n]) => (n > 1 ? n + ' ' : '') + tn(ART, a).toLowerCase()).concat(s.rom.size ? [`${s.rom.size} ${s.rom.size === 1 ? T('rom', 'room') : T('rom', 'rooms')}`] : []).join(', ');
-      ut.push({id: s.id, vis, t1, t2, linje, symbol: s.symbol || '', sL, sR, maal: maaler, pumper, par, ventiler, annet});
+      ut.push({id: s.id, vis, t1, t2, linje, symbol: s.symbol || '', sL, sR, maal: maaler, avgassere, pumper, par, ventiler, annet});
       for (const k of tatt) brukt.push({k, hvor: t1 + (t2 ? ', ' + t2 : ''), basis: s.del ? 'beskrivelse' : (k.sted === '4' || k.sted === '5' ? 'tall' : 'beskrivelse')});
       rest.push(...s.komp.filter(k => !tatt.has(k)));
     }
     // One main for each number. A second one of the same system is a circuit like the others, and so is a main nothing is known of.
-    const harNoe = (q) => q.sL.length + q.sR.length + q.pumper.length + q.ventiler.length + q.maal.length > 0, hoder = [];
+    const harNoe = (q) => q.sL.length + q.sR.length + q.pumper.length + q.ventiler.length + q.maal.length + q.avgassere.length > 0, hoder = [];
     for (const q of ut) if (q.vis === 'hode') { if (harNoe(q) && !hoder.some(h => h.id === q.id)) hoder.push(q); else q.vis = ''; }
     const grupper = (hoder.length ? hoder : [null]).map(h => ({id: h ? h.id : '', hode: h, kilder: [], tank: null, kar: [], kol: []})), nr = (id) => (/\.(\d+)$/.exec(id || '') || [, ''])[1];
     // 320.031 hangs on the main 320.030 and not on 320.012, and a system that has no main of its own on the nearest before it.
     const hjem = (id) => (grupper.length === 1 ? grupper[0] : grupper.find(g => g.id === id) || grupper.find(g => nr(id) && nr(g.id).slice(0, -1) === nr(id).slice(0, -1) && String(g.id).split('.')[0] === String(id).split('.')[0]) || grupper.filter(g => String(g.id) <= String(id)).pop() || grupper[0]);
     for (const q of ut) {
       const g = hjem(q.id);
-      if (q.vis === 'hode') continue;
+      // What takes the air out of the water hangs on the return of the main, whichever circuit it is numbered with.
+      g.kar.push(...q.avgassere);
+      if (q.vis === 'hode' || (q.avgassere.length && !harNoe({...q, avgassere: []}))) continue;
       if (q.vis === 'tank') { if (g.tank) g.kol.push(q); else g.tank = {...q, nivaa: []}; }
       else if (q.vis === 'kilde') g.kilder.push(...enhetene(q));
       else if (q.symbol === 'ekspansjon' && !q.pumper.length && !q.ventiler.length) g.kar.push(...q.sL, ...q.sR);
@@ -1068,7 +779,7 @@
     }
     const spr = SK.systemer.filter(s => s.type === 'sprinkler');
     if (spr.length) f.push({id: 'sprinkler', navn: `${T('Sprinkler', 'Sprinkler')}, ${spr.length}`, type: 'sprinkler', l: spr});
-    const rom = samleRom(SK.systemer.flatMap(s => [...s.romData.values()]).filter(r => r.temp || r.co2 || r.varme || r.luft || r.lux || r.lys || r.mengde || r.bevegelse));
+    const rom = samleRom(SK.systemer.flatMap(s => [...s.romData.values()]).filter(r => r.temp || r.co2 || r.varme || r.luft || r.lux || r.lys || r.mengde || r.bevegelse || r.spjeld));
     SK.romListe = rom;
     if (rom.length) f.push({id: 'rom', navn: `${T('Rom', 'Rooms')}, ${rom.length}`, type: 'rom', l: rom});
     return f;
@@ -1147,7 +858,8 @@
     settLinje(hode(stor));
     // Over the drawing, in words: what the bells in it mean, and the alarms that sit on no part of it.
     const systemene = valgt.type === 'aggregat' ? [valgt.s] : valgt.l, staar = systemene.flatMap(s => alarmerI(s).map(p => ({s, p})));
-    const alarmHtml = `<div class="sk-alarmer"${staar.length ? '' : ' hidden'}>${staar.slice(0, 8).map(({s, p}) => `<button type="button" data-o="${esc(p.objid)}" title="${esc(p.name || '')}"><i class="bjelle" aria-hidden="true"></i><b>${esc(alarmNavn(p))}</b>${systemene.length > 1 && s.id ? `<small>${esc(s.id)}</small>` : ''}</button>`).join('')}${staar.length > 8 ? `<span>${T(`og ${staar.length - 8} til`, `and ${staar.length - 8} more`)}</span>` : ''}</div>`;
+    const under = (s, p) => [systemene.length > 1 ? s.id : '', window.nabeFolg ? window.nabeFolg.sidenTekst(SK.ip, p.objid) : ''].filter(Boolean).join(', ');
+    const alarmHtml = `<div class="sk-alarmer"${staar.length ? '' : ' hidden'}>${staar.slice(0, 8).map(({s, p}) => `<button type="button" data-o="${esc(p.objid)}" title="${esc(p.name || '')}"><i class="bjelle" aria-hidden="true"></i><b>${esc(alarmNavn(p))}</b>${under(s, p) ? `<small>${esc(under(s, p))}</small>` : ''}</button>`).join('')}${staar.length > 8 ? `<span>${T(`og ${staar.length - 8} til`, `and ${staar.length - 8} more`)}</span>` : ''}</div>`;
     const html = `${alarmHtml}<div class="sk-lerret"><svg viewBox="0 ${r.topp || 0} ${r.bredde} ${r.hoyde - (r.topp || 0)}" style="min-width:${Math.round(r.bredde * .76)}px" role="img" aria-label="${esc(valgt.navn)}">${r.svg}</svg><div class="tg-livlag" data-levende="liv" aria-hidden="true"></div></div><div class="sk-under-tegning">${vekslerVelger ? `<div class="sk-tegnet"><span title="${esc(T('Punktene sier ikke hvilken type det er. Velg den som står der, så huskes det.', 'The points do not say which kind it is. Choose the one that is there, and it is remembered.'))}">${T('Tegnet som', 'Drawn as')}</span>${vekslerVelger}</div>` : ''}
       ${taggerHtml(r.brukt)}
       ${vpHtml}
@@ -1203,7 +915,7 @@
     };
     const tegning = wrap.querySelector('.sk-lerret');
     return `<header><h1>${esc(valgt)}</h1>
-        <p>${esc(d.object_name || SK.ip)}, ${esc(SK.ip)}, ${esc(new Date().toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'long', timeStyle: 'short'}))}</p></header>
+        <p>${esc(enhNavn(d) || SK.ip)}, ${esc(SK.ip)}, ${esc(new Date().toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'long', timeStyle: 'short'}))}</p></header>
       ${tegning ? tegning.outerHTML : ''}
       <h2>${T('Merknader fra anlegget', 'Flagged in the plant')}</h2>${feil.length ? tab(feil) : `<p>${T('Ingen alarmer, feil eller overstyringer på punktene i dette systemet.', 'No alarms, faults or overrides on the points in this system.')}</p>`}
       <h2>${T('Notater', 'Notes')}</h2><div class="ark-linjer"><i></i><i></i><i></i></div>
@@ -1223,7 +935,7 @@
                  standard: ['?', T('Antatt: ingenting i navnet sa hvor', 'Assumed: nothing in the name said where')]};
     const grupper = new Map();
     for (const b of brukt) { const g = b.hvor || ''; if (!grupper.has(g)) grupper.set(g, []); grupper.get(g).push(b); }
-    const rens = (k) => String(k.beskr || '').replace(/\s+/g, ' ').slice(0, 46);
+    const rens = (k) => (k.art === 'avgasser' ? tn(ART, 'avgasser') : String(k.beskr || '')).replace(/\s+/g, ' ').slice(0, 46);
     return `<details class="sk-tagger" open><summary>${T('Tagger brukt', 'Tags used')} <small>${brukt.length}</small></summary><div class="sk-taggrid">${
       [...grupper].map(([g, l]) => `<div class="sk-tagkol"><div class="sk-tagt">${esc(g)}</div>${l.map(b => {
         const h = hoved(b.k), bs = BAS[b.basis] || BAS.beskrivelse;
@@ -1323,6 +1035,11 @@
   const rensBeskr = (p) => String(p.description || p.name).replace(/^SD\w{2}\s+/, '').replace(/\s*\b1\s*=.*$/, '').replace(/\s*-\s*(auto-?\/?manuell )?vender$/i, '').trim() || p.name;
   // «Bryter 1=Av 2=Manuell 3=Auto» says what it can be set to and not what it is the switch of. That is in the tag: SB03 is a valve.
   const venderNavn = (p) => { const b = rensBeskr(p), x = tolkPunkt(p); return /^(bryter|vender|auto\S*|switch|mode|modus)?$/i.test(b) || b === p.name ? [tn(ART, x.art), x.kode].filter(Boolean).join(' ') || b : b; };
+  // What stands large on a room: its temperature, or whether anybody is there where nobody measures one.
+  const stor = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  const romStort = (r) => { const f = r.temp ? null : window.nabeTolk.romFolk(r), s = window.nabeTolk.romSpjeld(r); return r.temp ? verdi(r.temp) : f !== null ? (f ? T('I bruk', 'In use') : T('Ledig', 'Vacant')) : s ? stor(s.apent === null ? T('ulikt', 'mixed') : s.tekst) : '–'; };
+  // And under it what the dampers do, where there is no setpoint to stand there.
+  const romUnder = (r) => { const s = r.temp ? null : window.nabeTolk.romSpjeld(r); return !s ? '' : s.apent === null ? s.tekst : window.nabeTolk.romFolk(r) === null ? T('spjeld', 'dampers') : `${T('spjeld', 'dampers')} ${s.tekst}`; };
   function romHtml(rom) {
     const tall = (p) => p && typeof p.value === 'number' ? p.value : null;
     const avvik = avvikI;
@@ -1332,20 +1049,20 @@
       return v === null ? '' : `<span class="rk-linje"><i>${navn}</i><span class="rk-bar"><b style="width:${Math.max(0, Math.min(100, v)).toFixed(0)}%"></b></span><em>${esc(verdi(p))}</em></span>`;
     };
     return `<div class="sk-romgitter">${sortert.map(r => {
-      const a = avvik(r), h = r.temp || r.co2 || r.varme || r.luft || r.lux || r.lys || r.mengde || r.bevegelse;
+      const a = avvik(r), h = r.temp || r.co2 || r.varme || r.luft || r.lux || r.lys || r.mengde || r.bevegelse || (r.spjeld || [{}])[0], sp = window.nabeTolk.romSpjeld(r), folk = window.nabeTolk.romFolk(r);
       const over = r.co2 && r.co2Sp && tall(r.co2) !== null && tall(r.co2Sp) !== null && tall(r.co2) > tall(r.co2Sp);
-      const lyst = paa(r.lys) || (typeof (r.lys || {}).value === 'number' && r.lys.value > 0) || paa(r.bevegelse);
+      const lyst = paa(r.lys) || (typeof (r.lys || {}).value === 'number' && r.lys.value > 0) || folk;
       return `<button type="button" class="sk-romkort${SK.klikket === h.objid ? ' valgt' : ''}${lyst ? ' lys' : ''}" data-rom="${esc(r.rom)}" data-o="${esc(h.objid)}">
         <span class="rk-topp"><b>${esc(r.rom)}</b>${romAlarm(r).length ? `<span class="rk-haand" title="${esc(T('I alarm: ', 'In alarm: ') + romAlarm(r).map(p => alarmNavn(p)).join(', '))}"><i class="bjelle" aria-hidden="true"></i></span>` : ''}${romHaand(r).length ? `<span class="rk-haand" title="${esc(T('I hånd: ', 'In hand: ') + romHaand(r).map(p => `${venderNavn(p)}, ${verdi(p)}`).join('. '))}">${HAANDTEGN}</span>` : ''}<i>${esc(r.sys)}</i></span>
-        <span class="rk-temp">${r.temp ? esc(verdi(r.temp)) : '–'}</span>
-        <span class="rk-sp">${r.tempSp ? `${T('settpunkt', 'setpoint')} ${esc(verdi(r.tempSp))}` : '&nbsp;'}${a !== null && Math.abs(a) >= 0.05 ? `<em>${a > 0 ? '+' : '−'}${des(Math.abs(a).toFixed(1))}</em>` : ''}</span>
-        ${bar(T('Varme', 'Heating'), r.varme)}${bar(T('Luft', 'Air'), r.luft)}
-        ${r.bevegelse ? `<span class="rk-co2"><i>${T('Nærvær', 'Presence')}</i>${esc(verdi(r.bevegelse))}</span>` : ''}${r.lys ? `<span class="rk-co2"><i>${T('Lys', 'Light')}</i>${esc(verdi(r.lys))}</span>` : ''}${r.mengde && tall(r.mengde) !== null ? `<span class="rk-co2"><i>${T('Mengde', 'Flow')}</i>${esc(verdi(r.mengde))}</span>` : ''}
+        <span class="rk-temp">${esc(romStort(r))}</span>
+        <span class="rk-sp">${r.tempSp ? `${T('settpunkt', 'setpoint')} ${esc(verdi(r.tempSp))}` : esc(romUnder(r)) || '&nbsp;'}${a !== null && Math.abs(a) >= 0.05 ? `<em>${a > 0 ? '+' : '−'}${des(Math.abs(a).toFixed(1))}</em>` : ''}</span>
+        ${bar(T('Varme', 'Heating'), r.varme)}${bar(T('Luft', 'Air'), r.luft)}${sp && r.temp ? `<span class="rk-co2"><i>${T('Spjeld', 'Damper')}</i>${esc(sp.tekst)}</span>` : ''}
+        ${r.bevegelse && (r.temp || folk === null) ? `<span class="rk-co2"><i>${T('Nærvær', 'Presence')}</i>${folk === null ? esc(verdi(r.bevegelse)) : folk ? T('noen der', 'someone there') : T('ingen', 'nobody')}</span>` : ''}${r.lys ? `<span class="rk-co2"><i>${T('Lys', 'Light')}</i>${esc(verdi(r.lys))}</span>` : ''}${r.mengde && tall(r.mengde) !== null ? `<span class="rk-co2"><i>${T('Mengde', 'Flow')}</i>${esc(verdi(r.mengde))}</span>` : ''}
         ${r.lux && tall(r.lux) !== null ? `<span class="rk-co2"><i>lux</i>${esc(verdi(r.lux))}${r.luxSp ? ` <small>/ ${esc(verdi(r.luxSp))}</small>` : ''}</span>` : ''}
         ${r.co2 ? `<span class="rk-co2${over ? ' over' : ''}"><i>CO2</i>${r.co2Sp && tall(r.co2) !== null && tall(r.co2Sp) !== null ? `${Math.round(tall(r.co2))} <small>/ ${esc(`${Math.round(tall(r.co2Sp))} ${r.co2.unit_symbol || 'ppm'}`)}</small>` : esc(verdi(r.co2))}</span>` : ''}
       </button>`;
     }).join('')}</div>${romSpredning(sortert)}
-    <div class="sk-fot">${T('Rommene er funnet i navnene på punktene, og de som er lengst fra settpunktet står først.', 'The rooms are found in the names of the points, and those furthest from their setpoint come first.')}</div>`;
+    <div class="sk-fot">${sortert.some(r => avvik(r) !== null) ? T('Rommene er funnet i navnene på punktene, og de som er lengst fra settpunktet står først.', 'The rooms are found in the names of the points, and those furthest from their setpoint come first.') : T('Rommene er funnet i navnene og beskrivelsene på punktene.', 'The rooms are found in the names and the descriptions of the points.')}</div>`;
   }
 
 
@@ -1362,7 +1079,7 @@
   rommene.setAttribute('role', 'dialog'); rommene.setAttribute('aria-modal', 'true');
   document.body.append(rommene);
   function aapneRommene(s) {
-    const alle = samleRom([...s.romData.values()]), l = alle.filter(r => r.temp || r.co2 || r.varme || r.luft || r.mengde || r.bevegelse || r.lys);
+    const alle = samleRom([...s.romData.values()]), l = alle.filter(r => r.temp || r.co2 || r.varme || r.luft || r.mengde || r.bevegelse || r.lys || r.spjeld);
     if (alle.length === 1 && l.length === 1) { aapneRom(l[0].rom); return; }      // a list of one is a press for nothing
     rommene.innerHTML = `<div class="gs-modal rm-modal"><div class="gs-head"><span class="gd-tittel">${esc(T('Rom på ', 'Rooms on ') + (s.id || T('aggregatet', 'the unit')))}</span><span class="rp-sys">${alle.length} ${alle.length === 1 ? T('rom', 'room') : T('rom', 'rooms')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
@@ -1393,11 +1110,11 @@
     const co2 = r.co2 ? `<div class="rp-linje"><i>CO2</i><span class="rk-bar${r.co2Sp && tall(r.co2) > tall(r.co2Sp) ? ' over' : ''}"><b style="width:${Math.max(2, Math.min(100, tall(r.co2) / (tall(r.co2Sp) || 1000) * 60)).toFixed(0)}%"></b></span><em>${esc(verdi(r.co2))}${r.co2Sp ? ' / ' + esc(verdi(r.co2Sp)) : ''}</em></div>` : '';
     const lux = r.lux ? `<div class="rp-linje"><i>lux</i><em>${esc(verdi(r.lux))}${r.luxSp ? ' / ' + esc(verdi(r.luxSp)) : ''}</em></div>` : '';
     const rader = (r.alle || []).filter(p => p.type !== 'schedule').slice(0, 60);
-    const festet = r.temp && S.watch.some(w => w.ip === SK.ip && w.objid === r.temp.objid);
+    const spj = window.nabeTolk.romSpjeld(r), festet = r.temp && S.watch.some(w => w.ip === SK.ip && w.objid === r.temp.objid);
     romLag.innerHTML = `<div class="gs-modal rp-modal"><div class="gs-head"><span class="gd-tittel">${esc(T('Rom ', 'Room ') + r.rom)}</span><span class="rp-sys">${esc(r.sys || '')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-      <div class="rp-kropp"><div class="rp-stor"><b>${r.temp ? esc(verdi(r.temp)) : '–'}</b><span>${r.tempSp ? T('settpunkt ', 'setpoint ') + esc(verdi(r.tempSp)) : ''}${a !== null && Math.abs(a) >= 0.05 ? ` <em>${a > 0 ? '+' : '−'}${des(Math.abs(a).toFixed(1))}</em>` : ''}</span></div>
-        ${romAlarm(r).map(p => `<button type="button" class="rp-haand a" data-o="${esc(p.objid)}"><i class="bjelle" aria-hidden="true"></i><span>${esc(rensBeskr(p))}</span><b>${esc(flaggArsak(p) || T('i alarm', 'in alarm'))}</b></button>`).join('')}${romHaand(r).map(p => `<button type="button" class="rp-haand" data-o="${esc(p.objid)}">${HAANDTEGN}<span>${esc(venderNavn(p))}</span><b>${esc(verdi(p))}</b></button>`).join('')}${skala}${bar(T('Varme', 'Heating'), r.varme)}${bar(T('Luft', 'Air'), r.luft)}${co2}${lux}
+      <div class="rp-kropp"><div class="rp-stor"><b>${esc(romStort(r))}</b><span>${r.tempSp ? T('settpunkt ', 'setpoint ') + esc(verdi(r.tempSp)) : esc(romUnder(r))}${a !== null && Math.abs(a) >= 0.05 ? ` <em>${a > 0 ? '+' : '−'}${des(Math.abs(a).toFixed(1))}</em>` : ''}</span></div>
+        ${romAlarm(r).map(p => `<button type="button" class="rp-haand a" data-o="${esc(p.objid)}"><i class="bjelle" aria-hidden="true"></i><span>${esc(rensBeskr(p))}</span><b>${esc(flaggArsak(p) || T('i alarm', 'in alarm'))}</b></button>`).join('')}${romHaand(r).map(p => `<button type="button" class="rp-haand" data-o="${esc(p.objid)}">${HAANDTEGN}<span>${esc(venderNavn(p))}</span><b>${esc(verdi(p))}</b></button>`).join('')}${skala}${bar(T('Varme', 'Heating'), r.varme)}${bar(T('Luft', 'Air'), r.luft)}${spj && r.temp ? `<div class="rp-linje"><i>${T('Spjeld', 'Dampers')}</i><em>${esc(spj.tekst)}</em></div>` : ''}${co2}${lux}
         <div class="rp-liste">${rader.map(p => `<button type="button" class="rp-rad" data-o="${esc(p.objid)}"><span>${esc(String(p.description || p.name).replace(/^SD\w{2}\s+/, ''))}</span><small>${esc(p.name)}</small><b>${esc(verdi(p))}</b></button>`).join('')}</div>
         <div class="op-knapper">${r.temp ? `<button type="button" class="btn" data-rp="fest">${festet ? T('Ta ut av overvåkingen', 'Remove from the watch list') : T('Fest temperaturen', 'Pin the temperature')}</button>` : ''}</div></div></div>`;
     romLag.hidden = false;
@@ -1612,6 +1329,8 @@
       const uteAnnet = uteK ? uteK.pkt.pv.value : null;
       for (const s of systemene) {
         if (!tegnbare(s)) continue;
+        // Meters stand by themselves further down, with what they count.
+        if (s.komp.every(k => k.art === 'energimaaler') && window.nabeMaaler && window.nabeMaaler.dekker(d)) continue;
         // A part with a code (RT401) is a sensor; a loose point whose description happens to say «avtrekk» can be a setting.
         const kodet = (a, b) => (b.kode ? 1 : 0) - (a.kode ? 1 : 0);
         // A temperature of exactly 0 is an input with nothing on it, and a regulator's, a limit's or a frost guard's
@@ -1664,15 +1383,17 @@
           }
           if (tur) tall.push([T('Tur', 'Flow'), verdi(tur.pkt.pv), tur.pkt.sp ? verdi(tur.pkt.sp) : '']);
           if (ret) tall.push([T('Retur', 'Return'), verdi(ret.pkt.pv), '']);
+          // No temperature to be known by: then what its parts read.
+          if (!stor1) for (const k of s.komp.filter(k => k.art !== 'energimaaler' && k.pkt.pv).slice(0, 3)) tall.push([rensBeskr(k.pkt.pv), verdi(k.pkt.pv), k.pkt.sp ? verdi(k.pkt.sp) : '']);
           const pumper = s.komp.filter(k => k.art === 'pumpe');
           if (pumper.length) tall.push([T('Pumper', 'Pumps'), `${pumper.filter(iDrift).length} ${T('av', 'of')} ${pumper.length} ${T('i drift', 'running')}`, '']);
         }
         // Controllers often all carry the same name (Beckhoff_0): the address tells them apart.
-        const navnet = d.object_name || d.address;
+        const navnet = enhNavn(d) || d.address;
         // Points with no system number, in a controller that is named after its system: DK_14.360004 runs 360.004.
         const avEnhet = s.id ? '' : nrAvEnhet(d.object_name);
         const hoerer = avEnhet && ({ventilasjon: /^36/, varme: /^3[12]/, kjoling: /^3[57]/}[s.type] || /^$/).test(avEnhet) && !systemene.some(z => z !== s && z.id === avEnhet) ? avEnhet : '';
-        const likt = S.devices.filter(x => (x.object_name || x.address) === navnet).length > 1;
+        const likt = S.devices.filter(x => (enhNavn(x) || x.address) === navnet).length > 1;
         // Every point of every part, for whoever keeps the values fresh.
         const objider = s.komp.flatMap(k => Object.values(k.pkt).flat()).filter(Boolean).map(p => p.objid);
         ut.push({objider, avEnhet: hoerer, ip: d.address, enhet: likt ? `${navnet}, ${d.address}` : navnet, s, tall, navn: s.type === 'ventilasjon' ? T('Aggregat', 'Air handling') : kjolemaskin ? T('Kjølemaskin', 'Chiller') : (kursNavn(s) || tn({varme: ['Varme', 'Heating'], kjoling: ['Kjøling', 'Cooling']}, s.type)),

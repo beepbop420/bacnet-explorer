@@ -454,7 +454,7 @@
   /* Enheten du har åpen på PC-en tilbys øverst på telefonen: velg her, gå til tavla, og den ligger klar. */
   function meldAktiv() {
     const d = S.activeDev;
-    if (d) post('/api/mobil/aktiv', {address: d.address, device_instance: Number.isInteger(d.device_instance) ? d.device_instance : null, navn: d.object_name || ''});
+    if (d) post('/api/mobil/aktiv', {address: d.address, device_instance: Number.isInteger(d.device_instance) ? d.device_instance : null, navn: navnPaaEnhet(d)});
   }
   if (typeof etter === 'function') etter('selectDevice', () => setTimeout(meldAktiv, 250));
 

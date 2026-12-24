@@ -752,8 +752,8 @@ husk = async function (omraader, enheter) {
       const mangler = (foer.enheter || []).filter(d => !nye.has(d.address));
       const ekstra = naa.filter(d => !gamle.has(d.address));
       if (mangler.length && mangler.length <= 5) {
-        nabeSier(T(`Mangler ${mangler.length} fra sist: ${mangler.map(d => d.object_name || d.address).slice(0, 3).join(', ')}.`,
-          `${mangler.length} missing since last time: ${mangler.map(d => d.object_name || d.address).slice(0, 3).join(', ')}.`), 'nervos');
+        nabeSier(T(`Mangler ${mangler.length} fra sist: ${mangler.map(d => enhNavn(d) || d.address).slice(0, 3).join(', ')}.`,
+          `${mangler.length} missing since last time: ${mangler.map(d => enhNavn(d) || d.address).slice(0, 3).join(', ')}.`), 'nervos');
       } else if (ekstra.length && !mangler.length) {
         figur('dans', 1200);
         nabeSier(T(`+${ekstra.length} siden sist. Noen har vært her.`, `+${ekstra.length} since last time. Someone has been here.`), 'skvatt');

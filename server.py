@@ -69,6 +69,7 @@ import nabe_mbus as nmu
 import nabe_sok
 import nabe_annet
 import nabe_engelsk
+import nabe_folg
 import nabe_kontakt
 import nabe_punktminne
 import nabo_bog
@@ -311,7 +312,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.71"
+VERSJON = "2.72"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -1220,6 +1221,18 @@ def svar_historikk(padrag: str = "", address: str = "", maaling: str = "", siden
     return {"status": "done", "tester": ut[::-1][:30]}
 
 
+async def _maaleenhet(adresse: str, objid: str) -> str:
+    """What the point counts in, as it is known here, else as the device says. Empty when nobody knows."""
+    u = _kjente_punkter(adresse, _instans_for(adresse)).get(objid, {}).get("units")
+    if u:
+        return str(u)
+    try:
+        app_ = await _app_for(adresse)
+        return str(bc.serialize(await asyncio.wait_for(app_.read_property(device_address(adresse), objid, "units"), timeout=4)) or "") if app_ else ""
+    except COMM_ERRORS:
+        return ""
+
+
 @app.post("/api/test/svar")
 async def svar_start(body: SvarBody):
     if state["read_only"]:
@@ -1230,6 +1243,10 @@ async def svar_start(body: SvarBody):
         return {"status": "error", "error": t("Måleverdien må være et analogt punkt.", "The measurement must be an analog point.")}
     if any(s["status"] == "kjorer" for s in SVARTEST.values()):
         return {"status": "error", "error": t("En test kjører allerede.", "A test is already running.")}
+    # The steps are per cent. A supply temperature is not to be told to be 0 and 100 degrees to see what happens.
+    maales = await _maaleenhet(body.address, body.padrag)
+    if maales not in ("", "percent", "no-units"):
+        return {"status": "error", "error": t("Testen setter 0 til 100 prosent, og dette punktet måles i noe annet.", "The test sets 0 to 100 percent, and this point is measured in something else.")}
     if not (1 <= len(body.trinn) <= 8) or not (5 <= body.pause_s <= 300):
         return {"status": "error", "error": t("Mellom 1 og 8 trinn, og 5 til 300 s pause.", "1 to 8 steps and a 5 to 300 s pause.")}
     for gammel in sorted(SVARTEST, key=lambda k: SVARTEST[k]["start"])[:-9]:
@@ -4313,6 +4330,15 @@ async def get_mine(fersk: int = 0):
         for o in ut:
             if o["address"] in stille:
                 o["naabar"] = False
+    # What each is called, and when it is let go by itself: the phone has neither read the point nor set the timer.
+    frist = _load_pending() if ut else {}
+    for o in ut:
+        o.update({k: v for k, v in _kjente_punkter(o["address"], _instans_for(o["address"])).get(o["objid"], {}).items() if k != "writable"})
+        if o["address"] in FOLG.enheter:
+            o["enhet"] = FOLG.enheter[o["address"]].navn
+        slippes = (frist.get(f"{o['address']}|{o['objid']}|{o['priority']}") or {}).get("due_ts")
+        if slippes:
+            o["slippes"] = slippes
     return {"status": "done", "overstyrt": ut}
 
 
@@ -5329,7 +5355,7 @@ async def _buss_verdier(adresse: str, objids: List[str], vent: float, hvem: str,
     async def les() -> None:
         if adresse.startswith("mu:"):
             h = _MU_LEST.get(adresse)
-            if hvem == "vakt" and h and time.time() - h["t"] < MU_BAK_SEK:
+            if hvem in ("vakt", "folg") and h and time.time() - h["t"] < MU_BAK_SEK:
                 v = {p["objid"]: p["value"] for p in nmu.punkter(h["telegram"])}
             else:
                 v = (await _mbus_poll({adresse: objids}))[0].get(adresse) or {}
@@ -6411,6 +6437,43 @@ class AlarmBody(BaseModel):
     address: str
 
 
+def _hendelse_kom(e) -> Optional[float]:
+    """When it happened, by the device's own clock. None where it keeps a number instead of a time, and where that clock cannot be right."""
+    try:
+        ts = e.eventTimeStamps[1 if str(e.eventState) == "fault" else 0].dateTime
+        s = bc.bacnet_datetime(ts.date, ts.time).timestamp()
+    except Exception:
+        return None
+    naa = time.time()
+    return round(s, 1) if naa - 3 * 365 * 86400 < s < naa + 60 else None
+
+
+async def _hendelsesliste(bacnet_app, addr, vent: float = 6.0) -> List[Dict[str, Any]]:
+    """The device's own list of what is not normal, or waits for somebody to acknowledge it. Raises what the network raises."""
+    ut: List[Dict[str, Any]] = []
+    siste = None
+    for _ in range(20):
+        req = GetEventInformationRequest(destination=addr)
+        if siste is not None:
+            req.lastReceivedObjectIdentifier = siste
+        ack = await asyncio.wait_for(bacnet_app.request(req), timeout=vent)
+        for e in ack.listOfEventSummaries or []:
+            siste = e.objectIdentifier
+            kvitt = e.acknowledgedTransitions
+            ukvittert = [n for i, n in enumerate(("til unormal", "til feil", "til normal"))
+                         if kvitt is not None and len(kvitt) > i and not kvitt[i]]
+            ut.append({
+                "objid": bc.objid_str(e.objectIdentifier),
+                "tilstand": str(e.eventState),
+                "ukvittert": ukvittert,
+                "type": str(e.notifyType),
+                "kom": _hendelse_kom(e),
+            })
+        if not ack.moreEvents:
+            break
+    return ut
+
+
 @app.post("/api/device/alarms")
 async def device_alarms(body: AlarmBody):
     """
@@ -6425,28 +6488,8 @@ async def device_alarms(body: AlarmBody):
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
         return {"status": "error", "error": t("Ikke tilkoblet.", "Not connected.")}
-    addr = device_address(body.address)
-    ut: List[Dict[str, Any]] = []
-    siste = None
     try:
-        for _ in range(20):
-            req = GetEventInformationRequest(destination=addr)
-            if siste is not None:
-                req.lastReceivedObjectIdentifier = siste
-            ack = await asyncio.wait_for(bacnet_app.request(req), timeout=6)
-            for e in ack.listOfEventSummaries or []:
-                siste = e.objectIdentifier
-                kvitt = e.acknowledgedTransitions
-                ukvittert = [n for i, n in enumerate(("til unormal", "til feil", "til normal"))
-                             if kvitt is not None and len(kvitt) > i and not kvitt[i]]
-                ut.append({
-                    "objid": bc.objid_str(e.objectIdentifier),
-                    "tilstand": str(e.eventState),
-                    "ukvittert": ukvittert,
-                    "type": str(e.notifyType),
-                })
-            if not ack.moreEvents:
-                break
+        ut = await _hendelsesliste(bacnet_app, device_address(body.address))
     except asyncio.TimeoutError:
         return {"status": "error", "error": t("Ingen svar på alarmspørringen.", "No answer to the alarm request.")}
     except COMM_ERRORS as e:
@@ -7816,6 +7859,189 @@ async def _stopp_kontakt() -> None:
         KONTAKT.lagre(time.time())
     except Exception:
         _feil("_stopp_kontakt")
+
+
+# ----------------------------------------------------------------- the whole plant followed
+# The account is kept in nabe_folg, and here is what asks the devices. Nothing is written, and nothing is read unless the front
+# page or a phone has asked for it within the last minute.
+nabe_folg.BASE = float(_env("FOLG_BASE", "") or nabe_folg.BASE)
+FOLG = nabe_folg.Folg()
+_UTEN_LISTE: Dict[str, int] = {}                # devices that keep no list of their own events: how often they were asked in vain
+
+
+class FolgEnhet(BaseModel):
+    adr: str
+    navn: str = ""
+    gruppe: str = ""
+    instans: Optional[int] = None
+    alder: float = 0.0                          # seconds since the page read it
+    punkter: List[str] = []
+    ord: Dict[str, Dict[str, Any]] = {}
+    alarm: Dict[str, str] = {}
+    verdi: Dict[str, Any] = {}
+    flagg: Dict[str, List[str]] = {}
+
+
+class FolgBody(BaseModel):
+    enheter: List[FolgEnhet] = []
+    alle: List[str] = []
+
+
+@app.post("/api/folg/sett")
+async def folg_sett(body: FolgBody):
+    """Which devices are open, and what to follow of those that have been read since last time."""
+    naa = time.time()
+    for e in body.enheter:
+        _KJENTE.pop(e.adr, None)                # it has been read since: what its points were called before that is no longer the answer
+    FOLG.sett([{**e.model_dump(), "t": naa - max(0.0, e.alder)} for e in body.enheter[:4000]], body.alle[:4000], naa)
+    return {"status": "done", "fulgt": len(FOLG.enheter), "punkter": sum(len(e.punkter) for e in FOLG.enheter.values()), "nr": FOLG.nr}
+
+
+@app.get("/api/folg")
+async def folg(etter: int = 0):
+    naa = time.time()
+    return {"status": "done", "t": round(naa, 1), **FOLG.endret(etter, naa)}
+
+
+@app.get("/api/alarmer")
+async def alarmer():
+    """What stands in alarm in the plant that is open, what has gone again, and which of the devices do not answer."""
+    naa = time.time()
+    ut = FOLG.alarmer(naa)
+    svarer = KONTAKT.status(naa)
+    for e in ut["enheter"]:
+        k = svarer.get(e["address"]) or {}
+        e["svar"], e["svar_siden"] = k.get("s") or "ukjent", k.get("siden")
+    for a in ut["alarmer"]:
+        if not a.get("name"):
+            # An object only the event list of the device tells about: what it is called stands in what is kept from before.
+            a.update(_kjente_punkter(a["address"], FOLG.enheter[a["address"]].instans).get(a["objid"]) or {})
+    return {"status": "done", "t": round(naa, 1), **ut}
+
+
+@app.get("/api/punktsok")
+async def punktsok(q: str = "", adr: str = ""):
+    """Where in the plant that is open a point is, by any part of what it is called, or in the one device `adr`. Nothing is asked of the devices."""
+    q, adr = q.strip()[:80], adr.strip()[:120]
+    if len(q) < 2:
+        return {"status": "done", "treff": [], "antall": 0}
+
+    def let():
+        hvor = [(adr, FOLG.enheter[adr].navn if adr in FOLG.enheter else adr, _instans_for(adr))] if adr else [(a, e.navn or a, e.instans) for a, e in list(FOLG.enheter.items())]
+        return nabe_folg.finn([(a, navn, {o: {**p, "instans": i} for o, p in _kjente_punkter(a, i).items()}) for a, navn, i in hvor], q)
+
+    treff, antall = await asyncio.to_thread(let)
+    return {"status": "done", "treff": treff, "antall": antall}
+
+
+def _instans_for(adr: str) -> Optional[int]:
+    e = FOLG.enheter.get(adr)
+    if e:
+        return e.instans
+    return next((d.get("device_instance") for s in SITES.values() for d in s.get("enheter") or [] if d.get("address") == adr), None)
+
+
+_KJENTE: Dict[str, Tuple[float, Dict[str, Dict[str, Any]]]] = {}
+
+
+def _kjente_punkter(adr: str, instans: Optional[int]) -> Dict[str, Dict[str, Any]]:
+    """What the points of a device are called, as it said the last time it was read. Nothing is asked of it."""
+    h = _KJENTE.get(adr)
+    if h and time.time() - h[0] < 60:
+        return h[1]
+    felt = ("name", "description", "type", "units", "unit_symbol", "state_text", "writable")
+    try:
+        if adr[:3] in ("mb:", "mr:", "ms:"):
+            punkter = [nm.point_record(p) for p in MODBUS_KART.points_for(adr)[0]] if MODBUS_KART.points_for(adr)[1] else []
+        elif adr.startswith("kx:"):
+            punkter = _knx_punkter(adr, None)
+        elif adr.startswith("mu:"):
+            punkter = nmu.punkter(_MU_LEST[adr]["telegram"], _mu_sprak()) if adr in _MU_LEST else []
+        else:
+            punkter = (PUNKTMINNE.hent(adr, instans) or {}).get("punkter") or []
+    except Exception:
+        _feil("_kjente_punkter")
+        punkter = []
+    ut = {p["objid"]: {k: p[k] for k in felt if p.get(k) not in (None, "")} for p in punkter}
+    e = FOLG.enheter.get(adr)
+    if not ut and e:
+        ut = dict(e.ord)
+    if len(_KJENTE) > 200:
+        _KJENTE.clear()
+    if ut:                                      # nothing is known yet: ask again the next time
+        _KJENTE[adr] = (time.time(), ut)
+    return ut
+
+
+async def _folg_les(adr: str) -> None:
+    e = FOLG.enheter.get(adr)
+    if e is None:
+        return
+    t0 = time.perf_counter()
+    if adr.startswith(IKKE_BACNET):
+        # A tunnel that is not open is not opened for this, and a meter on a battery is not woken: then there is nothing new, and that is fine.
+        v = await _buss_verdier(adr, e.punkter, 8.0, "folg", False)
+        if v is not None:
+            FOLG.ta_imot(adr, v, {}, time.time(), time.perf_counter() - t0, 1 + len(e.punkter) // 40)
+        return
+    a = await _app_for(adr)
+    if a is None:
+        return
+    addr = device_address(adr)
+    try:
+        raa, spurt = await bc.les_rolig(a, addr, e.punkter, gate=_gate_for({"background": True}, a))
+    except COMM_ERRORS:
+        FOLG.bommet(adr, time.time())
+        return
+    verdi, flagg = {}, {}
+    for o, x in raa.items():
+        v = x.get("present-value")
+        if v is None or bc.is_error(v):
+            continue
+        verdi[o] = bc.serialize(v)
+        f = x.get("status-flags")
+        if f is not None and not bc.is_error(f):
+            flagg[o] = bc.status_flags_to_list(f)
+    hendelser = None
+    if verdi and _UTEN_LISTE.get(adr, 0) < 2:
+        spurt += 1
+        try:
+            hendelser = await _hendelsesliste(a, addr, 4.0)
+            _UTEN_LISTE.pop(adr, None)
+        except asyncio.TimeoutError:
+            _UTEN_LISTE[adr] = _UTEN_LISTE.get(adr, 0) + 1
+        except COMM_ERRORS:
+            _UTEN_LISTE[adr] = 2
+    FOLG.ta_imot(adr, verdi, flagg, time.time(), time.perf_counter() - t0, spurt, hendelser)
+
+
+async def _folg_lokke() -> None:
+    jobber: Dict[str, asyncio.Task] = {}
+    while True:
+        await asyncio.sleep(0.5)
+        try:
+            for a in [a for a, j in jobber.items() if j.done()]:
+                if not jobber[a].cancelled() and jobber[a].exception() is not None:
+                    FOLG.bommet(a, time.time())
+                del jobber[a]
+            naa = time.time()
+            if not FOLG.enheter or not FOLG.trengs(naa):
+                continue
+            # One that is gone is asked after by nabe_kontakt, and read again when it has answered there.
+            borte = {a for a in FOLG.enheter if a in KONTAKT.fulgt and KONTAKT.stand(KONTAKT.enheter[a], naa) == "borte"}
+            while len(jobber) < 3:
+                adr = FOLG.neste(naa, borte | set(jobber))
+                if adr is None:
+                    break
+                FOLG.startet(adr, naa)
+                jobber[adr] = asyncio.create_task(asyncio.wait_for(_folg_les(adr), 90))
+        except Exception:
+            _feil("_folg_lokke")
+
+
+@app.on_event("startup")
+async def _start_folg() -> None:
+    BAKGRUNN.append(asyncio.get_running_loop().create_task(_folg_lokke()))
 
 
 def _trafikk_rad(apdu, t0: float, ms: float, svar: str, kode: str, kort: str = "") -> None:

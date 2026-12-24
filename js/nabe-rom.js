@@ -46,6 +46,16 @@
     return {rom: pen(rom.replace(/^([A-ZÆØÅ]{1,2})[-.](?=\d{3})/i, '$1')).replace(/ (VEST|ØST|OEST|OST|NORD|SØR|SOER|SOR|MIDT|HØYRE|HOEYRE|HOYRE|VENSTRE)$/, (x) => x.toLowerCase()), sys, kode, bokstav: kode.slice(0, 2) || (uten.length === 2 && uten !== 'SP' ? uten : ''), nr: kode.slice(2), hale, under: ''};
   }
 
+  /* Where the tag says nothing the words may: «Bevegelsesensor Rom B214/B215», on a point named AB_36_01_7KX3 _D1. It is taken at its word
+     when what it is about is something a room has, and there is no code of a part in the name to go by. The water to a floor and the air to
+     a fan are not the room, whatever room they are said to be in. */
+  const NR = '(?:[A-ZÆØÅ]{0,2}\\d{3,4}[A-Z]?|[UKPM]?\\d{1,2}[-.]\\d{2,3}[a-z]?)', ROMORD = new RegExp(`\\b(?:rom|room)\\s+\\+?(${NR}(?:\\s?/\\s?${NR})*)(?![\\w/])`, 'i');
+  const ROMTING = /bevegelse|tilstede|n[æa]rv[æa]r|motion|presence|occupancy|spjeld|damper|\bvav\b|temp|co2|luftkval|\blys|light|radiator|ventil(?!asjon)|valve|persienne|solskj|blind/i, IKKEROM = /brann|\bfire|r[øo]yk|smoke|\b(re)?tur(temp|vann|\b)|\b(tilluft|avtrekk)s?temp|flow temp|return temp/i, HAR_KODE = /(?<![A-Za-z0-9])[A-Z]{2}\d{2,4}(?![0-9])/;
+  function iOrd(navn, beskr) {
+    const b = String(beskr || ''), m = ROMORD.exec(b);
+    return m && ROMTING.test(b) && !IKKEROM.test(b) && !HAR_KODE.test(String(navn || '')) ? pen(m[1].replace(/\s/g, '')) : '';
+  }
+
   /* One name taken apart, without deciding what it means: {hus, etg: the floor as it is written, nr, sikker}. */
   function del(navn, hus0) {
     const n = String(navn).split('/')[0].trim().toUpperCase().replace(/^ROM\s+/, '');
@@ -98,5 +108,5 @@
     }
     return ut;
   }
-  window.nabeRom = {finn, del, plasser};
+  window.nabeRom = {finn, iOrd, del, plasser};
 })();

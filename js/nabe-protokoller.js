@@ -447,7 +447,7 @@
     if (label) alle[d.address] = label; else delete alle[d.address];
     savePrefs({levOverstyr: alle});
     renderDevices();
-    toast(label ? T(`${d.object_name || d.address} ligger nå under ${label}`, `${d.object_name || d.address} is now under ${label}`) : T('Tilbake til automatisk gruppering', 'Back to automatic grouping'));
+    toast(label ? T(`${navnPaaEnhet(d)} ligger nå under ${label}`, `${navnPaaEnhet(d)} is now under ${label}`) : T('Tilbake til automatisk gruppering', 'Back to automatic grouping'));
   }
   let ctxStatus = null;
   function ctxRader(d) {

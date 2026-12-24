@@ -61,7 +61,9 @@ async function fyllAlarmer() {
   // being acknowledged: three different things, and only the first is "active".
   const erFeil = a => /fault/.test(a.tilstand);
   const erNormal = a => a.tilstand === 'normal';
-  const liste = alt.filter(a => !erFeil(a) && !erNormal(a));
+  const naar = (a) => (window.nabeFolg && window.nabeFolg.siden(d.address, a.objid)) || null, tid = (a) => { const s = naar(a); return s ? s.siden || s.kom || 0 : 0; };
+  // The last to come is the first to be looked at. Those nobody knows the time of stand after them.
+  const liste = alt.filter(a => !erFeil(a) && !erNormal(a)).sort((a, b) => tid(b) - tid(a));
   const feil = alt.filter(erFeil);
   const venter = alt.filter(a => erNormal(a) && (a.ukvittert || []).length);
   const lest = (S.points || []).length > 0 && S.points.every(p => p.status_lest === true);
@@ -80,7 +82,7 @@ async function fyllAlarmer() {
     return;
   }
   // The words first, as on the home and over the drawing, and the tag under them.
-  const navn = oid => { const p = S.pointIndex && S.pointIndex.get(oid); if (!p) return `<b>${esc(oid)}</b>`; const n = window.nabeSkjema ? window.nabeSkjema.alarmNavn(p) : p.name || oid; return `<b>${esc(n)}</b>${p.name && p.name !== n ? `<small>${esc(p.name)}</small>` : ''}`; };
+  const navn = oid => { const p = S.pointIndex && S.pointIndex.get(oid); if (!p) return `<b>${esc(oid)}</b>`; const n = window.nabeSkjema ? window.nabeSkjema.alarmNavn(p) : p.name || oid; const s = hasFlag(p, 'in-alarm') && window.nabeFolg ? window.nabeFolg.sidenTekst(d.address, oid) : ''; return `<b>${esc(n)}</b>${p.name && p.name !== n ? `<small>${esc(p.name)}</small>` : ''}${s ? `<small>${esc(s)}</small>` : ''}`; };
   // Said with the same words as in the table. That it is off normal goes without saying in a list of alarms.
   const tilstand = t => t === 'fault' ? T('feil', 'fault') : EVENT_TEKST[t] ? T(...EVENT_TEKST[t]) : String(t).replace(/-/g, ' ');
   const rad = a => `
@@ -211,6 +213,21 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.72': [
+    ['Telefonen viser alarmene i anlegget, de nyeste øverst. Trykk på en, og du ser resten av delen den gjelder: driftssignalet, venderen og pådraget, eller hele rommet', 'The phone shows the alarms, the newest at the top. Press one to see the rest of the part it is about: the running signal, the switch and the output, or the whole room'],
+    ['Forsiden følger med på hele anlegget. Før sto alarmene slik de var da anlegget ble åpnet. Nå leses det som står der på nytt hele tiden, og NABE sier fra når en alarm kommer og når den går over', 'The front page keeps watch over the whole plant. Alarms used to stand as they were when the plant was opened. Now what is shown there is read again all the time, and NABE says so when an alarm comes and when it clears'],
+    ['Alarmene sier siden når de har stått. Regulatorens egen tid brukes der den har en, og rommet står ved navnet', 'Alarms say since when they have stood. The controller’s own time is used where it has one, and the room stands by the name'],
+    ['NABE kan si fra når vinduet ligger bak. Slå det på over alarmlista på forsiden', 'NABE can tell you when its window is behind. Turn it on above the alarm list on the front page'],
+    ['Et VPN som faller ut, stopper ikke de andre anleggene. Med to anlegg åpne kunne det ene holde igjen svarene fra det andre i minutter', 'A VPN that drops does not stop the other plants. With two plants open, one could hold back the answers of the other for minutes'],
+    ['Rom kjennes igjen på ordene når taggene ikke sier noe. Romstyring med bare spjeld og bevegelse får kort, og står på forsiden og i bygget', 'Rooms are known by the words when the tags say nothing. Room control with only dampers and motion gets cards, and stands on the front page and in the building'],
+    ['Telefonsiden ellers: søk i hele anlegget, ett rom på hver linje, navnene på plass med en gang, og tilbake til der du var', 'The phone page otherwise: search the whole plant, one room on each line, the names in place at once, and back to where you were'],
+    ['Målere der bare beskrivelsen sier hva som er hva, vises med effekt, energi og temperaturer. En avgasser tegnes som det den er, på returen', 'Meters where only the description says what is what, are shown with power, energy and temperatures. A degasser is drawn as what it is, on the return'],
+    ['Forslag til service sier fra om en føler som måler i noe annet enn målet sitt, og om bevegelsesfølere som alle melder at noen er der når bygget skal være tomt', 'Service suggestions tell of a sensor that is measured in something else than its target, and of motion sensors that all report somebody when the building should be empty'],
+    ['Navnet du har gitt en enhet, brukes overalt: på kortene, i alarmhistorikken, i forslagene og i rapportene', 'The name you have given a device is used everywhere: on the cards, in the alarm history, in the suggestions and in the reports'],
+    ['Rettet: «Prøv og se svar» på telefonen ble tilbudt på settpunkt i grader også, og ville satt 0 og 100 °C. Nå gjelder testen bare pådrag i prosent', 'Fixed: “Try and see response” on the phone was offered on setpoints in degrees too, and would have set 0 and 100 °C. The test is now for outputs in percent only'],
+    ['Rettet: NABE slapp ikke alltid porten når en tilkobling ble lukket, og sa etterpå at den var opptatt', 'Fixed: NABE did not always let go of the port when a connection was closed, and said afterwards that it was taken'],
+    ['Rettet: tilstanden over tegningen fulgte ikke med når en alarm kom mens enheten sto åpen', 'Fixed: the state above the drawing did not follow when an alarm came while the device was open'],
+  ],
   '2.71': [
     ['Forside, topologi og skjemaer kommer alltid opp. En treg enhet du hadde gått fra, kunne holde igjen lesingen av alle de andre', 'Front page, topology and drawings always come up. A slow device you had left could hold back the reading of all the others'],
     ['Hovedstokken ligger nederst, og kursene går opp fra den. Slik tegnes varme og kjøling nå, og flere varmepumper i rekke står side om side, hver med sin pumpe og sin føler', 'The main pipes lie at the bottom, with circuits going up. That is how heating and cooling are drawn now, and several heat pumps stand side by side, each with its pump and its sensor'],

@@ -407,7 +407,7 @@
     }
     const felt = s.map((x) => { const h = hoyde(x.v); return h ? `<rect x="${x.fra}" y="${(10 - 10 * h).toFixed(1)}" width="${x.til - x.fra}" height="${(10 * h).toFixed(1)}"/>` : ''; }).join('');
     // Sammenfoldet: bare det som ikke stemmer.
-    if (!detaljer) return avvik ? `<span class="pd-rad"><em>${esc(avvik)}</em> ${esc(tekst)}</span>` : '';
+    if (!detaljer) return avvik ? `<span class="pd-rad"><em>${esc(avvik)}</em>, ${esc(tekst)}</span>` : '';
     return `<span class="db-rot" title="${esc(ur.name || '')}"><svg viewBox="0 0 1440 14" preserveAspectRatio="none" role="img" aria-label="${esc(T('Ukeprogrammet', 'The schedule') + ' ' + tekst)}"><g class="db-felt">${felt}</g><line class="db-bunn" x1="0" x2="1440" y1="10" y2="10"/><line class="db-naa" x1="${naa}" x2="${naa}" y1="0" y2="14"/></svg><small>${esc(tekst)}, ${esc(T('nå', 'now'))} ${klokke(d.getTime())}${avvik ? `, <em>${esc(avvik)}</em>` : ''}</small></span>`;
   }
 
@@ -445,11 +445,10 @@
         for (const [o, v] of Object.entries(verdier)) {
           if (v === null || v === undefined) continue;
           const p = punkter.find((x) => x.objid === o);
-          if (p) p.value = v;
+          if (p) { p.value = v; p._t = Date.now(); }
           noter(ip, o, v);
           noe = true;
         }
-        if (Object.keys(verdier).length && window.nabeHjem) window.nabeHjem.tilstand.lest[ip] = Date.now();
       }
       if (noe && window.nabeHjem) window.nabeHjem.oppdater();
     } catch { /* en trend er aldri verdt en feilmelding */ } finally { leser = false; }
@@ -475,15 +474,11 @@
       if (!pkt) continue;
       for (const s of sk.systemeneI(pkt, d.object_name)) {
         for (const r of s.romData.values()) {
-          // A «temperature» outside what a room can have is another point that has got the number of the room.
-          // Exactly 0.0 is a sensor that is not connected, not a room that freezes.
-          let t = tall(r.temp);
-          if (t === 0 || t < -10 || t > 60) t = null;
-          const sp0 = tall(r.tempSp), sp = sp0 !== null && sp0 > 5 && sp0 < 40 ? sp0 : null, luft = pst(r.luft), co2 = tall(r.co2), mengde = perTime(r.mengde), varme = pst(r.varme);
-          if (t === null && luft === null && co2 === null && mengde === null && !r.bevegelse && !r.lys && !r.persienne && varme === null) continue;
+          const {t, sp} = window.nabeTolk.romTall(r), luft = pst(r.luft), co2 = tall(r.co2), mengde = perTime(r.mengde), varme = pst(r.varme), spj = window.nabeTolk.romSpjeld(r);
+          if (t === null && luft === null && !spj && co2 === null && mengde === null && !r.bevegelse && !r.lys && !r.persienne && varme === null) continue;
           // 01-212 is house 1. So is 563.1-212, the other way of writing the same.
           const hus = (/^Bygg 0*(\w+)$/.exec(r.sys || '') || /^56\d\.0?([1-9]\d?)$/.exec(r.sys || '') || ['', ''])[1], key = `${hus}|${r.rom}`, x = alle.get(key);
-          const ny = {syser: [`${d.address}|${r.sys}`], stille: !!window.nabeKontakt && window.nabeKontakt.borte(d.address), ip: d.address, enhet: enhNavn(d) || d.address, sys: r.sys, hus, rom: r.rom, t, sp, luft, mengde, co2, varme, folk: r.beveg ? r.beveg.some(paa) : null,
+          const ny = {syser: [`${d.address}|${r.sys}`], stille: !!window.nabeKontakt && window.nabeKontakt.borte(d.address), ip: d.address, enhet: enhNavn(d) || d.address, sys: r.sys, hus, rom: r.rom, t, sp, luft, mengde, co2, varme, spj, folk: window.nabeTolk.romFolk(r),
             // More than one zone in a room is still one room: the light is on when one of them is.
             lys: r.lysene ? r.lysene.some((q) => (/percent|%/.test(String(q.units || q.unit || '')) ? tall(q) > 1 : paa(q))) : null, persienne: pst(r.persienne), kjol: pst(r.kjol), haand: sk.romHaand(r).length, alarmO: sk.romAlarm(r).map((p) => `${d.address}|${p.objid}`)};
           if (!x) alle.set(key, ny); else { x.syser.push(ny.syser[0]); x.haand += ny.haand; x.alarmO.push(...ny.alarmO); }
@@ -492,7 +487,7 @@
       }
     }
     for (const r of alle.values()) r.alarm = new Set(r.alarmO).size;
-    for (const r of alle.values()) r.avvik = r.t === null ? 0 : r.sp !== null ? (r.t - r.sp >= 1.5 ? 1 : r.sp - r.t >= 1.5 ? -1 : 0) : (r.t > 25 ? 1 : r.t < 19 ? -1 : 0);
+    for (const r of alle.values()) r.avvik = window.nabeTolk.romAvvik(r.t, r.sp);
     return [...alle.values()].sort((a, b) => NORSK.compare(a.hus, b.hus) || NORSK.compare(a.rom, b.rom));
   });
 
@@ -515,7 +510,7 @@
     ['sp', () => T('Mål', 'Target'), (r) => { if (r.sp === null) return ''; const d = r.t === null ? 0 : r.t - r.sp; return `${komma(r.sp)}${Math.abs(d) >= .5 ? `<em${r.avvik ? ' class="ut"' : ''}>${d > 0 ? '+' : '−'}${komma(Math.abs(d))}</em>` : ''}`; }],
     ['varme', () => T('Varme', 'Heating'), (r) => (r.varme === null ? '' : `${hel(r.varme)} %`)],
     ['kjol', () => T('Kjøling', 'Cooling'), (r) => (r.kjol === null ? '' : `${hel(r.kjol)} %`)],
-    ['luft', () => T('Luft', 'Air'), (r) => [r.luft !== null ? `${hel(r.luft)} %` : '', r.mengde !== null ? `${hel(r.mengde)} m³/h` : ''].filter(Boolean).join(', ')],
+    ['luft', () => T('Luft', 'Air'), (r) => [r.luft !== null ? `${hel(r.luft)} %` : '', r.mengde !== null ? `${hel(r.mengde)} m³/h` : '', r.spj ? r.spj.tekst : ''].filter(Boolean).join(', ')],
     ['co2', () => 'CO2', (r) => (r.co2 === null ? '' : `${hel(r.co2)} ppm`)],
     ['folk', () => T('Bevegelse', 'Motion'), (r) => (r.folk === null ? '' : r.folk ? T('noen der', 'someone there') : `<i>${T('ingen', 'nobody')}</i>`)],
     ['lys', () => T('Lys', 'Light'), (r) => (r.lys === null ? '' : r.lys ? T('på', 'on') : `<i>${T('av', 'off')}</i>`)],
@@ -539,10 +534,10 @@
     const gr = [...grupper.values()].sort((a, b) => (a.hus === '') - (b.hus === '') || NORSK.compare(a.hus, b.hus) || (b.etg ?? -99) - (a.etg ?? -99));
     const tittel = (r) => [`${T('Rom', 'Room')} ${r.rom}`, r.enhet, r.t !== null ? `${komma(r.t)} °C` : '', r.sp !== null ? `${T('mål', 'target')} ${komma(r.sp)}` : '', r.avvik ? (r.avvik > 0 ? T('for varmt', 'too warm') : T('for kaldt', 'too cold')) : '', r.haand ? T('i hånd', 'in hand') : '', r.alarm ? T('i alarm', 'in alarm') : ''].filter(Boolean).join(', ');
     const flis = (r) => {
-      const hva = r.t !== null ? komma(r.t) : r.luft !== null ? `${hel(r.luft)} %` : r.co2 !== null ? hel(r.co2) : r.mengde !== null ? hel(r.mengde) : r.folk ? T('i bruk', 'in use') : r.lys ? T('lys på', 'light on') : '–';
-      return `<button type="button" class="rv-flis${r.avvik ? ' avvik' : ''}${r.lys || (r.lys === null && r.folk) ? ' lys' : ''}"${r.avvik ? ` style="--f:${window.nabeBygget.avviksfarge(r)}"` : ''} data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}" title="${esc(tittel(r))}" aria-label="${esc(tittel(r))}"><b>${r.avvik ? `<i aria-hidden="true">${r.avvik > 0 ? '▲' : '▼'}</i>` : ''}${hva}</b><small>${esc(r.rom)}</small>${r.alarm ? '<i class="bjelle" aria-hidden="true"></i>' : r.haand ? '<i class="hj-haand" aria-hidden="true">H</i>' : ''}</button>`;
+      const f = r.avvik ? window.nabeBygget.avviksfarge(r) : '', hva = r.t !== null ? komma(r.t) : r.luft !== null ? `${hel(r.luft)} %` : r.co2 !== null ? hel(r.co2) : r.mengde !== null ? hel(r.mengde) : r.folk ? T('i bruk', 'in use') : r.lys ? T('lys på', 'light on') : r.folk === false ? T('ledig', 'vacant') : r.spj ? (r.spj.apent === null ? T('ulikt', 'mixed') : r.spj.tekst) : '–';
+      return `<button type="button" class="rv-flis${r.avvik ? ' avvik' : ''}${r.lys || (r.lys === null && r.folk) ? ' lys' : ''}"${f ? ` style="--f:${f};--pf:${window.nabeBygget.blekkPaa(f)}"` : ''} data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}" title="${esc(tittel(r))}" aria-label="${esc(tittel(r))}"><b>${r.avvik ? `<i aria-hidden="true">${r.avvik > 0 ? '▲' : '▼'}</i>` : ''}${hva}</b><small>${esc(r.rom)}</small>${r.alarm ? '<i class="bjelle" aria-hidden="true"></i>' : r.haand ? '<i class="hj-haand" aria-hidden="true">H</i>' : ''}</button>`;
     };
-    const kol = ROMKOL.filter(([k]) => alle.some((r) => (k === 'luft' ? r.luft !== null || r.mengde !== null : r[k] !== null && r[k] !== undefined)));
+    const kol = ROMKOL.filter(([k]) => alle.some((r) => (k === 'luft' ? r.luft !== null || r.mengde !== null || r.spj : r[k] !== null && r[k] !== undefined)));
     const kropp = visning === 'liste'
       ? `<table class="rl-tab"><thead><tr><th class="rl-rom">${T('Rom', 'Room')}</th>${kol.map(([k, n]) => `<th class="k-${k}">${esc(n())}</th>`).join('')}</tr></thead>${gr.map((g) => `<tbody>${gr.length > 1 || g.navn ? `<tr class="rl-plan"><th colspan="${kol.length + 1}">${esc(g.navn || T('Andre rom', 'Other rooms'))}<small>${g.rom.length}</small></th></tr>` : ''}${
           g.rom.map((r) => `<tr class="rl-rad${r.avvik ? ' avvik' : ''}" data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}"><th class="rl-rom" scope="row"><button type="button">${window.nabeBygget.rute(r)}<b>${esc(r.rom)}</b>${r.alarm ? '<i class="bjelle" aria-hidden="true"></i>' : ''}${r.haand ? '<i class="hj-haand" aria-hidden="true">H</i>' : ''}</button></th>${kol.map(([k, , f]) => `<td class="k-${k}">${f(r)}</td>`).join('')}</tr>`).join('')}</tbody>`).join('')}</table>`

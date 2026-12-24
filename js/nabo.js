@@ -228,7 +228,7 @@ function romkoder(biter) {
 function delSystemnummer(biter) {
   // An s marks the system (s432_001, s36_01, s360001). Whatever stands before it is a
   // program's namespace - Mod_TCP in a Beckhoff - and the old generator leaves it out.
-  // S1 is a start signal and no system: CDE_36_01_8BD1_S1_AL is not 1.AL, and
+  // S1 is a start signal and no system: CDE_36_01_7KX1_S1_AL is not 1.AL, and
   // 320_010_JP41_S1 is not 1. So it takes three digits, or two and a number after
   // them, and no system number in front.
   const merke = (b, j) => /^(\+[^=]*=)?s\d{3,}$/i.test(b) || (/^(\+[^=]*=)?s\d{2}$/i.test(b) && /^\d+$/.test(biter[j + 1] || ''));

@@ -49,6 +49,8 @@
     return `${tx(x, topp, navn, 'tg-navn', a)}${s}${v ? `${t !== null ? `<rect class="tg-temp" x="${f1(xt(bv) - 8)}" y="${f1(topp + 5)}" width="3" height="13" rx="1.500" style="fill:${farge(t)}"/>` : ''}${tx(x, topp + 17, v, 'tg-v', a)}` : ''}${sp ? tx(x, topp + (v ? 32 : 16), sp, 'tg-sp', a) : ''}`;
   }
   const behov = (H, k, v) => Math.max(bredde(kutt(H.merke(k), 92, 12), 12) + (H.iHaand(k) || H.iAlarm(k) ? 38 : 0), bredde(v === undefined ? H.verdi(k.pkt.pv || k.pkt.paadrag) : v, 15, 600) + 12, k.pkt.sp ? bredde(`${T('mål', 'target')} ${H.verdi(k.pkt.sp)}`, 11.5) : 0) + 13;
+  // A vessel with its name beside it: as wide as the two of them, with room for a bell.
+  const karB = (H, k) => { const p = k.pkt.pv || k.pkt.paadrag; return 34 + Math.max(bredde(kutt(H.merke(k), 74, 12), 12) + (H.iHaand(k) ? 18 : 0) + (H.iAlarm(k) ? 19 : 0), p ? bredde(H.verdi(p), 15, 600) : 0, k.pkt.sp ? bredde(`${T('mål', 'target')} ${H.verdi(k.pkt.sp)}`, 11.5) : 0); };
   const felt = (x, y, b, h) => `<rect class="tg-felt" x="${f1(x)}" y="${f1(y)}" width="${f1(b)}" height="${f1(h)}" rx="12"/>`;
 
   // The evening behind it, and the hills. `y` is where the roof or the ground is.
@@ -175,7 +177,7 @@
   const H_retur = (k) => /^5/.test(String(k.kode || '').replace(/\D/g, ''));
 
   // A place on the main is as wide as what stands there has to say: 184350 kWh needs more than 40,7 °C.
-  const plassTil = (p, H) => (!p || !p.k || ['tank', 'to', 'kar'].includes(p.typ) ? 0 : behov(H, p.k, p.typ === 'pumpe' || p.typ === 'ventil' ? H.verdi(signal(p.k)) : undefined));
+  const plassTil = (p, H) => (!p || !p.k || ['tank', 'to'].includes(p.typ) ? 0 : p.typ === 'kar' ? karB(H, p.k) + 22 : behov(H, p.k, p.typ === 'pumpe' || p.typ === 'ventil' ? H.verdi(signal(p.k)) : undefined));
   function kurser(D, H, W0) {
     const kald = D.type === 'kjoling', G = D.grupper.map((g) => {
       const {F, R} = hodeDeler(g), nk = g.kilder.length, xK = nk ? KILDEB : 0, br = F.map((p, i) => Math.round(klem(PLASS, Math.max(plassTil(p, H), plassTil(R[i], H)) + 4, 150))); let x = xK + (nk ? 8 : 22);
@@ -192,7 +194,7 @@
   function rekke(q, l, r, sist, y0, W, D, H, kald) {
     const {g, nk} = q, hode = !r && q.F.length > 0, xB = r ? 58 : q.xB, lav = !l.length, kb = l.length ? klem(KB, (W - xB - 20) / l.length, 380) : 0, xV = xB + Math.max(0, (W - xB - 20 - l.length * kb) / 2);
     const maks = Math.max(1, ...l.map((s) => Math.max(s.sL.length, s.sR.length + s.maal.length))), pr = Math.max(1, ...l.map((s) => s.pumper.length)), nv = Math.max(1, ...l.map((s) => Math.max(...['tur', 'retur'].map((x) => s.ventiler.filter((v) => (v.side === 'tur') === (x === 'tur')).length)))), yV0 = y0 + 62, yG = lav ? y0 : y0 + 140, yS = yG + 26, yP = yS + maks * 48 + 34, yB = yP + (pr - 1) * 46 + 58, yV = yB + 40;
-    const toP = hode && q.F.some((p) => p && p.typ === 'to'), sp = hode && q.F.some((p) => p && p.k && p.k.pkt.sp && p.typ === 'foler'), over = hode ? (toP ? 92 : sp ? 78 : 64) + (g.hode ? 34 : 0) : 0, trenger = Math.max(over + 26, !r && nk ? (nk - 1) * KILDEH + (nk > 1 ? 62 : 58) : 0, g.tank && hode ? 140 : 0, lav ? 60 : 0), yH = Math.max(lav ? 0 : yV + 52 + (nv - 1) * 44, yG + trenger), yR = yH + 34, HR = yR + (hode && q.R.some(Boolean) ? 82 : 46) - y0;
+    const toP = hode && q.F.some((p) => p && p.typ === 'to'), sp = hode && q.F.some((p) => p && p.k && p.k.pkt.sp && p.typ === 'foler'), over = hode ? (toP ? 92 : sp ? 78 : q.F.some(Boolean) ? 64 : 12) + (g.hode ? 34 : 0) : 0, trenger = Math.max(over + 26, !r && nk ? (nk - 1) * KILDEH + (nk > 1 ? 62 : 58) : 0, g.tank && hode ? 140 : 0, lav ? 60 : 0), yH = Math.max(lav ? 0 : yV + 52 + (nv - 1) * 44, yG + trenger), yR = yH + 34, HR = yR + (hode && q.R.some(Boolean) ? 82 : 46) - y0;
     const varm = g.tur ?? (kald ? 7 : 58), kjol = g.retur ?? (kald ? 13 : 42), cF = farge(varm), cR = farge(kjol), xSl = xV + l.length * kb - kb / 2, hs = l.length ? halv(l[l.length - 1]) : 0, xF = sist ? (l.length ? xSl - hs : W - 46) : W + 6, xRt = sist ? (l.length ? xSl + hs : W - 46) : W + 6, x0 = r ? -6 : nk ? 78 : 18;
     const gaar = g.kol.some((s) => s.gaar) || (g.hode && g.hode.pumper.some(({k}) => fart(k, H) > 0)) || g.kilder.some((u) => u.pumper.some(({k}) => fart(k, H) > 0));
     let d = `<g>${lav ? '' : himmelRad(W, y0, yG, y0 ? 1 : 0)}<rect class="tg-jord" x="-4" y="${yG}" width="${W + 8}" height="${HR - (yG - y0) + 4}"/>`;
@@ -238,7 +240,10 @@
       if (p.typ === 'foler') return H.gruppe(k, 'foler', `${felt(X - b / 2, opp ? y - 66 : y + 4, b, 62)}<path class="tg-kant" d="M${f1(X)} ${y + 5 * ut}v${11 * ut}"/>${mk(k, opp ? y - 13 : y + 16)}`);
       if (p.typ === 'maaler') return H.gruppe(k, 'foler', `${felt(X - b / 2, opp ? y - 58 : y - 14, b, 72)}${maalerH(X, y)}${mk(k, opp ? y - 14 : y + 14)}`);
       if (p.typ === 'ventil') return H.gruppe(k, 'ventil', `${felt(X - b / 2, opp ? y - 58 : y - 14, b, 72)}${ventilH(X, y, (tall(s) || 0) > .5)}${mk(k, opp ? y - 12 : y + 12, {p: s, uten: true})}`);
-      if (p.typ === 'kar') return H.gruppe(k, 'foler', `${felt(X - b / 2, y + 2, b, 70)}<path class="tg-ror tynn" d="M${f1(X - 24)} ${y}v12" style="--f:${cR}"/><rect class="tg-maskin" x="${f1(X - 36)}" y="${y + 10}" width="24" height="40" rx="12"/><path class="tg-tynn" d="M${f1(X - 36)} ${y + 31}q12-8 24 0"/>${merk(H, k, X - 6, y + 12, {anker: 'start', maks: 52})}`);
+      const xv = p.typ === 'kar' ? X - karB(H, k) / 2 : 0;
+      // A degasser takes water out of the return, lets the air go and puts the water back: two pipes, and bubbles on their way up.
+      if (p.typ === 'kar' && k.art === 'avgasser') return H.gruppe(k, 'foler', `${felt(X - b / 2, y + 4, b, 66)}<path class="tg-ror tynn" d="M${f1(xv + 7)} ${y}v14M${f1(xv + 21)} ${y}v14" style="--f:${cR}"/><rect class="tg-maskin" x="${f1(xv)}" y="${y + 12}" width="28" height="42" rx="9"/><path class="tg-tynn" d="M${f1(xv + 10)} ${y + 43}a2.500 2.500 0 1 0 .01 0M${f1(xv + 18)} ${y + 33}a3 3 0 1 0 .01 0M${f1(xv + 10)} ${y + 24}a2 2 0 1 0 .01 0"/>${merk(H, k, xv + 34, y + 15, {anker: 'start', maks: 74, uten: true})}`);
+      if (p.typ === 'kar') return H.gruppe(k, 'foler', `${felt(X - b / 2, y + 4, b, 68)}<path class="tg-ror tynn" d="M${f1(xv + 14)} ${y}v14" style="--f:${cR}"/><rect class="tg-maskin" x="${f1(xv + 2)}" y="${y + 12}" width="24" height="42" rx="12"/><path class="tg-tynn" d="M${f1(xv + 2)} ${y + 34}q12-8 24 0"/>${merk(H, k, xv + 34, y + 15, {anker: 'start', maks: 74})}`);
       if (p.typ === 'to') {
         // Two pumps where one is enough: they stand side by side, each in its own half of the pipe.
         const k2 = p.k2, y2 = y - 38, f2 = fart(k2, H), c = opp ? cF : cR;

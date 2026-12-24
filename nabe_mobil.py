@@ -65,7 +65,10 @@ ID = r"[A-Za-z0-9_-]{1,64}"
 GET_OK = [re.compile(p) for p in (
     r"^/api/status$", r"^/api/anlegg$", r"^/api/mine$", r"^/api/readonly$", r"^/api/sites$",
     rf"^/api/job/{ID}$", r"^/api/writelog$", rf"^/api/test/svar/{ID}$", r"^/api/test/svar-historikk$",
+    r"^/api/alarmer$", r"^/api/punktsok$",
 )]
+# What the phone has in common with the program on the PC, so that a device, a part and an alarm are the same thing in both.
+DELT_JS = {"lev": "nabe-lev", "lev-logo": "nabe-lev-logo", "ordbok": "nabe-skjema-ordbok", "rom": "nabe-rom", "tolk": "nabe-tolk"}
 POST_LES = [re.compile(p) for p in (
     r"^/api/poll$", r"^/api/device/points$", r"^/api/object/detail$", r"^/api/device/alarms$",
     rf"^/api/job/{ID}/cancel$", rf"^/api/test/svar/{ID}/avbryt$",
@@ -866,11 +869,6 @@ def lag_app():
                 sett_cookie(svar, tok)
         return svar
 
-    # Leverandørlogoene og navnene er de samme som i appen: samme filer, så en enhet heter det samme begge steder.
-    @app.get("/m/lev.js")
-    def lev_js():
-        return hode(Response(content=(HER / "js" / "nabe-lev.js").read_text(encoding="utf-8"), media_type="application/javascript"))
-
     # Skriften ligger i appen selv, for et lukket nett har ingen å hente den fra.
     @app.get("/m/skrift.js")
     def skrift_js():
@@ -878,9 +876,11 @@ def lag_app():
         r.headers["Cache-Control"] = "public, max-age=86400"
         return r
 
-    @app.get("/m/lev-logo.js")
-    def lev_logo_js():
-        return hode(Response(content=(HER / "js" / "nabe-lev-logo.js").read_text(encoding="utf-8"), media_type="application/javascript"))
+    @app.get("/m/{navn}.js")
+    def delt_js(navn: str):
+        if navn not in DELT_JS:
+            return hode(Response(status_code=404))
+        return hode(Response(content=(HER / "js" / f"{DELT_JS[navn]}.js").read_text(encoding="utf-8"), media_type="application/javascript"))
 
     @app.get("/m/manifest.webmanifest")
     def manifest():

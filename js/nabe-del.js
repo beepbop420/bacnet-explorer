@@ -49,7 +49,7 @@
     }
     let aktiv = null;
     if (S.activeDev) {
-      aktiv = {enhet: S.activeDev.object_name || S.activeDev.address, punkter: (S.points || []).length, alarmer: (S.points || []).filter((p) => hasFlag(p, 'in-alarm')).length, punkt: null};
+      aktiv = {enhet: navnPaaEnhet(S.activeDev), punkter: (S.points || []).length, alarmer: (S.points || []).filter((p) => hasFlag(p, 'in-alarm')).length, punkt: null};
       const p = S.selected && S.pointIndex ? S.pointIndex.get(S.selected) : null;
       if (p) aktiv.punkt = {navn: p.name || p.objid, beskr: p.description || '', verdi: verdiOrd({...p, unit_symbol: ''}), enhet: p.unit_symbol || ''};
     }

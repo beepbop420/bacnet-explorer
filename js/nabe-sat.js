@@ -174,12 +174,12 @@
         if (f.status !== 'funnet') { r.res = {status: f.status, t: nu}; r.verdi = null; continue; }
         const v = (ferske[f.d.address] || {})[f.p.objid];
         const verdi = v !== undefined ? v : f.p.value;
-        if (v !== undefined && f.p.value !== v) f.p.value = v;
+        if (v !== undefined) { f.p.value = v; f.p._t = nu; }
         r.res = {...vurder(r, f.p, verdi), t: nu};
         r.verdi = typeof verdi === 'number' ? Math.round(verdi * 1000) / 1000 : verdi;
         r.enh = f.p.unit_symbol || '';
         r.ord = typeof verdi === 'number' && !f.p.state_text ? '' : verdiOrd({...f.p, value: verdi});
-        r.funnet = {ip: f.d.address, objid: f.p.objid, enhet: f.d.object_name || f.d.address, navn: f.p.name || f.p.objid};
+        r.funnet = {ip: f.d.address, objid: f.p.objid, enhet: navnPaaEnhet(f.d), navn: f.p.name || f.p.objid};
       }
       L.kjort = nu;
       lagre();

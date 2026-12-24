@@ -41,6 +41,12 @@
     return `rgb(${til.map((c, i) => Math.round(bland(fra[i], c, .35 + .65 * u)))})`;
   }
 
+  // What can be read on it: ink or white, the one that stands out the most. A room far too warm is orange, and white on orange is a guess.
+  function blekkPaa(f) {
+    const [r, g, b] = f.match(/[\d.]+/g).slice(0, 3).map((x) => { const c = x / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; }), l = .2126 * r + .7152 * g + .0722 * b;
+    return (l + .05) / .061 > 1.05 / (l + .05) ? '#141b30' : '#ffffff';
+  }
+
   /* ------------------------------------------------------------- the model */
   const slagAv = (k) => {
     if (k.type === 'sprinkler') return 'sprinkler';
@@ -169,7 +175,7 @@
   const MODI = {
     temp: [() => T('Temperatur', 'Temperature'), (r) => (r.t === null ? null : fmt(r.t))],
     avvik: [() => T('Avvik', 'Deviation'), (r) => { const d = iAvvik(r); return d === null ? null : (d > 0 ? '+' : '') + fmt(d); }],
-    luft: [() => T('Luft', 'Air'), (r) => (r.luft !== null ? `${Math.round(r.luft)}%` : r.mengde !== null ? String(Math.round(r.mengde)) : null)],
+    luft: [() => T('Luft', 'Air'), (r) => (r.luft !== null ? `${Math.round(r.luft)}%` : r.mengde !== null ? String(Math.round(r.mengde)) : r.spj ? (r.spj.apent === null ? T('ulikt', 'mixed') : r.spj.tekst) : null)],
     co2: [() => 'CO2', (r) => (r.co2 === null ? null : String(Math.round(r.co2)))],
     rom: [() => T('Rom', 'Room'), (r) => r.romnr || r.rom],
   };
@@ -544,7 +550,7 @@
       if (r.stille) return [`${T('Rom', 'Room')} ${r.rom}`, `${T('Regulatoren', 'The controller')} ${window.nabeKontakt.linje(r.ip)}${r.t !== null ? `. ${T('Sist lest', 'Last read')} ${tall(r.t)}` : ''}`, r.enhet];
       return [`${T('Rom', 'Room')} ${r.rom}`, [
         r.t !== null ? `${tall(r.t)}${r.sp === null ? '' : `, ${T('mål', 'target')} ${visTall(r.sp, 1)}`}${d !== null && Math.abs(d) >= .1 ? `, ${visTall(Math.abs(d), 1)} ${d > 0 ? T('over', 'above') : T('under', 'below')}` : ''}` : '',
-        [pr(T('luft', 'air'), r.luft), r.mengde !== null ? `${Math.round(r.mengde)} m³/h` : '', r.co2 !== null ? `${Math.round(r.co2)} ppm CO2` : '', pr(T('varme', 'heat'), r.varme), pr(T('kjøling', 'cooling'), r.kjol), pr(T('persienne nede', 'blinds down'), r.persienne)].filter(Boolean).join(', '),
+        [pr(T('luft', 'air'), r.luft), r.spj ? (r.spj.apent === null ? r.spj.tekst : `${T('spjeld', 'dampers')} ${r.spj.tekst}`) : '', r.mengde !== null ? `${Math.round(r.mengde)} m³/h` : '', r.co2 !== null ? `${Math.round(r.co2)} ppm CO2` : '', pr(T('varme', 'heat'), r.varme), pr(T('kjøling', 'cooling'), r.kjol), pr(T('persienne nede', 'blinds down'), r.persienne)].filter(Boolean).join(', '),
         [r.lys === true ? T('Lyset er på', 'The light is on') : r.lys === false ? T('Lyset er av', 'The light is off') : '', r.folk === true ? T('noen er der', 'somebody is there') : r.folk === false ? T('ingen der', 'nobody there') : ''].filter(Boolean).join(', ')].filter(Boolean).map(stor).join('. '), r.enhet];
     }
     const k = v.e.k, del = [k.hoved, k.hoved2].filter(Boolean).map((h, i) => `${i ? h.n.charAt(0).toLowerCase() + h.n.slice(1) : h.n} ${tall(h.v)}`).join(', ');
@@ -591,7 +597,7 @@
       rot.addEventListener('pointerleave', () => velg(null)); rot.addEventListener('pointerdown', () => B.merk.classList.add('trykk')); for (const n of ['pointerup', 'pointercancel', 'pointerleave']) rot.addEventListener(n, () => B.merk.classList.remove('trykk'));
       rot.addEventListener('click', (e) => { if (e.target.closest('.by-flere')) { B.alleKurser = !B.alleKurser; velg(null); byggPaaNytt(); return; } const r = rot.getBoundingClientRect(); trykk(treff(e.clientX - r.left, e.clientY - r.top)); });
     }
-    const spor = JSON.stringify([data.navn, data.ute, data.rom.map((r) => [r.rom, r.hus, r.stille, Math.round(r.t * 5), r.avvik, r.folk, r.lys, Math.round(r.persienne / 5), Math.round(r.luft), Math.round(r.co2 / 20)]), data.sy.map((k) => [k.key, k.hoved && Math.round(k.hoved.v * 3), k.hoved2 && Math.round(k.hoved2.v * 3), k.alarm, k.haand, k.gaar, k.stille, k.deler])]);
+    const spor = JSON.stringify([data.navn, data.ute, data.rom.map((r) => [r.rom, r.hus, r.stille, Math.round(r.t * 5), r.avvik, r.folk, r.lys, Math.round(r.persienne / 5), Math.round(r.luft), r.spj && r.spj.tekst, Math.round(r.co2 / 20)]), data.sy.map((k) => [k.key, k.hoved && Math.round(k.hoved.v * 3), k.hoved2 && Math.round(k.hoved2.v * 3), k.alarm, k.haand, k.gaar, k.stille, k.deler])]);
     if (B.m && spor === B.spor && B.m.W === rot.clientWidth) { for (const e of [...B.m.agg, ...B.m.kurser]) { const n = data.sy.find((k) => k.key === e.key); if (n) { e.k = n; e.fart = klem(0, n.fart || 0, 1); } } liv(); return; }
     if (B.d && B.d.navn !== data.navn) B.sett.clear();
     B.spor = spor; B.d = data;
@@ -749,5 +755,5 @@
   // Built up from the ground again, as the first time: when the search gives way to the page.
   function fraGrunnen() { B.m = null; B.spor = ''; B.sett.clear(); }
   const gatePlass = (key) => { const q = (G.l || []).find((x) => x.s.key === key); return q ? {x: q.x + q.w / 2, y: (G.topp || 0) + G.bakke - 20} : null; };
-  window.nabeBygget = {fraGrunnen, gatePlass, farge, rgb, avviksfarge, rute, modell, slagAv, modus, MODI, velgModus, tegnFast, livData, koble, symbol, gate, gateMerk, gateVis, gateTreff, tilstand: B};
+  window.nabeBygget = {fraGrunnen, gatePlass, farge, rgb, avviksfarge, blekkPaa, rute, modell, slagAv, modus, MODI, velgModus, tegnFast, livData, koble, symbol, gate, gateMerk, gateVis, gateTreff, tilstand: B};
 })();

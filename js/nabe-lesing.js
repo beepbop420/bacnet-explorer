@@ -44,7 +44,7 @@
   };
 
   function rad(r) {
-    const ip = r.ip, navn = r.d.object_name || T('Enhet ', 'Device ') + r.d.device_instance;
+    const ip = r.ip, navn = enhNavn(r.d) || T('Enhet ', 'Device ') + r.d.device_instance;
     const adr = utenPrefiks(ip);
     let hoyre = '';
     if (r.tilstand === 'lest') {

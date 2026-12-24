@@ -91,19 +91,27 @@
     document.addEventListener('visibilitychange', slutt);
     window.addEventListener('focus', slutt);
   }
-  function varsle(e) {
-    const navn = utenEnhet(e.navn);
-    const melding = `${navn}: ${tekst(e)}`;
-    toast(melding, e.type !== 'tilbake');
-    if (e.type === 'tilbake') return;
+  // For somebody who is not looking at the window: its button on the taskbar, the title of it, a tone, and a notification where they are allowed.
+  function utenfor(navn, melding, merke, gaaTil) {
     if (lyd()) pip();
     blink(navn);
+    try { const a = window.pywebview && window.pywebview.api; if (a && a.lys_opp) a.lys_opp(); } catch { /* only the desktop window has one */ }
     try {
       if ('Notification' in window && Notification.permission === 'granted') {
-        const n = new Notification(navn, {body: tekst(e), tag: 'nabe-grense:' + e.address + '|' + e.objid + '|' + (e.regel || 'grense'), silent: true});
-        n.onclick = () => { window.focus(); n.close(); };
+        const n = new Notification(navn, {body: melding, tag: merke, silent: true});
+        n.onclick = () => { window.focus(); n.close(); if (gaaTil) gaaTil(); };
       }
     } catch { /* the window message is there anyway */ }
+  }
+  // The press on the button is the moment a browser lets us ask about notifications, and start a sound.
+  function spoerOmLov() {
+    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* none */ }
+    if (lyd()) { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch { /* none */ } }
+  }
+  function varsle(e) {
+    const navn = utenEnhet(e.navn);
+    toast(`${navn}: ${tekst(e)}`, e.type !== 'tilbake');
+    if (e.type !== 'tilbake') utenfor(navn, tekst(e), 'nabe-grense:' + e.address + '|' + e.objid + '|' + (e.regel || 'grense'));
   }
 
   /* ----------------------------------------------------------------- polling */
@@ -226,11 +234,7 @@
     for (const k of ['paa', 'stille', 'fart']) if (g[k] !== null && g[k] <= 0) { toast(T('Tidene og farten må være større enn null.', 'The times and the pace have to be above zero.'), true); return; }
     savePrefs({grenseLyd: $('grLyd').checked});
     lagreGrense(w.ip, w.objid, g);
-    // A tap on the button is the moment a browser lets us ask about notifications and start a sound
-    if (harNoe(g)) {
-      try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* none */ }
-      if ($('grLyd').checked) { try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch { /* none */ } }
-    }
+    if (harNoe(g)) spoerOmLov();
     lukkPop();
     markerBjeller();
     if (window.nabeVakt && window.nabeVakt.send) await window.nabeVakt.send();
@@ -279,5 +283,5 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; e.stopPropagation(); } }, true);
   window.aapneGrenser = async () => { await sjekk(); tegn(); lag.hidden = false; };
 
-  window.nabeGrenser = {hent, tekst, aktive, lagre: lagreGrense, settInn, oppsummering, tilstand: () => ({hendelser: HENDELSER, sistId})};
+  window.nabeGrenser = {utenfor, spoerOmLov, hent, tekst, aktive, lagre: lagreGrense, settInn, oppsummering, tilstand: () => ({hendelser: HENDELSER, sistId})};
 })();

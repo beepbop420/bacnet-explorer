@@ -158,7 +158,7 @@
       leggTil(nye);
       if (boks()) {
         boks().innerHTML = `<b>${nye.length} ${T('lagt inn', 'added')}</b>` + (stille.length
-          ? `, ${stille.length} ${T('svarte ikke:', 'did not answer:')} ` + stille.slice(0, 12).map(d => esc(d.object_name || d.address)).join(', ')
+          ? `, ${stille.length} ${T('svarte ikke:', 'did not answer:')} ` + stille.slice(0, 12).map(d => esc(navnPaaEnhet(d))).join(', ')
             + (stille.length > 12 ? '…' : '') : '');
       }
     } catch (e) {

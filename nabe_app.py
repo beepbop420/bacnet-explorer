@@ -59,6 +59,26 @@ def sett_tittellinje(tittel: str, bak: str, tekst: str, kant: str, mork: bool):
         pass
 
 
+def lys_opp_knappen(tittel: str) -> bool:
+    """The button on the taskbar blinks three times and stays lit until the window is looked at, the way Windows says that a program
+    wants something. It asks for nobody's permission and makes no sound."""
+    class Blink(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("hwnd", ctypes.c_void_p), ("dwFlags", ctypes.c_uint), ("uCount", ctypes.c_uint), ("dwTimeout", ctypes.c_uint)]
+    try:
+        u = ctypes.windll.user32
+        u.FindWindowW.restype = ctypes.c_void_p
+        u.GetForegroundWindow.restype = ctypes.c_void_p
+        hwnd = u.FindWindowW(None, tittel)
+        if not hwnd or hwnd == u.GetForegroundWindow():
+            return False
+        b = Blink(ctypes.sizeof(Blink), hwnd, 2, 3, 0)           # 2: the button on the taskbar, and not the window itself
+        u.FlashWindowEx.argtypes = [ctypes.c_void_p]
+        u.FlashWindowEx(ctypes.byref(b))
+        return True
+    except Exception:
+        return False
+
+
 def sett_ikon(tittel: str, ikon: Path):
     """Put NABE's own icon on the window and its taskbar button. WebView2
     windows otherwise carry the icon of the program that opened them -
@@ -177,6 +197,9 @@ def main():
 
         def tittellinje(self, bak, tekst, kant, mork):
             sett_tittellinje("NABE", bak, tekst, kant, bool(mork))
+
+        def lys_opp(self):
+            return lys_opp_knappen("NABE")
 
         def velg_mappe(self, start=""):
             """Windows' folder dialog, owned by this window."""

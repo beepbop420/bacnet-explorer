@@ -335,6 +335,44 @@ NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
   kurssammen: (() => { const T1 = (o, k, d, v) => ({objid: o, name: '370.001-' + k, description: d, type: 'analog-input', value: v, units: 'degrees-celsius'});
     const s = nabeSkjema.byggSystemer([T1('a', 'RT404', 'Temperatur tur VP mot akku.tank', 6), T1('b', 'RT502', 'Temperatur retur VP fra akku.tank', 9), T1('c', 'RT406', 'Tur Ventilasjon', 7), T1('d', 'RT503', 'Temperatur retur ventilasjonskurs', 12), T1('e', 'RT407', 'Temperatur tur energibr\u00f8nner', 4), T1('f', 'RT501', 'Temperatur retur energibr\u00f8nn', 5)]);
     const d = nabeSkjema.tegnKurser([s.find((x) => x.id === '370.001')], 'kjoling'), hvor = new Set((d.brukt || []).map((x) => x.hvor)); return hvor.size === 3 && ![...hvor].some((h) => / (mot|fra|til)\b/.test(h)); })(),
+  // A room controller with no tags to go by: some of the points say the room in words, and the rest of its block belong with them.
+  romiord: (() => { let i = 0; const P = (n, d, t, v, st) => ({objid: 'x,' + i++, name: n, description: d, type: t, value: v, ...(st ? {state_text: st} : {})}), S1 = ['Stengt', '\u00c5pen'], M = ['Inaktiv', 'Puls'];
+    const l = [P('AB_36_01_7KX3 _D1', 'SD0T Endebryter tilluftspjeld Rom B214/B215', 'binary-input', 'active', S1), P('AB_36_01_7KX3 _D2', 'SD0T Endebryter avtrekkspjeld Rom B214/B215', 'binary-input', 'active', S1), P('AB_36_01_7KX3 _D3', 'SD0T Bevegelsesensor Rom B214/B215', 'binary-input', 'active', M),
+      P('AB_36_01_7KX3 _S1_AL', 'SD1T Spjeldposisjon ikke oppn\u00e5dd innen tidsgrense', 'binary-value', 'inactive', ['Normal', 'Feil']), P('AB_36_01_7KX3 _Tvang', '1=Av 2=P\u00e5 3=Auto', 'multi-state-value', 2),
+      P('AB_36_01_7KX4 _D1', 'SD0T Bevegelsesensor Rom B216', 'binary-input', 'inactive', ['Ingen bevegelse', 'Bevegelse']), P('AB_36_01_7KX4 _D2', 'SD0T Endebryter tilluftspjeld Rom B216', 'binary-input', 'active', S1), P('s36_01._7KX4.D4', 'SD0T Endebryter avtrekkspjeld Rom B216', 'binary-input', 'inactive', S1),
+      P('AB_36_01_7KX4 _S1_AL', 'SD1T Spjeldposisjon ikke oppn\u00e5dd innen tidsgrense', 'binary-value', 'active', ['Normal', 'Feil']), P('AB_36_01_7KX4 _Tvang', '1=Av 2=P\u00e5 3=Auto', 'multi-state-value', 3),
+      P('AB_36_01_Felles', 'Settpunkt ettergangstid', 'analog-value', 15), P('AI_7', 'Turtemp gulvvarme rom 110', 'analog-input', 35), P('BI_8', 'Brannspjeld rom 111', 'binary-input', 'active')];
+    const r = nabeSkjema.byggSystemer(l, '').flatMap((s) => [...s.romData.values()]), a = r.find((x) => x.rom === 'B214/B215'), b = r.find((x) => x.rom === 'B216'), T0 = nabeTolk;
+    return r.length === 2 && !!a && !!b && a.sys === '36.01' && a.alle.length === 5 && b.alle.length === 5 && T0.romFolk(a) === null && T0.romFolk(b) === false && T0.romSpjeld(a).apent === true && T0.romSpjeld(b).apent === null && T0.romSpjeld(b).deler.length === 2
+      && nabeSkjema.romHaand(a).length === 1 && nabeSkjema.romHaand(b).length === 0 && T0.alarmNavn(l[8]).endsWith(', B216') && T0.staarIAlarm(l[8]) && !T0.staarIAlarm(l[3]) && !l[10]._rom && nabeSkjema.romHtml(r).includes('B214/B215'); })(),
+  // What takes the air out of the water is no circuit. It hangs on the return of the main, and what the meters count stands with the meters.
+  avgasser: (() => { const P = (n, d, v, u, t) => ({objid: n, name: n, description: d, type: t || 'analog-input', value: v, unit_symbol: u || ''}), L = (sys) => [P(sys + '-OE001_MV1', 'Energim\u00e5ler - Total energiforbruk', 412300, 'kWh'), P(sys + '-OE001_MV2', 'Energim\u00e5ler - Aktiv effekt', 96, 'kW'), P(sys + '-OE001_MV5', 'Energim\u00e5ler - Turtemperatur', 39, '\u00b0C'), P(sys + '-OE001_MV6', 'Energim\u00e5ler - Returtemperatur', 35, '\u00b0C'),
+      P(sys + '-ML001_RP', 'Avlest trykk', 1.5, 'bar'), P(sys + '-ML001_Err', 'Fellesfeil', 'active', '', 'binary-input')], tegn = (l) => { const s = nabeSkjema.byggSystemer(l, '').filter((x) => x.type === 'varme'), k = nabeSkjema.tegnKurser(s, 'varme'), e = document.createElement('div'); e.innerHTML = '<svg>' + k.svg + '</svg>'; return [k.antall, e.querySelectorAll('.tg-krets').length, !!e.querySelector('.tg-hodedeler [data-o="320.001-ML001_RP"]')].join(); };
+    const c = S.cache, d = S.devices; S.devices = [{address: 't-a', object_name: 'M'}]; S.cache = {'t-a': L('320.001')};
+    try { const m = nabeMaaler.maalere(new Set(['t-a'])), r = m[0] && m[0].r; return m.length === 1 && m[0].slag === 'varme' && r.energi.value === 412300 && r.effekt.value === 96 && r.tur.value === 39 && r.retur.value === 35 && tegn(L('320.001')) === '0,0,true'
+      && tegn([...L('320.001'), P('320.001-RT401', 'Tur radiatorkurs', 60, '\u00b0C'), P('320.001-RT501', 'Retur radiatorkurs', 40, '\u00b0C')]) === '1,1,true'; } finally { S.cache = c; S.devices = d; } })(),
+  // Two findings that only show when points are held up against each other: a sensor in % with a target in Pa, and motion everywhere in an empty building.
+  forslagnye: (() => { const R = window.nabeForslagsregler, d = [{address: 't-f', object_name: 'F'}], P = (n, b, v, u, t, st) => ({objid: n, name: n, description: b, type: t || 'analog-input', value: v, unit_symbol: u || '', ...(st ? {state_text: st} : {})});
+    const l = [P('360.001-RP501_PV', 'Trykk avtrekk', 152, '%'), P('360.001-RP501_SP', 'Settpunkt trykk', 150, 'Pa', 'analog-value'), P('360.001-RP401_PV', 'Trykk tilluft', .15, 'kPa'), P('360.001-RP401_SP', 'Settpunkt trykk', 150, 'Pa', 'analog-value'), P('360.001-JV401_C', 'Tilluftsvifte', 60, '%')];
+    const b = (v, ord) => [101, 102, 103, 104].map((r, i) => P('360.001.A' + r + '.RB601', 'Bevegelse', i === 3 ? v : 'active', '', 'binary-input', ord)), n = (x, t) => R.alleHjemme(d, {'t-f': x}, t).length, natt = new Date(2026, 9, 14, 23, 0), dag = new Date(2026, 9, 14, 11, 0);
+    const u = R.ulikEnhet(d, {'t-f': l}), f = bygForslag({devices: d, cache: {'t-f': l}, failed: new Set(), varsler: [], avvik: [], ulikEnhet: u, alleHjemme: R.alleHjemme(d, {'t-f': b('active')}, natt)}).liste;
+    return u.length === 1 && u[0].p.name === '360.001-RP501_PV' && n(b('active'), natt) === 1 && n(b('active'), dag) === 0 && n(b('inactive'), natt) === 0 && n(b('active', ['Inaktiv', 'Puls']), natt) === 0 && n(b('active', ['Ingen', 'Bevegelse']), natt) === 1
+      && R.tomtHus(new Date(2026, 3, 3, 11)) && R.tomtHus(new Date(2026, 4, 14, 11)) && R.tomtHus(new Date(2026, 11, 24, 11)) && !R.tomtHus(new Date(2026, 3, 8, 11)) && f.some((x) => x.id === 'maalenhet' && x.rader[0].tekst.includes('150 Pa')) && f.some((x) => x.id === 'beveg'); })(),
+  // A picture that keeps itself up to date is left alone, and when it is gone from the page it leaves nothing behind: its height stood there as a hole.
+  morflevende: (() => { const e = document.createElement('div'); e.innerHTML = '<div class="by-rot" data-levende="bygget" style="height:300px"><canvas></canvas></div>'; const a = e.firstChild; morfInn(e, '<div class="by-rot" data-levende="bygget"></div>'); const samme = e.firstChild === a && a.style.height === '300px' && !!a.firstChild;
+    morfInn(e, '<div class="by-tom"></div>'); return samme && e.innerHTML === '<div class="by-tom"></div>'; })(),
+  // The technician's own name for a device goes before the one it has in itself, on the card and in the alarm history as well.
+  egetnavnkort: (() => { const g = [S.devices, S.cache, S.notes], d = {address: '9.8.7.1', device_instance: 71, object_name: 'DEV71'}; S.devices = [d]; S.cache = {'9.8.7.1': [{objid: 'analog-input,1', type: 'analog-input', name: 'X1', description: 'Noe', value: 4.2, unit_symbol: 'V'}]}; S.notes = {['navn|' + noteKey(d)]: {text: 'Tavle i kjeller'}};
+    try { const h = nabeMaaler.andre(null, new Set(), false); return h.includes('Tavle i kjeller') && !h.includes('<b>DEV71</b>') && nabeSkjema.byggSystemer && navnPaaEnhet('9.8.7.1') === 'Tavle i kjeller'; } finally { [S.devices, S.cache, S.notes] = g; } })(),
+  morfklasse: (() => { const e = document.createElement('div'); e.innerHTML = '<span class="gammel gl-inn" title="x">a</span><i class="k">b</i>'; morfInn(e, '<span>c</span><i class="n">b</i>'); return e.children[0].getAttribute('class') === 'gl-inn' && !e.children[0].title && e.children[0].textContent === 'c' && e.children[1].className === 'n'; })(),
+  tolkdelt: (() => { const T0 = nabeTolk, p = (n, v, m) => ({objid: 'binary-input,1', type: 'binary-input', name: n, description: '', value: v, ...m});
+    return nabeSkjema.tolkPunkt === T0.tolkPunkt && nabeSkjema.staarIAlarm === T0.staarIAlarm && T0.alarmVed(p('320.001-JP401_Err', 'inactive')) === 'active' && T0.alarmVed(p('320.001-JP401_Err', 'active', {state_text: ['Feil', 'Normal']})) === 'inactive' && T0.alarmVed(p('320.001-JP401_D', 'active')) === null
+      && /09:14/.test(T0.sidenTekst(new Date(2026, 0, 2, 9, 14).getTime(), new Date(2026, 0, 2, 9, 13).getTime())) && new RegExp(T('etter', 'after')).test(T0.sidenTekst(9e6, 1e6)) && T0.sidenTekst(null) === '' && T0.verdi({type: 'analog-input', value: 185047, unit_symbol: 'kWh'}) === '185\u202f047 kWh' && T0.romTall({temp: {value: 0}, tempSp: {value: 21}}).t === null && T0.romAvvik(23, 21) === 1; })(),
+  folger: (() => { const F = nabeFolg.tilstand, g = [S.devices, S.cache, F.alarm, F.lest, F.nr, F.runde, F.hendelser], ip = '9.8.7.6', mk = (o, n, v, t = 'binary-input') => ({objid: o, type: t, name: n, description: '', value: v, status: []}), P = [mk('binary-input,1', '320.001-JP401_Err', 'inactive'), mk('binary-input,2', '320.001-JP401_D', 'active'), mk('analog-input,1', '320.001-RT401', 50, 'analog-input'), mk('analog-value,9', 'Innstilling 4', 3, 'analog-value')];
+    try { S.devices = [{address: ip, object_name: 'P', device_instance: 1}]; S.cache = {[ip]: P}; F.alarm = {}; F.lest = {}; F.hendelser = {}; const med = nabeFolg.punktene(S.devices[0], P).map((p) => p.objid), t = Date.now() / 1000, svar = (v, alarm, h = []) => ({t, nr: 5, runde: 15, enheter: {[ip]: {lest: t, bom: 0, hendelser: h, alarm}}, verdier: {[ip]: v}});
+      nabeFolg.ta(svar({}, {})); P[2]._t = Date.now() + 9e5; nabeFolg.ta(svar({'binary-input,1': ['active', []], 'analog-input,1': [60, []]}, {'binary-input,1': [t, t - 15, 1]}));
+      const inn = P[0].value === 'active' && hasFlag(P[0], 'in-alarm') && P[2].value === 50 && nabeFolg.siden(ip, 'binary-input,1').ganger === 1 && nabeFolg.fersk(new Set([ip])); nabeFolg.ta(svar({}, {'binary-input,1': [t, t - 15, 1], 'analog-input,1': [t, t - 15, 1]}, ['analog-input,1'])); const liste = hasFlag(P[2], 'in-alarm'); nabeFolg.ta(svar({'binary-input,1': ['inactive', []]}, {})); 
+      return med.includes('binary-input,1') && med.includes('binary-input,2') && med.includes('analog-input,1') && inn && liste && !hasFlag(P[2], 'in-alarm') && !hasFlag(P[0], 'in-alarm') && !nabeFolg.siden(ip, 'binary-input,1'); } finally { [S.devices, S.cache, F.alarm, F.lest, F.nr, F.runde, F.hendelser] = g; renderDevices(); } })(),
   tallsagt: visTall(-0.04, 1) === (SPRAAK === 'en' ? '0.0' : '0,0') && visTall(-1.26, 1) === (SPRAAK === 'en' ? '\u22121.3' : '\u22121,3') && tallMed(21, '\u00b0C') === (SPRAAK === 'en' ? '21.0' : '21,0') && tallMed(21, '%') === '21',
   nabohaand: (() => { const p = {objid: 'analog-value,1', name: '360.001-RT401-SP', type: 'analog-value', instance: 1, description: 'Settpunkt'}, g = naboInnst().haleAuto;
     const rad = (rett) => naboRad(p, {prefiks: ''}, {...naboInnst(), haleAuto: true}, 'A', 'E', rett), a = rad(), b = rad({hale: true}), c = rad({sti: '360.001.RT499'}), d = rad({des: 3});
@@ -430,6 +468,99 @@ NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
   })(),'''
 
 
+class Nettleser:
+    """A headless Chrome or Edge, told what to do through its own debugging port. FileNotFoundError when neither is installed."""
+
+    def __init__(self, port: int):
+        import base64
+        import shutil
+        import socket
+        import tempfile
+        exe = next((k for k in (shutil.which("chrome"), shutil.which("msedge"), r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                                r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe") if k and Path(k).is_file()), None)
+        if not exe:
+            raise FileNotFoundError("Chrome/Edge")
+        self.p = subprocess.Popen([exe, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={tempfile.mkdtemp(prefix='nabe-royk-')}",
+                                   "--no-first-run", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.rest, self.nr = b"", 1000
+        try:
+            ws = None
+            for _ in range(60):
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=1) as r:
+                        ws = next(t for t in json.load(r) if t["type"] == "page")["webSocketDebuggerUrl"]
+                    break
+                except Exception:
+                    time.sleep(0.25)
+            self.s = socket.create_connection(("127.0.0.1", port), timeout=10)
+            nokkel = base64.b64encode(os.urandom(16)).decode()
+            self.s.send((f"GET {ws.split(str(port), 1)[1]} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
+                         f"Connection: Upgrade\r\nSec-WebSocket-Key: {nokkel}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                buf += self.s.recv(4096)
+            self.rest = buf.split(b"\r\n\r\n", 1)[1]
+            self.send({"id": 1, "method": "Runtime.enable"})
+        except Exception:
+            self.p.kill()
+            raise
+
+    def _les(self, n):
+        while len(self.rest) < n:
+            self.rest += self.s.recv(1 << 20)
+        d, self.rest = self.rest[:n], self.rest[n:]
+        return d
+
+    def send(self, obj):
+        import struct
+        data = json.dumps(obj).encode()
+        n = len(data)
+        hode = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536 else bytes([0x80 | 127]) + struct.pack(">Q", n))
+        maske = os.urandom(4)
+        self.s.send(hode + maske + bytes(b ^ maske[i % 4] for i, b in enumerate(data)))
+
+    def motta(self):
+        import struct
+        _, b2 = self._les(2)
+        n = b2 & 0x7f
+        if n == 126:
+            n = struct.unpack(">H", self._les(2))[0]
+        elif n == 127:
+            n = struct.unpack(">Q", self._les(8))[0]
+        return json.loads(self._les(n))
+
+    def gaa(self, url, sek):
+        """Opens a page and listens for `sek` seconds. Returns the errors its scripts threw meanwhile."""
+        import socket
+        feil = []
+        self.send({"id": 2, "method": "Page.navigate", "params": {"url": url}})
+        slutt = time.time() + sek
+        self.s.settimeout(0.5)
+        while time.time() < slutt:
+            try:
+                m = self.motta()
+            except socket.timeout:
+                continue
+            if m.get("method") == "Runtime.exceptionThrown":
+                d = m["params"]["exceptionDetails"]
+                feil.append((d.get("exception") or {}).get("description", d.get("text", "?")).splitlines()[0][:160])
+        self.s.settimeout(30)
+        return feil
+
+    def regn(self, uttrykk):
+        """What an expression comes to, waited for when it is a promise. (value, what it threw)"""
+        self.nr += 1
+        self.send({"id": self.nr, "method": "Runtime.evaluate", "params": {"returnByValue": True, "awaitPromise": True, "expression": uttrykk}})
+        while True:
+            m = self.motta()
+            if m.get("id") == self.nr:
+                d = m.get("result", {}).get("exceptionDetails")
+                return m.get("result", {}).get("result", {}).get("value"), str((d.get("exception") or {}).get("description") or d.get("text"))[:900] if d else ""
+
+    def lukk(self):
+        self.p.kill()
+
+
 def royktest():
     """
     Opens NABE in a headless Chrome or Edge and listens for JavaScript errors
@@ -437,74 +568,15 @@ def royktest():
     used a line too early takes every script after it down - and only a real
     browser shows that. Skipped when neither browser is installed.
     """
-    import base64, shutil, socket, struct, tempfile
-    kandidater = [shutil.which("chrome"), shutil.which("msedge"),
-                  r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-                  r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"]
-    nettleser = next((k for k in kandidater if k and Path(k).is_file()), None)
-    if not nettleser:
+    try:
+        n = Nettleser(9339)
+    except FileNotFoundError:
         print("  --   ingen Chrome/Edge, røyktesten hoppes over", flush=True)
         return
-    port = 9339
-    prof = tempfile.mkdtemp(prefix="nabe-royk-")
-    p = subprocess.Popen([nettleser, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={prof}",
-                          "--no-first-run", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     feil, sjekker, kastet = [], {}, ""
     try:
-        ws = None
-        for _ in range(60):
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=1) as r:
-                    ws = next(t for t in json.load(r) if t["type"] == "page")["webSocketDebuggerUrl"]
-                break
-            except Exception:
-                time.sleep(0.25)
-        s = socket.create_connection(("127.0.0.1", port), timeout=10)
-        nokkel = base64.b64encode(os.urandom(16)).decode()
-        s.send((f"GET {ws.split(str(port), 1)[1]} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\n"
-                f"Connection: Upgrade\r\nSec-WebSocket-Key: {nokkel}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
-        buf = b""
-        while b"\r\n\r\n" not in buf:
-            buf += s.recv(4096)
-        rest = [buf.split(b"\r\n\r\n", 1)[1]]
-
-        def les(n):
-            while len(rest[0]) < n:
-                rest[0] += s.recv(1 << 20)
-            d, rest[0] = rest[0][:n], rest[0][n:]
-            return d
-
-        def send(obj):
-            data = json.dumps(obj).encode()
-            hode = bytearray([0x81])
-            n = len(data)
-            hode += (bytes([0x80 | n]) if n < 126 else bytes([0x80 | 126]) + struct.pack(">H", n) if n < 65536
-                     else bytes([0x80 | 127]) + struct.pack(">Q", n))
-            maske = os.urandom(4)
-            s.send(bytes(hode) + maske + bytes(b ^ maske[i % 4] for i, b in enumerate(data)))
-
-        def motta():
-            _, b2 = les(2)
-            n = b2 & 0x7f
-            if n == 126:
-                n = struct.unpack(">H", les(2))[0]
-            elif n == 127:
-                n = struct.unpack(">Q", les(8))[0]
-            return json.loads(les(n))
-
-        send({"id": 1, "method": "Runtime.enable"})
-        send({"id": 2, "method": "Page.navigate", "params": {"url": BASE + "/"}})
-        slutt = time.time() + 6
-        s.settimeout(0.5)
-        while time.time() < slutt:
-            try:
-                m = motta()
-            except socket.timeout:
-                continue
-            if m.get("method") == "Runtime.exceptionThrown":
-                d = m["params"]["exceptionDetails"]
-                feil.append((d.get("exception") or {}).get("description", d.get("text", "?")).splitlines()[0][:160])
-        s.settimeout(10)
+        feil += n.gaa(BASE + "/", 6)
+        send, motta = n.send, n.motta
         uttrykk = lambda i: ({"id": i, "method": "Runtime.evaluate", "params": {"returnByValue": True, "expression":
               "({skann: typeof runScan === 'function' && !!document.querySelector('.skann-ny'),"
               " nabo: !!document.getElementById('naboHus'), meny: typeof closeMenus === 'function',"
@@ -546,8 +618,8 @@ def royktest():
               "   const tre = bogSkiftAnlegg(['A3']) === true && BOG.valg.adresse === 'Gata 1' && BOG.valg.bilder.ventilasjon === false;"
               "   BOG.valg = JSON.parse(v); [ANL.aktiv, ANL.lager] = JSON.parse(a); bogLagreValg(); bogLagreAnlegg(); return ett && to && tre; })(),"
               # S1 is a start signal and no system number, wherever in the name it stands
-              " nabostart: ['CDE_36_01_8BD1 _S1_AL', 'B_320_010_JP41_S1', 'JP401_S1', 'Mod_TCP.s432_001.QE01', 's360001_RT401', 's36_01.8BD1.SP'].map(n => naboSti(n, '', {})).join('|')"
-              "   === 'CDE.36.01.8BD1.S1.AL|B.320.010.JP41.S1|JP401.S1|432.001.QE01|360.001.RT401|36.01.8BD1.SP',"
+              " nabostart: ['CDE_36_01_7KX1 _S1_AL', 'B_320_010_JP41_S1', 'JP401_S1', 'Mod_TCP.s432_001.QE01', 's360001_RT401', 's36_01.7KX1.SP'].map(n => naboSti(n, '', {})).join('|')"
+              "   === 'CDE.36.01.7KX1.S1.AL|B.320.010.JP41.S1|JP401.S1|432.001.QE01|360.001.RT401|36.01.7KX1.SP',"
               " naboid: (() => { aapneNabo(); const id = [...document.querySelectorAll('[id]')].map(e => e.id); lukkNabo();"
               "   return new Set(id).size === id.length; })(),"
               # units with controls of their own do not decide what the plant calls its signals
@@ -673,7 +745,7 @@ def royktest():
               "  const svg = nabeSkjema.tegnAggregat(v).svg;"
               "  return av('RT40') === 'inntak' && av('RT41') === 'etter' && av('RT43') === 'tilluft' && av('RT50') === 'avkast' && av('RT52') === 'avtrekk'"
               "    && !!spr && spr.komp.every(k => k.art === 'stengeventil') && !s.some(x => x.type === 'varme' && x.komp.some(k => k.art === 'stengeventil')) && svg.includes('RT901') && svg.includes('JV50'); })(),"
-              " skjema3: (() => { const a = nabeSkjema.tolkNavn('+KG32=350 002-RT401_Sp'), b = nabeSkjema.tolkNavn('OU601.613.-RT601'), c = nabeSkjema.tolkNavn('350002-RP401_Err'),"
+              " skjema3: (() => { const a = nabeSkjema.tolkNavn('+AB12=350 002-RT401_Sp'), b = nabeSkjema.tolkNavn('OU601.613.-RT601'), c = nabeSkjema.tolkNavn('350002-RP401_Err'),"
               "    d = nabeSkjema.tolkPunkt({objid: 'x', name: 'BDInlet', description: 'Outdoor damper', type: 'analog-output', value: 10, units: 'percent'}),"
               "    e = nabeSkjema.tolkPunkt({objid: 'y', name: 'SupTemp', description: '', type: 'analog-input', value: 19, units: 'degrees-celsius'});"
               "  return a.sys === '350.002' && a.kode === 'RT401' && b.sys === '601' && b.rom === '613' && c.sys === '350.002' && c.kode === 'RP401' && e.sted === 'tilluft' && e.art === 'temp' && !!d"
@@ -787,7 +859,7 @@ def royktest():
     except Exception as e:
         feil.append(f"røyktesten selv: {e}")
     finally:
-        p.kill()
+        n.lukk()
     sjekk("appen starter i nettleseren uten JavaScript-feil", not feil, "; ".join(feil[:3]))
     sjekk("scan-feltet, NABO og menyene er på plass etter oppstart",
           bool(sjekker) and all(sjekker.values()), json.dumps(sjekker) if sjekker else kastet)
@@ -2319,6 +2391,11 @@ def mobil_fil():
         sjekk("mobil: skriving virker når den er på, med kuttet slippetid", c == 200 and w.get("status") == "done" and w.get("auto_release_min") == 5, str(w))
         sjekk("mobil: nødprioritet ble 8 i skrivelogg", kall("/api/writelog")["entries"][0].get("priority") == 8)
         c, t = g("/api/test/svar", {"address": addr, "padrag": PAD, "maaling": PAD, "trinn": [0, 100], "pause_s": 6, "prioritet": 2})
+        sjekk("svar: et settpunkt i grader settes aldri til 0 og 100 for å se hva som skjer", t.get("status") == "error" and "prosent" in t.get("error", ""), str(t))
+        i_loop(lambda: APPS[addr].add_object(AnalogValueObjectCmd(objectIdentifier=("analog-value", 2), objectName="SIM_SB401", presentValue=20.0, relinquishDefault=20.0,
+                                                                  units="percent", description="Ventil", statusFlags=[0, 0, 0, 0])))
+        PAD = "analog-value,2"
+        c, t = g("/api/test/svar", {"address": addr, "padrag": PAD, "maaling": PAD, "trinn": [0, 100], "pause_s": 6, "prioritet": 2})
         sjekk("svar: starter fra mobil", c == 200 and t.get("status") == "started", str(t))
         sjekk("svar: en test til samtidig avvises", g("/api/test/svar", {"address": addr, "padrag": PAD, "maaling": PAD, "trinn": [0], "pause_s": 5})[1].get("status") == "error")
         d = {}
@@ -2337,6 +2414,15 @@ def mobil_fil():
         # The phone has no internet at the plant: the typeface comes from this PC, in the page itself, and nothing is fetched from anywhere else.
         with urllib.request.urlopen(urllib.request.Request(G + "/m/skrift.js"), timeout=30) as rr:
             skr = rr.read()
+        delt = {}
+        for navn_ in ("ordbok", "rom", "tolk", "app"):
+            try:
+                with urllib.request.urlopen(G + f"/m/{navn_}.js", timeout=30) as rr:
+                    delt[navn_] = rr.read().decode("utf-8")
+            except urllib.error.HTTPError as e_:
+                delt[navn_] = e_.code
+        sjekk("mobil: telefonen får fila som leser punktnavn og alarmer fra appen, og ingen andre skript", delt["tolk"] == (HER / "js" / "nabe-tolk.js").read_text(encoding="utf-8") and "SKJEMA_ORDBOK" in str(delt["ordbok"]) and "nabeRom" in str(delt["rom"]) and delt["app"] == 404)
+        sjekk("mobil: alarmene og punktsøket er åpne for telefonen, og det som bestemmer hva som følges er det ikke", g("/api/alarmer")[0] == 200 and g("/api/punktsok?q=rt")[0] == 200 and g("/api/folg/sett", {"alle": []})[0] == 403 and g("/api/folg")[0] == 403)
         mside = (HER / "nabe_mobil.html").read_text(encoding="utf-8")
         sjekk("mobil: skrifta kommer fra PC-en, og siden henter ingenting utenfra", b"data:font/woff2;base64" in skr and len(skr) < 90000 and "/m/skrift.js" in mside
               and not re.search(r'(?:src|href)="https?:|@import|url\(["\']?https?:', mside), f"{len(skr)} byte")
@@ -2380,7 +2466,7 @@ def mobil_fil():
         sjekk("mobil: logg viser hva telefonen gjorde", any("Satte 55" in l["tekst"] for l in kall("/api/mobil")["logg"]))
         sk = next((l for l in kall("/api/mobil/logg").get("logg", []) if l.get("type") == "skriv"), {})
         sjekk("mobillogg: skrivingen står med telefon, enhet, punkt, verdi og at den gikk gjennom",
-              sk.get("enhet") == addr and sk.get("punkt") == PAD and sk.get("verdi") == 55 and sk.get("ok") is True and bool(sk.get("navn")) and bool(sk.get("ip")), str(sk))
+              sk.get("enhet") == addr and sk.get("punkt") == "analog-value,1" and sk.get("verdi") == 55 and sk.get("ok") is True and bool(sk.get("navn")) and bool(sk.get("ip")), str(sk))
         sjekk("mobillogg: også testen og slippet står i loggen", {"test", "slipp"} <= {l.get("type") for l in kall("/api/mobil/logg").get("logg", [])})
         sjekk("mobillogg: styringen er stengt for telefonen", g("/api/mobil/sjekk", {})[0] == 403 and g("/api/mobil/logg")[0] == 403 and g("/api/mobil/logg/tom", {})[0] == 403)
         hi = g("/api/test/svar-historikk?padrag=" + urllib.parse.quote(PAD) + "&address=" + addr)[1].get("tester", [])
@@ -3871,6 +3957,200 @@ def kontakt_konto():
         sjekk("kontakt: historien er der også etter en omstart", L.historie(t, 5) == K.historie(t, 5) and len(L.logg) == len(K.logg) == 1, str(list(L.logg))[:120])
 
 
+def udp_ko():
+    """One datagram that cannot be sent must not hold back those behind it, and a socket that is closed with something on its way out must let
+    go of its port. Both on this PC only: from the loopback adapter there is no way to 192.0.2.1, so nothing leaves."""
+    import socket
+    import bacnet_core                                       # noqa: F401  (it is what puts asyncio right)
+
+    class Mottar(asyncio.DatagramProtocol):
+        def __init__(self):
+            self.kom, self.feil = [], 0
+
+        def datagram_received(self, data, _fra):
+            self.kom.append(data)
+
+        def error_received(self, _exc):
+            self.feil += 1
+
+    async def prov():
+        loop = asyncio.get_running_loop()
+        a, pa = await loop.create_datagram_endpoint(Mottar, local_addr=("127.0.0.1", 0))
+        b, pb = await loop.create_datagram_endpoint(Mottar, local_addr=("127.0.0.1", 0))
+        hit = b.get_extra_info("sockname")
+        for i in range(4):
+            a.sendto(b"x", ("192.0.2.1", 47808))
+            a.sendto(b"%d" % i, hit)
+        await asyncio.sleep(0.5)
+        port = a.get_extra_info("sockname")[1]
+        for _ in range(60):
+            a.sendto(b"y" * 300, hit)
+        a.close()
+        await asyncio.sleep(0.5)
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.bind(("127.0.0.1", port))
+            ledig = True
+        except OSError:
+            ledig = False
+        finally:
+            s.close()
+            b.close()
+        return [d for d in pb.kom if d[:1] != b"y"], pa.feil, ledig
+    kom, feil, ledig = asyncio.run(prov())
+    sjekk("nett: et anlegg det ikke finnes vei til, holder ikke igjen spørsmålene til det ved siden av", kom == [b"0", b"1", b"2", b"3"] and (feil == 4 or sys.platform != "win32"), f"{kom} {feil} feil")
+    sjekk("nett: porten slippes når kortet lukkes midt i en lesing", ledig)
+
+
+def folg_konto():
+    """What the front page stands on is read round and round. The account of it, with times made up here: whose turn it is, which alarms
+    stand and since when, and how much it asks for."""
+    import nabe_folg as nf
+
+    def dev(a, punkter=("b,1", "b,2", "a,1"), verdi=None, **mer):
+        return {"adr": a, "navn": a, "gruppe": "G", "instans": 1, "punkter": list(punkter), "alarm": {"b,1": "active", "b,2": "inactive"},
+                "ord": {"b,1": {"name": "JP401_Err"}}, "verdi": verdi or {"b,1": "inactive", "b,2": "active", "a,1": 20.0}, **mer}
+    F = nf.Folg()
+    F.sett([dev("A"), dev("B", verdi={"b,1": "active", "b,2": "active", "a,1": 1})], ["A", "B"], 1000.0)
+    A = F.enheter["A"]
+    sjekk("følger: en alarm som sto der da anlegget ble åpnet, får ikke noe klokkeslett", F.enheter["B"].inne["b,1"]["siden"] is None and not A.inne)
+    stille = F.trengs(1000.0)
+    F.endret(0, 1001.0)
+    sjekk("følger: ingenting leses før noen spør, og ikke lenge etter at de har sluttet", not stille and F.trengs(1002.0) and not F.trengs(1001.0 + nf.BEHOV + 1))
+    n0 = F.nr
+    n = F.ta_imot("A", {"b,1": "active", "b,2": "active", "a,1": 20.0}, {"a,1": []}, 1020.0, 0.1, 2)
+    r = F.endret(n0, 1021.0)
+    sjekk("følger: en ny alarm vet når den ble sett og når den sist ikke var der, og bare det som er endret fortelles",
+          n == 1 and A.inne["b,1"]["siden"] == 1020.0 and A.inne["b,1"]["etter"] == 1000.0 and list(r["verdier"]) == ["A"] and list(r["verdier"]["A"]) == ["b,1"], str(r)[:300])
+    ikke_lest = F.ta_imot("A", {"a,1": 21}, {}, 1040.0) == 0 and "b,1" in A.inne
+    F.ta_imot("A", {"b,1": "inactive"}, {}, 1060.0)
+    a = F.alarmer(1061.0)
+    sjekk("følger: det som ikke ble lest er ikke gått over, og det som er det står igjen med navn og tider",
+          ikke_lest and [(b["objid"], b["siden"], b["til"], b["name"]) for b in a["borte"]] == [("b,1", 1020.0, 1060.0, "JP401_Err")] and [x["address"] for x in a["alarmer"]] == ["B"], str(a["borte"]))
+    F.ta_imot("A", {"b,1": "active"}, {}, 1080.0)
+    a = F.alarmer(1081.0)
+    sjekk("følger: kommer den igjen, telles den", not a["borte"] and [x["ganger"] for x in a["alarmer"] if x["address"] == "A"] == [2])
+    F.ta_imot("A", {"b,1": "inactive", "a,1": 3}, {"a,1": ["in-alarm"]}, 1100.0)
+    flagg = list(A.inne) == ["a,1"]
+    F.ta_imot("A", {"a,1": 3}, {"a,1": []}, 1120.0, hendelser=[{"objid": "z,9", "tilstand": "high-limit", "ukvittert": ["til unormal"], "kom": 900.0}, {"objid": "z,8", "tilstand": "normal"}])
+    liste = list(A.inne) == ["z,9"] and A.inne["z,9"]["kom"] == 900.0
+    F.ta_imot("A", {"a,1": 3}, {"a,1": []}, 1140.0, hendelser=None)
+    staar = list(A.inne) == ["z,9"]
+    F.ta_imot("A", {"a,1": 3}, {"a,1": []}, 1160.0, hendelser=[])
+    sjekk("følger: alarmflagget og enhetens egen hendelsesliste teller, og en liste som ikke kom sletter ingenting", flagg and liste and staar and not A.inne, f"{flagg} {liste} {staar} {A.inne}")
+    F.ta_imot("A", {}, {}, 1180.0)
+    sjekk("følger: uten svar står tida, og det går lenger til neste gang", A.lest == 1160.0 and A.bom == 1 and F.mellom(A, 15) == 30)
+    F.sett([dev("A", verdi={"b,1": "active"}, t=1150.0)], ["A"], 1200.0)
+    sjekk("følger: det siden leste før runden, overstyrer den ikke, og det som lukkes slippes", not A.inne and list(F.enheter) == ["A"])
+    # Thirty devices with three questions each: they are asked evenly, all as often, and no more in a second than is allowed.
+    H, naa, tider = nf.Folg(), 0.0, []
+    H.sett([dev(f"E{i}", punkter=[f"p,{j}" for j in range(70)]) for i in range(30)], [f"E{i}" for i in range(30)], 0.0)
+
+    def gaa(til):
+        nonlocal naa
+        while naa < til:
+            naa += 0.5
+            x = H.neste(naa)
+            if x:
+                H.startet(x, naa)
+                H.ta_imot(x, {"p,1": 1}, {}, naa, 0.1, 3)
+                tider.append((naa, x))
+    gaa(3 * H.runde())
+    per = [sum(1 for t, _ in tider if k * 10 <= t < k * 10 + 10) for k in range(3, 9)]
+    sjekk("følger: trafikken er jevn og holder seg under taket, og alle får like mye", max(per) <= 11 and min(per) >= 9 and {sum(1 for _, x in tider if x == f"E{i}") for i in range(30)} <= {2, 3, 4}, str(per))
+    naa += 600
+    t0 = naa
+    gaa(t0 + H.runde() / 2 + 1)
+    sjekk("følger: den som kommer tilbake etter en stund får alt lest fort", len({x for t, x in tider if t > t0}) == 30, str(len({x for t, x in tider if t > t0})))
+    # The search in names, for the phone
+    E = [("10.0.0.1", "434.001 Varmesentral", {"bi,1": {"name": "320.001-JP401_Err", "description": "Feil pumpe hovedstokk"}, "ai,1": {"name": "320.001-RT401", "description": "Temperatur tur"}}),
+         ("10.0.0.2", "Romkontroll", {"ai,2": {"name": "360.001-A101-RT601", "description": "Temperatur resepsjon"}})]
+    q = lambda s: [t_["objid"] for t_ in nf.finn(E, s)[0]]
+    sjekk("punktsøk: tagg, ord, rom og enhet, med og uten skilletegn", q("jp401") == ["bi,1"] and q("320001 jp401") == ["bi,1"] and q("rom a101") == ["ai,2"] and q("varmesentral temperatur") == ["ai,1"] and q("finnes ikke") == [] and nf.finn(E, " ")[1] == 0,
+          str([q("jp401"), q("320001 jp401"), q("rom a101"), q("varmesentral temperatur")]))
+
+
+def folg_anlegg():
+    """The same against a device that answers: a pump that fails and gets well again is told of as it does, without anybody reading the device
+    once more, and nothing is followed that is not open."""
+    ip, app = "127.0.0.8", []                    # not .7: NABE has had an adapter there since flere_kort()
+    i_loop(lambda: app.append(lag_enhet(8, 9008, "SIM-FOLGES")))
+    i_loop(lambda: app[0].add_object(BinaryInputObject(objectIdentifier=("binary-input", 6), objectName="320.001-JP401_Err", presentValue="inactive", polarity="normal",
+                                                       description="Feil pumpe", statusFlags=[0, 0, 0, 0])))
+    feil = app[0].get_object_name("320.001-JP401_Err")
+
+    def til(hva, sek=20):
+        slutt, d = time.time() + sek, {}
+        while time.time() < slutt:
+            d = kall("/api/alarmer")
+            if hva(d):
+                return d
+            time.sleep(0.4)
+        return d
+    try:
+        r = kall("/api/folg/sett", {"alle": [ip], "enheter": [{"adr": ip, "navn": "Prøveenhet", "gruppe": "Prøveanlegg", "instans": 9008, "punkter": ["binary-input,6", "analog-input,1"],
+                                                                  "alarm": {"binary-input,6": "active"}, "ord": {"binary-input,6": {"name": "320.001-JP401_Err", "description": "Feil pumpe", "type": "binary-input"}},
+                                                                  "verdi": {"binary-input,6": "inactive", "analog-input,1": 21.5}, "flagg": {}}]})
+        sjekk("følger: siden forteller hva som er åpent", r.get("status") == "done" and r.get("fulgt") == 1 and r.get("punkter") == 2, str(r))
+        nr = kall("/api/folg").get("nr")
+        ro = til(lambda d: d["enheter"][0]["lest"] and not d["alarmer"], 3)
+        t0 = time.time()
+        i_loop(lambda: setattr(feil, "presentValue", "active"))
+        inn = til(lambda d: d["alarmer"])
+        endret = kall(f"/api/folg?etter={nr}").get("verdier", {}).get(ip, {})
+        i_loop(lambda: setattr(feil, "presentValue", "inactive"))
+        ut = til(lambda d: d["borte"])
+        a = (inn.get("alarmer") or [{}])[0]
+        sjekk("følger: en pumpe som feiler etter at anlegget ble åpnet, kommer fram av seg selv, med når", not ro["alarmer"] and a.get("name") == "320.001-JP401_Err" and t0 - 1 <= (a.get("siden") or 0) <= time.time()
+              and (a.get("etter") or 0) <= t0 + 1 and list(endret) == ["binary-input,6"] and endret["binary-input,6"][0] == "active", f"{str(a)[:300]} {endret}")
+        b = (ut.get("borte") or [{}])[0]
+        sjekk("alarmer: når den går over, står den igjen med navn og hvor lenge den varte", not ut.get("alarmer") and b.get("name") == "320.001-JP401_Err" and b.get("til", 0) > b.get("siden", 9e12)
+              and ut["enheter"][0]["navn"] == "Prøveenhet" and ut["enheter"][0]["gruppe"] == "Prøveanlegg", str(ut)[:400])
+        s = kall("/api/punktsok?q=" + urllib.parse.quote("jp401 feil"))
+        sjekk("punktsøk: finner i det som er åpent, og ingenting i en enhet NABE ikke kjenner", s.get("antall") == 1 and s["treff"][0]["address"] == ip and s["treff"][0]["enhet"] == "Prøveenhet"
+              and kall("/api/punktsok?q=rt401&adr=127.0.0.99").get("treff") == [], str(s)[:300])
+        kall("/api/folg/sett", {"alle": [], "enheter": []})
+        sjekk("følger: når anlegget lukkes, følges ingenting", kall("/api/folg").get("enheter") == {} and kall("/api/alarmer").get("alarmer") == [])
+    finally:
+        i_loop(lambda: app[0].close())
+
+
+def telefonside():
+    """The phone page in a browser: signed in with the code, the alarm of the plant that is open, the sheet with the rest of the part, and the search."""
+    ip = "127.0.0.6"
+    navn = {"binary-input,5": ["320.001-JP401_Err", "Feil pumpe hovedstokk", "binary-input", "active"], "binary-input,6": ["320.001-JP401_D", "Drift pumpe hovedstokk", "binary-input", "inactive"],
+            "analog-input,1": ["360.001-A101-RT601", "Romtemperatur resepsjon", "analog-input", 21.5]}
+    kall("/api/punktsok?q=jp401&adr=" + ip)                    # asked for before it was read: what was known then is not to stand in the way of what is known now
+    kall("/api/folg/sett", {"alle": [ip], "enheter": [{"adr": ip, "navn": "434.001 Varmesentral", "gruppe": "Prøveanlegg", "instans": 1, "punkter": list(navn), "alarm": {"binary-input,5": "active"},
+                                                          "ord": {o: {"name": n[0], "description": n[1], "type": n[2], "unit_symbol": "°C" if n[2] == "analog-input" else ""} for o, n in navn.items()}, "verdi": {o: n[3] for o, n in navn.items()}, "flagg": {}}]})
+    kode = kall("/api/mobil/start", {}).get("kode")
+    try:
+        n = Nettleser(9340)
+    except FileNotFoundError:
+        print("  --   ingen Chrome/Edge, telefonsiden prøves ikke i nettleser", flush=True)
+        kall("/api/mobil/stopp", {})
+        return
+    try:
+        feil = n.gaa(f"http://127.0.0.1:18093/m?k={kode}", 4)
+        svar, kastet = n.regn("""(async () => { const vent = (f, ms = 9000) => new Promise((r) => { const t0 = Date.now(), t = setInterval(() => { let v; try { v = f(); } catch { v = null; } if (v || Date.now() - t0 > ms) { clearInterval(t); r(v || null); } }, 80); });
+          const $$ = (q) => [...document.querySelectorAll(q)], ut = {};
+          ut.faner = $$('#nav button').map((b) => b.dataset.t).join() === 'alarmer,verdier,enheter,mine' && S.tab === 'alarmer';
+          const rad = await vent(() => document.querySelector('button.celle[data-al]')); ut.alarm = !!rad && /Feil pumpe hovedstokk/.test(rad.textContent) && /JP401/.test(rad.textContent) && document.getElementById('antAl').textContent === '1' && !document.getElementById('antAl').hidden;
+          ut.folger = /Pr\u00f8veanlegg/.test(document.getElementById('alUnder').textContent); if (rad) rad.click();
+          const s = await vent(() => document.querySelector('[data-sm]')); ut.ark = !document.getElementById('ark').hidden && !document.getElementById('arkAlarm').hidden && !!s && /JP401_D/.test(s.textContent); if (s) s.click();
+          ut.sosken = !!(await vent(() => document.getElementById('arkTilbake'))) && S.apent.objid === 'binary-input,6'; document.getElementById('arkTilbake').click(); ut.tilbake = S.apent.objid === 'binary-input,5'; lukkArk();
+          bytteTab('enheter'); await vent(() => document.getElementById('sok')); const f = document.getElementById('sok'); f.value = 'rom a101'; f.dispatchEvent(new Event('input')); const t = await vent(() => document.querySelector('button.celle[data-o]')); ut.sok = !!t && /A101-RT601/.test(t.textContent);
+          f.value = ''; f.dispatchEvent(new Event('input')); ut.apent = !!(await vent(() => $$('[data-snar]').find((x) => /434.001/.test(x.textContent) && x.querySelector('.bj'))));
+          ut.regel = erIAlarm({type: 'binary-input', name: '320.001-JP401_Err', value: 'active'}) && !erIAlarm({type: 'binary-input', name: '320.001-JP401_Err', value: 'inactive'}) && fmt(185047.2, {type: 'analog-input', sym: 'kWh'}).replace(/\\D/g, '') === '185047' && fmt('active', {type: 'binary-input', tilstander: ['Normal', 'Alarm']}) === 'Alarm';
+          return ut; })()""")
+        sjekk("telefonsiden starter i nettleseren uten JavaScript-feil", not feil and not kastet, "; ".join(feil[:3]) or kastet)
+        sjekk("telefonsiden: alarmen, resten av delen, veien tilbake og søket virker", bool(svar) and all(svar.values()), json.dumps(svar))
+    finally:
+        n.lukk()
+        kall("/api/mobil/stopp", {})
+        kall("/api/folg/sett", {"alle": [], "enheter": []})
+
+
 def mbus():
     """M-Bus: two telegrams from the standard's own examples, and a bus with nine meters, two of them on the same address and one on none."""
     import asyncio
@@ -4344,8 +4624,8 @@ def kjor_tester():
     _rr = lambda sti_, b_="", t_="3", kl_="": ["N", "T", "OU1", sti_, t_, str(next(_tell)), "", "", "", "", b_, "", kl_] + [""] * 21
     _tell = iter(range(1, 9999))
     _rs = {"enheter": [{"navn": "OU1", "rader": [q_ for n_ in (123, 124, 125) for q_ in (_rr(f"C.563.C{n_}.RT601.MV", "Romtemperatur", "0"), _rr(f"C.563.C{n_}.RT601.SP", "Settpunkt romtemperatur", "2"), _rr(f"C.563.C{n_}.SB601.C", "Pådrag varme", "1"))]
-                        + [_rr("CDE.36.01.8BD1.D1", "Bevegelsesensor Rom C123/C124"), _rr("CDE.36.01.8BD1.D2", "Endebryter tilluftspjeld Rom C123/C124"), _rr("CDE.36.01.8BD1.D3", "Endebryter avtrekkspjeld Rom C123/C124"), _rr("CDE.36.01.8BD1.Tvangsstyring", "1=Av 2=På 3=Auto", "19"),
-                           _rr("CDE.36.01.8BD1.S1", "Åpne spjeld Rom C123/C124", "4"), _rr("CDE.36.01.8BD1.S1_AL", "Spjeldposisjon ikke oppnådd innen tidsgrense", "5", "1"), _rr("DE.744.001.UP901.AM", "Utelys 1=Av 2=Man 3=Auto", "19"), _rr("DE.744.001.UP901.BO", "Utelys", "4"),
+                        + [_rr("CDE.36.01.7KX1.D1", "Bevegelsesensor Rom C123/C124"), _rr("CDE.36.01.7KX1.D2", "Endebryter tilluftspjeld Rom C123/C124"), _rr("CDE.36.01.7KX1.D3", "Endebryter avtrekkspjeld Rom C123/C124"), _rr("CDE.36.01.7KX1.Tvangsstyring", "1=Av 2=På 3=Auto", "19"),
+                           _rr("CDE.36.01.7KX1.S1", "Åpne spjeld Rom C123/C124", "4"), _rr("CDE.36.01.7KX1.S1_AL", "Spjeldposisjon ikke oppnådd innen tidsgrense", "5", "1"), _rr("DE.744.001.UP901.AM", "Utelys 1=Av 2=Man 3=Auto", "19"), _rr("DE.744.001.UP901.BO", "Utelys", "4"),
                            _rr("DE.744.001.UP901.LysAvKl", "Utelys av kl tt.mm med offset", "2"), _rr("DE.744.001.UP901.LysPaaKl", "Utelys paa kl tt.mm med offset", "2"), _rr("DE.744.001.UP901.OffsetOpp", "Utelys av offset fra soloppgang", "2"), _rr("A.744.001.K36.BO", "Utelys Blokk A", "4", "3"),
                            *(_rr(f"C.320.001.OE501.{s_}", f"Energimåler. Gulvvarme nord - {b_}", t_) for s_, b_, t_ in (("Energy", "Total energi", "2"), ("Power", "Effekt", "2"), ("TurTemp", "Turtemperatur", "2"), ("ReturTemp", "Returtemperatur", "2"), ("Err", "Feil", "3")))]}],
            "anlegg": "T", "valg": {"bilder": {"teknisk": True}, "romnavn": {"C|C123": "Klasserom"}}}
@@ -4367,7 +4647,7 @@ def kjor_tester():
         _rad7, _hode7 = (_rf["filer"][f"Romliste/inc_romliste_{q_}_v7.px"] for q_ in ("rad", "overskrift"))
         _tek = "".join(b_["px"] for n_, b_ in _rf["bilder"].items() if "TekniskeSignaler" in n_)
         sjekk("nabu: romlista har spjeld og bevegelse hver for seg, og ingen tomme kolonner", "$(DT)" in _rad7 and "$(PIR)" in _rad7 and 'text="Tilstedeværelse"' in _hode7 and 'text="Spjeldstilling"' in _hode7 and 'text="CO2"' not in _hode7 and 'text="Justering"' not in _hode7 and 'text="Beskrivelse"' in _hode7
-              and "Spjeldstyring" in _rom and "8BD1" not in _tek and 'text="VAV"' not in _rom, _hode7[-600:])
+              and "Spjeldstyring" in _rom and "7KX1" not in _tek and 'text="VAV"' not in _rom, _hode7[-600:])
         if __import__("nabu_kilder").mal("inc_astrour_kort.px"):
             sjekk("nabu: utelys er ett kort for hele anlegget, med døgnbaren ved siden av", 'text="Felles – Utelys"' in _tek and _tek.count("inc_astrour_kort.px") == 1 and "LysAvKl" not in _tek.replace("inc_astrour_kort", "").split("Astrour")[0], _tek[:200])
         if __import__("nabu_kilder").mal("maaler_rad.px"):
@@ -4584,6 +4864,10 @@ def kjor_tester():
     sok_motor()
     punktminne()
     kontakt_konto()
+    udp_ko()
+    folg_konto()
+    folg_anlegg()
+    telefonside()
     mbus()
     annet_utstyr()
     start_samtidig()
@@ -4605,6 +4889,7 @@ async def main():
     global LOOP
     LOOP = loop
     apps = [lag_enhet(*e) for e in ENHETER]
+    APPS.update({f"127.0.0.{e[0]}": a for e, a in zip(ENHETER, apps)})
     # Outside the scanned range 127.0.0.2-4, so the scan tests do not see it.
     APPS["127.0.0.6"] = lag_enhet(6, 9004, "SIM-AVVIK", skjev_klokke=True)
     apps.append(APPS["127.0.0.6"])
@@ -4651,7 +4936,7 @@ async def main():
     _bsalt = os.urandom(16).hex()
     env = dict(os.environ, NABE_ALLOWED_ORIGINS=BASE, NABE_DATA=data,
                NABE_BOG_SALT=_bsalt, NABE_BOG_HASH=_nb._hash_av("selvtest-kode", _bsalt, 1000), NABE_BOG_ITER="1000",
-               NABE_MB_LEDIG="4", NABE_COV_LIFETIME="6", NABE_COV_PAA_NYTT="3", NABE_TILLAT_LOOPBACK="1", NABE_VAKT_SEK="1", NABE_SYK_MIN_S="20",
+               NABE_MB_LEDIG="4", NABE_FOLG_BASE="1", NABE_COV_LIFETIME="6", NABE_COV_PAA_NYTT="3", NABE_TILLAT_LOOPBACK="1", NABE_VAKT_SEK="1", NABE_SYK_MIN_S="20",
                NABE_VIRKNING_MIN="0.3", NABE_FART_S="8", NABE_STORM_WHOIS="5", NABE_STORM_VINDU="4", NABE_MOBIL_PORT="18093", NABE_MOBIL_MAC_TEST="127.0.0.1=02:00:00:aa:bb:cc")
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "server:app", "--host", "127.0.0.1",
                                "--port", str(PORT), "--log-level", "warning"], cwd=HER, env=env)

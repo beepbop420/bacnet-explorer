@@ -275,7 +275,7 @@
         <p class="op-tekst">${T('Bare tomme felt fylles. Det som står der fra før røres ikke, og originalen endres aldri. Bilde (CP) og kritiske funksjoner fyller du selv.', 'Only empty fields are filled. What is there already is not touched, and the original never changes. You fill Bilde (CP) and the critical functions yourself.')}</p>
         <div class="op-knapper"><button type="button" class="btn primary" data-ig="kopi">${T('Lag kopi', 'Make copy')}</button></div>
       </details>` : '';
-    lag.innerHTML = `${topp(`<span class="gs-meta" style="border:0;padding:0 0 0 8px">${esc(dev.object_name || dev.address)}</span>`)}
+    lag.innerHTML = `${topp(`<span class="gs-meta" style="border:0;padding:0 0 0 8px">${esc(navnPaaEnhet(dev))}</span>`)}
         <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="ig-kropp">
         ${protLinje}

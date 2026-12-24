@@ -115,7 +115,7 @@
         if (r.status === 'done') {
           for (const [ip, v] of Object.entries(r.values || {})) {
             for (const s of (S.urCache[ip] && S.urCache[ip].schedules) || []) if (s.objid in v && v[s.objid] !== null) s.value = v[s.objid];
-            for (const p of S.cache[ip] || []) if (p.objid in v && v[p.objid] !== null) p.value = v[p.objid];
+            for (const p of S.cache[ip] || []) if (p.objid in v && v[p.objid] !== null) { p.value = v[p.objid]; p._t = Date.now(); }
           }
           liste = kandidater(devs, S.cache, S.urCache, Date.now(), drf);
         }
