@@ -28,6 +28,8 @@ const SKJEMA_ORDBOK = {
     OE: 'energimaaler', OF: 'energimaaler', OM: 'energimaaler',
     XZ: 'system', OU: 'system', OS: 'system', XS: 'system', XO: 'system', DI: 'system',
     FO: 'omformer', UP: 'system', LZ: 'system', NT: 'tank', LI: 'varmekabel', ML: 'avgasser',
+    // TF is a sensor in the way of writing before TFM. SI has an overheat thermostat and a fire thermostat, as an electric heater in a duct has.
+    TF: 'temp', SI: 'varmebatteri',
   },
 
   /* What a component is, said in words. Used when there is no code, and to
@@ -64,6 +66,7 @@ const SKJEMA_ORDBOK = {
     [/temperaturføler|tempgiver|temperatur|temp\b|temp\.|temperature/, 'temp'],
     [/bevegelse|tilstedeværelse|tilstede|motion|presence|occupancy|\bpir\b/, 'bevegelse'],
     [/\blys\b|lysstyring|belysning|dimming|\blight/, 'lys'],
+    [/(?<!tids)vindu(?!svifte)|(?<!time )\bwindow/, 'vindu'],
   ],
 
   /* Which coil or exchanger a point is about. Recovery first: "heat exchanger" is not a heating coil. */
@@ -110,15 +113,42 @@ const SKJEMA_ORDBOK = {
     [/^lys|^light/, {art: 'lys', rolle: 'pv'}],
     [/^pers|^solskj|^blind/, {art: 'persienne', rolle: 'pv'}],
   ],
+  /* The tail of a point in a room where nothing has a number: pRom.B114.RT_SP_AKT, 412.-SQ_Gn, s36042.Kantine.Vav. `slag` is what kind of
+     point it has to be, for a letter or two is not much to go by. */
+  ROMHALER: [
+    [/^rt_?filtrert|_?(hyst|fors|afors)$|^(rt_?)?(sp|b)_?(natt|na|sb|spar|min|maks?|max|dz)|_dz_/, {art: 'rompunkt', rolle: 'annet'}],
+    [/^(rt_?)?sp_?(akt|arb)$|^(akt|arb)_?sp$|^spk$|^(rt_?)?wsp$/, {art: 'temp', rolle: 'sp', slag: 'tall'}],
+    [/^(rt_?)?sp(_?(kf|dag|komf\w*))?$|^(rt_?)?b_?dag$/, {art: 'temp', rolle: 'sp', slag: 'tall'}],
+    [/^(rt|romtemp\w*)(_?(pv|mv\d?))?$/, {art: 'temp', rolle: 'pv', slag: 'tall'}],
+    [/^(ry|co2)_?sp$|^sp_?co2$/, {art: 'co2', rolle: 'sp', slag: 'tall'}],
+    [/^(ry|co2)(_?(pv|mv\d?))?$/, {art: 'co2', rolle: 'pv', slag: 'tall'}],
+    [/^varm$|^sb_?(varm|au|ao|gn|c|pos)$/, {art: 'radiator', rolle: 'paadrag', slag: 'tall'}],
+    [/^kj[øo]l$/, {art: 'kjolebatteri', rolle: 'paadrag', slag: 'tall'}],
+    [/^(ka_?)?vav$|^sq_?(gn|pos|au|ao|c)$/, {art: 'vav', rolle: 'paadrag', slag: 'tall'}],
+    [/^sq_?(flow|m3h)$/, {art: 'mengde', rolle: 'pv', slag: 'tall'}],
+    [/^sq_?sp$/, {art: 'rompunkt', rolle: 'annet'}],
+    [/^(sb|sq|vav)_?(auto|am)$|^auto$/, {art: 'ventil', rolle: 'vender', slag: 'annet'}],
+    [/^(sb|sq|vav)_?man\w*$|^man(uell)?$/, {art: 'ventil', rolle: 'manuell'}],
+    [/^(rb|pir)(_?(d|di|pv))?$|^room_guests$/, {art: 'bevegelse', rolle: 'pv'}],
+    // The card in the holder by the door of a hotel room.
+    [/^kort$/, {art: 'bevegelse', rolle: 'pv', slag: 'annet'}],
+    [/^vindu\w*$/, {art: 'vindu', rolle: 'pv', slag: 'annet'}],
+    [/^lux$/, {art: 'lux', rolle: 'pv', slag: 'tall'}],
+    [/^lys[_.]?(bo|do|status|d|drift)$/, {art: 'lys', rolle: 'pv'}],
+    [/^lys[_.]?(am|auto)$/, {art: 'lys', rolle: 'vender'}],
+  ],
   KNXHALE: [
-    // Settings and faults of the room first, so that they are not taken for the reading they are about.
-    [/nattsenk|^natt\b|nytt\s+setpunkt|min\s+spjeld|maks\s+spjeld|serviceinfo|frakoblet|1=feil|opp\s*ned|^step\b|master|^scene/, {art: 'rompunkt', rolle: 'annet'}],
+    // Faults and settings of the room first, so that they are not taken for the reading they are about. «VAV Fraluft 1=feil / 0=ok» is a fault
+    // with its key in the name, and a motor that has let go of its damper is one too: the room gets what air it gets.
+    [/[01]\s*=\s*feil|overbelastning|kortslutning|motor\s+frakoblet|^feil\b|\bfeil$|\balarm$/, {art: 'rompunkt', rolle: 'alarm'}],
+    [/nattsenk|^natt\b|nytt\s+setpunkt|min\s+spjeld|maks\s+spjeld|serviceinfo|frakoblet|opp\s*ned|^step\b|master|^scene/, {art: 'rompunkt', rolle: 'annet'}],
     [/^er-temperatur|^temp\w*\s+er-?verdi|^romtemp|^temperatur$/, {art: 'temp', rolle: 'pv'}],
     [/^(akt\w*\s+)?sp\s+temperatur|^varme\s+aktuelt\s+setpunkt|^aktuelt\s+set?tpunkt/, {art: 'temp', rolle: 'sp'}],
     // What the actuator on the radiator is told, or where it stands.
     [/^(htrgn|htr\s*gn)\b|^varme\s+(ventilposisjon|p[åa]drag)/, {art: 'radiator', rolle: 'paadrag'}],
     [/^kj[øo]ling\s+p[åa]drag|^clgn\b|^cool\w*gn\b/, {art: 'kjolebatteri', rolle: 'paadrag'}],
-    [/persienne|solskjerm|jalousi|rullegardin|blind|sunblind/, {art: 'persienne', rolle: 'pv'}],
+    [/solavskjerming (opp|stepp)|aktiver a?u?tomatikk/, {art: 'rompunkt', rolle: 'annet'}],
+    [/persienne|sola?v?skjerm|jalousi|rullegardin|blind|sunblind/, {art: 'persienne', rolle: 'pv'}],
     [/^vavgn\b|^vav\s+p[åa]drag|vav.*luftmengde\s*%|vav\s+status\s*%/, {art: 'vav', rolle: 'paadrag'}],
     [/vav.*luftmengde.*m3\/[sh]/, {art: 'mengde', rolle: 'pv'}],
     [/^er-verdi\s*co|^co2\s+er-?verdi/, {art: 'co2', rolle: 'pv'}],
@@ -129,6 +159,7 @@ const SKJEMA_ORDBOK = {
     // building-room-what: "lys bevegelse SD" is the sensor, "lys status sone 1 SD" and "lys sone 1 SW status SD" is the light itself
     [/bevegelse(?!.*(lavt|høyt))|^gn\s+tilstd|tilstede/, {art: 'bevegelse', rolle: 'pv'}],
     [/^lys.*(status|dim)/, {art: 'lys', rolle: 'pv'}],
+    [/^vindu/, {art: 'vindu', rolle: 'pv'}],
   ],
   NAVNROLLE: [[/RelPos$/i, 'paadrag'], [/(SetPrc|SetPos)$/i, 'manuell']],
 
@@ -156,19 +187,24 @@ const SKJEMA_ORDBOK = {
     [/^(virkningsgrad|efficiency|eta)$/, 'virkningsgrad'],
     [/^(pv|mv\d?|verdi|value|ai|kv|tmp|temp)$/, 'pv'],
     [/^(sp|spk|spakt|aktsp\w*|wsp\d?|sp_?akt|setp|setpoint|sp_?arb|b_dag)$/, 'sp'],
-    [/^(sp\w+|.*_sp|.*setpoint.*|.*_hyst|hyst\w*)$/, 'innstilling'],
-    [/^(ao|au|c|gn|y\d?|out|output|paadrag|padrag|p[åa]drag|spjldpos|spjeldpos|dmppos|\w{2}_a[ou]|cv\d?|pos|position|flow)$/, 'paadrag'],
+    // SpjldPos and Speed begin with the same two letters as a setpoint, and are none.
+    [/^(spje?ldpos\w*|speed|spd)$/, 'paadrag'],
+    [/^(sp\w+|.*_sp|.*setpoint.*|.*_hyst|hyst\w*|(ll|hl)_\w+)$/, 'innstilling'],
+    [/^(ao|au|aur|c|gn|y\d?|out|output|relperf|turtall|hastighet|paadrag|padrag|p[åa]drag|spjldpos|spjeldpos|dmppos|\w{2}_a[ou]|cv\d?|pos|position|flow)$/, 'paadrag'],
     [/^(man|manuell|manual|\w{2}_manuell|\w+manual)$/, 'manuell'],
     [/^(am|auto|kmd|sw|vender|\w{2}_auto|tw|mode|modus)$/, 'vender'],
     [/^(drift|d|run|running|status|ds|kv_drift|\w{2}_drift)$/, 'drift'],
     [/^(start|st|do|bo|s\d?|\w{2}_do|cmd|on)$/, 'start'],
-    [/^(feil|al|alarm|err|error|fault|\w{2}_feil|\w+_al|\w+alarm|viftevakt|trykkvakt|frost\w*|qt_di)$/, 'alarm'],
+    [/^(feil|al|alarm|err|error|fault|\w{2}_feil|\w+_al|\w+alarm|viftevakt|trykkvakt|frost\w*|qt_di|overopph\w*|branntermostat|overtemp\w*|overheat\w*|lekk\w*|leak\w*)$/, 'alarm'],
   ],
 
   /* The same, from the description, for names with no tail to read. */
   ROLLE: [
     // The alarm tables of a controller (Regin: AlaData.Ala_SensorErrorOutdoorTemp_Status) are states, not readings.
     [/\bala\s*data\b|\bala\s+\w+\s+status\b|sensor\s*error|\bmalfunction\b|\bwarning\s+(freq|saf|eaf|fan)|\balarm\s+(freq|saf|eaf|fan)/, 'alarm'],
+    // The alarm list of an air handler has a point for each line in it, and half of the lines are about a limit: «Alarm 40:11 pressure above
+    // set point alarm limit» is not a limit to be set, and neither is «set point deviation from alarm limit».
+    [/\balarm \d{1,3}:\d{1,3}\b|\b(above|below|deviation from)\b.*\balarm limit/, 'alarm'],
     // «Spjeldposisjon ikke oppnådd innen tidsgrense» is no limit to be set.
     [/ikke oppn[åa]dd|\bnot reached|failed to (open|close|reach)/, 'alarm'],
     [/arbeidende settpunkt|aktuelt? \w*settpunkt|kalkulert settpunkt|calculated setpoint|working setpoint/, 'sp'],
@@ -179,7 +215,7 @@ const SKJEMA_ORDBOK = {
     [/efficiency|virkningsgrad|\beta\b/, 'virkningsgrad'],
     [/manuell|manuelt|manual|if manual mode/, 'manuell'],
     [/vender|auto-?\/?manu|auto\/man|\bmodus\b|\bmode\b/, 'vender'],
-    [/feil|alarm|fault|error|failure|overload|defect|vakt\b|trip|utløst/, 'alarm'],
+    [/feil|alarm|fault|error|(?<![a-z])err\b|failure|overload|over\s?heat|overopphet|\bleak|\blekk|defect|vakt\b|trip|utløst/, 'alarm'],
     [/driftstid|gangtid|running time|run\s*time|timeteller/, 'annet'],
     [/controller output|regulator utgang|pid/, 'annet'],
     [/pådrag|paadrag|control signal|output signal|styresignal|utgang|output set|actual position|\bposition\b/, 'paadrag'],

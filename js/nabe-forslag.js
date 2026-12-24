@@ -28,6 +28,11 @@
     }
     return ut;
   }
+  // The window stands open, and the radiator under it is told to heat. One entry for each device, with the rooms in it.
+  function vinduVarme(devices, cache) {
+    return (window.nabeSkjema ? devices : []).map((d) => ({ip: d.address, l: window.nabeSkjema.systemeneI(cache[d.address] || [], d.object_name).flatMap((s) => [...s.romData.values()])
+      .filter((r) => window.nabeTolk.romVindu(r) === true && r.varme && typeof r.varme.value === 'number' && r.varme.value > 10)})).filter((x) => x.l.length);
+  }
   /* The hours when a building is empty: at night, on Saturdays and Sundays, and on the days that are red in the calendar. */
   function tomtHus(t) {
     const y = t.getFullYear(), a = y % 19, b = Math.floor(y / 100), c = y % 100, h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30, l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451), n = h + l - 7 * m + 114;
@@ -124,6 +129,15 @@
       sjekk: [T('Åpne enhetens alarmliste for tidspunkt og årsak. En alarm som står igjen er ofte kvittert, men ikke rettet.', 'Open the device’s alarm list for time and cause. An alarm that stays is often acknowledged but not fixed.')],
       rader: al.map((t) => rad(t.d.address, T(`${t.alarm.length} i alarm, for eksempel ${eks(t, 'alarm')}`, `${t.alarm.length} in alarm, for example ${eks(t, 'alarm')}`), t.alarm[0].objid, t.alarm.map(P)))});
 
+    // Flagged for being switched on. The real alarms stand in between them in the supervisor, where nobody sorts them out.
+    const fl = (data.flagget || []).map((x) => ({ip: x.ip, l: x.l.filter((p) => !L('flagget', x.ip, p.objid, p.name))})).filter((x) => x.l.length).sort((a, b) => b.l.length - a.l.length), nFl = fl.reduce((n, x) => n + x.l.length, 0);
+    legg({id: 'flagget', prio: nFl >= 20 ? 2 : 3,
+      tittel: T(`${nFl} ${nFl === 1 ? 'vanlig signal er' : 'vanlige signaler er'} flagget som alarm`, `${nFl} ordinary ${nFl === 1 ? 'signal is' : 'signals are'} flagged as an alarm`),
+      hvorfor: T('Regulatoren setter alarmflagget på noe som bare er slått på: startsignaler, tidsprogram og moduser. NABE teller dem ikke med, men i toppsystemet drukner de ekte alarmene mellom dem.', 'The controller sets the alarm flag on something that is only switched on: start commands, schedules and modes. NABE leaves them out of the count, but in the supervisor the real alarms drown among them.'),
+      sjekk: [T('Se på alarm-value og event-enable på ett av punktene. Som regel er begge arvet fra en mal i biblioteket.', 'Look at alarm-value and event-enable on one of the points. As a rule both are inherited from a template in the library.'),
+              T('Slå av event-enable på det som ikke er alarmer, eller sett alarm-value til den tilstanden som faktisk er feil.', 'Turn off event-enable on what is not an alarm, or set alarm-value to the state that is actually wrong.')],
+      rader: fl.map((x) => rad(x.ip, T(`${x.l.length} flagget, for eksempel ${x.l.slice(0, 2).map((p) => p.name || p.objid).join(', ')}`, `${x.l.length} flagged, for example ${x.l.slice(0, 2).map((p) => p.name || p.objid).join(', ')}`), x.l[0].objid, x.l.map(P)))});
+
     // A measurement far from its setpoint: the numbers say what is missing, the list says where to look
     const avvik = (data.avvik || []).filter((a) => a.rel >= 0.1 && !L('avvik', a.ip, a.p.objid, a.p.name)).sort((a, b) => b.rel - a.rel);
     legg({id: 'avvik', prio: 2,
@@ -151,6 +165,15 @@
               T('Snu det på punktet (polarity) eller i programmet.', 'Turn it round on the point (polarity) or in the program.'),
               T('Er det folk i bygget nå, er alt som det skal.', 'If there are people in the building now, all is well.')],
       rader: hj.map((x) => rad(x.ip, T(`${x.l.length} av ${x.l.length} følere`, `${x.l.length} of ${x.l.length} sensors`), x.l[0].objid, x.l.map(P)))});
+
+    // An open window over a warm radiator
+    const vi = (data.vinduVarme || []).map((x) => ({...x, l: x.l.filter((r) => !L('vindu', x.ip, r.varme.objid, r.varme.name))})).filter((x) => x.l.length), nVi = vi.reduce((n, x) => n + x.l.length, 0);
+    legg({id: 'vindu', prio: 3,
+      tittel: T(`Vinduet er åpent og varmen på i ${nVi} rom`, `The window is open and the heat is on in ${nVi} ${nVi === 1 ? 'room' : 'rooms'}`),
+      hvorfor: T('Varmen går rett ut. De fleste romregulatorer kan slippe varmen så lenge vinduskontakten er åpen.', 'The heat goes straight out. Most room controllers can let go of the heat for as long as the window contact is open.'),
+      sjekk: [T('Er kontakten koblet til romreguleringen, eller bare til visning?', 'Is the contact tied to the room control, or only shown?'),
+              T('Har rommet stått slik lenge, er det kanskje kontakten som henger.', 'If the room has been like this for long, it may be the contact that is stuck.')],
+      rader: vi.map((x) => rad(x.ip, `${T('Rom', 'Room')} ${x.l.slice(0, 6).map((r) => r.rom).join(', ')}${x.l.length > 6 ? T(` og ${x.l.length - 6} til`, ` and ${x.l.length - 6} more`) : ''}`, x.l[0].varme.objid, x.l.map((r) => P(r.varme))))});
 
     // Overrides: someone put the plant in hand, and it is easy to leave it there
     // BACnet does not say when an override was set. The visits NABE kept say the earliest they saw it, which is "at least this long"
@@ -417,7 +440,7 @@
     const N = window.nabeNett;
     const rutere = Array.isArray(S.rutere) ? S.rutere : [];
     const alarmvei = window.nabeAlarmvei ? window.nabeAlarmvei.poster(S.devices, window.nabeLaer ? window.nabeLaer.skjult : null) : [];
-    return {alarmvei, ulikEnhet: ulikEnhet(S.devices, S.cache), alleHjemme: alleHjemme(S.devices, S.cache, new Date()), overAlder: ekstra.overAlder || {}, overBesok: ekstra.overBesok || 0, devices: S.devices, cache: S.cache, failed: PRE.failed, varsler, avvik, urimelig, flate, sykluser, virkning, virkningTips, egne, driftstid, dode,
+    return {alarmvei, flagget: window.nabeFlagg ? window.nabeFlagg.vanlige() : [], ulikEnhet: ulikEnhet(S.devices, S.cache), alleHjemme: alleHjemme(S.devices, S.cache, new Date()), vinduVarme: vinduVarme(S.devices, S.cache), overAlder: ekstra.overAlder || {}, overBesok: ekstra.overBesok || 0, devices: S.devices, cache: S.cache, failed: PRE.failed, varsler, avvik, urimelig, flate, sykluser, virkning, virkningTips, egne, driftstid, dode,
       regelfeil: R ? R.feil : [],
       storm: window.nabeStorm ? {aktiv: window.nabeStorm.siste().aktiv || [], ferdige: window.nabeStorm.ferdige()} : {aktiv: [], ferdige: []},
       tips: sykluser.length ? [] : tips.slice(0, 30),
@@ -450,7 +473,7 @@
       <button type="button" data-fo="monster-ja" data-id="${esc(p.id)}" data-ord="${esc(m.ord)}">${T('Ja, alle med «' + m.ord + '»', 'Yes, all with “' + m.ord + '”')}</button>
       <button type="button" data-fo="monster-nei" data-id="${esc(p.id)}" data-ord="${esc(m.ord)}">${T('Nei', 'No')}</button></div>` : '';
     // The user's own rules and what is wrong with their file are written by them (or already in the right language): the language sweep leaves them alone
-    return `<section class="fo-post p${p.prio}${p.egen || p.id === 'regelfeil' ? ' egen' : ''}">
+    return `<section class="fo-post p${p.prio}${p.egen || p.id === 'regelfeil' ? ' egen' : ''}" data-post="${esc(p.id)}">
       <div class="fo-tittel"><span class="fo-prio">${T('Prio', 'Prio')} ${p.prio}</span>${esc(p.tittel)}${p.kom ? `<span class="fo-ny">${p.kom === 'nye' ? T(`${p.nyeAntall} ${p.nyeAntall === 1 ? 'ny' : 'nye'}`, `${p.nyeAntall} new`) : T('tilbake', 'back')}</span>` : ''}</div>
       <div class="fo-hvorfor">${esc(p.hvorfor)}</div>
       <ul class="fo-sjekk">${p.sjekk.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
@@ -567,13 +590,15 @@
     if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; e.stopPropagation(); }
   }, true);
 
-  window.aapneForslag = async () => {
+  // `til`: the one that was asked for, which is not always the first.
+  window.aapneForslag = async (til) => {
+    const finn = () => { const s = til && lag.querySelector(`[data-post="${til}"]`); if (s) s.scrollIntoView({block: 'start'}); };
     await Promise.race([Promise.all([window.nabeArbeid && window.nabeArbeid.last(), window.nabeLaer && window.nabeLaer.last()]), new Promise((ok) => setTimeout(ok, 1500))]);
     tegn({});
-    lag.hidden = false;
+    lag.hidden = false; finn();
     // What the server has counted, the rules file and the storm state come a moment later and fill in
     const ekstra = await hentEkstra();
-    if (!lag.hidden) tegn(ekstra);
+    if (!lag.hidden) { const k = lag.querySelector('.fo-kropp'), r = k ? k.scrollTop : 0; tegn(ekstra); const ny = lag.querySelector('.fo-kropp'); if (ny) ny.scrollTop = r; finn(); }
     if (window.nabeStatus) window.nabeStatus.send();
   };
   /* The list as plain text, for the support package and for pasting into a message. */
@@ -586,7 +611,7 @@
     return linjer.join('\n');
   };
   window.bygForslag = bygForslag;
-  window.nabeForslagsregler = {ulikEnhet, tomtHus, alleHjemme};
+  window.nabeForslagsregler = {ulikEnhet, tomtHus, alleHjemme, vinduVarme};
   /* What is open and what is done, as the list stands now (the visit report uses it) */
   window.forslagNaa = () => {
     if (!S.devices || !S.devices.length) return {synlige: [], skjulte: [], laert: 0, lest: 0, totalt: 0};

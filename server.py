@@ -312,7 +312,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.72"
+VERSJON = "2.73"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -7878,6 +7878,8 @@ class FolgEnhet(BaseModel):
     punkter: List[str] = []
     ord: Dict[str, Dict[str, Any]] = {}
     alarm: Dict[str, str] = {}
+    stille: Dict[str, List[Any]] = {}
+    mistro: bool = False
     verdi: Dict[str, Any] = {}
     flagg: Dict[str, List[str]] = {}
 

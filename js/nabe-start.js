@@ -46,7 +46,7 @@ async function fyllAlarmer() {
   for (const a of (listeOk ? r.alarmer || [] : [])) alle.set(a.objid, Object.assign({kilde: 'liste'}, a));
   for (const p of S.points || []) {
     const f = flaggene(p).filter(x => x === 'in-alarm' || x === 'fault');
-    if (!f.length) continue;
+    if (!f.length) { if (vanligFlagg(p) && !alle.has(p.objid)) alle.set(p.objid, {objid: p.objid, tilstand: 'in-alarm', ukvittert: [], kilde: 'flagg'}); continue; }
     // The list says "normal, not acknowledged" while the flag says the point is in
     // alarm or fault right now: the flag is the present, the list is what it remembers.
     if (alle.has(p.objid)) {
@@ -63,7 +63,10 @@ async function fyllAlarmer() {
   const erNormal = a => a.tilstand === 'normal';
   const naar = (a) => (window.nabeFolg && window.nabeFolg.siden(d.address, a.objid)) || null, tid = (a) => { const s = naar(a); return s ? s.siden || s.kom || 0 : 0; };
   // The last to come is the first to be looked at. Those nobody knows the time of stand after them.
-  const liste = alt.filter(a => !erFeil(a) && !erNormal(a)).sort((a, b) => tid(b) - tid(a));
+  // Its own list has everything it flags in it, and some flag whatever is switched on. Those stand by themselves.
+  const mistro = !!window.nabeFlagg && window.nabeFlagg.mistro(d.address), bareVanlig = (a) => { const p = S.pointIndex && S.pointIndex.get(a.objid); return !!p && !hasFlag(p, 'in-alarm') && !!window.nabeTolk && window.nabeTolk.vanligFlagg(p, mistro, true); };
+  const staar = alt.filter(a => !erFeil(a) && !erNormal(a)), vanlige = staar.filter(bareVanlig);
+  const liste = staar.filter(a => !vanlige.includes(a)).sort((a, b) => tid(b) - tid(a));
   const feil = alt.filter(erFeil);
   const venter = alt.filter(a => erNormal(a) && (a.ukvittert || []).length);
   const lest = (S.points || []).length > 0 && S.points.every(p => p.status_lest === true);
@@ -103,6 +106,7 @@ async function fyllAlarmer() {
     ${liste.length ? `<div class="alarm-liste">${liste.map(rad).join('')}</div>` : `<div class="alarm-tom">${T('Ingen aktive alarmer.', 'No active alarms.')}</div>`}
     ${gruppe(T('Punkter med feil', 'Points with a fault'), feil, false)}
     ${gruppe(T('Tilbake til normal, venter på kvittering', 'Back to normal, waiting to be acknowledged'), venter, false)}
+    ${gruppe(T('Flagget, men bare vanlige signaler', 'Flagged, but only ordinary signals'), vanlige, false)}
     <div class="alarm-kilde">${kildeTekst}</div>`;
   // To the point, in the drawing when that is up. It used to press the row in the table, and with the drawing up or a filter on there was none.
   boks.querySelectorAll('.alarm-rad').forEach(b => b.onclick = () => { if (S.activeDev) gaaTilPunkt(S.activeDev.address, b.dataset.o); });
@@ -213,6 +217,21 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.73': [
+    ['Alarmtallet er til å stole på. Noen regulatorer flagger alt som er slått på, og da sto hver pumpe som gikk, i alarm. De vanlige signalene telles nå for seg, og de ekte alarmene står igjen', 'The alarm count can be trusted. Some controllers flag whatever is switched on, and then every pump that ran stood in alarm. The ordinary signals are now counted by themselves, and the real alarms are left'],
+    ['Flere aggregater og kurser tegnes helt ferdig. Batteriene, gjenvinneren og viftene kjennes igjen også når de bare heter KB, VGV eller JV400_500, og en tvillingpumpe er to pumper', 'More air handlers and circuits are drawn in full. The coils, the recovery unit and the fans are known also when they are only called KB, VGV or JV400_500, and a twin pump is two pumps'],
+    ['Følerne havner på rett sted i kanalen. Der ingen har skrevet beskrivelser, leser NABE av alle aggregatene hva RT401 er på akkurat det anlegget, og husker det', 'Sensors land in the right place in the duct. Where nobody has written descriptions, NABE reads from all the units what RT401 is in that very plant, and remembers it'],
+    ['Flere rom kommer med. Rom med navn, og rom der delene ikke har nummer, får temperatur, luft og CO2 på forsiden og i bygget', 'More rooms are included. Rooms with a name, and rooms whose parts have no number, get temperature, air and CO2 on the front page and in the building'],
+    ['Feil som ligger i et tall, blir alarmer. Et spjeld på MP-Bus som ikke svarer, og en pumpe med alarmkode, meldes med rommet eller delen det gjelder', 'Faults kept as a number become alarms. A damper on MP-Bus that does not answer, and a pump with an alarm code, are reported with the room or the part they are about'],
+    ['En pumpe som går, sies ikke lenger å stå. Leser den 48 Hz, tror NABE mer på det enn på et driftssignal ingen har koblet', 'A pump that runs is no longer said to stand. When it reads 48 Hz, NABE believes that more than a running signal nobody has wired'],
+    ['Forslag til service sier fra om regulatorer som flagger vanlige signaler som alarm, og om åpne vinduer med varmen på', 'Service suggestions tell of controllers that flag ordinary signals as alarms, and of open windows with the heat on'],
+    ['Varmekurser heter det de heter i anlegget, og en hovedstokk uten beskrivelse tegnes nederst den også', 'Heating circuits are called what they are called in the plant, and a main without a description is drawn at the bottom too'],
+    ['Rommene sier mer: lufta er summen av tilluftsspjeldene, og rom med bare varme eller kjøling står i lista', 'The rooms say more: the air is the sum of the supply dampers, and rooms with only heating or cooling are in the list'],
+    ['Telefonsiden er lettere å lese og treffe, og gir mer plass til innholdet når du snur telefonen', 'The phone page is easier to read and to hit, and leaves more room for the content when you turn the phone'],
+    ['Rettet: lufta i rom på KNX sto som 0 m³/h, fordi den måles i m³/s', 'Fixed: the air to rooms on KNX stood as 0 m³/h, because it is measured in m³/s'],
+    ['Rettet: avkastet kunne bli vist som avtrekk på forsiden der avtrekket ikke har føler, og returvannet fra batteriet som luft', 'Fixed: the exhaust could be shown as the extract on the front page where the extract has no sensor, and the return water from the coil as air'],
+    ['Rettet: et settpunkt på 0 ble regnet med, og ga målinger som var 2000 % feil i forslagene', 'Fixed: a setpoint of 0 was counted, and gave measurements that were 2000 % off in the suggestions'],
+  ],
   '2.72': [
     ['Telefonen viser alarmene i anlegget, de nyeste øverst. Trykk på en, og du ser resten av delen den gjelder: driftssignalet, venderen og pådraget, eller hele rommet', 'The phone shows the alarms, the newest at the top. Press one to see the rest of the part it is about: the running signal, the switch and the output, or the whole room'],
     ['Forsiden følger med på hele anlegget. Før sto alarmene slik de var da anlegget ble åpnet. Nå leses det som står der på nytt hele tiden, og NABE sier fra når en alarm kommer og når den går over', 'The front page keeps watch over the whole plant. Alarms used to stand as they were when the plant was opened. Now what is shown there is read again all the time, and NABE says so when an alarm comes and when it clears'],

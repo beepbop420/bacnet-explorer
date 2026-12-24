@@ -27,12 +27,12 @@
     // The room number sits between two dots with the code of the part after it.
     // An ETS group name in a common pattern: "563.9-303-RT601 HtrGn SDw" is system 563.9, room 303, part RT601.
     // Two rooms share a name as 303/304, and 99999 means no room.
-    const mk = /^(\d{3}\.\d{1,3})-(\d{3}[A-Za-z]?(?:\/\d{3}[A-Za-z]?)*|\d{5})-([A-Z]{2}\d{3})\s*/.exec(n);
+    const mk = /^(\d{3}\.\d{1,3})-(\d{3}[A-Za-z]?(?:\/\d{3}[A-Za-z]?)*|\d{5})-([A-Z]{2}\d{2}[\dxX])\s*/.exec(n);
     if (mk) {
       return {sys: mk[1], rom: /^\d{5}$/.test(mk[2]) ? '' : mk[2], kode: mk[3], bokstav: mk[3].slice(0, 2), nr: mk[3].slice(2), hale: n.slice(mk[0].length).trim(), under: '', knx: true};
     }
     // The other KNX naming: "01-212 VAV m3/s Tilluft", "04-021 lys bevegelse SD", "07-M08 lys av/på": building, room, then what it is
-    const mk2 = /^(\d{2})-(\d{3}[A-Za-z]?|[A-Z]\d{2,3})(?:-\d{1,2})?\s+(.+)$/.exec(n);     // 07-108-1 is the first window of room 108
+    const mk2 = /^(\d{2})-(\d{3}[A-Za-z]?|[A-Z]\d{2,3}[A-Za-z]?)(?:-\d{1,2})?\s+(.+)$/.exec(n);     // 07-108-1 is the first window of room 108
     if (mk2) return {sys: 'Bygg ' + mk2[1], rom: mk2[2], kode: '', bokstav: '', nr: '', hale: mk2[3].trim(), under: '', knx: true};
     // The many other ways a room is written, with its floor in front or in the description (nabe-rom.js).
     const fri = window.nabeRom ? window.nabeRom.finn(n, beskr) : null;
@@ -42,11 +42,12 @@
     // A room module on a bus driver: "Drivers.Modbus_3_1.S563.R_338.points.RT600" is room 338, the part is RT600.
     const mb = !mr && /(?:^|[._])R_(\d{2,4}[A-Za-z]?)\.(?:points\.)?(?=[A-Z]{2}\d{2,4})/.exec(n);
     if (mb) { romNavn = mb[1]; etterSys = mb.index + mb[0].length; }
-    const reS = /(?<![0-9A-Za-z])(\d{3})[._](\d{3})(?![0-9])|(?<![0-9A-Za-z])(\d{2})[._](\d{2})(?![0-9])/g;
+    const reS = /(?<![0-9A-Za-z])[Ss]?(\d{3})[._](\d{3})(?![0-9])|(?<![0-9A-Za-z])(\d{2})[._](\d{2})(?![0-9])/g;
     // The place in front of the system: +123=360.001-RT401 is written 123.360.001.RT401 in the controller.
     const plass = !mr && !mb && /(?<![0-9A-Za-z])(\d{1,4})[._](3[1-9]\d|4[3-6]\d|56\d|7[34]\d)[._](\d{2,3})(?![0-9])/.exec(n);
     if (plass && (!/^3[1-9]\d$/.test(plass[1]) || /^3/.test(plass[2]))) { sys = plass[2] + '.' + plass[3]; etterSys = plass.index + plass[0].length; }
-    else if (!mr && !mb) while ((m = reS.exec(n))) { sys = m[1] ? m[1] + '.' + m[2] : m[3] + '.' + m[4]; etterSys = m.index + m[0].length; }
+    // Two figures and two behind a system of three and three are a number on a part, SM401_02_00, unless they are of the kind systems have: 36.01.
+    else if (!mr && !mb) while ((m = reS.exec(n))) { if (!m[1] && sys && !/^(3[1-7]|4[3-6]|5[6-7])$/.test(m[3])) continue; sys = m[1] ? m[1] + '.' + m[2] : m[3] + '.' + m[4]; etterSys = m.index + m[0].length; }
     // Other ways a system stands in a tag: "+AB12=350 002-RT401" with a space, or "350002-RP401" as one number.
     // A building and unit code in front of the part (564001-OU601) is not a system.
     // A system with a hyphen between the two numbers: "OU01.1OX01 - 320-002-RT401" is system 320.002.
@@ -59,8 +60,8 @@
     if (!sys && !mr && (m = /(?<![A-Za-z0-9])V(3\d{2})_(\d{2})(?![0-9])/.exec(n))) { sys = m[1] + '.0' + m[2]; etterSys = m.index + m[0].length; }
     // Two figures for the number: 320_01_RT408 is system 320.01.
     if (!sys && !mr && !mb && (m = /(?<![0-9A-Za-z])(3\d{2})[._](\d{2})(?=[._-][A-Z]{2}\d{2,4}(?!\d))/.exec(n))) { sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length; }
-    // The way some Beckhoff projects write the system into a variable: s36001 is 360.01, s433_1001 is 433.1001.
-    if (!sys && (m = /(?<![A-Za-z0-9])s(\d{3})_(\d{3,4})(?![0-9])/.exec(n) || /(?<![A-Za-z0-9])s(\d{3})(\d{2})(?![0-9])/.exec(n) || /(?<![A-Za-z0-9])s(3\d)_(\d{2})(?![0-9])/.exec(n))) {
+    // The way some Beckhoff projects write the system into a variable: s36001 is 360.01, s360042 is 360.042, s433_1001 is 433.1001 and s3242 is 32.42.
+    if (!sys && (m = /(?<![A-Za-z0-9])s(\d{3})_(\d{3,4})(?![0-9])/.exec(n) || /(?<![A-Za-z0-9])s(\d{3})(\d{2,3})(?![0-9])/.exec(n) || /(?<![A-Za-z0-9])s(3[1-7])_?(\d{2})(?![0-9])/.exec(n))) {
       sys = m[1] + '.' + m[2]; etterSys = m.index + m[0].length;
     }
     // Where the name carries no system, the description often does: "SD2T 433.1001-QE001 ...", "+10-00=332.001-SM401 ...".
@@ -81,14 +82,45 @@
       if (art !== 'system') break;
     }
     const mellom = n.slice(etterSys, valgt ? valgt.index : n.length);
+    if (!valgt && !romNavn) {
+      const br = window.nabeRom && window.nabeRom.bokstavrom(n, sys ? mellom : ''); if (br) return {sys, rom: br.rom, kode: '', bokstav: '', nr: '', hale: br.hale, under: ''};
+      /* A part that is called by its letters and nothing more. s36041.KB.SB_AU is the valve of the cooling coil, VGV.LX_AO what the recovery
+         unit is told to do, and Varmekurs.JP_DO the pump of the circuit. What stands before the last point is what owns it. */
+      const d = sys && /(?:^|[._\s])([A-Za-zÆØÅæøå][\wÆØÅæøå]*)\.([A-Za-z]\w*)$/.exec(mellom);
+      if (d) {
+        const fam = {VGV: 'LX', KB: 'LK', VB: 'LV'}[(/(VGV|KB|VB)$/.exec(d[1]) || [])[1]] || '', u = /^(SB|JP|JV|LX|LR|QT|KA|SK|SC|RT)_(.+)$/.exec(d[2]);
+        if (fam) { const samme = u && O.KODE[u[1]] === O.KODE[fam]; return {sys, rom: '', kode: d[1], bokstav: fam, nr: '', hale: samme ? u[2] : d[2], under: u && !samme ? u[1] : ''}; }
+        if (u && /kurs|stokk|^rad_|^gulv|radiator|bereder/i.test(d[1])) return {sys, rom: '', kode: d[1].replace(/_/g, ' '), bokstav: '', nr: '', hale: d[2], under: u[1]};
+      }
+    }
     // Room codes as they stand in the tag: B109, B219_A, or two rooms that share a zone (B031/B142).
-    const rom = romNavn || (!valgt && window.nabeRom && window.nabeRom.iOrd(navn, beskr)) || [...new Set(mellom.match(/(?<![A-Za-z0-9])[A-Z]\d{3}(?:_[A-Z](?![A-Za-z0-9]))?(?![0-9])/g) || [])].join('/');
-    let hale = valgt ? n.slice(valgt.index + valgt[0].length) : (sys ? n.slice(etterSys) : '');
+    const rom = romNavn || (!valgt && window.nabeRom && window.nabeRom.iOrd(navn, beskr)) || [...new Set(mellom.match(/(?<![A-Za-z0-9])[A-Z]\d{3}(?:_[A-Z](?![A-Za-z0-9]))?(?![0-9])/g) || [])].filter((r) => !/^S(3[1-7]|4[3-6]|56)\d$/.test(r)).join('/');          // S563 is a system with an S in front
+    let hale = valgt ? n.slice(valgt.index + valgt[0].length) : (sys ? n.slice(etterSys) : ''), kode = valgt ? valgt[1] + valgt[2] : '', nr = valgt ? valgt[2] : '';
+    /* One name for two parts. JV400_500 is the supply fan and the extract fan in one block, and JP400_401 a pump with two heads, of which
+       one runs at a time: taken as one it was said to stand still when the other ran. What is behind says which of them it is about, and
+       where it does not (SK402_502_C, one signal to both dampers) it is told of the first. JV400_1 and JV400_2 are two fans, OE101_1 and
+       OE101_2 two meters, and the number stays with the name. */
+    const to = valgt && valgt[2].length === 3 && (/^_(\d{3})(?=[._])/.exec(hale) || /^_(\d{1,2})(?=[._](?!\d))/.exec(hale));
+    if (to) {
+      hale = hale.slice(to[0].length);
+      if (to[1].length < 3) kode += to[0];
+      else {
+        const s = /^[._]*(?:data\.)?(?:(SP)_|[A-Z]{2}_)?(Tv|Av)_?(?=[A-ZÆØÅ])/.exec(hale) || /^[._]*()Agg([AB])_/.exec(hale) || /^[._]*(?:data\.)?()(?=(?:[A-ZÆØÅ][a-zæøå]+|XS)([AB])$)/i.exec(hale);
+        if (s) { hale = (s[1] ? s[1] + '_' : '') + hale.slice(s[0].length).replace(/^((?:[A-ZÆØÅ][a-zæøå]+|XS))[AB]$/, '$1'); if (/^(Av|B)$/.test(s[2])) { nr = to[1]; kode = valgt[1] + nr; } }
+      }
+    // A letter behind the number of a machine is one of two: JP401A and JP401B.
+    } else if (valgt && /^[AB](?=[._\-\s]|$)/.test(hale) && /^(JP|JV|JK|IK|IU)$/.test(valgt[1])) { kode += hale[0]; hale = hale.slice(1); }
+    if (valgt) hale = hale.replace(/^[\s_.\-/]*data\.(?=\w)/i, '');
+    // Behind a room is what the point is in it: s35041.G012.SP.
+    if (!valgt && rom && !romNavn) { const i = mellom.lastIndexOf(rom.split('/').pop()); if (i >= 0) hale = mellom.slice(i + rom.split('/').pop().length); }
     hale = hale.replace(/^[\s_.\-/]+/, '').trim();
     let under = '';
     const u = /^([A-Z]{2})_(.+)$/.exec(hale);
     if (u && O.KODE[u[1]] && (!valgt || u[1] !== valgt[1])) under = u[1];
-    return {sys, rom, kode: valgt ? valgt[1] + valgt[2] : '', bokstav: valgt ? valgt[1] : '', nr: valgt ? valgt[2] : '', hale, under};
+    // The CO2 the fans are run by, read under the name of the fans.
+    const co = valgt && /^J[VP]$/.test(valgt[1]) && /^(SP_?)?CO2$/i.exec(hale);
+    if (co) { under = 'RY'; hale = co[1] ? 'RY_SP' : 'RY_PV'; }
+    return {sys, rom, kode, bokstav: valgt ? valgt[1] : '', nr, hale, under};
   }
 
   /* ---------------------------------------------------------- one point */
@@ -114,6 +146,12 @@
       const hale = t.hale.toLowerCase().replace(/^nr[._]/, ''), k = slaa(O.ROMKONTROLL, hale) || {art: 'rompunkt', rolle: 'annet'};
       return {p, sys: t.sys, rom: t.rom, kode: t.kode, under: '', art: k.art, rolle: k.rolle, sted: 'rom', hvor: '', beskr: String(p.description || ''), maalt: '', spr: false, ord: hale, enhet: String(p.units || p.unit || '').toLowerCase()};
     }
+    // A room that has its parts by letters: the tail says what it is, as it does for a room unit. Words in the description go on from there.
+    if (t.rom && !t.kode && t.hale) {
+      // AO is what the room is given: heat, cold or air, as the system it hangs on is one or the other.
+      const hale = t.hale.toLowerCase(), type = String(p.type || ''), k = hale === 'ao' && /^3[2567]/.test(t.sys) ? {art: /^32/.test(t.sys) ? 'radiator' : /^36/.test(t.sys) ? 'vav' : 'kjolebatteri', rolle: 'paadrag', slag: 'tall'} : slaa(O.ROMHALER, hale);
+      if (k && (k.slag === undefined || (k.slag === 'tall') === type.startsWith('analog'))) return {p, sys: t.sys, rom: t.rom, kode: '', under: '', art: k.art, rolle: k.rolle, sted: 'rom', hvor: '', beskr: String(p.description || '').replace(/^SD\w{2}\s+/, ''), maalt: '', spr: false, ord: hale, enhet: String(p.units || p.unit || '').toLowerCase()};
+    }
     // «0=Utekomp. 1=Avtrekk 2=Fast tilluftstemp.» is the key to a mode, and what it reads is a number in that key. Taken for a
     // temperature in the extract it was drawn as one, at one degree.
     if (!t.kode && (String(p.description || '').match(/(^|[\s,;(])\d{1,2}\s*=\s*[A-Za-zÆØÅæøå]/g) || []).length > 1) return {p, sys: t.sys, rom: t.rom, kode: '', under: '', art: '', rolle: t.rom && String(p.type).startsWith('multi') && tilstander(p).some((s) => O.AUTO.test(String(s).toLowerCase().trim())) ? 'vender' : 'annet', sted: '', hvor: '', beskr: String(p.description || ''), maalt: '', spr: false, ord: '', enhet: ''};
@@ -138,7 +176,7 @@
     // LR is a radiator in some plants and the recovery unit in others. Where the description says recovery, it is.
     // So is the damper that leads the air past a plate exchanger: it is what the recovery unit is run by, not a damper in the duct.
     if ((art === 'radiator' || (art === 'spjeld' && t.kode)) && /varmegjenvinn|gjenvinner|heat\s*recovery/.test(b)) art = 'gjenvinner';
-    if (art === 'kvalitet') art = iOrd === 'royk' || iOrd === 'co2' ? iOrd : (maalt === 'co2' ? 'co2' : 'royk');
+    if (art === 'kvalitet') art = iOrd === 'royk' || iOrd === 'co2' ? iOrd : (maalt === 'co2' || (t.under && /^J[VP]$/.test(t.bokstav)) ? 'co2' : 'royk');
     if ((art === 'trykk' || art === 'difftrykk') && iOrd === 'filter') art = 'filter';
     if ((art === 'trykk' || art === 'difftrykk') && iOrd === 'ekspansjon') art = 'ekspansjon';
     // A yes/no pressure input is a pressure switch: on an air handler the filter guard. A setting for the sensor («auto zero calibration») is not.
@@ -147,6 +185,14 @@
     if (t.rom && /^(m3h|m3_?h|airflow\w*|luftmengde|aktm3h|flow)$/.test(haleRen)) { art = 'mengde'; rolle = 'pv'; }
     if (t.rom && art === 'bevegelse' && (type.startsWith('binary') || type.startsWith('multi')) && !/fors|delay|settp|sp\b/.test(ord)) rolle = 'pv';
     if (art === 'frost') rolle = 'alarm';
+    // A flow is what the meter reads. On a pump or a damper it is what it is told, as it is what it gives.
+    if (rolle === 'paadrag' && haleRen === 'flow' && ['mengde', 'energimaaler'].includes(art)) rolle = 'pv';
+    if (rolle === 'paadrag' && haleRen === 'flow' && art === 'pumpe') rolle = 'annet';
+    // AV is the value a thing has, and St on a number is where it stands: of a sensor what it reads, of a valve how far it is open.
+    if (t.kode && type.startsWith('analog') && (haleRen === 'av' || (haleRen === 'st' && ['ventil', 'spjeld', 'vav'].includes(art)))) rolle = ['temp', 'trykk', 'difftrykk', 'mengde', 'fukt', 'co2', 'lux', 'energimaaler'].includes(art) ? 'pv' : 'paadrag';
+    if (rolle === 'annet' && art === 'co2' && /^(co2|ppm)$/.test(haleRen) && type.startsWith('analog')) rolle = 'pv';
+    // How many times it has started, and how long until it does, is not whether it is to run.
+    if (rolle === 'start' && type.startsWith('analog') && /starts\b|^time|_?tid\b|teller|count/.test(haleRen)) rolle = 'annet';
     if (art === 'avgasser' && type.startsWith('analog') && /trykk|pressure/.test(b)) rolle = 'pv';           // the pressure it reads is what it is known by
     // RY40_A, QD40_A: A for alarm. Said of the guards, where the contact is all there is. A pump has an _Err beside it that says the same,
     // and one fault is not to be counted as two.
@@ -183,6 +229,8 @@
     let sted = slaa(O.STED, ord);
     const hvorOrd = (tekst) => slaa(O.HVOR, tekst);
     let hvor = hvorOrd(b) || (t.kode ? null : hvorOrd(ord));
+    // What stands under a coil, or is one: KB.SB_AU is the valve of the cooling coil, and EtterVB the coil after the first.
+    if (!hvor && /^L[VK]$/.test(t.bokstav)) hvor = /^(etter|post)/i.test(t.kode) ? 'ettervarme' : /^(for|pre)/i.test(t.kode) ? 'forvarme' : t.under || !/\d/.test(t.kode) ? O.KODE[t.bokstav] : null;
     if (!sted && t.nr) {
       if (art === 'temp' && /^9\d\d?$|^0?01$/.test(t.nr) && !b) sted = 'ute';
       else if (art === 'temp' && /^6\d\d?$/.test(t.nr)) sted = 'rom';
@@ -200,7 +248,8 @@
       rolle = slaa(O.NAVNROLLE, String(p.name || '')) || rolle;
     }
     const spr = /sprink|brannslukk|slokke|slukk|brannvann|fire\s*(suppress|sprink)/.test(ord + ' ' + String(p.name || '').toLowerCase());
-    return {p, sys: t.sys, rom: t.rom, kode: t.kode, under: t.under, art: art || '', rolle, sted: sted || '', hvor: hvor || '', beskr, maalt: maalt || '', spr, ord, enhet};
+    // A meter counts for a room, or for a floor. It is not what the room is known by.
+    return {p, sys: t.sys, rom: art === 'energimaaler' ? '' : t.rom, kode: t.kode, under: t.under, art: art || '', rolle, sted: sted || '', hvor: hvor || '', beskr, maalt: maalt || '', spr, ord, enhet};
   }
 
   /* Of the points of a room only some may say which room it is. «AB_36_01_7KX3 _D1» is the end switch in B214, and the alarm beside it,
@@ -276,22 +325,35 @@
      The whole program asks here, by way of hasFlag: the table, the device list, the home, the drawings and the side panel mean the same points. */
   const GREIT = /^\s*(ok\b|okay|normal|ingen|ikke|klar|i orden|healthy|good|no\b|not\b|nei\b|uten)/i;
   const OM_ALARM = /\b(resett?|resetting|kvitt\w*|ack|acknowledge\w*|enabled?|disabled?|inhibit\w*|mute\w*|suppress\w*|test|simul\w*|blokker\w*|tillat\w*|calibrat\w*|kalibrer\w*)\b|(alarm|feil|al)[\s_]?(sperr|block)|(sperr\w*|block\w*)\s+(av\s+|of\s+)?alarm/;
-  const SIKKERT = /alarm|feil|fail|fault|\berr|\bal\b|utl[øo]st|tripp?e?d?\b|fare\b|brudd|overload|defect|malfunction|\bfrost\b/, SIER_ALARM = /alarm|feil|fail|fault|error|utl[øo]st|tripped|brudd/i;
+  const SIKKERT = /alarm|feil|fail|fault|(?<![a-z])err|over\s?heat|overopphet|\blekk|\bleak|\bal\b|utl[øo]st|tripp?e?d?\b|fare\b|brudd|overload|overbelast|kortslut|frakoblet|defect|malfunction|\bfrost\b/, NOKKEL = /(?<!\d)([01])\s*=\s*(?:feil|fault|alarm|error|utl[øo]st|brudd)/i, SIER_ALARM = /alarm|feil|fail|fault|error|utl[øo]st|tripped|brudd/i;
+  /* Some keep the fault as a number: nought when all is well, and else which fault it is. SQ402.Err, Err[3] on a bus of dampers, AlarmKode in a
+     pump. A number that counts faults, or says how long one is to last, is another matter, and so is one with a unit to it. */
+  const TALLALARM = /(?<![a-z])(err|error|feil|fault|alarm|(feil|alarm|fault|error) ?(kode|code)|(feil|fault|alarm) ?word\d*)( sd\w?)?$/, IKKE_TALLALARM = /antall|\bant\b|count|sum\b|\brst|reset|delay|\btid|time|limit|grense|diff|\bsp|setp|max|min|level|speed|hastighet|kvitt|ack/;
+  // A factory-made unit has an input for every sensor that can be bought with it, and calls it a fault that the ones nobody bought are not there.
+  const TILVALG = /\b(room|hw ?2|add on|ph|cw|exh?aust|ex out)\b.* sens ?err/;
   // Asked for every point in every list, so the answer is kept with the point, for as long as it is called the same: the words can come after the point.
   const ALARMPUNKT = new WeakMap();
   function alarmslag(p) {
     let h = ALARMPUNKT.get(p);
     if (!h || h.navn !== p.name || h.beskr !== p.description) {
-      const x = String(p.type || '').startsWith('binary') ? tolkPunkt(p) : null, ord = x ? `${x.ord} ${kamel(String(p.description || '')).toLowerCase()}` : '', er = !!x && x.rolle === 'alarm' && !OM_ALARM.test(ord);
-      ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, er, sikkert: er && SIKKERT.test(ord)});
+      if (/^(analog|integer|positive|large)/.test(p.type || '')) {
+        const n = String(p.name || ''), siste = /err|feil|fault|alarm/i.test(n) && /^(|no-units)$/i.test(p.unit_symbol || p.units || p.unit || '') ? kamel(n.split(/[.\/]/).pop().replace(/\[\d+\]$/, '')).trim().toLowerCase() : '', er = !!siste && TALLALARM.test(siste) && !IKKE_TALLALARM.test(siste);
+        ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, er, tall: er, sikkert: er}); return h;
+      }
+      const x = String(p.type || '').startsWith('binary') ? tolkPunkt(p) : null, ord = x ? `${x.ord} ${kamel(String(p.description || '')).toLowerCase()}` : '', er = !!x && x.rolle === 'alarm' && (/\balarm \d{1,3}:\d{1,3}\b/.test(ord) || !OM_ALARM.test(ord));
+      ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, er, tall: false, sikkert: er && SIKKERT.test(ord) && !TILVALG.test(ord)});
     }
     return h;
   }
   const erAlarmpunkt = (p) => alarmslag(p).er;
   // true and false where it is known, null where only the plant knows which way the contact goes.
   function standVed(p, v) {
-    if (!p || (v !== 'active' && v !== 'inactive')) return null;
+    if (!p || (typeof v !== 'number' && v !== 'active' && v !== 'inactive')) return null;
     const h = alarmslag(p); if (!h.er) return null;
+    if (h.tall) return typeof v === 'number' ? v > 0 : null;
+    if (typeof v === 'number') return null;
+    // «0=feil 1=ok»: the key stands in the name, and it can go either way.
+    const nk = NOKKEL.exec(`${p.name} ${p.description || ''}`); if (nk) return (v === 'active') === (nk[1] === '1');
     const t = Array.isArray(p.state_text) && p.state_text.length > 1 ? p.state_text.map(String) : null;
     if (t) {
       const naa = t[v === 'active' ? 1 : 0], ellers = t[v === 'active' ? 0 : 1];
@@ -304,15 +366,75 @@
   const alarmstand = (p) => standVed(p, p && p.value);
   const staarIAlarm = (p) => alarmstand(p) === true;
   // The value it has when it stands in alarm, for the server, which follows the plant and knows nothing of words. null: nobody can say.
-  const alarmVed = (p) => (standVed(p, 'active') === true ? 'active' : standVed(p, 'inactive') === true ? 'inactive' : null);
+  const alarmVed = (p) => (alarmslag(p).tall ? '>0' : standVed(p, 'active') === true ? 'active' : standVed(p, 'inactive') === true ? 'inactive' : null);
+  /* ---- flagged, and nothing is wrong
+     The flag of a controller is as good as the one who set it up. At one plant every pump that was told to run stood in alarm because it was
+     told to, hundreds of points of them, and the two fans that had really failed were somewhere in between. Where a plant flags its commands for
+     being on, its flags say nothing about anything else either, unless the words do. In other plants only what cannot be an alarm is let go:
+     a light, a motion sensor, a time program, a heartbeat, and a part that is flagged for running.
+     Nobody is told less for it. These are counted by themselves and shown by themselves. And a run signal that is gone while the start command
+     stands is an alarm, whoever flags it. */
+  const FARE = /brann|\bfire|r[øo]yk|smoke|n[øo]d(?!vend)|emerg|evaku|sprink|gass(?!kjel)|\bgas\b|lekk|leak|\bfrost|innbrudd|\bheis|reserve|standby|lense|\bsump|overfyl|t[øo]rrk(j[øo]r|ok)|vakt\b|guard|safety|jordfeil|nettfeil|str[øo]mbrudd|sikring|vern\b|sikkerhet|h[øo]y\s?trykk|lavt?\s?trykk|high press|low press|niv[åa]|level|overvann|overflow|manuell drift|bypass/;
+  const DAGLIG = /\bhb\b|heart\s?beat|reboot|restart|\breset|\brem\b|tids?pro?g|time\s?(prog|sched|sw)|schedule|kalender|calendar|lokalt ur|_ur\b|\bur\b|\blys|utelys|dagslys|skumring|sol(f[øo]ler|sensor|m[åa]ler)|light(?!ning)|bevegelse|tilstede|motion|presence|occup|\bpir\b|forlenget|nattkj|nattsenk|night|frikj|free\s?cool|\bshed|sommer|vinter|summer|winter|helg|ferie|solskj|persienne|\bblind/;
+  // The last word of the name, where that is all it is: «Sentral.Reset» in a fire panel is a reset, and no fire. Open and Running are as they are to be when they are on.
+  const ALLTID = /^(reset|test|hb|reboot|rem|am|auto)$/, NAAR_PAA = /^((damper ?)?open|running)$/;
+  const SOM_GAAR = /\b(operation|output|running|run|drift|enabled|i bruk|in use)\b/;
+  const VANLIG = new WeakMap(), PAR = new WeakMap();
+  // 0: it can be an alarm. 1: it cannot. 2: it cannot where the plant flags its commands. 3: it says that something runs. 4: both of the last two.
+  function dagligSlag(p) {
+    let h = VANLIG.get(p);
+    if (!h || h.navn !== p.name || h.beskr !== p.description) {
+      let s = 0; const type = String(p.type || '');
+      if (/^(binary|multi)/.test(type) && !p.mbus && !erAlarmpunkt(p)) {
+        const x = tolkPunkt(p), ord = ` ${x.ord} ${kamel(String(p.name || ''))} ${kamel(String(p.description || ''))} `.toLowerCase();
+        const siste = kamel(String(p.name || '').split(/[.\/]/).pop()).trim().toLowerCase();
+        if (ALLTID.test(siste) || NAAR_PAA.test(siste)) s = ALLTID.test(siste) ? 1 : 4;
+        else if (!FARE.test(ord) && !['filter', 'royk', 'frost', 'stengeventil', 'ekspansjon'].includes(x.art) && !SIKKERT.test(ord)) s = DAGLIG.test(ord) || ['lys', 'bevegelse', 'persienne'].includes(x.art) ? 1 : SOM_GAAR.test(ord) ? 3 : 2;
+      }
+      VANLIG.set(p, h = {navn: p.name, beskr: p.description, s});
+    }
+    return h.s;
+  }
+  // The start command and the run signal of one part, told of each other by whoever has put the part together.
+  // `bevis` answers whether something else about the part shows that it runs all the same.
+  const settPar = (start, drift, bevis) => { if (start && drift) { const h = {start, drift, bevis: bevis || (() => false)}; PAR.set(start, h); PAR.set(drift, h); } };
+  const parStaar = (h) => paa(h.start) && meldtDrift(h.drift) === false && !h.bevis();
+  // `sagt`: its own list of events says it is in alarm, whatever the flag says.
+  function vanligFlagg(p, mistro, sagt) {
+    if (!p || !(sagt || (p.status || []).includes('in-alarm'))) return false;
+    const s = dagligSlag(p); if (!s) return false;
+    const par = PAR.get(p); if (par && parStaar(par)) return false;
+    return s === 1 || (s === 3 && paa(p)) || (s === 4 ? !!mistro && paa(p) : !!mistro);
+  }
+  /* The same for the server, which has the values and no words: null where a flag is an alarm, else [when, start, run signal, what that reads
+     when it stands]. `when` 1 is always, 2 only while it reads active. */
+  function stilleRegel(p, mistro) {
+    const s = String(p.type || '').startsWith('binary') || String(p.type || '').startsWith('multi') ? dagligSlag(p) : 0, par = PAR.get(p);
+    const naar = s === 1 || (mistro && (s === 2 || s === 3)) ? 1 : s === 3 || (mistro && s === 4) ? 2 : 0; if (!naar) return null;
+    return par && !par.bevis() ? [naar, par.start.objid, par.drift.objid, meldtDrift({...par.drift, value: 'active'}) === false ? 'active' : 'inactive'] : [naar];
+  }
+  /* The plants that flag what is on. `enheter` is {ip, gruppe, pkt}, and the group is one builder's work: the same make on the same net. Three
+     commands and at least half of those that are on: one pump of twenty that is flagged has been told to run and does not. */
+  function flaggBok(enheter) {
+    const bok = new Map(), leg = (k, paa1, flagg1) => { const h = bok.get(k) || {paa: 0, flagg: 0}; h.paa += paa1; h.flagg += flagg1; bok.set(k, h); };
+    for (const e of enheter) {
+      let n = 0, f = 0;
+      for (const p of e.pkt) if (p.value === 'active' && (p.type === 'binary-output' || (p.type === 'binary-value' && tolkPunkt(p).rolle === 'start')) && !erAlarmpunkt(p)) { n++; if ((p.status || []).includes('in-alarm')) f++; }
+      leg(`e|${e.ip}`, n, f); leg(`g|${e.gruppe}`, n, f);
+    }
+    const nok = (h) => !!h && h.flagg >= 3 && h.flagg / h.paa >= .5;
+    return new Set(enheter.filter((e) => nok(bok.get(`e|${e.ip}`)) || nok(bok.get(`g|${e.gruppe}`))).map((e) => e.ip));
+  }
   /* An alarm is called what the plant says in words. Where there are none, 320_01_JP02_Err is the pump JP02, and the fault in it. The whole
      tag stands in the title, and the system beside it: `hel` is for the places that have no room for that. */
   function alarmNavn(p, hel) {
-    const b = String(p.description || '').replace(/^SD[0-9A-Z]{2}\s+/, '').trim(), t = tolkNavn(p.name || '', p.description || ''), rom = t.rom || (!t.kode && p._rom) || '';
+    const b = String(p.description || '').replace(/^SD[0-9A-Z]{2}\s+/, '').trim(), t = tolkNavn(p.name || '', p.description || ''), rom = t.rom || (!t.kode && p._rom) || '', par = PAR.get(p);
+    // A start command, or a run signal, that is in alarm because the two do not agree: said as what it is.
+    if (par && t.kode && parStaar(par)) return `${hel && t.sys ? t.sys + ' ' : ''}${t.kode} ${T('skal gå, og står', 'told to run, and stands')}`;
     // «Romtemperatur» is said by forty points. Which room it is, is in the tag.
     if (b) return rom && !b.toLowerCase().includes(rom.toLowerCase()) ? `${b}, ${rom}` : b;
-    const h = String(t.hale || '').toLowerCase(), slag = /^(feil|err|error|fault)$/.test(h) ? T('feil', 'fault') : /^(al|alarm)$/.test(h) ? 'alarm' : '';
-    return t.kode && slag ? `${hel && t.sys ? t.sys + ' ' : ''}${t.kode} ${slag}` : p.name || p.objid;
+    const h = String(t.hale || '').toLowerCase(), slag = /^((com)?feil|err|error|fault|(feil|alarm|fault|error)_?(kode|code))$/.test(h) ? T('feil', 'fault') : /^(al|alarm)$/.test(h) ? 'alarm' : '';
+    return t.kode && slag ? `${hel && t.sys ? t.sys + ' ' : ''}${t.kode} ${slag}${rom ? ', ' + rom : ''}` : p.name || p.objid;
   }
   /* Does it run? Where the plant sends back that it does, that is the answer. A start command is what it has been asked to do: three pumps
      that stood in fault were told of as «3 of 3 running». What the two states are called has the last word on which way round it goes. */
@@ -328,7 +450,7 @@
      (iRommet), and when all of them are there it is settled which of the setpoints that is its own (romFerdig). */
   const nyttRom = (x) => ({rom: x.rom, sys: x.sys, n: 0, alle: []});
   function iRommet(r, p, x) {
-    const hale = tolkNavn(p.name).hale.toLowerCase();
+    const hale = (x.kode ? tolkNavn(p.name).hale : x.ord || '').toLowerCase();
     r.n++;
     if (/avvik|diff|deviation/i.test(p.name)) return;             // a calculated difference, not a reading
     r.alle.push(p);
@@ -349,9 +471,10 @@
     else if (x.rolle === 'paadrag' && (x.art === 'spjeld' || x.art === 'vav')) r.luft = r.luft || p;
     else if (x.art === 'bevegelse' && x.rolle !== 'innstilling' && x.rolle !== 'alarm') { r.bevegelse = r.bevegelse || p; (r.beveg = r.beveg || []).push(p); }
     else if (x.art === 'persienne') r.persienne = r.persienne || p;
+    else if (x.art === 'vindu' && !['innstilling', 'alarm', 'annet'].includes(x.rolle)) (r.vindu = r.vindu || []).push(p);
     else if (x.rolle === 'paadrag' && x.art === 'kjolebatteri') r.kjol = r.kjol || p;
     else if (x.art === 'lys' && ['pv', 'paadrag', 'drift', 'start'].includes(x.rolle)) { r.lys = r.lys || p; (r.lysene = r.lysene || []).push(p); }
-    else if (x.art === 'mengde' && x.rolle === 'pv') r.mengde = r.mengde || p;
+    else if (x.art === 'mengde' && x.rolle === 'pv') { r.mengde = r.mengde || p; (r.mengder = r.mengder || []).push(p); }
     else if (x.art === 'lux' && x.rolle === 'pv') r.lux = r.lux || p;
     else if (x.art === 'lux' && x.rolle === 'sp') r.luxSp = r.luxSp || p;
   }
@@ -365,6 +488,23 @@
     const like = l.every(([, a]) => a === l[0][1]);
     return {apent: like ? l[0][1] : null, deler: like ? [] : [...new Set(l.map(([s, a]) => `${side[s] || T('spjeld', 'damper')} ${ord(a)}`))], tekst: like ? ord(l[0][1]) : [...new Set(l.map(([s, a]) => `${side[s] || T('spjeld', 'damper')} ${ord(a)}`))].join(', ')};
   }
+  /* The air to a room, in cubic metres an hour whatever the controller counts in. Three dampers that let air into one room give it what the
+     three let in together, and the extract is only spoken of where nobody measures the supply. A KNX group has no unit of its own: it stands in
+     the name, «VAV målt luftmengde m3/s Tilluft», and 0.045 of those are 162 in an hour, not nought. */
+  const FRA_ROMMET = /fraluft|avtrekk|avkast|extract|exhaust/i;
+  function romMengde(r) {
+    const til = new Map(), fra = new Map();
+    for (const p of r.mengder || []) {
+      if (typeof p.value !== 'number') continue;
+      const x = tolkPunkt(p), u = String(p.units || p.unit || p.unit_symbol || p.name || '').toLowerCase(), v = /meters?-per-second|m[3³]\/s/.test(u) ? p.value * 3600 : /liters?-per-second|\bl\/s/.test(u) ? p.value * 3.6 : p.value;
+      const side = FRA_ROMMET.test(`${p.name} ${p.description || ''}`) || /^(S[QKV]|R[FQ])5/.test(x.kode) ? fra : til, n = x.kode || p.name; if (!side.has(n)) side.set(n, v);
+    }
+    const l = [...(til.size ? til : fra).values()];
+    return l.length ? l.reduce((a, b) => a + b, 0) : null;
+  }
+  // Whether a window stands open. Only the words can tell: half of the contacts are closed when the window is.
+  const APENT = /^([åa]pe?n|[åa]pnet|open)/i, IGJEN = /^(lukket|stengt|igjen|closed|shut)/i;
+  const romVindu = (r) => { const l = (r.vindu || []).map((p) => { const o = verdi(p).trim(); return APENT.test(o) ? true : IGJEN.test(o) ? false : null; }); return l.includes(true) ? true : l.length && !l.includes(null) ? false : null; };
   /* Whether anybody is there, and null where it cannot be told. Half of the motion sensors are contacts that are closed while nothing
      moves, so it is said only where the two states are called something that settles it, or are called nothing. In a building with
      nobody in it eight sensors of nine stood at «Puls», all day. */
@@ -405,7 +545,7 @@
   }
   const sidenTekst = (siden, etter) => (!siden ? '' : etter && siden - etter > 150000 ? `${T('etter', 'after')} ${klokka(etter)}` : `${T('siden', 'since')} ${klokka(siden)}`);
 
-  window.nabeTolk = {slaa, kamel, MAALT, utenNett, tolkNavn, tolkPunkt, TOM_TILSTAND, tilstander, paa, des, verdi, venderSier, haandPunkt, erAlarmpunkt, alarmstand, staarIAlarm, alarmVed, alarmNavn, meldtDrift, nyttRom, iRommet, romFerdig, romTall, romAvvik, romSpjeld, folkVed, romFolk, naboer, klokka, sidenTekst};
+  window.nabeTolk = {slaa, kamel, MAALT, utenNett, tolkNavn, tolkPunkt, TOM_TILSTAND, tilstander, paa, des, verdi, venderSier, haandPunkt, erAlarmpunkt, alarmstand, staarIAlarm, alarmVed, dagligSlag, settPar, vanligFlagg, stilleRegel, flaggBok, alarmNavn, meldtDrift, nyttRom, iRommet, romFerdig, romTall, romAvvik, romSpjeld, romMengde, romVindu, folkVed, romFolk, naboer, klokka, sidenTekst};
 })();
 // Asked for by name all over the program.
 const {tilstander, TOM_TILSTAND} = window.nabeTolk;

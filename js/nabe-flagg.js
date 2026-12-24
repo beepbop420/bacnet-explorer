@@ -11,6 +11,24 @@
 (function flagg() {
   let sist = 0, opptatt = false;
 
+  /* Which devices flag what is only switched on (nabeTolk.flaggBok). The same make on the same net is one builder's work, and is judged
+     as one. Counted anew when a device has been read, and now and then. */
+  let bok = null, til = 0;
+  const gruppe = (d) => `${String(d.address).split(':')[0].split('.').slice(0, 3).join('.')}|${d.vendor_name || d.vendor_id || ''}`;
+  function mistro(ip) {
+    if (!ip) return false;
+    if (!bok || performance.now() > til) {
+      til = performance.now() + 5000;
+      bok = window.nabeTolk.flaggBok(S.devices.filter((d) => S.cache[d.address] && erBacnet(d)).map((d) => ({ip: d.address, gruppe: gruppe(d), pkt: S.cache[d.address]})));
+    }
+    return bok.has(ip);
+  }
+  // The parts are put together as soon as a device is read, for a start command is judged by the run signal beside it. The front page asks for the same, and it is kept.
+  etter('cachePoints', (_r, ip, punkter) => { til = 0; const d = S.devices.find((x) => x.address === ip); if (d && window.nabeSkjema && punkter && punkter.length) window.nabeSkjema.systemeneI(punkter, d.object_name); });
+  // The ordinary signals that are flagged, for those who are to be told of it: [{ip, l}].
+  const vanlige = (ips) => S.devices.filter((d) => S.cache[d.address] && (!ips || ips.has(d.address))).map((d) => ({ip: d.address, l: S.cache[d.address].filter((p) => (p.status || []).includes('in-alarm') && !hasFlag(p, 'in-alarm'))})).filter((x) => x.l.length);
+  window.nabeFlagg = {mistro, vanlige};
+
   async function oppdater() {
     const ip = S.activeDev.address, pts = S.points;
     if (!pts.length) return;

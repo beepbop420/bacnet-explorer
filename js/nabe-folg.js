@@ -12,7 +12,7 @@
 (function folg() {
   const HVER = 4000, MAKS = 1500;
   const F = {nr: 0, liste: '', runde: 0, lest: {}, alarm: {}, hendelser: {}};
-  const sendt = new Map(), lestAv = new Map(), lyttere = new Set(), tomme = new Set();         // tomme: nothing on them to follow
+  const sendt = new Map(), mis = new Map(), lestAv = new Map(), lyttere = new Set(), tomme = new Set();         // tomme: nothing on them to follow
   let gaar = false;
 
   /* ------------------------------------------------------------ what a device is followed by
@@ -20,10 +20,10 @@
      thousands of points is cut, and it is not those that are to go. */
   function punktene(d, pkt) {
     const ut = new Set(), M = window.nabeMaaler, ta = (p) => { if (p && p.objid && !/^(schedule|calendar|trend)/.test(p.type || '')) ut.add(p); };
-    for (const p of pkt) if (window.nabeTolk.erAlarmpunkt(p) || hasFlag(p, 'in-alarm') || hasFlag(p, 'overridden')) ta(p);
+    for (const p of pkt) if (window.nabeTolk.erAlarmpunkt(p) || (p.status || []).includes('in-alarm') || hasFlag(p, 'overridden')) ta(p);
     for (const s of window.nabeSkjema.systemeneI(pkt, d.object_name)) {
       for (const k of s.komp) for (const [r, p] of Object.entries(k.pkt)) if (r !== 'annet') [p].flat().forEach(ta);
-      for (const r of s.romData.values()) { Object.values(r).forEach((p) => { if (p && typeof p === 'object' && !Array.isArray(p)) ta(p); }); for (const l of [r.beveg, r.lysene, r.vendere, r.spjeld]) (l || []).forEach(ta); }
+      for (const r of s.romData.values()) { Object.values(r).forEach((p) => { if (p && typeof p === 'object' && !Array.isArray(p)) ta(p); }); for (const l of [r.beveg, r.lysene, r.vendere, r.spjeld, r.mengder, r.vindu]) (l || []).forEach(ta); }
     }
     for (const m of M ? M.avEnhet(d) : []) [...Object.values(m.r), ...(m.volter || []), ...(m.amper || [])].forEach(ta);
     if (M) M.verdier(pkt).forEach(ta);
@@ -31,24 +31,28 @@
   }
   const gruppen = (d) => (typeof simNavn === 'function' && simNavn()) || (window.nabeKontakt ? window.nabeKontakt.stedNavn(window.nabeKontakt.stedAv(d)) : '');
   function pakke(d, pkt) {
-    const l = punktene(d, pkt), alarm = {}, verdi = {}, flagg = {}, ord = {}; tomme[l.length ? 'delete' : 'add'](d.address);
+    const l = punktene(d, pkt), alarm = {}, verdi = {}, flagg = {}, ord = {}, stille = {}, mistro = !!window.nabeFlagg && window.nabeFlagg.mistro(d.address); tomme[l.length ? 'delete' : 'add'](d.address);
     for (const p of l) {
       const v = window.nabeTolk.alarmVed(p); if (v) alarm[p.objid] = v;
+      // A flag that says nothing: what is flagged for being switched on is not in alarm for the phone either.
+      const q = window.nabeTolk.stilleRegel(p, mistro); if (q) stille[p.objid] = q;
       if (!p.unread && p.value !== null && p.value !== undefined) verdi[p.objid] = p.value;
       if ((p.status || []).length) flagg[p.objid] = p.status;
       ord[p.objid] = {name: p.name, description: p.description || '', type: p.type, unit_symbol: p.unit_symbol || '', ...(p.state_text ? {state_text: p.state_text} : {}), ...(p.writable ? {writable: true} : {}), ...(p._rom ? {_rom: p._rom} : {})};
     }
-    return {adr: d.address, navn: navnPaaEnhet(d), gruppe: gruppen(d), instans: typeof d.device_instance === 'number' ? d.device_instance : null, alder: Math.max(0, (Date.now() - (lestAv.get(d.address) || Date.now())) / 1000), punkter: l.map((p) => p.objid), ord, alarm, verdi, flagg};
+    return {adr: d.address, navn: navnPaaEnhet(d), gruppe: gruppen(d), instans: typeof d.device_instance === 'number' ? d.device_instance : null, alder: Math.max(0, (Date.now() - (lestAv.get(d.address) || Date.now())) / 1000), punkter: l.map((p) => p.objid), ord, alarm, stille, mistro, verdi, flagg};
   }
   async function send() {
     const enheter = S.devices.filter((d) => d.address), alle = enheter.map((d) => d.address), liste = alle.join();
-    const nye = enheter.filter((d) => S.cache[d.address] && sendt.get(d.address) !== S.cache[d.address]).map((d) => [d, S.cache[d.address]]);
+    // Told of again when it has been read again, and when it turns out that it flags whatever is switched on: that can be seen first when all of them are read.
+    const mistro = (d) => !!window.nabeFlagg && window.nabeFlagg.mistro(d.address);
+    const nye = enheter.filter((d) => S.cache[d.address] && (sendt.get(d.address) !== S.cache[d.address] || mis.get(d.address) !== mistro(d))).map((d) => [d, S.cache[d.address]]);
     if (!nye.length && liste === F.liste) return;
     // A few at a time: a large plant is many names, and the window is to be answered in between.
     do {
       const del = nye.splice(0, 4), r = await api('/api/folg/sett', {enheter: del.map(([d, pkt]) => pakke(d, pkt)), alle});
       if (r.status !== 'done') return;
-      F.liste = liste; for (const [d, pkt] of del) sendt.set(d.address, pkt);
+      F.liste = liste; for (const [d, pkt] of del) { sendt.set(d.address, pkt); mis.set(d.address, mistro(d)); }
     } while (nye.length);
     for (const a of [...sendt.keys()]) if (!alle.includes(a)) sendt.delete(a);
   }

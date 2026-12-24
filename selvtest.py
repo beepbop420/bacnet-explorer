@@ -465,6 +465,89 @@ NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
       el.remove();
       return en && nb && parTekst('  The test text here ', false) === '  Prøveteksten her ';
     } finally { settSprak(foer, false); const e = document.getElementById('sprProve'); if (e) e.remove(); }
+  })(),
+  // A plant that calls its parts by their letters: the coil, the recovery unit, two fans in one block, a pump with two heads.
+  bokstavdeler: (() => {
+    const x = (name, type = 'analog-value') => { const p = {name, type, description: '', value: 1}, t = nabeTolk.tolkNavn(name, ''), q = nabeTolk.tolkPunkt(p); return [t.sys, t.kode, q.art, q.rolle, q.hvor].join(' ').trim(); };
+    const naa = {lx: x('s36041.VGV.LX_AO', 'analog-output'), kb: x('s36041.KB.SB_AU', 'analog-output'), vb: x('s36041.VB.JP_DO', 'binary-output'), etter: x('s36041.EtterVB.AO', 'analog-output'),
+      av: x('s36041.JV400_500.JV_AvStart', 'binary-output'), tv: x('s36041.JV400_500.Tv_Ao', 'analog-output'), sett: x('s36041.JV400_500.SP_AvMax'), co2: x('s36041.JV400_500.CO2', 'analog-input'),
+      b: x('s32041.JP400_401.Data.DriftB', 'binary-input'), a: x('s32041.JP400_401.Data.DriftA', 'binary-input'), starter: x('s32041.JP400_401.AggB_Starts'), en: x('s36041.JV400_1.Start', 'binary-output'),
+      maaler: x('s432_004_OE101_2.KWhTot').split(' ').slice(0, 2).join(' '), tre: x('s360042.RT401', 'analog-input').slice(0, 13), kort: x('s3242.RT40', 'analog-input').slice(0, 10), stor: x('S320_043_SB401_St'), pos: x('360.001.SQ401_SpjldPos')};
+    const skal = {lx: '360.41 VGV gjenvinner paadrag', kb: '360.41 KB ventil paadrag kjolebatteri', vb: '360.41 VB pumpe start varmebatteri', etter: '360.41 EtterVB varmebatteri paadrag ettervarme',
+      av: '360.41 JV500 vifte start', tv: '360.41 JV400 vifte paadrag', sett: '360.41 JV500 vifte innstilling', co2: '360.41 JV400 co2 pv',
+      b: '320.41 JP401 pumpe drift', a: '320.41 JP400 pumpe drift', starter: '320.41 JP401 pumpe annet', en: '360.41 JV400_1 vifte start',
+      maaler: '432.004 OE101_2', tre: '360.042 RT401', kort: '32.42 RT40', stor: '320.043 SB401 ventil paadrag', pos: '360.001 SQ401 vav paadrag'};
+    const galt = Object.keys(skal).filter((k) => naa[k] !== skal[k]); return !galt.length || galt.map((k) => `${k}: ${naa[k]}`).join('; ');
+  })(),
+  // Rooms with a name, or with a number and nothing on the parts. And what looks like a room and is a coil or a circuit.
+  bokstavrom: (() => {
+    const x = (name, type = 'analog-value') => { const q = nabeTolk.tolkPunkt({name, type, description: '', value: 1}); return [q.rom, q.art, q.rolle].join('|'); };
+    const naa = [x('s36042.Kantine.RT', 'analog-input'), x('s36042.Kantine.SP_Dag'), x('s36042.Kantine.SP_Natt'), x('s36042.Kantine.Vav', 'analog-output'), x('pRom.B114.RB', 'binary-input'), x('pRom.B114.SB_VARM', 'analog-output'),
+      x('Sone.412.-SQ_Gn'), x('ROM214.SP'), x('sRom_201.Rom_02_14_soer_SQ401_2.POS'), x('04-B12A temp erverdi', 'analog-input'), x('s36041.VB.SB_AU', 'analog-output'), x('s32041.Varmekurs.SB_AU', 'analog-output')];
+    const skal = ['Kantine|temp|pv', 'Kantine|temp|sp', 'Kantine|rompunkt|annet', 'Kantine|vav|paadrag', 'B114|bevegelse|pv', 'B114|radiator|paadrag', '412|vav|paadrag', '214|temp|sp', '02-14 s\u00f8r|vav|paadrag', 'B12A|temp|pv', '|ventil|paadrag', '|ventil|paadrag'];
+    const galt = skal.map((s, i) => (s === naa[i] ? '' : `${s} ble ${naa[i]}`)).filter(Boolean); return !galt.length || galt.join('; ');
+  })(),
+  // Two supply dampers give the room what they give together, and a KNX name has the unit in it.
+  romluft: (() => {
+    const rom = (l) => { const r = nabeTolk.nyttRom({rom: 'x', sys: ''}); for (const [name, value, units] of l) { const p = {name, type: 'analog-value', description: '', value, units}; nabeTolk.iRommet(r, p, nabeTolk.tolkPunkt(p)); } return nabeTolk.romMengde(r); };
+    const m = 'cubic-meters-per-hour';
+    return rom([['sRom_201.Rom_02_11_SQ401.M3H', 180, m], ['sRom_201.Rom_02_11_SQ401_2.M3H', 120, m], ['sRom_201.Rom_02_11_SQ501.M3H', 290, m]]) === 300 && rom([['sRom_201.Rom_02_11_SQ501.M3H', 290, m]]) === 290
+      && Math.round(rom([['01-212 VAV m\u00e5lt luftmengde m3/s Tilluft', .045], ['01-212 VAV m\u00e5lt luftmengde m3/s Fraluft', .04]])) === 162 && rom([]) === null;
+  })(),
+  // A fault that is kept as a number: nought is well, and a number that counts, or has a unit, is no fault.
+  tallalarm: (() => {
+    const p = (name, value, unit_symbol = '') => ({name, value, unit_symbol, type: 'analog-value', description: ''}), s = (...a) => nabeTolk.staarIAlarm(p(...a));
+    return s('sRom_201.Rom_02_12_SQ401.Err', 5) && !s('sRom_201.Rom_02_12_SQ401.Err', 0) && s('pBuss.LINJE_2.Err[3]', 1) && s('s32041.JP401.AlarmKode', 72) && !s('s32041.JP401.AlarmKode', -1) && !s('s32041.JP401.AntFeil', 4)
+      && !s('s32041.RT401.FeilGrense', 4, '\u00b0C') && !s('ALARMRST_sone_1', 1) && nabeTolk.alarmVed(p('s32041.JP401.AlarmKode', 0)) === '>0' && nabeTolk.alarmNavn(p('sRom_201.Rom_02_12_SQ401.Err', 5)) === 'SQ401 fault, 02-12'
+      && nabeTolk.staarIAlarm({name: '01-212 VAV Fraluft 1=feil / 0=ok', type: 'binary-value', description: '', value: 'active'}) && !nabeTolk.staarIAlarm({name: '01-212 VAV Fraluft 1=ok / 0=feil', type: 'binary-value', description: '', value: 'active'})
+      && nabeTolk.staarIAlarm({name: 'Alarm 40:11 pressure above set point alarm limit', type: 'binary-value', description: '', value: 'active'});
+  })(),
+  // Some controllers flag whatever is switched on. The real alarms are to be left when those are taken away, and nothing else.
+  vanligflagg: (() => {
+    const F = ['in-alarm'], p = (name, value, type = 'binary-output', status = F) => ({name, value, type, status, description: '', objid: `${type},${name}`}), N = nabeTolk;
+    const paa = [1, 2, 3, 4].map((i) => p(`s3604${i}.VB.JP_DO`, 'active')), en = [p('s36041.VB.JP_DO', 'active'), ...[2, 3, 4, 5].map((i) => p(`s3604${i}.VB.JP_DO`, 'active', 'binary-output', []))];
+    const bok = N.flaggBok([{ip: 'a', gruppe: 'x', pkt: paa}, {ip: 'b', gruppe: 'x', pkt: []}, {ip: 'c', gruppe: 'y', pkt: en}]);
+    const start = p('s36046.JV400_500.JV_TvStart', 'active'), drift = p('s36046.JV400_500.JV_TvDrift', 'inactive', 'binary-input', []); let bevis = false; N.settPar(start, drift, () => bevis);
+    const staar = !N.vanligFlagg(start, true) && N.alarmNavn(start) === 'JV400 told to run, and stands' && N.stilleRegel(start, true).length === 4; bevis = true; const gaar = N.vanligFlagg(start, true) && N.stilleRegel(start, true).length === 1;
+    return bok.has('a') && bok.has('b') && !bok.has('c') && N.vanligFlagg(paa[0], true) && !N.vanligFlagg(paa[0], false) && staar && gaar
+      && N.vanligFlagg(p('pLys.r02_11.LysAktiv', 'active', 'binary-value'), false) && N.vanligFlagg(p('s36041.SYSTEM.Nattkjol', 'inactive', 'binary-value'), false)
+      && !N.vanligFlagg(p('s36041.RY400', 'active', 'binary-input'), true) && !N.vanligFlagg(p('s36041.JV400_500.JV_AvFeil', 'active', 'binary-input'), true) && !N.vanligFlagg(p('s31041.Lensepumpe.Start', 'active'), true)
+      && N.vanligFlagg(p('sBrann.Sentral.Reset', 'inactive', 'binary-value'), true) && !N.vanligFlagg(p('sBrann.Sentral.DamperOpen', 'inactive', 'binary-value'), true) && !N.vanligFlagg({name: 's36041.RT400', value: 60, type: 'analog-input', status: F, description: ''}, true)
+      && N.stilleRegel(p('s36041.RY400', 'active', 'binary-input'), true) === null;
+  })(),
+  flaggtelling: (() => {
+    const foer = [S.devices, S.cache], F = ['in-alarm'], l = [1, 2, 3].map((i) => ({name: `s3604${i}.VB.JP_DO`, value: 'active', type: 'binary-output', status: F, description: '', objid: `binary-output,${i}`}));
+    l.push({name: 's36041.JV400_500.JV_AvFeil', value: 'active', type: 'binary-input', status: F, description: '', objid: 'binary-input,1'});
+    try { S.devices = [{address: '10.0.9.1', object_name: 'US41', vendor_name: 'X', device_instance: 1, protocol: 'bacnet'}]; S.cache = {}; cachePoints('10.0.9.1', l);
+      const r = bygForslag({devices: S.devices, cache: S.cache, flagget: nabeFlagg.vanlige()}).liste, f = r.find((q) => q.id === 'flagget'), al = r.find((q) => q.id === 'alarm');
+      return flagCounts(l)['in-alarm'] === 1 && l.filter((p) => hasFlag(p, 'in-alarm')).length === 1 && nabeFlagg.vanlige()[0].l.length === 3 && JSON.stringify(l[0]).indexOf('10.0.9.1') < 0 && !!f && f.tittel.startsWith('3 ordinary') && !!al && al.tittel.startsWith('1 point');
+    } finally { [S.devices, S.cache] = foer; }
+  })(),
+  // What a number means, by what the sensors with that number read all over the plant on a cold day.
+  numrene: (() => {
+    const e = (t, i, g, a, k, v) => ({l: [['400', t], ['401', i], ['402', g], ['500', a], ['501', k], ['505', v]], ord: [], ute: null}), N = nabeSkjema.numreneAv;
+    const m = N([e(20.4, -3.2, 9.1, 21.2, 5.1, 24), e(19.8, -4, 11.3, 20.7, 4.2, 38.2), e(21.2, -2.9, 12.8, 21.9, 6.3, 45)]), s = (n) => (m.get(n) || [])[0];
+    const varm = N([e(18, 21, 20.5, 22, 21.4, 22.5)]), stille = N([{l: [['501', 7.7], ['502', 20.6], ['511', 24.8]], ord: [], ute: 1}]);
+    return s('400') === 'tilluft' && s('401') === 'inntak' && s('402') === 'etter' && s('500') === 'avtrekk' && s('501') === 'avkast' && s('505') === 'vann' && !varm.size && !stille.has('511') && stille.get('501')[0] === 'avkast'
+      && N([{l: [['40', 19]], ord: [['40', 'inntak']], ute: null}]).get('40')[0] === 'inntak';
+  })(),
+  // A main and a circuit that are called by name, and a pump that says itself that it runs while the contact says it does not.
+  kursmednavn: (() => {
+    const p = (name, value, type = 'analog-input', units = 'degrees-celsius') => ({name, value, type, units, description: '', objid: `${type},${name}`, status: []});
+    const s = nabeSkjema.byggSystemer([p('s32041.RT400', 58), p('s32041.RT500', 41), p('s32041.Hovedstokk.SB_AO', 61, 'analog-output', 'percent'), p('s32041.JP401.Data.Start', 'active', 'binary-output'), p('s32041.JP401.Data.Drift', 'inactive', 'binary-input'), p('s32041.JP401.HZ', 48, 'analog-value', ''),
+      p('s32042.RT401', 47), p('s32042.RT501', 36), p('s32042.RAD_SYD.SB_AO', 74, 'analog-output', 'percent'), p('s32042.JP401.Data.Start', 'active', 'binary-output'), p('s32042.JP401.Data.Drift', 'inactive', 'binary-input'), p('s32043.LB101.Auto', 3, 'multi-state-value', ''), p('s32043.LB102.Auto', 3, 'multi-state-value', '')], 'x').filter((q) => q.type === 'varme');
+    const r = nabeSkjema.tegnKurser(s, 'varme'), t = JSON.stringify(r), d = document.createElement('div'); d.innerHTML = r.svg || r.html || ''; const tekst = d.textContent || t;
+    return r.antall === 1 && /Hovedstokk/.test(tekst) && /Rad syd/.test(tekst) && (tekst.match(/told to run/g) || []).length === 1 && !/320\.43/.test(tekst) || `${r.antall} ${tekst.slice(0, 300)}`;
+  })(),
+  // A folder can be called JV400, and it is no fan.
+  mapper: nabeSkjema.byggSystemer(['JV400', 'JV500', 'JP400'].map((name, i) => ({name, type: 'structured-view', objid: `structured-view,${i}`, description: '', value: null, status: []})), 'x').every((s) => !s.komp.length),
+  // A window contact is only believed where its two states are called something, and the heat under an open window is told of.
+  vinduet: (() => {
+    const p = (name, value, st) => ({name, value, type: 'binary-input', description: '', objid: `binary-input,${name}`, status: [], ...(st ? {state_text: st} : {})}), LA = ['Closed', 'Open'], v = (q) => ({name: 's36042.Kantine.Varm', value: 60, type: 'analog-output', description: '', objid: `analog-output,${q}`, status: []});
+    const rom = (l) => { const s = nabeSkjema.byggSystemer(l, 'x').find((q) => q.romData.size); return [...s.romData.values()][0]; };
+    const V = nabeTolk.romVindu, D = [{address: '10.0.9.2', object_name: 'US42'}], F = nabeForslagsregler.vinduVarme, apen = [p('s36042.Kantine.Vindu', 'active', LA), v(1)];
+    return V(rom(apen)) === true && V(rom([p('s36042.Kantine.Vindu', 'inactive', LA)])) === false && V(rom([p('s36042.Kantine.Vindu', 'active')])) === null && V(rom([v(2)])) === null
+      && F(D, {'10.0.9.2': apen})[0].l[0].rom === 'Kantine' && !F(D, {'10.0.9.2': [p('s36042.Kantine.Vindu', 'inactive', LA), v(3)]}).length && nabeTolk.tolkPunkt({name: 'x', type: 'binary-value', description: 'Tidsvindu start', value: 'active'}).art !== 'vindu';
   })(),'''
 
 
@@ -4042,6 +4125,21 @@ def folg_konto():
     sjekk("følger: uten svar står tida, og det går lenger til neste gang", A.lest == 1160.0 and A.bom == 1 and F.mellom(A, 15) == 30)
     F.sett([dev("A", verdi={"b,1": "active"}, t=1150.0)], ["A"], 1200.0)
     sjekk("følger: det siden leste før runden, overstyrer den ikke, og det som lukkes slippes", not A.inne and list(F.enheter) == ["A"])
+    # Some flag whatever is switched on. A start command is in alarm only when the run signal beside it says that nothing happens.
+    K, alle = nf.Folg(), ["st,1", "st,2", "dr,2", "lys,1", "err,1", "ry,1"]
+    gikk = {"st,1": "active", "st,2": "active", "dr,2": "active", "lys,1": "active", "err,1": 0, "ry,1": "inactive"}
+    pk = {"adr": "K", "punkter": alle, "alarm": {"err,1": ">0"}, "verdi": dict(gikk), "flagg": {o: ["in-alarm"] for o in ("st,1", "st,2", "lys,1", "ry,1")}}
+    K.sett([pk], ["K"], 1000.0)
+    foer = sorted(K.enheter["K"].inne)
+    K.sett([{**pk, "stille": {"st,1": [1], "st,2": [1, "st,2", "dr,2", "inactive"], "lys,1": [2]}, "mistro": True}], ["K"], 1001.0)
+    e = K.enheter["K"]
+    etter = sorted(e.inne)
+    sjekk("følger: det som er flagget for å være slått på, er ingen alarm når siden har sagt det, og det fortelles ikke som gått over",
+          foer == ["lys,1", "ry,1", "st,1", "st,2"] and etter == ["ry,1"] and not K.borte and K.alarmer(1002.0)["enheter"][0]["mistro"] is True, f"{foer} {etter}")
+    K.ta_imot("K", {**gikk, "dr,2": "inactive", "err,1": 5}, {}, 1020.0)
+    stopp = sorted(e.inne)
+    K.ta_imot("K", {**gikk, "lys,1": "inactive"}, {}, 1040.0)
+    sjekk("følger: startsignalet er i alarm når driftssignalet er borte, og en feil som er et tall teller når den ikke er null", stopp == ["err,1", "ry,1", "st,2"] and sorted(e.inne) == ["lys,1", "ry,1"], f"{stopp} {sorted(e.inne)}")
     # Thirty devices with three questions each: they are asked evenly, all as often, and no more in a second than is allowed.
     H, naa, tider = nf.Folg(), 0.0, []
     H.sett([dev(f"E{i}", punkter=[f"p,{j}" for j in range(70)]) for i in range(30)], [f"E{i}" for i in range(30)], 0.0)

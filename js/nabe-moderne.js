@@ -463,8 +463,6 @@
      still one room. */
   const pst = (p) => { const v = tall(p); return v === null ? null : Math.max(0, Math.min(100, v)); };
   const paa = (p) => !!p && (p.value === 'active' || p.value === true || p.value === 1);
-  // Air is said in cubic metres an hour, whatever the controller counts in.
-  const perTime = (p) => { const v = tall(p), u = p ? String(p.units || p.unit || '').toLowerCase() : ''; return v === null ? null : /meters?-per-second|m3\/s|m³\/s/.test(u) ? v * 3600 : /liters?-per-second|l\/s/.test(u) ? v * 3.6 : v; };
   const rom = enGang(() => {
     const sk = window.nabeSkjema;
     if (!sk) return [];
@@ -474,11 +472,11 @@
       if (!pkt) continue;
       for (const s of sk.systemeneI(pkt, d.object_name)) {
         for (const r of s.romData.values()) {
-          const {t, sp} = window.nabeTolk.romTall(r), luft = pst(r.luft), co2 = tall(r.co2), mengde = perTime(r.mengde), varme = pst(r.varme), spj = window.nabeTolk.romSpjeld(r);
-          if (t === null && luft === null && !spj && co2 === null && mengde === null && !r.bevegelse && !r.lys && !r.persienne && varme === null) continue;
+          const {t, sp} = window.nabeTolk.romTall(r), luft = pst(r.luft), co2 = tall(r.co2), mengde = window.nabeTolk.romMengde(r), varme = pst(r.varme), spj = window.nabeTolk.romSpjeld(r);
+          if (t === null && luft === null && !spj && co2 === null && mengde === null && !r.bevegelse && !r.lys && !r.persienne && varme === null && !r.kjol) continue;
           // 01-212 is house 1. So is 563.1-212, the other way of writing the same.
           const hus = (/^Bygg 0*(\w+)$/.exec(r.sys || '') || /^56\d\.0?([1-9]\d?)$/.exec(r.sys || '') || ['', ''])[1], key = `${hus}|${r.rom}`, x = alle.get(key);
-          const ny = {syser: [`${d.address}|${r.sys}`], stille: !!window.nabeKontakt && window.nabeKontakt.borte(d.address), ip: d.address, enhet: enhNavn(d) || d.address, sys: r.sys, hus, rom: r.rom, t, sp, luft, mengde, co2, varme, spj, folk: window.nabeTolk.romFolk(r),
+          const ny = {syser: [`${d.address}|${r.sys}`], stille: !!window.nabeKontakt && window.nabeKontakt.borte(d.address), ip: d.address, enhet: enhNavn(d) || d.address, sys: r.sys, hus, rom: r.rom, t, sp, luft, mengde, co2, varme, spj, folk: window.nabeTolk.romFolk(r), vindu: window.nabeTolk.romVindu(r),
             // More than one zone in a room is still one room: the light is on when one of them is.
             lys: r.lysene ? r.lysene.some((q) => (/percent|%/.test(String(q.units || q.unit || '')) ? tall(q) > 1 : paa(q))) : null, persienne: pst(r.persienne), kjol: pst(r.kjol), haand: sk.romHaand(r).length, alarmO: sk.romAlarm(r).map((p) => `${d.address}|${p.objid}`)};
           if (!x) alle.set(key, ny); else { x.syser.push(ny.syser[0]); x.haand += ny.haand; x.alarmO.push(...ny.alarmO); }
@@ -532,9 +530,9 @@
       grupper.get(k).rom.push(r);
     }
     const gr = [...grupper.values()].sort((a, b) => (a.hus === '') - (b.hus === '') || NORSK.compare(a.hus, b.hus) || (b.etg ?? -99) - (a.etg ?? -99));
-    const tittel = (r) => [`${T('Rom', 'Room')} ${r.rom}`, r.enhet, r.t !== null ? `${komma(r.t)} °C` : '', r.sp !== null ? `${T('mål', 'target')} ${komma(r.sp)}` : '', r.avvik ? (r.avvik > 0 ? T('for varmt', 'too warm') : T('for kaldt', 'too cold')) : '', r.haand ? T('i hånd', 'in hand') : '', r.alarm ? T('i alarm', 'in alarm') : ''].filter(Boolean).join(', ');
+    const tittel = (r) => [`${T('Rom', 'Room')} ${r.rom}`, r.enhet, r.t !== null ? `${komma(r.t)} °C` : '', r.sp !== null ? `${T('mål', 'target')} ${komma(r.sp)}` : '', ...(r.t !== null ? [] : [[r.luft, T('luft', 'air')], [r.varme, T('varme', 'heating')], [r.kjol, T('kjøling', 'cooling')]].map(([v, n]) => (v === null ? '' : `${n} ${hel(v)} %`))), r.avvik ? (r.avvik > 0 ? T('for varmt', 'too warm') : T('for kaldt', 'too cold')) : '', r.haand ? T('i hånd', 'in hand') : '', r.alarm ? T('i alarm', 'in alarm') : ''].filter(Boolean).join(', ');
     const flis = (r) => {
-      const f = r.avvik ? window.nabeBygget.avviksfarge(r) : '', hva = r.t !== null ? komma(r.t) : r.luft !== null ? `${hel(r.luft)} %` : r.co2 !== null ? hel(r.co2) : r.mengde !== null ? hel(r.mengde) : r.folk ? T('i bruk', 'in use') : r.lys ? T('lys på', 'light on') : r.folk === false ? T('ledig', 'vacant') : r.spj ? (r.spj.apent === null ? T('ulikt', 'mixed') : r.spj.tekst) : '–';
+      const f = r.avvik ? window.nabeBygget.avviksfarge(r) : '', hva = r.t !== null ? komma(r.t) : r.luft !== null ? `${hel(r.luft)} %` : r.co2 !== null ? hel(r.co2) : r.mengde !== null ? hel(r.mengde) : r.varme !== null ? `${hel(r.varme)} %` : r.kjol !== null ? `${hel(r.kjol)} %` : r.folk ? T('i bruk', 'in use') : r.lys ? T('lys på', 'light on') : r.folk === false ? T('ledig', 'vacant') : r.spj ? (r.spj.apent === null ? T('ulikt', 'mixed') : r.spj.tekst) : '–';
       return `<button type="button" class="rv-flis${r.avvik ? ' avvik' : ''}${r.lys || (r.lys === null && r.folk) ? ' lys' : ''}"${f ? ` style="--f:${f};--pf:${window.nabeBygget.blekkPaa(f)}"` : ''} data-ip="${esc(r.ip)}" data-rom="${esc(r.rom)}" title="${esc(tittel(r))}" aria-label="${esc(tittel(r))}"><b>${r.avvik ? `<i aria-hidden="true">${r.avvik > 0 ? '▲' : '▼'}</i>` : ''}${hva}</b><small>${esc(r.rom)}</small>${r.alarm ? '<i class="bjelle" aria-hidden="true"></i>' : r.haand ? '<i class="hj-haand" aria-hidden="true">H</i>' : ''}</button>`;
     };
     const kol = ROMKOL.filter(([k]) => alle.some((r) => (k === 'luft' ? r.luft !== null || r.mengde !== null || r.spj : r[k] !== null && r[k] !== undefined)));

@@ -16,10 +16,14 @@
   const ORD = /\b(?:rom|romtemp(?:eratur)?\.?|romf[øo]ler|romtermostat|romregulator|room|korridor|kontor|klasserom|m[øo]e?terom|grupperom|undervisningsrom|arbeidsrom|gang|hall|lager|garderobe|toalett|wc|sone|zone|resepsjon|kantine|kj[øo]kken|kj[øo]lerom|teknisk rom)\s+\+?((?:[A-ZÆØÅ]{1,2}[-.]?)?\d{1,4}[A-Z]?(?:[-._]\d{1,4}(?:\.\d{1,2})?[a-z]?)?)(?![\d/])(?:\s*(?:til|og|-|–|&)\s*(\d{1,3}))?(?:\s+(vest|(?:o|ø)e?st|nord|s(?:ø|oe)r|midt|h(?:ø|oe)yre|venstre))?/i;
   const ROMDEL = new RegExp(`(?<![A-Za-z0-9])${DEL}`);
   const FORST = new RegExp(`^(?:s?Rom[._])?([UKPM]?\\d{1,2}[UM]?)[._-](\\d{1,3}(?:\\.\\d(?!\\d))?[a-z]?)(?=[._])(?=.*(?<![A-Za-z0-9])${DEL})`);
+  // The same with a block in front of it, and the side of the building or the rest of the zone behind: sRom_201.Rom_02_11_SQ402, Rom_02_31_til_38_SQ501.
+  const INNI = /(?:^|[._])s?Rom_([UKPM]?\d{1,2}[UM]?)_(\d{1,3}[a-z]?)(?:_(vest|midt|oest|øst|nord|soer|sør|hoeyre|høyre|venstre))?(?=[._])/;
   /* A PLC with a block for each room, named by the bus line, the address on it and the room: «Sone_2.M2_107_563214.RT_WSP» is room 214.
      563 is the room control in TFM, and M2_107 is only where the unit sits. The dampers of the same room have an address of their own
      and belong with it. A figure is lost now and then, 56311 between 563310 and 563312: the last three are the room all the same. */
   const BLOKK = /(?<![A-Za-z0-9])(?:[A-Z]{1,3}\d{1,2}[_-]\d{1,3}[_-])(56\d)(\d{2,4}|\dXX)\.(?=[A-Za-z])/;
+  // A tag has no room for an ø. The room is on the south side all the same.
+  const SIDE = {oest: 'øst', ost: 'øst', soer: 'sør', sor: 'sør', hoeyre: 'høyre', hoyre: 'høyre'}, side = (t) => SIDE[String(t).toLowerCase()] || String(t).toLowerCase();
   const pen = (t) => String(t).toUpperCase().replace(/^([^\-._]*)[._]/, '$1-');
 
   /* {rom, sys, kode, hale} for a point that belongs to a room by one of the ways the older rules do not know. */
@@ -38,12 +42,28 @@
     else if ((m = /(?<![A-Za-z0-9])(?:gren|r)(\d{2})[._](\d{2,3})(?!\d)/.exec(n))) rom = `${m[1]}-${m[2]}`;                             // pLysStyring.r02.96.Padrag
     else if (iOrd && (del || /^s?Rom[._]/.test(n) || /(^|[._ ])(RT|temp|CO2|PIR|VAV)\b/i.test(n))) rom = iOrd[1] + (iOrd[3] ? ' ' + iOrd[3].toLowerCase() : '');
     else if ((m = /(?:^|[._])R(\d{3}[a-zA-Z]?)[._](RT|SB|SQ|SK|RB|RY|LR|SP|CO2)(?![a-z])/.exec(n))) { rom = m[1]; uten = m[2]; }                  // 320.003.R116.SB.AU
+    else if (del && (m = INNI.exec(n))) rom = `${m[1]}-${m[2]}${m[3] ? ' ' + m[3].toLowerCase() : ''}`;
     if (!rom) return null;
-    const kode = del ? del[0] : '';
+    // SQ401 and SQ401_2 are two dampers in the same room. A room number behind the code is not such a figure: SQ403_10_23.
+    const to = del ? /^_\d{1,2}(?=[._](?!\d))/.exec(n.slice(del.index + del[0].length)) : null, kode = del ? del[0] + (to ? to[0] : '') : '';
     let hale = del ? n.slice(del.index + del[0].length) : n.slice(n.lastIndexOf('.') + 1);
     hale = hale.replace(/^[\s_.\-/]*(?:\d{1,3}(?:[_.]\d{1,3})?(?=[._]))?[\s_.\-/]*/, '').trim();
     const sys = tfm ? tfm[2] : (/(?<![0-9])((?:3[1-9]\d|56\d)\.\d{2,3})(?![0-9])/.exec(n) || [])[1] || '';
-    return {rom: pen(rom.replace(/^([A-ZÆØÅ]{1,2})[-.](?=\d{3})/i, '$1')).replace(/ (VEST|ØST|OEST|OST|NORD|SØR|SOER|SOR|MIDT|HØYRE|HOEYRE|HOYRE|VENSTRE)$/, (x) => x.toLowerCase()), sys, kode, bokstav: kode.slice(0, 2) || (uten.length === 2 && uten !== 'SP' ? uten : ''), nr: kode.slice(2), hale, under: ''};
+    return {rom: pen(rom.replace(/^([A-ZÆØÅ]{1,2})[-.](?=\d{3})/i, '$1')).replace(/ (VEST|ØST|OEST|OST|NORD|SØR|SOER|SOR|MIDT|HØYRE|HOEYRE|HOYRE|VENSTRE)$/, (x, s) => ` ${side(s)}`), sys, kode, bokstav: kode.slice(0, 2) || (uten.length === 2 && uten !== 'SP' ? uten : ''), nr: del ? del[0].slice(2) : '', hale, under: ''};
+  }
+
+  /* A room by its letters alone. The parts of it have no number either: pRom.B114.RT_SP_AKT, s36042.Kantine.Vav, 412.-Vindu, ROM214.SP.
+     It is the tail that gives it away: nothing else in a building has a day setpoint, a radiator valve and a motion sensor under one name.
+     What is before the tail is the room, unless it is a part of a plant (VB.SB_AU is a coil and Varmekurs.SB_AU is a circuit). */
+  const ROMHALE = /^(rt|ry|rb|co2|lux|varm|kjol|kj[øo]l|vav|vindu|kort|sq_gn|sb_(au|ao|varm|auto|manuell)|ka_vav|lys[._](am|bo)|(rt_)?sp_(dag|natt|kf|sb|na|akt|co2|hyst)|ry_sp|rt_filtrert)$/i;
+  const IKKENAVN = /^(system|optimiser\w*|utekomp\w*|\w*(vgv|vb|kb)|hoved\w*|\w*kurs\w*|\w*stokk\w*|rad_\w*|\w*(til|av)luft\w*|avtrekk\w*|inntak\w*|tank\w*|bereder\w*|sch_\w*|g_\w*|sp_\w*|g|ant|vav\d+|[a-z]{2}(\d{2,4}(_\w+)?|x+)|data|points|status)$/i;
+  function bokstavrom(n, harSys) {
+    let m = /(?:^|[._])ROM[_ ]?(\d{2,4}[A-Za-z]?)[._](.+)$/.exec(n); if (m) return {rom: m[1], hale: m[2]};
+    if ((m = /(?:^|[._])(\d{3,4}[A-Za-z]?)\.-([A-Za-zÆØÅæøå][\wÆØÅæøå]*)$/.exec(n))) return {rom: m[1], hale: m[2]};              // 412.-SQ_Gn
+    if ((m = /^(\d{3,4})_room_(\w+)$/i.exec(n))) return {rom: m[1], hale: 'room_' + m[2].toLowerCase()};                            // what the booking system says of a hotel room
+    if ((m = /(?:^|[._])p?Rom[._]([A-Za-zÆØÅæøå][\wÆØÅæøå]*?)(?:\.ROM)?\.([\wÆØÅæøå.]+)$/.exec(n)) && ROMHALE.test(m[2]) && !IKKENAVN.test(m[1])) return {rom: m[1].replace(/_/g, ' '), hale: m[2]};
+    if (harSys && (m = /^[\s._\-]*([A-Za-zÆØÅæøå][\wÆØÅæøå]*)\.([\wÆØÅæøå.]+)$/.exec(harSys)) && ROMHALE.test(m[2]) && !IKKENAVN.test(m[1])) return {rom: m[1].replace(/_/g, ' '), hale: m[2]};
+    return null;
   }
 
   /* Where the tag says nothing the words may: «Bevegelsesensor Rom B214/B215», on a point named AB_36_01_7KX3 _D1. It is taken at its word
@@ -108,5 +128,5 @@
     }
     return ut;
   }
-  window.nabeRom = {finn, iOrd, del, plasser};
+  window.nabeRom = {finn, iOrd, bokstavrom, del, plasser};
 })();

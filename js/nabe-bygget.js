@@ -59,7 +59,10 @@
     return 'kurs';
   };
   const deler = (k) => { const d = k.deler || {}; return [d.gjv, d.varme, d.kjol, d.til, d.fra].filter((x) => x !== null && x !== undefined).length + (d.filter ? 1 : 0); };
-  const nrAv = (id) => { const m = /^(\d{3})[._-](\d{2,3})$/.exec(String(id)); return m ? [m[1], m[2]] : ['', String(id)]; };
+  // A number that has nothing but the room sensors it cools by is no circuit: it stood there as a grey pipe with nothing on it.
+  const harRor = (k) => { const d = k.deler || {}, har = (x) => x !== null && x !== undefined; return slagAv(k) !== 'kurs' || har(d.pumpe) || har(d.ventil) || har(d.tur) || har(d.retur) || d.maaler || d.fjern || d.trykk; };
+  // 32.01 is the short way of writing 320.01, and stands with the others of its kind.
+  const nrAv = (id) => { const m = /^(\d{3})[._-](\d{2,3})$/.exec(String(id)), k = !m && /^(3[1-7])[._](\d{2})$/.exec(String(id)); return m ? [m[1], m[2]] : k ? [k[1] + '0', k[2]] : ['', String(id)]; };
   const romNokkel = (r) => `${r.hus || ''}|${r.rom}`;
   const ANDRE = '￿';
 
@@ -96,7 +99,7 @@
     /* Who stands on which roof. A unit stands on the house whose rooms it blows air to, where the tags of the dampers tell; the
        others share the roofs by how large the houses are. */
     const RENNE = 24, PAD = 7, MELLOM = 14;                    // the gutter with the floor numbers, the wall, and the way between two houses
-    const agg = sy.filter((k) => k.type === 'ventilasjon').slice(0, 60), kurs = sy.filter((k) => k.type !== 'ventilasjon'), antEtg = over.length + under.length;
+    const agg = sy.filter((k) => k.type === 'ventilasjon').slice(0, 60), kurs = sy.filter((k) => k.type !== 'ventilasjon' && harRor(k)), antEtg = over.length + under.length;
     const H = vinger.map(([hn, e]) => ({hn, e, navn: hn === ANDRE ? T('Andre', 'Other') : hn, flest: klem(uten ? 14 : 2, flest(e), 140), agg: []}));
     for (const q of agg) {
       const n = `${q.ip}|${q.nr || q.id}`, t = H.map((h) => [...h.e.values()].flat().filter((r) => r.syser && r.syser.includes(n)).length), m = Math.max(...t);
@@ -551,7 +554,7 @@
       return [`${T('Rom', 'Room')} ${r.rom}`, [
         r.t !== null ? `${tall(r.t)}${r.sp === null ? '' : `, ${T('mål', 'target')} ${visTall(r.sp, 1)}`}${d !== null && Math.abs(d) >= .1 ? `, ${visTall(Math.abs(d), 1)} ${d > 0 ? T('over', 'above') : T('under', 'below')}` : ''}` : '',
         [pr(T('luft', 'air'), r.luft), r.spj ? (r.spj.apent === null ? r.spj.tekst : `${T('spjeld', 'dampers')} ${r.spj.tekst}`) : '', r.mengde !== null ? `${Math.round(r.mengde)} m³/h` : '', r.co2 !== null ? `${Math.round(r.co2)} ppm CO2` : '', pr(T('varme', 'heat'), r.varme), pr(T('kjøling', 'cooling'), r.kjol), pr(T('persienne nede', 'blinds down'), r.persienne)].filter(Boolean).join(', '),
-        [r.lys === true ? T('Lyset er på', 'The light is on') : r.lys === false ? T('Lyset er av', 'The light is off') : '', r.folk === true ? T('noen er der', 'somebody is there') : r.folk === false ? T('ingen der', 'nobody there') : ''].filter(Boolean).join(', ')].filter(Boolean).map(stor).join('. '), r.enhet];
+        [r.vindu === true ? T('Vinduet er åpent', 'The window is open') : '', r.lys === true ? T('Lyset er på', 'The light is on') : r.lys === false ? T('Lyset er av', 'The light is off') : '', r.folk === true ? T('noen er der', 'somebody is there') : r.folk === false ? T('ingen der', 'nobody there') : ''].filter(Boolean).join(', ')].filter(Boolean).map(stor).join('. '), r.enhet];
     }
     const k = v.e.k, del = [k.hoved, k.hoved2].filter(Boolean).map((h, i) => `${i ? h.n.charAt(0).toLowerCase() + h.n.slice(1) : h.n} ${tall(h.v)}`).join(', ');
     const dl = k.deler || {}, dt = [dl.ventilLest ? `${T('ventil', 'valve')} ${Math.round(dl.ventil)} %` : '', dl.pumpe !== null && dl.pumpe !== undefined ? (dl.pumpe > 0 ? T('pumpa går', 'the pump runs') : T('pumpa står', 'the pump stands')) : '',

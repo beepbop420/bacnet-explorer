@@ -22,7 +22,7 @@
   color-scheme:dark light;
   --bg:#0a0f1e;--himmel:#121b35;--gruppe:#141b30;--hev:#1e2842;--sep:rgba(186,204,250,.12);
   --fg:#f1f4fc;--fg2:#b7c3e0;--fg3:#8b9abf;
-  --tint:#f1f4fc;--paa-tint:#141b30;--tint-bg:#1e2842;--ok:#3ccf6e;--warn:#f2c230;--err:#ff7461;
+  --tint:#f1f4fc;--paa-tint:#141b30;--tint-bg:#1e2842;--ok:#3ccf6e;--warn:#f2c230;--err:#ff7461;--paa-err:#2a0d08;
   --linje-flate:#141b30;--felt:#0f1527;--seg-valgt:#2b375a;--skygge:0 1px 2px rgba(0,0,0,.4);
   --ark-bg:#111830;--ark-gruppe:#1a2340;--hus:#1b2646;--hus2:#16203c;--vindu:#0f1730;--lys:#ffd98a;
   --bjelle:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.1a1 1 0 0 1 1 1v.4c1.9.4 3.2 2.1 3.2 4v2.4l1.5 2.2v.9H2.3v-.9l1.5-2.2V6.5c0-1.9 1.3-3.6 3.2-4v-.4a1 1 0 0 1 1-1z'/%3E%3Cpath d='M6.2 13.4h3.6a1.8 1.8 0 0 1-3.6 0z'/%3E%3C/svg%3E");
@@ -32,7 +32,7 @@
 @media (prefers-color-scheme:light){:root{
   --bg:#ececea;--himmel:#e2e6ec;--gruppe:#fff;--hev:#f1f1ef;--sep:rgba(20,20,18,.11);
   --fg:#17181a;--fg2:#45474b;--fg3:#66686d;
-  --tint:#17181a;--paa-tint:#fff;--tint-bg:#e4e4e1;--ok:#0b7a2c;--warn:#7a5800;--err:#cf1b08;
+  --tint:#17181a;--paa-tint:#fff;--tint-bg:#e4e4e1;--ok:#0b7a2c;--warn:#7a5800;--err:#cf1b08;--paa-err:#fff;
   --linje-flate:#fff;--felt:#e0e0dd;--seg-valgt:#fff;--skygge:0 1px 3px rgba(0,0,0,.18);
   --ark-bg:#f2f2f0;--ark-gruppe:#fff;--hus:#d5d9e2;--hus2:#dfe2e9;--vindu:#c4cad6;--lys:#ffe9a8;
 }}
@@ -79,14 +79,14 @@ body.skrullet .nav-tittel{opacity:1}
 .sok input:placeholder-shown + .sok-tom{display:none}
 .sok input{padding-right:42px}
 .seg{display:flex;margin:0 16px 14px;background:var(--felt);border-radius:14px;padding:3px;gap:2px}
-.seg button{flex:1;height:38px;border:0;border-radius:11px;background:none;font-size:14px;font-weight:500;color:var(--fg3);white-space:nowrap;transition:color .15s}
+.seg button{flex:1;height:38px;border:0;border-radius:11px;background:none;font-size:14px;font-weight:500;color:var(--fg2);white-space:nowrap;transition:color .15s}
 .seg button[aria-pressed=true]{color:var(--fg)}
 
 /* ---- grupperte lister */
 .liste{margin:0 16px 22px;background:var(--gruppe);border-radius:18px;overflow:hidden}
 .liste-fot{margin:-14px 20px 22px;font-size:13px;color:var(--fg2)}
 .seksjon{margin:24px 20px 8px;font-size:14px;color:var(--fg3)}
-button.seksjon.gr{display:flex;align-items:center;gap:8px;width:calc(100% - 40px);background:none;border:0;padding:0;text-align:left;font:inherit;font-size:13px;color:var(--fg2);cursor:pointer}
+button.seksjon.gr{display:flex;align-items:center;gap:8px;width:calc(100% - 40px);margin-top:13px;margin-bottom:-3px;background:none;border:0;padding:11px 0;text-align:left;font:inherit;font-size:13px;color:var(--fg2);cursor:pointer}
 button.seksjon.gr b{font-weight:600;color:var(--fg)}
 button.seksjon.gr small{margin-left:auto;font-size:12px;color:var(--fg3);font-variant-numeric:tabular-nums}
 button.seksjon.gr i{width:7px;height:7px;border-right:1.5px solid var(--fg3);border-bottom:1.5px solid var(--fg3);transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s;flex:none}
@@ -178,7 +178,7 @@ button.celle:active{background:var(--hev)}
 .tabbar button svg{width:23px;height:23px}
 .tabbar button[aria-selected=true]{color:var(--tint)}
 .tabbar button:active{opacity:.6}
-.tabbar .ant{position:absolute;top:0;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--err);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;line-height:1}
+.tabbar .ant{position:absolute;top:0;left:calc(50% + 6px);min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--err);color:var(--paa-err);font-size:11px;font-weight:700;display:grid;place-items:center;line-height:1}
 .tabbar .ant[hidden]{display:none}
 
 /* ---- ark nedenfra */
@@ -283,11 +283,15 @@ body{touch-action:pan-y;padding-bottom:calc(118px + env(safe-area-inset-bottom))
 .gate .h1{fill:var(--hus)}.gate .h2{fill:var(--hus2)}.gate .v{fill:var(--vindu)}.gate .l{fill:var(--lys)}
 .gate .bytt{animation:lys 9s steps(1,end) infinite}.gate .bytt.b{animation-duration:14s;animation-delay:-5s}@keyframes lys{0%,62%{fill:var(--lys)}63%,100%{fill:var(--vindu)}}
 @media (max-height:620px){.gate{display:none}}
+/* Den smaleste telefonen: hele tallet, i en mindre skrift, heller enn tre siffer og prikker. */
+@media (max-width:345px){.w-verdi{font-size:27px}.w-verdi.lang{font-size:20px}.w-verdi.lang2{font-size:16px}.w-verdi small{font-size:12px}}
 
 /* ---- flytende tabellinje med en glidende pille */
 .tabbar{left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));bottom:calc(12px + env(safe-area-inset-bottom));padding:6px;border-radius:26px;box-shadow:0 14px 40px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.05)}
 .tabbar .piller{position:absolute;top:6px;bottom:6px;left:6px;width:calc((100% - 12px) / 4);border-radius:20px;background:var(--hev);transition:transform .42s cubic-bezier(.3,1.35,.4,1)}
 .tabbar button{position:relative;z-index:1;padding:8px 0 7px}
+/* Telefonen på siden: høyden er det det er minst av, så navnet står ved siden av tegnet. */
+@media (orientation:landscape) and (max-height:480px){.tabbar{padding:4px;border-radius:22px}.tabbar .piller{top:4px;bottom:4px;left:4px;width:calc((100% - 8px) / 4);border-radius:18px}.tabbar button{flex-direction:row;justify-content:center;gap:9px;padding:9px 0}.tabbar button svg{width:20px;height:20px}.tabbar .ant{position:static;margin-left:-2px}}
 
 /* ---- segmentert kontroll med en tommel som glir */
 .seg{position:relative;isolation:isolate}
@@ -396,7 +400,16 @@ const TYPE_KORT = {'analog-input': 'AI', 'analog-output': 'AO', 'analog-value': 
 const typeKort = t => TYPE_KORT[t] || String(t || '?').slice(0, 2).toUpperCase();
 /* Koden for alarm og trend foran beskrivelsen er til SD-anlegget, ikke til den som leser. */
 const utenKode = (t) => String(t || '').replace(/^SD\d[0-9A-Z]\s+/, '').trim();
-const erIAlarm = (p) => (p.status || []).includes('in-alarm') || TK.staarIAlarm(p);
+/* I alarm betyr det samme her som på PC-en. Noen regulatorer flagger alt som er slått på, og det er ingen alarm: har PC-en funnet ut det om
+   enheten, gjelder det, ellers regnes det av enheten for seg. Det som står i lista til PC-en, er alarm også der punktene er listet opp. */
+let MISTRO = {pkt: null, svar: false};
+function mistroHer() {
+  const d = S.enhet; if (!d) return false;
+  if (MISTRO.pkt !== S.punkter) MISTRO = {pkt: S.punkter, svar: TK.flaggBok([{ip: d.address, gruppe: d.address, pkt: S.punkter || []}]).has(d.address)};
+  return MISTRO.svar || !!(S.al.enheter.find((e) => e.address === d.address) || {}).mistro;
+}
+const flaggetAlarm = (p) => (p.status || []).includes('in-alarm') && !TK.vanligFlagg(p, mistroHer());
+const erIAlarm = (p) => TK.staarIAlarm(p) || flaggetAlarm(p) || (!!S.enhet && !!S.al.sett && S.al.sett.has(`${S.enhet.address}|${p.objid}`));
 const antall = (n, en, flere) => `${n} ${n === 1 ? en : flere}`;
 const varte = (s) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 129600 ? `${Math.round(s / 3600)} ${T('t', 'h')}` : `${Math.round(s / 86400)} ${T('dager', 'days')}`);
 const BUSS = {mb: 'Modbus', mr: 'Modbus RTU', ms: 'Modbus RTU', kx: 'KNX', mu: 'M-Bus'};
@@ -789,7 +802,8 @@ async function pollEn() {
    den finner: det som har kommet til, det som sto der fra før, og det som er over igjen. */
 const alNk = (a) => a.address + '|' + a.objid;
 const alEnhet = (a) => (S.al.enheter.find(e => e.address === a.address) || {}).navn || adrTekst(a.address);
-const alNavn = (a) => (a.name || a.description ? TK.alarmNavn(a) : a.objid.replace(',', ' '));
+/* Et startsignal i alarm er noe som er bedt om å gå, og ikke gjør det. Det sies som det det er. */
+const alNavn = (a) => { if (!a.name && !a.description) return a.objid.replace(',', ' '); const x = TK.tolkPunkt(a); return !a.description && x.rolle === 'start' && x.kode && a.value === 'active' ? `${x.kode} ${T('skal gå, og står', 'told to run, and stands')}` : TK.alarmNavn(a); };
 const alHvor = (a) => { const x = TK.tolkPunkt(a); return [x.kode || (alNavn(a) === a.name ? '' : a.name), x.rom && !alNavn(a).includes(x.rom) ? T('rom ', 'room ') + x.rom : '', x.sys, alEnhet(a)].filter((t, i, l) => t && l.indexOf(t) === i).join(', '); };
 const alPunkt = (a) => ({address: a.address, enhet: alEnhet(a), instans: (S.al.enheter.find(e => e.address === a.address) || {}).instans, objid: a.objid, type: a.type || a.objid.split(',')[0], name: a.name, beskrivelse: a.description, _rom: a._rom, sym: a.unit_symbol || '', skrivbar: !!a.writable, tilstander: a.state_text || null, status: a.status, verdi: a.value});
 const lokalTid = (t) => t * 1000 + (S.al.skjev || 0);
@@ -799,7 +813,7 @@ async function lastAlarmer() {
   try { r = await api('/api/alarmer'); } catch { return; }
   if (r.status !== 'done') return;
   const foer = S.al;
-  S.al = {...r, hentet: Date.now(), skjev: Date.now() - r.t * 1000};
+  S.al = {...r, sett: new Set(r.alarmer.map((a) => `${a.address}|${a.objid}`)), hentet: Date.now(), skjev: Date.now() - r.t * 1000};
   const n = r.alarmer.length, m = $('antAl');
   if (m) { m.hidden = !n; m.textContent = n > 99 ? '99+' : n; }
   document.title = n ? `${n} ${T('i alarm', 'in alarm')}, NABE` : 'NABE';
@@ -1073,8 +1087,8 @@ function punktRad(p, d, medEnhet) {
 /* Et rom på én linje: hva det skal ha, hvordan lufta er og om noen er der. Temperaturen står til høyre. */
 function romOrd(r) {
   const {t, sp, avvik} = TK.romTall(r), spj = TK.romSpjeld(r), folk = TK.romFolk(r), c = r.co2 && typeof r.co2.value === 'number' ? r.co2.value : null;
-  const under = [(r.vendere || []).some(q => TK.venderSier(q) === true || (q.status || []).includes('overridden')) ? T('i hånd', 'in hand') : '', avvik ? (avvik > 0 ? T('for varmt', 'too warm') : T('for kaldt', 'too cold')) : '', sp !== null ? `${T('mål', 'target')} ${TK.des(sp.toFixed(1))}` : '', c ? `${Math.round(c)} ppm` : '', folk && t !== null ? T('noen der', 'somebody there') : '', spj ? (spj.deler.length ? spj.tekst : t === null && folk === null ? T('spjeld', 'dampers') : `${T('spjeld', 'dampers')} ${spj.tekst}`) : ''].filter(Boolean).join(', ');
-  return [under || antall(r.n, T('punkt', 'point'), T('punkter', 'points')), (r.alle.some(erIAlarm) ? BJELLE : '') + (t === null && folk !== null ? esc(folk ? T('i bruk', 'in use') : T('ledig', 'vacant')) : t === null && spj && !r.co2 && !r.luft ? esc(spj.apent === null ? T('ulikt', 'mixed') : spj.tekst) : cvHtml((t !== null && r.temp) || r.co2 || r.luft || r.mengde || r.alle[0] || {}))];
+  const under = [(r.vendere || []).some(q => TK.venderSier(q) === true || (q.status || []).includes('overridden')) ? T('i hånd', 'in hand') : '', avvik ? (avvik > 0 ? T('for varmt', 'too warm') : T('for kaldt', 'too cold')) : '', sp !== null ? `${T('mål', 'target')} ${TK.des(sp.toFixed(1))}` : '', c ? `${Math.round(c)} ppm` : '', TK.romVindu(r) ? T('vindu åpent', 'window open') : '', folk && t !== null ? T('noen der', 'somebody there') : '', spj ? (spj.deler.length ? spj.tekst : t === null && folk === null ? T('spjeld', 'dampers') : `${T('spjeld', 'dampers')} ${spj.tekst}`) : ''].filter(Boolean).join(', ');
+  return [under || antall(r.n, T('punkt', 'point'), T('punkter', 'points')), (r.alle.some(erIAlarm) ? BJELLE : '') + (t === null && folk !== null ? esc(folk ? T('i bruk', 'in use') : T('ledig', 'vacant')) : t === null && spj && !r.co2 && !r.luft ? esc(spj.apent === null ? T('ulikt', 'mixed') : spj.tekst) : t === null && !r.co2 && !r.luft && TK.romMengde(r) !== null ? `${Math.round(TK.romMengde(r))} m³/h` : cvHtml((t !== null && r.temp) || r.co2 || r.luft || r.alle[0] || {}))];
 }
 /* «Romtemperatur resepsjon»: det er resepsjonen rommet heter. */
 const romNavn = (r) => { const b = utenKode((r.temp || {}).description).replace(/^(rom)?temp(eratur)?(føler)?\.?\s*|^room\s+temperature\s*/i, '').replace(new RegExp(`^(i |rom |room )*${r.rom.replace(/[^A-Za-z0-9]/g, '\\$&')}\\b[\\s,.-]*`, 'i'), '').trim(); return b && b.length < 40 && !/^(rom|room)?\s*$/i.test(b) ? b : ''; };
@@ -1280,7 +1294,7 @@ function oppdaterArkVerdi() {
 function arkAlarm() {
   const el = $('arkAlarm'), p = S.apent; if (!el || !p) return;
   const v = (S.vals[p.address] || {})[p.objid], a = S.al.alarmer.find(x => x.address === p.address && x.objid === p.objid), q = somPunkt(p, v === undefined || v === null ? p.verdi : v);
-  const er = TK.alarmstand(q) ?? (!!a || (p.status || []).includes('in-alarm')), siden = a && a.siden ? TK.sidenTekst(lokalTid(a.siden), a.etter ? lokalTid(a.etter) : null) : a && a.kom ? `${T('siden', 'since')} ${TK.klokka(a.kom * 1000)}, ${T('etter enhetens klokke', "by the device's clock")}` : '';
+  const er = TK.alarmstand(q) ?? (!!a || flaggetAlarm(p)), siden = a && a.siden ? TK.sidenTekst(lokalTid(a.siden), a.etter ? lokalTid(a.etter) : null) : a && a.kom ? `${T('siden', 'since')} ${TK.klokka(a.kom * 1000)}, ${T('etter enhetens klokke', "by the device's clock")}` : '';
   const html = er ? `${BJELLE}<span>${esc([T('I alarm', 'In alarm'), siden].filter(Boolean).join(' '))}${a && a.ukvittert ? `, ${T('ikke kvittert', 'not acknowledged')}` : ''}</span>` : '';
   if (el.innerHTML !== html) { el.innerHTML = html; el.hidden = !er; }
 }

@@ -6878,6 +6878,8 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 .alarm-tom .alarm-kilde{padding:4px 0 0}
 /* A narrow side panel: one kind of point on each line, name and number together. */
 @media (max-width:1360px){.insp .sum-grid,#inspBody .sum-grid,.sum-grid{grid-template-columns:minmax(0,1fr)}}
+/* A narrow panel: the button goes under the words, not out of the panel. */
+.alle-hode{flex-wrap:wrap;row-gap:8px}
 /* =====================================================================================================================
    THE PLANT: the page you come to. One sheet. The name and one sentence, the building, what needs a hand, and then the systems
    as a list to read down. Everything stands on the same left edge, and space and a thin line are what keeps things apart.
@@ -6946,7 +6948,7 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 /* Something NABE found that no alarm tells of. */
 .hj-lupe{align-self:center;width:15px;height:15px;background:var(--fg-2);-webkit-mask:var(--lupe) center/contain no-repeat;mask:var(--lupe) center/contain no-repeat}
 .hj-chip:is(:hover,:focus-visible),.hj-chip:is(.a,.h):is(:hover,:focus-visible){background:none;border-bottom-color:var(--fg)}
-.hj-opp-mer{margin:8px 0 0;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-3)} button.hj-opp-mer{display:inline-block;padding:4px 0;border:0;background:none;text-align:left;cursor:pointer} button.hj-opp-mer:hover{color:var(--fg)}
+.hj-opp-mer{margin:8px 0 0;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-3)} button.hj-opp-mer{display:inline-block;padding:4px 0;border:0;background:none;text-align:left;cursor:pointer} button.hj-opp-mer:hover{color:var(--fg)} button.hj-opp-mer[data-flagget]{display:block;margin-top:4px;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px} button.hj-opp-mer[data-flagget]:hover{text-decoration-color:currentColor}
 
 /* Who does not answer. */
 .hj-chip.taus{grid-template-columns:16px minmax(0,auto) auto} .hj-chip.taus b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .hj-chip.taus em{white-space:nowrap} .hj-chip.taus .kt-g{width:15px;height:15px;align-self:center;margin:0} .hj-chip.taus small{display:none}

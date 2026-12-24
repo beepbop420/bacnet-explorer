@@ -29,13 +29,15 @@ BORTE_ALDER = 12 * 3600.0
 
 
 class _Enhet:
-    __slots__ = ("navn", "gruppe", "instans", "punkter", "ord", "alarm", "verdi", "flagg", "nr", "lest", "forsok", "bom", "brukt", "spurt", "inne", "ganger", "hendelser")
+    __slots__ = ("navn", "gruppe", "instans", "punkter", "ord", "alarm", "stille", "mistro", "verdi", "flagg", "nr", "lest", "forsok", "bom", "brukt", "spurt", "inne", "ganger", "hendelser")
 
     def __init__(self) -> None:
         self.navn, self.gruppe, self.instans = "", "", None  # type: str, str, Optional[int]
         self.punkter: List[str] = []
         self.ord: Dict[str, Dict[str, Any]] = {}         # point -> what it is called, for the phone
-        self.alarm: Dict[str, str] = {}                  # point -> the value it has in alarm
+        self.alarm: Dict[str, str] = {}                  # point -> the value it has in alarm, or >0 for one that is a number
+        self.stille: Dict[str, List[Any]] = {}           # point -> when a flag on it says nothing (stilleRegel in js/nabe-tolk.js)
+        self.mistro = False                              # it flags whatever is switched on
         self.verdi: Dict[str, Any] = {}
         self.flagg: Dict[str, List[str]] = {}
         self.nr: Dict[str, int] = {}                     # point -> the number of its last change
@@ -76,6 +78,13 @@ class Folg:
             er = set(e.punkter)
             e.ord = {str(o): dict(x) for o, x in (d.get("ord") or {}).items() if o in er}
             e.alarm = {str(o): str(v) for o, v in (d.get("alarm") or {}).items() if o in er}
+            e.stille = {str(o): list(r) for o, r in (d.get("stille") or {}).items() if o in er and r}
+            e.mistro = bool(d.get("mistro"))
+            # What was taken for an alarm until it was seen that the plant flags whatever is switched on. It has not cleared, for it never was one.
+            for o in [o for o in e.inne if self._stille(e, o) and not (o in e.alarm and self._staar(e, o, e.alarm[o]))]:
+                e.inne.pop(o)
+                e.hendelser.discard(o)
+                self.nr += 1
             verdi = {str(o): v for o, v in (d.get("verdi") or {}).items() if o in er}
             flagg = {str(o): [str(x) for x in f] for o, f in (d.get("flagg") or {}).items() if o in er}
             for o in [o for o in e.verdi if o not in er]:
@@ -158,16 +167,29 @@ class Folg:
                 e.flagg[o] = f
         return self._alarmer(adr, e, naa, foer, set(verdi), hendelser)
 
+    @staticmethod
+    def _staar(e: _Enhet, o: str, v: str) -> bool:
+        x = e.verdi.get(o)
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 if v == ">0" else x == v
+
+    @staticmethod
+    def _stille(e: _Enhet, o: str) -> bool:
+        """Whether a flag on this point is only that it is switched on. A run signal that is gone while the start command stands is not that."""
+        r = e.stille.get(o)
+        if not r or (r[0] == 2 and e.verdi.get(o) != "active"):
+            return False
+        return len(r) < 4 or not (e.verdi.get(r[1]) == "active" and e.verdi.get(r[2]) == r[3])
+
     def _alarmer(self, adr: str, e: _Enhet, naa: float, foer: float, lest: set, hendelser: Optional[List[Dict[str, Any]]], grunnlag: bool = False) -> int:
-        staar: Dict[str, Dict[str, Any]] = {o: {} for o, v in e.alarm.items() if e.verdi.get(o) == v}
+        staar: Dict[str, Dict[str, Any]] = {o: {} for o, v in e.alarm.items() if self._staar(e, o, v)}
         for o, f in e.flagg.items():
-            if "in-alarm" in f:
+            if "in-alarm" in f and not self._stille(e, o):
                 staar.setdefault(o, {})
         if hendelser is not None:
             e.hendelser = set()
             for h in hendelser:
                 o = str(h.get("objid") or "")
-                if o and h.get("tilstand") not in (None, "normal"):
+                if o and h.get("tilstand") not in (None, "normal") and not self._stille(e, o):
                     e.hendelser.add(o)
                     staar.setdefault(o, {}).update({k: h[k] for k in ("tilstand", "ukvittert", "kom") if h.get(k)})
         n = 0
@@ -210,7 +232,7 @@ class Folg:
         staar = [{"address": a, "objid": o, **e.ord.get(o, {}), "siden": x["siden"], "etter": x["etter"], "ganger": e.ganger.get(o, 1), "value": e.verdi.get(o), "status": e.flagg.get(o) or [],
                   **{k: x[k] for k in ("tilstand", "ukvittert", "kom") if x.get(k)}} for a, e in self.enheter.items() for o, x in e.inne.items()]
         return {"nr": self.nr, "runde": round(self.runde(), 1), "alarmer": staar, "borte": [{**self.enheter[b["address"]].ord.get(b["objid"], {}), **b} for b in reversed(self.borte)],
-                "enheter": [{"address": a, "navn": e.navn, "gruppe": e.gruppe, "instans": e.instans, "lest": round(e.lest, 1) if e.lest else None, "bom": e.bom, "alarm": len(e.inne), "vakter": len(e.alarm)} for a, e in self.enheter.items()]}
+                "enheter": [{"address": a, "navn": e.navn, "gruppe": e.gruppe, "instans": e.instans, "mistro": e.mistro, "lest": round(e.lest, 1) if e.lest else None, "bom": e.bom, "alarm": len(e.inne), "vakter": len(e.alarm)} for a, e in self.enheter.items()]}
 
 
 # ------------------------------------------------------------ where is it

@@ -31,7 +31,7 @@
       const pts = S.cache[d.address];
       if (!pts) continue;
       const p = {};
-      for (const x of pts) p[x.objid] = [x.name || '', rund(x.value), (hasFlag(x, 'in-alarm') && !(x.status || []).includes('in-alarm') ? ['alarmpunkt', ...(x.status || [])] : x.status || []).join(','), x.unit || ''];
+      for (const x of pts) p[x.objid] = [x.name || '', rund(x.value), (hasFlag(x, 'in-alarm') && !(x.status || []).includes('in-alarm') ? ['alarmpunkt', ...(x.status || [])] : (x.status || []).map((f) => (f === 'in-alarm' && !hasFlag(x, f) ? 'flagget' : f))).join(','), x.unit || ''];
       enheter[d.address] = {n: navnPaaEnhet(d), i: d.device_instance ?? null, p};
     }
     return {t: Date.now() / 1000, key: asNokkel(), navn: asNavn(), enheter};
@@ -65,7 +65,8 @@
         // The device's own flag, or an alarm point that is on. A record from before 2.70 has no word for the latter: with the same value it stood then too.
         const iNaa = naa.has('in-alarm') || naa.has('alarmpunkt'), iFoer = foer.has('in-alarm') || foer.has('alarmpunkt') || (naa.has('alarmpunkt') && g[1] === verdi);
         if (iNaa && !iFoer) ut.alarmNy.push(rad);
-        if (!iNaa && iFoer) ut.alarmBorte.push(rad);
+        // `flagget`: the controller flags it, and nothing is wrong. Before 2.73 that was called an alarm, and it has not gone now.
+        if (!iNaa && iFoer && !naa.has('flagget')) ut.alarmBorte.push(rad);
         if (naa.has('fault') && !foer.has('fault')) ut.feilNy.push(rad);
         if (naa.has('overridden') && !foer.has('overridden')) ut.overNy.push(rad);
         if (!naa.has('overridden') && foer.has('overridden')) ut.overBorte.push(rad);

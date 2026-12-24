@@ -3226,10 +3226,13 @@ const FLAGS = {
   'out-of-service':{get label() { return T('ute av drift', 'out of service'); }, kort: 'ute av drift', cls: 'warn'},
 };
 /* In alarm is one thing in the whole program: the flag the device sets, or an alarm point that stands. Most PLCs never set the flag, and
-   then the drawing rang while the list beside it said that all was well. The other flags are only ever the device's own. */
+   then the drawing rang while the list beside it said that all was well. The other flags are only ever the device's own.
+   And some set it on everything that is switched on: a pump that is told to run is not in alarm for that (`vanligFlagg` in nabe-tolk.js). */
+const PAA_ENHET = Symbol('enhet');           // the address of the device a point belongs to, where nothing that writes points to a file sees it
 const alarmSignal = (p) => !!window.nabeSkjema && window.nabeSkjema.staarIAlarm(p);
-const hasFlag = (p, f) => !!(p.status && p.status.includes(f)) || (f === 'in-alarm' && alarmSignal(p));
-const flaggene = (p) => (alarmSignal(p) && !(p.status || []).includes('in-alarm') ? ['in-alarm', ...(p.status || [])] : p.status || []);
+const vanligFlagg = (p) => !!window.nabeTolk && !!p.status && p.status.includes('in-alarm') && window.nabeTolk.vanligFlagg(p, !!window.nabeFlagg && window.nabeFlagg.mistro(p[PAA_ENHET]));
+const hasFlag = (p, f) => (f === 'in-alarm' ? alarmSignal(p) || (!!p.status && p.status.includes(f) && !vanligFlagg(p)) : !!(p.status && p.status.includes(f)));
+const flaggene = (p) => { const s = p.status || [], flagget = s.includes('in-alarm'); return alarmSignal(p) ? (flagget ? s : ['in-alarm', ...s]) : flagget && vanligFlagg(p) ? s.filter((x) => x !== 'in-alarm') : s; };
 
 /* An alarm and a fault are not the same thing, and a table that paints them alike
    says "something is wrong" about both. An alarm is the process: a value the
@@ -6805,6 +6808,7 @@ function cachePoints(ip, points) {
   // A pinned point on this device has a value now, whether Live runs or not.
   if (S.watch.some(w => w.ip === ip)) { for (const w of S.watch) if (w.ip === ip) w._p = null; setTimeout(renderWatch, 0); }
   S.cache[ip] = points;
+  for (const p of points) if (p) p[PAA_ENHET] = ip;
 }
 
 function globalMatches(term, maks = 300) {
@@ -7453,7 +7457,7 @@ function renderInspector() {
   const flagg = flaggene(p), naar = flagg.includes('in-alarm') && window.nabeFolg && S.activeDev ? window.nabeFolg.sidenTekst(S.activeDev.address, p.objid) : '';
   const alarmHtml = flagg.length
     ? `<div class="insp-flagg ${flaggKlasse(p)}">${flagg.map(f => `<b>${esc(FLAGS[f] ? FLAGS[f].kort.charAt(0).toUpperCase() + FLAGS[f].kort.slice(1) : f)}</b>`).join(', ')}${flaggArsak(p) ? `<span>${esc(flaggArsak(p))}</span>` : ''}${naar ? `<span>${esc(naar)}</span>` : ''}</div>`
-    : '';
+    : vanligFlagg(p) ? `<div class="insp-flagg"><span>${T('Regulatoren flagger dette som alarm. Det er et vanlig signal, og telles ikke med.', 'The controller flags this as an alarm. It is an ordinary signal, and is not counted.')}</span></div>` : '';
 
   const innKey = (S.activeDev ? S.activeDev.address : '') + '|' + S.selected;
   const sammePunkt = el._innKey === innKey && el.firstElementChild && el.querySelector('.insp-title');
@@ -7972,6 +7976,8 @@ function settpunktAvvik(cache) {
     if (!Array.isArray(liste)) continue;
     for (const [p, sp] of settpunktParFor(liste)) {
       if (typeof p.value !== 'number' || typeof sp.value !== 'number' || p.unread || sp.unread || !kanVaereSettpunkt(p, sp)) continue;
+      // Nobody asks for exactly nothing: a setpoint of 0 is one that is not in use, and a room at 20 degrees is not 2044 % off.
+      if (sp.value === 0) continue;
       const avvik = p.value - sp.value;
       // CO2 is held under a limit, not at a target: 420 ppm against a 700 ppm limit is
       // as it should be. Only a reading above the limit is a deviation.
