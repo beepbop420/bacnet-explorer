@@ -412,13 +412,18 @@ setInterval(() => {
   const enhetNavn = (ip) => navnPaaEnhet(ip);
 
   function rader() {
-    const alle = settpunktAvvik(S.cache);
-    return {alle: alle.length, vist: alle.filter(r => r.rel >= grense).slice(0, 200)};
+    const alle = settpunktAvvik(S.cache), over = alle.filter(r => r.rel >= grense);
+    return {alle: alle.length, over: over.length, vist: over.slice(0, 200)};
+  }
+  /* What the list has not seen, so an empty one is not taken for a plant in order. */
+  function dekning() {
+    const e = (S.devices || []).filter(d => !erTvilling(d)), lest = e.filter(d => (S.cache[d.address] || []).length);
+    return window.nabeForslagsregler ? window.nabeForslagsregler.grunnlagNaa({lest: lest.length, totalt: e.length}) : '';
   }
   function kropp(r) {
     if (!r.vist.length) {
       return `<tr><td colspan="4" class="sp-tom">${r.alle
-        ? T('Ingen avvik over grensen.', 'No deviations above the limit.')
+        ? T('Ingen avvik over grensen i det som er lest.', 'No deviations above the limit in what has been read.')
         : T('Fant ingen punkter med settpunkt i enhetene som er lest.', 'No points with a setpoint in the devices read so far.')}</td></tr>`;
     }
     return r.vist.map(x => {
@@ -442,11 +447,12 @@ setInterval(() => {
       <div class="sp-kropp"><div class="sp-topp"><span id="spAnt"></span>
         <select id="spGrense" class="field">${GRENSER.map(g => `<option value="${g}"${g === grense ? ' selected' : ''}>${g ? '≥ ' + g * 100 + ' %' : T('Alle', 'All')}</option>`).join('')}</select></div>
         <div class="sp-rull"><table class="sp-tab"><thead><tr><th>${T('Punkt', 'Point')}</th><th class="t">${T('Verdi', 'Value')}</th><th class="t">${T('Settpunkt', 'Setpoint')}</th><th class="t">${T('Avvik', 'Deviation')}</th></tr></thead>
-        <tbody id="spRader"></tbody></table></div></div></div>`;
+        <tbody id="spRader"></tbody></table></div><div class="sp-meta" id="spDekning"></div></div></div>`;
     oppdater(r);
   }
   function oppdater(r = rader()) {
-    $('spAnt').textContent = T(`${r.vist.length} av ${r.alle}`, `${r.vist.length} of ${r.alle}`);
+    $('spAnt').textContent = T(`${r.over} av ${r.alle}`, `${r.over} of ${r.alle}`) + (r.over > r.vist.length ? T(`, de ${r.vist.length} største vises`, `, the ${r.vist.length} largest are shown`) : '');
+    $('spDekning').textContent = dekning();
     $('spRader').innerHTML = kropp(r);
   }
 

@@ -625,7 +625,7 @@
     return linjer.join('\n');
   };
   window.bygForslag = bygForslag;
-  window.nabeForslagsregler = {grunnlagOrd, ulikEnhet, tomtHus, alleHjemme, vinduVarme};
+  window.nabeForslagsregler = {grunnlagOrd, grunnlagNaa, ulikEnhet, tomtHus, alleHjemme, vinduVarme};
   /* What is open and what is done, as the list stands now (the visit report uses it) */
   window.forslagNaa = () => {
     if (!S.devices || !S.devices.length) return {synlige: [], skjulte: [], laert: 0, lest: 0, totalt: 0};

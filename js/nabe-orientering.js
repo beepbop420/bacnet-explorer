@@ -91,8 +91,9 @@
     if (under && S.points.length && !bar.querySelector('.ctx-stat')) {
       const ok = document.createElement('span');
       ok.className = 'tf ctx-ingen';
-      ok.innerHTML = `<small>${esc(T('Tilstand', 'State'))}</small><b>${esc(T('Ingen avvik', 'No deviations'))}</b>`;
-      ok.title = clockDrift(d.address) === null ? T('Ingen alarm, feil eller overstyringer. Klokka er ikke lest.', 'No alarms, faults or overrides. The clock has not been read.') : T('Ingen alarm, feil eller overstyringer, og klokka stemmer.', 'No alarms, faults or overrides, and the clock is right.');
+      const ulest = S.points.filter((p) => ikkeSett(p, d.address)).length;
+      ok.innerHTML = `<small>${esc(T('Tilstand', 'State'))}</small><b>${esc(ulest ? T(`${ulest} ikke lest`, `${ulest} not read`) : T('Ingen avvik', 'No deviations'))}</b>`;
+      ok.title = ulest ? T(`Ingen alarm, feil eller overstyringer på de ${S.points.length - ulest} punktene som er lest.`, `No alarms, faults or overrides on the ${S.points.length - ulest} points that have been read.`) : clockDrift(d.address) === null ? T('Ingen alarm, feil eller overstyringer. Klokka er ikke lest.', 'No alarms, faults or overrides. The clock has not been read.') : T('Ingen alarm, feil eller overstyringer, og klokka stemmer.', 'No alarms, faults or overrides, and the clock is right.');
       under.appendChild(ok);
     }
     kontakten();

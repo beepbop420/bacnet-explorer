@@ -83,7 +83,7 @@
   const likt = (a, b) => (typeof a.value === 'number' && typeof b.value === 'number' ? Math.abs(a.value - b.value) < 1e-9 : String(a.value) === String(b.value));
 
   function data(ipA, ipB) {
-    const A = deler(ipA), B = deler(ipB), ut = {innst: [], maal: [], bareA: [], bareB: [], like: []}, tom = new Map();
+    const A = deler(ipA), B = deler(ipB), ut = {innst: [], maal: [], bareA: [], bareB: [], like: [], ulest: []}, tom = new Map();
     const alene = (liste, sys, del, ip) => {
       if (sys || del.size > 12) liste.push({sys: sys || T('Uten systemnummer', 'Without a system number'), n: del.size});
       else for (const v of del.values()) liste.push({sys, hale: v.hale, p: v.p, ip});
@@ -96,7 +96,8 @@
       for (const [k, v] of x) {
         const w = y.get(k);
         if (!w) { ut.bareA.push({sys: a, hale: v.hale, p: v.p, ip: ipA}); continue; }
-        (likt(v.p, w.p) ? ut.like : erMaaling(v.p) ? ut.maal : ut.innst).push({sys, hale: v.hale, a: v.p, b: w.p, ip: ipA});
+        // Two that were not read are not two alike
+        (v.p.unread || w.p.unread ? ut.ulest : likt(v.p, w.p) ? ut.like : erMaaling(v.p) ? ut.maal : ut.innst).push({sys, hale: v.hale, a: v.p, b: w.p, ip: ipA});
       }
       for (const [k, w] of y) if (!x.has(k)) ut.bareB.push({sys: b, hale: w.hale, p: w.p, ip: ipB});
     }
@@ -130,15 +131,15 @@
       return;
     }
     const d = data(ipA, ipB), nA = navnPaaEnhet(ipA), nB = navnPaaEnhet(ipB), bare = $('cmpBareUlike').checked;
-    const antall = (l) => l.reduce((n, r) => n + (r.n || 1), 0), felles = d.innst.length + d.maal.length + d.like.length;
+    const antall = (l) => l.reduce((n, r) => n + (r.n || 1), 0), felles = d.innst.length + d.maal.length + d.like.length, ul = d.ulest.length;
     const ulike = [d.innst.length && T(tall(d.innst.length, 'innstilling', 'innstillinger'), tall(d.innst.length, 'setting', 'settings')), d.maal.length && T(tall(d.maal.length, 'måling', 'målinger'), tall(d.maal.length, 'reading', 'readings'))].filter(Boolean).join(T(' og ', ' and '));
     meta.textContent = felles
-      ? T(`${tall(felles, 'punkt', 'punkter')} finnes begge steder, ${ulike ? `av dem er ${ulike} ulike` : 'og alt er likt'}.`, `${tall(felles, 'point is', 'points are')} in both, ${ulike ? `of which ${ulike} differ` : 'and all of it is alike'}.`)
-      : T('De to har ingen punkter til felles. Velg to som styrer samme slags anlegg.', 'The two have no points in common. Pick two that run the same kind of plant.');
+      ? T(`${tall(felles, 'punkt', 'punkter')} finnes begge steder, ${ulike ? `av dem er ${ulike} ulike` : 'og alt er likt'}.`, `${tall(felles, 'point is', 'points are')} in both, ${ulike ? `of which ${ulike} differ` : 'and all of it is alike'}.`) + (ul ? T(` ${ul} til kan ikke sammenlignes, for verdien er ikke lest på begge.`, ` ${ul} more cannot be compared, as the value has not been read in both.`) : '')
+      : ul ? T(`${tall(ul, 'punkt', 'punkter')} finnes begge steder, men verdien er ikke lest på begge.`, `${tall(ul, 'point is', 'points are')} in both, but the value has not been read in both.`) : T('De to har ingen punkter til felles. Velg to som styrer samme slags anlegg.', 'The two have no points in common. Pick two that run the same kind of plant.');
     const kropp = gruppe(T('Innstillinger som er ulike', 'Settings that differ'), d.innst)
       + gruppe(T('Målinger som er ulike', 'Readings that differ'), d.maal)
       + gruppe(T(`Bare i ${nA}`, `Only in ${nA}`), d.bareA, 0) + gruppe(T(`Bare i ${nB}`, `Only in ${nB}`), d.bareB, 1)
-      + (bare ? '' : gruppe(T('Like', 'Alike'), d.like));
+      + gruppe(T('Ikke lest på begge', 'Not read in both'), d.ulest) + (bare ? '' : gruppe(T('Like', 'Alike'), d.like));
     const kol = (n) => `<span class="cmp-v" title="${esc(n)}">${esc(n)}</span>`;
     body.innerHTML = kropp ? `<div class="cmp-rad cmp-hode"><span></span>${kol(nA)}${kol(nB)}<span class="cmp-merke">${T('Forskjell', 'Difference')}</span></div>${kropp}`
       : `<div class="gs-empty">${antall(d.like) ? T('Ingen forskjeller. De to er like.', 'No differences. The two are alike.') : T('Ingenting å sammenligne.', 'Nothing to compare.')}</div>`;

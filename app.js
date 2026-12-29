@@ -5868,6 +5868,8 @@ function visiblePoints() {
 /* A point with nothing to show. One that had a value and has lost it is not that, nor is one that says it is in fault: they are what
    somebody looking for an error is looking for. */
 const utenVerdi = (p) => (p.unread || p.value === null || p.value === undefined) && !p._borte && !p.mistet && !(p.status || []).includes('fault');
+/* Nobody has seen how it is: no answer for the value, or for its flags. Modbus and KNX have no flags to read. */
+const ikkeSett = (p, ip) => !!p.unread || (p.status_lest === false && VERDITYPER.has(p.type) && !/^(mb|kx):/.test(String(ip || '')));
 function beregnSynlige() {
   const {q, type, flag, writable, diff, medVerdi} = S.filters;
   let ord = sokeOrd(q.trim().toLowerCase());

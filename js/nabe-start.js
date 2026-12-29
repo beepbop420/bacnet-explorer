@@ -217,6 +217,11 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.84': [
+    ['Avvik fra settpunkt sier hvor mange enheter lista bygger på, og hvor gamle de eldste verdiene er', 'Deviation from setpoint says how many devices the list is based on, and how old the oldest values are'],
+    ['Enheten står ikke med «Ingen avvik» når noen av punktene ikke er lest, og det samme gjelder arket fra skjemaet', 'A device no longer says “No deviations” when some of its points have not been read, and the same goes for the printed drawing'],
+    ['Sammenligning av to enheter: to verdier som ikke er lest, regnes ikke som like', 'Comparing two devices: two values that have not been read are not counted as alike'],
+  ],
   '2.83': [
     ['«Siden sist»: et punkt som ikke svarte, er ikke lenger en endring, og en overstyring er ikke fjernet fordi status ikke ble lest', '“Since last visit”: a point that did not answer is no longer a change, and an override is not gone because its status was not read'],
     ['«Siden sist» sier også hvor mange enheter og punkter som ikke er med', '“Since last visit” also says how many devices and points are left out'],

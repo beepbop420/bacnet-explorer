@@ -1115,7 +1115,7 @@
     const flere = new Set(komp.map((k) => eier.get(k))).size > 1, rader = [];
     const utenKlasse = (t) => String(t).replace(/^SD[0-9A-Z]{2}\s+/, '');
     // A machine has its list on the screen already, part by part and in words, and the sheet has the same one.
-    const liste = SK.arkListe; if (liste) for (const b of liste) rader.push({s: eier.get(b.k) || null, kode: b.hvor, navn: b.ord, verdi: b.v, sp: b.p === b.k.pkt.pv && b.k.pkt.sp ? verdi(b.k.pkt.sp) : '', merk: merknad(b.p)});
+    const liste = SK.arkListe; if (liste) for (const b of liste) rader.push({s: eier.get(b.k) || null, kode: b.hvor, navn: b.ord, verdi: b.v, sp: b.p === b.k.pkt.pv && b.k.pkt.sp ? verdi(b.k.pkt.sp) : '', merk: merknad(b.p), uten: ikkeSett(b.p, SK.ip)});
     if (!liste) for (const s of new Set(komp.map((k) => eier.get(k)))) { const q = s && s.type === 'ventilasjon' && window.nabeTolk.systemstatus(s.alle || []); if (q) rader.push({s, kode: '', navn: T('Driftsstatus', 'Running status'), verdi: q.ord, sp: '', merk: q.hvem}); }
     for (const k of liste ? [] : komp) {
       const h = hoved(k);
@@ -1124,12 +1124,12 @@
       const sp = k.pkt.sp && k.pkt.sp !== h ? k.pkt.sp : null;
       for (const p of [h, ...Object.values(k.pkt).flat().filter(x => x && x !== h && x !== sp)]) {
         rader.push({s: eier.get(k) || null, kode: k.kode || merke(k), navn: utenKlasse((p._fab && window.nabeTolk.sagt(tolkPunkt(p))) || p.description || p.name || p.objid), verdi: verdi(p), sp: p === h && sp ? verdi(sp) : '',
-          merk: merknad(p)});
+          merk: merknad(p), uten: ikkeSett(p, SK.ip)});
       }
     }
     // An alarm that sits on no part of the drawing is still an alarm in the system.
     const med = new Set(liste ? liste.map((b) => b.p) : komp.flatMap((k) => Object.values(k.pkt).flat())), systemene = new Set(komp.map((k) => eier.get(k)).filter(Boolean));
-    for (const s of systemene) for (const p of alarmerI(s)) if (!med.has(p)) rader.push({s, kode: tolkNavn(p.name, p.description).kode || '', navn: alarmNavn(p), verdi: verdi(p), sp: '', merk: merknad(p)});
+    for (const s of systemene) for (const p of alarmerI(s)) if (!med.has(p)) rader.push({s, kode: tolkNavn(p.name, p.description).kode || '', navn: alarmNavn(p), verdi: verdi(p), sp: '', merk: merknad(p), uten: ikkeSett(p, SK.ip)});
     const nr = (r) => (r.s && r.s.id) || '';
     if (!liste) rader.sort((a, b) => nr(a).localeCompare(nr(b), 'nb', {numeric: true}) || a.kode.localeCompare(b.kode, 'nb', {numeric: true}));
     const feil = rader.filter(r => r.merk);
@@ -1144,11 +1144,11 @@
     };
     const tegning = wrap.querySelector('.sk-lerret');
     // The time on the sheet is when it was printed. Values older than that say so.
-    const da = (S.cacheMeta[SK.ip] || {}).readAt, lestFoer = da && Date.now() - da > 15 * 60000 ? T('verdiene lest ', 'values read ') + new Date(da).toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'medium', timeStyle: 'short'}) : '';
+    const meta = S.cacheMeta[SK.ip] || {}, da = meta.heleAt || meta.readAt, ulest = rader.filter((r) => r.uten).length, lestFoer = da && Date.now() - da > 15 * 60000 ? T('verdiene lest ', 'values read ') + new Date(da).toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'medium', timeStyle: 'short'}) : '';
     return `<header><h1>${esc(valgt)}</h1>
         <p>${esc(enhNavn(d) || SK.ip)}, ${esc(SK.ip)}, ${esc(new Date().toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'long', timeStyle: 'short'}))}${lestFoer ? `, ${esc(lestFoer)}` : ''}</p></header>
       ${tegning ? tegning.outerHTML : ''}
-      <h2>${T('Merknader fra anlegget', 'Flagged in the plant')}</h2>${feil.length ? tab(feil) : `<p>${T('Ingen alarmer, feil eller overstyringer på punktene i dette systemet.', 'No alarms, faults or overrides on the points in this system.')}</p>`}
+      <h2>${T('Merknader fra anlegget', 'Flagged in the plant')}</h2>${feil.length ? tab(feil) : `<p>${T('Ingen alarmer, feil eller overstyringer på punktene i dette systemet.', 'No alarms, faults or overrides on the points in this system.')}</p>`}${ulest ? `<p>${T(`${ulest} av ${rader.length} punkter er ikke lest, og kan ikke sies noe om.`, `${ulest} of ${rader.length} points have not been read, and nothing can be said about them.`)}</p>` : ''}
       <h2>${T('Notater', 'Notes')}</h2><div class="ark-linjer"><i></i><i></i><i></i></div>
       <div class="ark-signatur">${T('Utført av / dato', 'Done by / date')}</div>
       <h2>${T('Alle punkter i tegningen', 'Every point in the drawing')}</h2>${tab(rader)}`;
