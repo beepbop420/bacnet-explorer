@@ -500,14 +500,19 @@ function nnEndre(key, a) {
   nnSettEndr(NN.side, l);
 }
 /* The one page made again on the server with the changes as they are now, without reading the whole plant anew. */
+/* A part is made for the page it was asked for on. Leafed on meanwhile: it is not put on the one that is open now. */
+function nnBladd(side, skift) {
+  if (side === NN.side && skift === BOG.skift) return false;
+  toast(T('Du bladde videre, så delen ble ikke lagt til. Gå tilbake og prøv igjen.', 'You leafed on, so the part was not added. Go back and try again.'), true); return true;
+}
 let nnSideTid = 0;
-function nnHentSide(vent = 0) {
+function nnHentSide(vent = 0, side = NN.side) {
   clearTimeout(nnSideTid);
-  const side = NN.side;
   nnSideTid = setTimeout(async () => {
     try {
-      const d = await bogSpor('side', {side, endringer: nnEndr(side)});
+      const bilder = BOG.svar && BOG.svar.bilder, d = await bogSpor('side', {side, endringer: nnEndr(side)});
       if (d.error === 'laast') return;
+      if (!BOG.svar || BOG.svar.bilder !== bilder) { if (BOG.svar && BOG.svar.bilder[side]) nnHentSide(0, side); return; }        // the plant was read again meanwhile, and may be another one
       if (d.status !== 'done') { bogForhand(naboResultatVist(), true); return; }
       Object.assign(BOG.svar.bilder[side], {px: d.px, nokler: d.nokler, endret: d.endret}); Object.assign(BOG.svar.filer, d.filer);
       if (side === NN.side) { await nnSide(); nnTre(); nnLinje(); }
@@ -593,12 +598,12 @@ function nnOmtegn(keys) {
   nnBakSide();
 }
 let nnBakTid = 0;
-function nnBakSide() {
+function nnBakSide(side = NN.side) {
   clearTimeout(nnBakTid);
-  const side = NN.side;
   nnBakTid = setTimeout(async () => {
     try {
-      const d = await bogSpor('side', {side, endringer: nnEndr(side)});
+      const bilder = BOG.svar && BOG.svar.bilder, d = await bogSpor('side', {side, endringer: nnEndr(side)});
+      if (!BOG.svar || BOG.svar.bilder !== bilder) { if (BOG.svar && BOG.svar.bilder[side]) nnBakSide(side); return; }
       if (d.status === 'done') {
         const c = NN.doks.get(side);
         Object.assign(BOG.svar.bilder[side], {px: d.px, nokler: d.nokler, endret: d.endret}); Object.assign(BOG.svar.filer, d.filer);

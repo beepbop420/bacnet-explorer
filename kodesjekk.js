@@ -3,6 +3,7 @@
 // ruter  a call to an address the server does not have, or with another method than it has
 // knapp  a button that stays dead when the call after it throws
 // usett  a call that changes something, whose answer is not looked at
+// side   an answer to bogSpor put on the page or the plant that is open now, without asking whether it is still the one it was made for
 // sent   a late answer that is put into the page without asking whether what it was asked for is still the one that is open
 'use strict';
 const acorn = require('internal/deps/acorn/acorn/dist/acorn'), fs = require('fs'), path = require('path'), R = __dirname;
@@ -10,7 +11,7 @@ const les = (f) => fs.readFileSync(path.join(R, f), 'utf8').replace(/\r\n/g, '\n
 const filer = ['app.js', ...fs.readdirSync(path.join(R, 'js')).filter((f) => /\.js$/.test(f)).map((f) => 'js/' + f), 'nabe_mobil.html', 'nabe_del.html', 'index.html'];
 const barn = (n) => { const u = []; for (const k in n) { const v = n[k]; if (Array.isArray(v)) u.push(...v.filter((x) => x && x.type)); else if (v && v.type) u.push(v); } return u; };
 const erF = (n) => /Function/.test(n.type);
-const ut = {ruter: [], knapp: [], usett: [], sent: [], funksjoner: 0, kall: 0};
+const ut = {ruter: [], knapp: [], usett: [], sent: [], side: [], funksjoner: 0, kall: 0};
 
 const ruter = [];
 for (const f of fs.readdirSync(R).filter((x) => /\.py$/.test(x) && !/^selvtest/.test(x)))
@@ -70,6 +71,8 @@ for (const fil of filer) {
     const kropp = tekst(f);
     if (!/finally/.test(kropp)) for (const m of kropp.matchAll(/\.disabled = true/g))
       if (venter.some((p) => p > f.start + m.index)) { ut.knapp.push(hvem); break; }
+    const spurt = kropp.search(/await bogSpor\(/), etter = spurt < 0 ? '' : kropp.slice(spurt).replace(/^[^\n]*/, '');
+    if (/\bNN\.side\b|\bBOG\.(svar|fasit) = |\bRT\.svar = |\bnnLeggTil\(|assign\(BOG\.svar/.test(etter) && !/nnBladd\(|BOG\.skift [!=]== skift|bilder !== bilder|mitt !== /.test(etter)) ut.side.push(hvem);
     for (const k of kall) {
       const arg = k.t.replace(/'[^']*'/g, "''"), av = (arg.match(/\{[\s\S]*|encodeURIComponent\([^)]*\)|\$\{[^}]*\}/) || [''])[0].replace(/[A-Za-z_]\w*\s*:/g, '');
       const hengerPaa = (av.match(/[A-Za-z_$][\w$.]*/g) || []).filter((x) => !/^(method|headers|body|JSON|cache|Content|encodeURIComponent|application|json|true|false|null|await|r|const|catch|return|stringify|POST|Type)/.test(x));
@@ -86,5 +89,5 @@ for (const fil of filer) {
   };
   alt(tre, null);
 }
-for (const k of ['ruter', 'knapp', 'usett', 'sent']) ut[k] = [...new Set(ut[k])].sort();
+for (const k of ['ruter', 'knapp', 'usett', 'sent', 'side']) ut[k] = [...new Set(ut[k])].sort();
 console.log(JSON.stringify(ut));

@@ -424,6 +424,7 @@ def _kode(sjekk) -> None:
     sjekk("kode: ingen knapp blir stående død når kallet feiler", u["funksjoner"] > 300 and not set(u["knapp"]) - _KNAPP, str(sorted(set(u["knapp"]) - _KNAPP)))
     ny = sorted(set(u["usett"]) - _USETT)
     sjekk("kode: ingen lagring uten at svaret blir sett på", not ny, f"se på dem, og bruk apiOk: {ny}")
+    sjekk("kode: det NABU lager, havner på siden og anlegget det ble laget for", not u["side"], str(u["side"]))
     ny = sorted(set(u["sent"]) - _SETT)
     sjekk("kode: et sent svar legges ikke inn i noe annet enn det som ble spurt om", not ny, f"spør med staarPaa eller lignende etter svaret: {ny}")
     rett = sorted({f"{f.name} {m.group(1)}" for f in HER.glob("*.py") if not f.name.startswith("selvtest")

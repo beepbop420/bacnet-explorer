@@ -76,8 +76,9 @@ async function rtLes(filer) {
   try {
     const ut = [];
     for (const f of l) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); ut.push({navn: f.name, data: btoa(s)}); }
-    const d = await bogSpor('rortegning', Object.assign(bogSpec(naboResultatVist()), {filer: ut}));
+    const skift = BOG.skift, d = await bogSpor('rortegning', Object.assign(bogSpec(naboResultatVist()), {filer: ut}));
     if (d.error === 'laast') { RT.laster = false; return; }
+    if (BOG.skift !== skift) { RT.laster = false; toast(T('Et annet anlegg ble åpnet imens. Velg tegningen på nytt.', 'Another plant was opened meanwhile. Choose the drawing again.'), true); nnInsp(); return; }
     if (d.status !== 'done') RT.feil = rtFeil('');
     else if (!d.tegninger.length) RT.feil = d.feil.length ? rtFeil(d.feil[0].hvorfor) : rtFeil('');
     else RT.svar = d;

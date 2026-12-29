@@ -26,8 +26,9 @@ async function nnPalettBilder(rot) {
 }
 async function nnNyttSymbol(slag, plass, sti, erstatt) {
   const [x, y] = plass || nnMidtILerret();
-  const d = await bogSpor('del', {side: NN.side, slag, sti: sti || '', x, y});
+  const side = NN.side, skift = BOG.skift, d = await bogSpor('del', {side, slag, sti: sti || '', x, y});
   if (d.status !== 'done') { if (d.error !== 'laast') toast(T('Fikk ikke laget symbolet', 'Could not make the symbol'), true); return; }
+  if (nnBladd(side, skift)) return;
   nnHusk();
   const bort = erstatt || [], l = nnEndr(NN.side).filter(q => !q.ny || !bort.includes('ny:' + q.ny)), nye = [];
   for (const k of bort) if (!k.startsWith('ny:')) l.push({k, slett: true});

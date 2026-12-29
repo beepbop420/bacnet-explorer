@@ -371,7 +371,8 @@ function nnVelgPunkt(slag) {
     const k = e.target.closest('[data-nyttpunkt]'); if (!k) return; e.stopPropagation();
     if (gml) { nnKoblTil(slag, gml, sted, k.dataset.nyttpunkt); return; }
     const [x, y] = nnMidtILerret();
-    const d = await bogSpor('del', {side: NN.side, sti: k.dataset.nyttpunkt, x, y});
+    const side = NN.side, skift = BOG.skift, d = await bogSpor('del', {side, sti: k.dataset.nyttpunkt, x, y});
+    if (d.status === 'done' && nnBladd(side, skift)) return;
     if (d.status === 'done') nnLeggTil(d.xml); else if (d.error !== 'laast') toast(T('Fikk ikke laget delen', 'Could not make the part'), true);
   });
 }

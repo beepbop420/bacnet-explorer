@@ -55,6 +55,8 @@ function bogSkiftAnlegg(navn) {
   BOG.valg.fasit = false;
   ANL.lager = [gammel, ...ANL.lager].slice(0, 12);
   ANL.aktiv = [...new Set([...(funnet ? funnet.enheter : []), ...ny])];
+  BOG.skift = (BOG.skift || 0) + 1;                  // what was asked for before this belongs to the last plant
+  if (typeof RT !== 'undefined') { RT.svar = null; RT.feil = ''; RT.av.clear(); }
   BOG.svar = null; if (typeof NN !== 'undefined') Object.assign(NN, {side: '', base: '', hist: [], fram: [], valgt: [], angre: [], gjenta: [], popup: [], spm: 0});
   bogLagreValg(); bogLagreAnlegg();
   toast(funnet ? T('Valgene du gjorde for dette anlegget er hentet fram igjen.', 'The choices you made for this plant are back.') : T('Nytt anlegg. Valgene for det forrige er tatt vare på.', 'A new plant. The choices for the last one are kept.'));
@@ -446,13 +448,15 @@ function fasitTekst() {
 async function bogFasitFil(fil) {
   const buf = new Uint8Array(await fil.arrayBuffer());
   let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-  const d = await bogSpor('fasit', {navn: fil.name, data: btoa(bin)});
+  const skift = BOG.skift, d = await bogSpor('fasit', {navn: fil.name, data: btoa(bin)});
+  if (BOG.skift !== skift) { toast(T('Et annet anlegg ble åpnet imens. Velg eksporten på nytt.', 'Another plant was opened meanwhile. Choose the export again.'), true); return; }
   if (d.status !== 'done') { if (d.error !== 'laast') toast(T('Fikk ikke lest eksporten: ', 'Could not read the export: ') + (d.error || '?'), true); return; }
   BOG.fasit = d.fasit; BOG.valg.fasit = true; bogLagreValg();
   bogForhand(naboResultatVist(), true); tegnBogKilde();
 }
 async function bogFasitTom() {
-  await bogSpor('fasit', {data: ''});
+  const skift = BOG.skift, d = await bogSpor('fasit', {data: ''});
+  if (BOG.skift !== skift || d.error === 'laast') return;
   BOG.fasit = null; BOG.valg.fasit = false; bogLagreValg();
   bogForhand(naboResultatVist(), true); tegnBogKilde();
 }
@@ -758,7 +762,7 @@ async function bogLag(bare) {
     if (typeof planTilFil === 'function') sp.valg.planer = planTilFil();
     if (bare && bare.bare) sp.valg.bare = bare.bare;
     if (bare && bare.lagBog === false) sp.valg.lagBog = false;
-    const d = await bogSpor('lag', sp);
+    const skift = BOG.skift, bilder = Object.keys((BOG.svar && BOG.svar.bilder) || {}).length, d = await bogSpor('lag', sp);
     const anlegg = sp.anlegg;
     if (d.status !== 'done') {
       if (d.error !== 'laast') toast(T('Fikk ikke laget filene: ', 'Could not make the files: ') + (d.error || '?'), true);
@@ -785,10 +789,10 @@ async function bogLag(bare) {
       const bin = atob(d.bilderZip); const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       lagret.ned = !(await naboLagre(ren(`${[anlegg, 'px-mappe', stempel()].filter(Boolean).join(' ')}.zip`), bytes, 'application/zip')) || lagret.ned;
-      const sider = bare && bare.bare ? bare.bare.sider.length : Object.keys(BOG.svar.bilder || {}).length;
+      const sider = bare && bare.bare ? bare.bare.sider.length : bilder;
       lagret.push(T(`en zip med ${sider} ${sider === 1 ? 'bilde' : 'bilder'} og delene de bruker`, `a zip with ${sider} ${sider === 1 ? 'page' : 'pages'} and the parts they use`)); lagret.zip = !!d.px['Custom/Rapport.txt'];
     } else if (!(bare && bare.bareBog)) for (const [navn, tekst] of Object.entries(d.px || {})) { lagret.ned = !(await naboLagre(ren(navn), tekst, 'text/xml')) || lagret.ned; lagret.push(ren(navn)); }
-    BOG.svar = Object.assign({}, BOG.svar, {rapport: d.rapport || BOG.svar.rapport});
+    if (BOG.svar && BOG.skift === skift) BOG.svar = Object.assign({}, BOG.svar, {rapport: d.rapport || BOG.svar.rapport});
     BOG.sjekk = (d.sjekk || []).filter(x => x.niva !== 'steg' || !(bare && bare.bareBog) || !['bilder', 'hjem'].includes(x.fil));
     bogRapportVis(BOG.sjekk, lagret);
     setTimeout(() => buSier(d.kontroll && d.kontroll.length ? 'bogKontrollFeil' : 'bogLaget', {n: lagret.length}, {tvang: true}), 900);
