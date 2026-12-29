@@ -8756,7 +8756,8 @@ async function pollTick() {
     // One that gave no answer has not been read.
     sagtAnnen(d.annen || [], Object.keys(targets));
     for (const [ip, v] of Object.entries(d.values || {})) {
-      if (S.cacheMeta[ip] && Object.values(v).some((x) => x !== null && x !== undefined)) S.cacheMeta[ip].readAt = Date.now();
+      // Only the points in sight are asked for: `heleAt` is still when the whole of it was read
+      const m = S.cacheMeta[ip]; if (m && Object.values(v).some((x) => x !== null && x !== undefined)) { m.heleAt = m.heleAt || m.readAt; m.readAt = Date.now(); }
     }
     const changed = [];
     let nyttPunkt = false, nyGrunn = false;
@@ -9021,7 +9022,7 @@ function takeSnapshot() {
 /* When the values on the screen are from: the moment the time has been pulled back to, or when the device was read. A file is looked at
    long after, and the time it was made is not that. `navn` is for the file name, and empty when they are from now. */
 function verdieneFra(ip) {
-  const t = iFortid() ? window.nabeTid.t * 1000 : (S.cacheMeta[ip] || {}).readAt || 0, d = new Date(t);
+  const m = S.cacheMeta[ip] || {}, t = iFortid() ? window.nabeTid.t * 1000 : m.heleAt || m.readAt || 0, d = new Date(t);
   return {t, tekst: t ? d.toLocaleString(T('nb-NO', 'en-GB')) : T('ukjent', 'unknown'), navn: iFortid() ? `_${T('slik_det_var', 'as_it_was')}_${veggtid(d).slice(0, 16).replace(' ', '_').replace(':', '')}` : ''};
 }
 function exportCSV() {

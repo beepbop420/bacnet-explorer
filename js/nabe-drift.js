@@ -110,23 +110,29 @@
     const drf = (ip) => ((S.identity || {})[ip] || {})['clock-drift'];
     let liste = kandidater(devs, S.cache, S.urCache, Date.now(), drf);
     // What decides is read again, so it is not the value from ten minutes ago that is said
+    const uvisst = new Set();
     if (liste.length) {
-      const mal = {};
+      const mal = {}, svart = new Set(), spurt = liste;
       for (const k of liste) (mal[k.ip] = mal[k.ip] || []).push(k.programObjid, k.objid);
       try {
         const r = await api('/api/poll', {targets: mal, cov: false});
         if (r.status === 'done') {
           for (const [ip, v] of Object.entries(r.values || {})) {
+            for (const [o, x] of Object.entries(v)) if (x !== null && x !== undefined) svart.add(ip + '|' + o);
             for (const s of (S.urCache[ip] && S.urCache[ip].schedules) || []) if (s.objid in v && v[s.objid] !== null) s.value = v[s.objid];
             for (const p of S.cache[ip] || []) if (p.objid in v && v[p.objid] !== null) { p.value = v[p.objid]; p._t = Date.now(); }
           }
           liste = kandidater(devs, S.cache, S.urCache, Date.now(), drf);
         }
-      } catch { /* what was read before has to do */ }
+      } catch { /* nothing answered, and then nothing is said */ }
+      // "Runs outside the schedule" is said of now. Without an answer from both it is not known, and the device does not count as checked.
+      const sett = (k) => svart.has(k.ip + '|' + k.programObjid) && svart.has(k.ip + '|' + k.objid);
+      for (const k of spurt) if (!sett(k)) uvisst.add(k.ip);
+      liste = liste.filter(sett);
     }
     if (mitt !== her()) return siste();
     hvor = mitt;
-    SISTE = {liste, urLest: devs.filter((d) => { const c = S.urCache[d.address]; return c && c.klar && !c.feil; }).length, urTotalt: devs.length, tid: Date.now()};
+    SISTE = {liste, urLest: devs.filter((d) => { const c = S.urCache[d.address]; return c && c.klar && !c.feil && !uvisst.has(d.address); }).length, urTotalt: devs.length, tid: Date.now()};
     lyttere.forEach((f) => { try { f(SISTE); } catch { /* a listener is not worth stopping for */ } });
     return SISTE;
   }

@@ -70,12 +70,13 @@
   const sig = () => S.watch.map(w => w.ip + '~' + w.objid + '~' + REGLER.map(k => lim(gr(w)[k])).join('~')).join(';');
   async function send() {
     const s = sig();
-    if (s === sendt) return;
+    if (s === sendt) return S.watch.length;
     sendt = s;
     try {
-      await apiOk('/api/vakt/sett', {punkter: S.watch.map(w => ({address: w.ip, instans: w.inst ?? instansFor(w.ip), objid: w.objid, navn: w.name, enhet: w.unit || '',
+      const r = await apiOk('/api/vakt/sett', {punkter: S.watch.map(w => ({address: w.ip, instans: w.inst ?? instansFor(w.ip), objid: w.objid, navn: w.name, enhet: w.unit || '',
         lav: lim(gr(w).lav), hoy: lim(gr(w).hoy), paa: lim(gr(w).paa), stille: lim(gr(w).stille), fart: lim(gr(w).fart)}))});
-    } catch { sendt = null; }
+      return r.punkter;                                // how many of them it follows
+    } catch { sendt = null; return null; }
   }
   /* Only what you change is sent. An empty list at start-up, before the saved
      one has come back, must not empty what the server has been recording. */
@@ -193,7 +194,10 @@
     liste.querySelectorAll('.bak-rad').forEach(el => {
       const r = rader.get(el.dataset.k); if (!r || !r.t.length) return;
       let i = r.t.length - 1; if (hand !== null) { i = 0; while (i < r.t.length - 1 && r.t[i + 1] <= tid) i++; }
-      el.querySelector('.bak-verdi b').textContent = hand !== null && r.t[0] > tid + 20 ? '–' : ord(r.s, r.v[i]);
+      // Nothing read lately, or a hole in the readings where the hand is: the last value is not the one of that moment
+      const sm = el.querySelector('small'), hull = tid - r.t[i] > Math.max(45, 3 * (data.sek || 10)); if (r.sm === undefined) r.sm = sm.textContent;
+      el.querySelector('.bak-verdi b').textContent = hull || hand !== null && r.t[0] > tid + 20 ? '–' : ord(r.s, r.v[i]);
+      sm.textContent = hull && hand === null ? T(`sist lest ${kl(r.t[i])}`, `last read ${kl(r.t[i])}`) : r.sm;
     });
   }
   function tegnRader() {

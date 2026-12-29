@@ -42,7 +42,7 @@
     const navnPaa = (ip) => navnPaaEnhet(ip);
     // The picture is sent every few seconds, also when what it shows is older than that. Whoever looks at it is told.
     const KO = window.nabeKontakt, stille = (ip) => (KO && KO.borte(ip)) || BORTE_NAA.has(ip), her = S.devices.filter((d) => !erTvilling(d)), leste = her.filter((d) => S.cache[d.address]);
-    const eldst = Math.min(...leste.map((d) => (S.cacheMeta[d.address] || {}).readAt || Infinity)), fra = Date.now() - eldst > 15 * 60000 && Number.isFinite(eldst) ? new Date(eldst).toLocaleString('nb-NO', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : '';
+    const eldst = Math.min(...leste.map((d) => { const m = S.cacheMeta[d.address] || {}; return m.heleAt || m.readAt || Infinity; })), fra = Date.now() - eldst > 15 * 60000 && Number.isFinite(eldst) ? new Date(eldst).toLocaleString('nb-NO', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : '';
     const alarmer = []; let antAlarm = 0;
     for (const [ip, pts] of Object.entries(S.cache)) {
       for (const p of pts) {

@@ -5962,7 +5962,7 @@ async def _buss_verdier(adresse: str, objids: List[str], vent: float, hvem: str,
 # reads. Semicolons and a decimal comma, which is what Excel wants here.
 OPPTAK_DIR = DATA_DIR / "opptak"
 OPPTAK: Dict[str, Any] = {"task": None, "fil": "", "punkter": [], "start": 0.0, "slutt": None,
-                          "intervall": 30, "rader": 0, "bom": 0, "ko": []}
+                          "intervall": 30, "rader": 0, "bom": 0, "tomme": 0, "ko": []}
 
 
 class OpptakBody(BaseModel):
@@ -6018,6 +6018,7 @@ async def _opptak_les() -> None:
     await asyncio.gather(paa_bacnet(), *[paa_buss(ip, o) for ip, o in grupper.items() if ip.startswith(IKKE_BACNET)])
     celler = [_opptak_celle(verdier.get(p["address"], {}).get(p["objid"])) for p in OPPTAK["punkter"]]
     OPPTAK["bom"] += sum(1 for c in celler if c == "")
+    OPPTAK["tomme"] = 0 if any(celler) else OPPTAK["tomme"] + 1           # rows in a row where nothing answered
     OPPTAK["ko"].append(";".join([time.strftime("%Y-%m-%d %H:%M:%S")] + celler) + "\r\n")
     OPPTAK["rader"] += 1
     _opptak_skriv()
@@ -6070,7 +6071,7 @@ async def opptak_start(body: OpptakBody):
         fil.write_text("\ufeff" + ";".join([t("Tid", "Time")] + navn) + "\r\n", encoding="utf-8", newline="")
     except OSError as e:
         return {"status": "error", "error": t("Fikk ikke laget fila til opptaket: ", "Could not make the file for the recording: ") + str(e)[:120]}
-    OPPTAK.update(fil=str(fil), punkter=body.punkter, hvem={a: e.instans for a, e in FOLG.enheter.items()}, start=time.time(), rader=0, bom=0, ko=[],
+    OPPTAK.update(fil=str(fil), punkter=body.punkter, hvem={a: e.instans for a, e in FOLG.enheter.items()}, start=time.time(), rader=0, bom=0, tomme=0, ko=[],
                   intervall=max(1, min(3600, body.intervall)),
                   slutt=time.time() + min(body.timer, 168) * 3600 if body.timer else None)
     OPPTAK["task"] = asyncio.create_task(_opptak_lokke())
@@ -6088,7 +6089,7 @@ async def opptak_stopp():
 @app.get("/api/opptak")
 async def opptak_status():
     return {"aktiv": bool(OPPTAK["task"]), "fil": OPPTAK["fil"], "punkter": len(OPPTAK["punkter"]), "rader": OPPTAK["rader"],
-            "bom": OPPTAK["bom"], "venter": len(OPPTAK["ko"]), "intervall": OPPTAK["intervall"], "varighet": int(time.time() - OPPTAK["start"]) if OPPTAK["start"] else 0}
+            "bom": OPPTAK["bom"], "tomme": OPPTAK["tomme"], "venter": len(OPPTAK["ko"]), "intervall": OPPTAK["intervall"], "varighet": int(time.time() - OPPTAK["start"]) if OPPTAK["start"] else 0}
 
 
 # ------------------------------------------------------------- oscillation
@@ -7132,7 +7133,9 @@ VAKT_MAKS = 120                                               # points followed
 VAKT_FIL = DATA_DIR / "vakt" / "siste.json"
 VAKT: Dict[str, Any] = {"punkter": {}, "start": 0.0, "bom": 0, "lagret": None, "varsler": [],
                         "sist_analyse": 0.0, "sist_lagret": 0.0, "sykluser": [], "virkning": [],
-                        "hendelser": collections.deque(maxlen=200), "hendelse_nr": 0}
+                        "hendelser": collections.deque(maxlen=200),
+                        # The page remembers the last number it has told of. From the clock, so that they go on upwards after a restart and none is taken for told.
+                        "hendelse_nr": int(time.time())}
 
 
 def _vakt_nokkel(adresse: str, objid: str) -> str:
@@ -7298,7 +7301,7 @@ def _vakt_lagre() -> None:
         VAKT_FIL.parent.mkdir(parents=True, exist_ok=True)
         d = {"t": time.time(), "sek": VAKT_SEK,
              "punkter": [{"address": p["address"], "objid": p["objid"], "navn": p["navn"], "enhet": p["enhet"],
-                          "lav": p.get("lav"), "hoy": p.get("hoy"), "paa": p.get("paa"), "stille": p.get("stille"), "fart": p.get("fart"), "instans": p.get("instans"),
+                          "lav": p.get("lav"), "hoy": p.get("hoy"), "paa": p.get("paa"), "stille": p.get("stille"), "fart": p.get("fart"), "instans": p.get("instans"), "paa_siden": p.get("paa_siden"),
                           "t": list(p["t"]), "v": list(p["v"])} for p in VAKT["punkter"].values()]}
         nm.skriv_hel(VAKT_FIL, json.dumps(d))
         VAKT["lagret"] = time.time()
@@ -7322,6 +7325,9 @@ def _vakt_last() -> None:
                 if t >= grense:
                     p["t"].append(t)
                     p["v"].append(v)
+            # On for too long is counted across a short restart, or a limit of a day would never be reached
+            if q.get("paa_siden") and p["v"] and p["v"][-1] == "active" and time.time() - p["t"][-1] < 600:
+                p["paa_siden"] = q["paa_siden"]
             VAKT["punkter"][_vakt_nokkel(q["address"], q["objid"])] = p
         except (KeyError, TypeError):
             continue

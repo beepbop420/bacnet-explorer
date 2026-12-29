@@ -36,6 +36,10 @@
     return [...sist.values()].filter((e) => e.type !== 'tilbake');
   };
 
+  // An alert is about a point that is still pinned and still has a limit. One on a device that has gone quiet says how it was, not how it is.
+  const gjelder = (e) => !!hent(e.address, e.objid) && S.watch.some((w) => w.ip === e.address && w.objid === e.objid);
+  const taus = (e) => (e.regel || 'grense') !== 'stille' && !!window.nabeKontakt && !!window.nabeKontakt.borte(e.address);
+
   const chip = document.createElement('button');
   chip.type = 'button';
   chip.id = 'sbGrense';
@@ -143,11 +147,11 @@
       ferske.forEach(varsle);
     }
     forste = false;
-    const ak = aktive(HENDELSER).filter((e) => hent(e.address, e.objid));
+    const ak = aktive(HENDELSER).filter(gjelder);
     chip.hidden = !ak.length;
     if (ak.length) {
       chip.textContent = T(`${ak.length} utenfor grense`, `${ak.length} outside limit`);
-      chip.title = ak.map((e) => `${utenEnhet(e.navn)}: ${tekst(e)}`).join('\n');
+      chip.title = ak.map((e) => `${utenEnhet(e.navn)}: ${tekst(e)}${taus(e) ? T(', svarer ikke nå', ', does not answer now') : ''}`).join('\n');
     }
     markerBjeller(ak);
   }
@@ -164,7 +168,7 @@
     if (g.fart) d.push(T(`endring over ${g.fart} i minuttet`, `change over ${g.fart} a minute`));
     return d.join(', ');
   }
-  function markerBjeller(ak = aktive(HENDELSER)) {
+  function markerBjeller(ak = aktive(HENDELSER).filter(gjelder)) {
     const ute = new Set(ak.map((e) => nokkel(e.address, e.objid)));
     document.querySelectorAll('#watchList .watch-row').forEach((rad, i) => {
       const w = S.watch[i], b = rad.querySelector('.gr-bjelle');
@@ -243,8 +247,10 @@
     if (harNoe(g)) spoerOmLov();
     lukkPop();
     markerBjeller();
-    if (window.nabeVakt && window.nabeVakt.send) await window.nabeVakt.send();
-    toast(!harNoe(g) ? T('Varslene er fjernet', 'The alerts are removed') : T('Varslene er satt. NABE følger punktet i bakgrunnen.', 'The alerts are set. NABE follows the point in the background.'));
+    const fulgt = window.nabeVakt && window.nabeVakt.send ? await window.nabeVakt.send() : null, nr = S.watch.findIndex((q) => q.ip === w.ip && q.objid === w.objid);
+    if (harNoe(g) && (fulgt === null || nr >= fulgt)) toast(fulgt === null ? T('Grensene er lagret, men bakgrunnslesingen fikk dem ikke. NABE prøver igjen.', 'The limits are saved, but the background reading did not get them. NABE tries again.')
+      : T(`NABE følger de ${fulgt} første festede punktene. Løsne noen, så blir dette fulgt.`, `NABE follows the first ${fulgt} pinned points. Unpin some, and this one is followed.`), true);
+    else toast(!harNoe(g) ? T('Varslene er fjernet', 'The alerts are removed') : T('Varslene er satt. NABE følger punktet i bakgrunnen.', 'The alerts are set. NABE follows the point in the background.'));
     sjekk();
   }
   pop.addEventListener('click', (e) => {
@@ -270,14 +276,14 @@
   lag.setAttribute('aria-modal', 'true');
   lag.hidden = true;
   document.body.append(lag);
-  const kl = (t) => new Date(t * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'no', {hour: '2-digit', minute: '2-digit'});
+  const kl = (t) => window.nabeTolk.klokka(t * 1000);                // with the date when it was not today
   function tegn() {
     const ev = HENDELSER.slice().reverse().slice(0, 60);
-    const ute = new Set(aktive(HENDELSER).map((e) => e.address + '|' + e.objid + '|' + (e.regel || 'grense')));
+    const ute = new Set(aktive(HENDELSER).filter(gjelder).map((e) => e.address + '|' + e.objid + '|' + (e.regel || 'grense')));
     lag.innerHTML = `<div class="gs-modal sp-modal"><div class="gs-head"><span class="gd-tittel">${T('Grensevarsler', 'Limit alerts')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">${ev.length ? `<div class="sp-rull"><table class="sp-tab"><tbody>${ev.map((e) => `<tr data-ip="${esc(e.address)}" data-o="${esc(e.objid)}">
-        <td><div class="sp-navn">${esc(utenEnhet(e.navn))}${e.type !== 'tilbake' && ute.has(e.address + '|' + e.objid + '|' + (e.regel || 'grense')) ? ` <span class="ah-m naa">${T('ute nå', 'outside now')}</span>` : ''}</div>
+        <td><div class="sp-navn">${esc(utenEnhet(e.navn))}${e.type !== 'tilbake' && ute.has(e.address + '|' + e.objid + '|' + (e.regel || 'grense')) ? ` <span class="ah-m naa">${taus(e) ? T('ute da den sist svarte', 'outside when it last answered') : T('ute nå', 'outside now')}</span>` : ''}</div>
         <div class="sp-meta">${esc(tekst(e))}</div></td><td class="t">${esc(kl(e.t))}</td></tr>`).join('')
         }</tbody></table></div>` : `<div class="fo-tom">${T('Ingen varsler ennå. Fest et punkt med ☆, og sett grensene med klokka ved siden av det.', 'No alerts yet. Pin a point with ☆, and set the limits with the bell beside it.')}</div>`}</div></div>`;
   }

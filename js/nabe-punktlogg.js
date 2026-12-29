@@ -21,8 +21,9 @@
   const lik = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
   const ny = (nokkel) => ({v: 1, nokkel, enh: {}, pkt: {}});
 
-  /* One device read at `nu`: what each analog input showed. [value, days alike, first day, last day, name, unit, unit symbol] */
-  function registrer(D, d, punkter, nu) {
+  /* `naar` tells when a point was last read. One that was not read on this day has shown nothing today, however long its value has been standing on the screen.
+     One device read at `nu`: what each analog input showed. [value, days alike, first day, last day, name, unit, unit symbol] */
+  function registrer(D, d, punkter, nu, naar) {
     const dag = dagAv(nu), ip = d.address;
     const e = D.enh[ip] || (D.enh[ip] = {n: '', dager: []});
     e.n = d.object_name || e.n || ip;
@@ -30,7 +31,7 @@
     let endret = 0;
     for (const p of punkter || []) {
       if (p.type !== 'analog-input' || typeof p.value !== 'number' || !isFinite(p.value) || p.unread) continue;
-      if ((p.status || []).includes('out-of-service')) continue;
+      if ((p.status || []).includes('out-of-service') || naar && dagAv(naar(p)) !== dag) continue;
       const k = ip + '|' + p.objid, x = D.pkt[k], navn = p.name || p.objid;
       if (!x || !lik(x[0], p.value)) { D.pkt[k] = [p.value, 1, dag, dag, navn, String(p.units || ''), String(p.unit_symbol || '')]; endret++; continue; }
       x[4] = navn;
@@ -111,7 +112,8 @@
       if (!pts || !lest || SETT.get(d.address) === lest || nu - (SIST.get(d.address) || 0) < REG_MS) continue;
       SETT.set(d.address, lest);
       SIST.set(d.address, nu);
-      endret += registrer(D, d, pts, nu);
+      const m = S.cacheMeta[d.address], hele = m.heleAt || m.readAt;
+      endret += registrer(D, d, pts, nu, (p) => Math.max(p._t || 0, hele));
     }
     if (endret) { skitten = true; bygDode(); }
     if (skitten && nu - sistLagret > SKRIVE_MS) lagre();

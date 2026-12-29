@@ -40,7 +40,7 @@
     }
     return ut;
   }
-  const klokke = (t) => new Date(t * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'no', {hour: '2-digit', minute: '2-digit'});
+  const klokke = (t) => window.nabeTolk.klokka(t * 1000);            // a recording can last for days
   const periodeTekst = (s) => s < 120 ? `${Math.round(s)} s` : `${visTall(s / 60, 1)} min`;
   const utenEnhet = (n) => String(n).replace(/ \([^)]*\)$/, '');
   const PAR_TEKST = {
@@ -78,12 +78,19 @@
   const tid = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} t ${Math.floor(s % 3600 / 60)} min` : `${Math.floor(s / 60)} min`);
 
   async function status() {
-    try { return await (await fetch('/api/opptak')).json(); } catch { return {aktiv: false}; }
+    try { return await (await fetch('/api/opptak')).json(); } catch { return null; }
   }
+  /* No answer from NABE itself says nothing about the recording: what stands is left standing, and it is asked again. */
+  let gikk = null, stoppet = false, brutt = false;
   function visStatus(o) {
-    sb.hidden = !o.aktiv;
+    if (!o) { clearTimeout(puls); puls = setTimeout(async () => visStatus(await status()), 5000); return; }
+    if (gikk && !o.aktiv && !stoppet) toast(o.fil === gikk ? T(`Opptaket er ferdig: ${o.rader} rader`, `The recording is finished: ${o.rader} rows`) : T('Opptaket stoppet da NABE startet på nytt. Fila er der, med det som ble lest.', 'The recording stopped when NABE restarted. The file is there, with what was read.'), o.fil !== gikk);
+    // Whoever left it running overnight was not there for the message: it stands in the status bar until it has been pressed
+    if (o.aktiv) brutt = false; else if (gikk && !stoppet && o.fil !== gikk) { brutt = true; sb.textContent = T('Opptaket stoppet', 'The recording stopped'); sb.title = T('NABE startet på nytt mens opptaket gikk', 'NABE restarted while it was recording'); }
+    gikk = o.aktiv ? o.fil : null; stoppet = false;
+    sb.hidden = !o.aktiv && !brutt;
     if (o.aktiv) {
-      sb.textContent = T(`Opptak ${o.rader} rader, ${tid(o.varighet)}`, `Recording ${o.rader} rows, ${tid(o.varighet).replace(' t ', ' h ')}`);
+      sb.textContent = T(`Opptak ${o.rader} rader, ${tid(o.varighet)}`, `Recording ${o.rader} rows, ${tid(o.varighet).replace(' t ', ' h ')}`) + (o.tomme > 1 ? T(', ingen svarer nå', ', nothing answers now') : '');
       sb.title = T(`${o.punkter} punkter hvert ${o.intervall}. sekund. Klikk for å se`, `${o.punkter} points every ${o.intervall} seconds. Click to see`);
     }
     clearTimeout(puls);
@@ -91,7 +98,7 @@
   }
 
   async function tegn() {
-    const lag = $('opptakOverlay'), o = await status(), {valgte, fulgte} = kilde();
+    const lag = $('opptakOverlay'), o = await status() || {aktiv: false}, {valgte, fulgte} = kilde();
     const kilder = [[valgte, T('Valgte punkter', 'Selected points')], [fulgte, T('Overvåkede punkter', 'Watched points')]];
     const forste = kilder.find(([l]) => l.length);
     const ekstra = kilder.map(([l]) => partnere(l));
@@ -139,7 +146,8 @@
           toast(T(`Opptak startet: ${punkter.length} punkter`, `Recording started: ${punkter.length} points`));
           visStatus(await status());
         } else if (op === 'stopp') {
-          const r = await api('/api/opptak/stopp', {});
+          let r; try { r = await apiOk('/api/opptak/stopp', {}); } catch (x) { toast(x.message, true); return; }
+          stoppet = true;
           visStatus(await status());
           lag.hidden = true;
           toast(T(`Opptak stoppet: ${r.rader} rader`, `Recording stopped: ${r.rader} rows`));
@@ -160,6 +168,6 @@
   window.nabePendling = {partnere, pendlingHtml};   // for the self-test
   window.aapneOpptak = aapne;
   $('opptakBtn').onclick = () => { closeMenus(); aapne(); };
-  sb.onclick = aapne;
+  sb.onclick = () => { if (brutt) { brutt = false; sb.hidden = true; } aapne(); };
   status().then(visStatus);
 })();
