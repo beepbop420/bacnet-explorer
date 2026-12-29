@@ -55,7 +55,9 @@
       if (!b.enheter[ip] && (b !== BES.naa || !naaAdr.has(ip))) ut.borte.push({ip, enhet: e.n || ip});
     }
     for (const [ip, e] of Object.entries(b.enheter || {})) {
-      const f = (a.enheter || {})[ip];
+      let f = (a.enheter || {})[ip];
+      // Another device has the address now. Its points are not the old ones changed.
+      if (f && f.i != null && e.i != null && f.i !== e.i) { ut.borte.push({ip, enhet: f.n || ip}); f = null; }
       if (!f) { ut.nye.push({ip, enhet: e.n || ip}); continue; }
       for (const [objid, [navn, verdi, st, enhet]] of Object.entries(e.p)) {
         const g = f.p[objid];
@@ -280,7 +282,8 @@
       .map(a => [navnPaaEnhet(a.ip), punktMedOrd(a.p),
                  `${tallMed(a.p.value, a.p.unit_symbol)} ${T('mot', 'against')} ${tallMed(a.sp.value, a.p.unit_symbol)} ${a.p.unit_symbol || ''}`.trim()]);
     const notater = S.devices.map(d => [navnPaaEnhet(d), d.address, noteFor(d)]).filter(x => x[2]);
-    const diff = BES.forrige && !BES.kilde ? besokDiff(BES.forrige, BES.naa || besokNaa(), false) : null;
+    if (!iFortid() || !BES.naa) BES.naa = besokNaa();                 // as it is now, like the rest of the sheet
+    const diff = BES.forrige && !BES.kilde ? besokDiff(BES.forrige, BES.naa, false) : null;
     return {t, flagg, klokker, avvik, notater, diff};
   }
   // Hvilke enheter det gjelder, hver av dem én gang.
@@ -347,10 +350,16 @@
       ...(b.avkortet ? [[T('Merk', 'Note'), T('Bare de siste forespørslene er med', 'Only the latest requests are included'), '']] : []),
     ];
   }
+  /* When it was read, if that is not now: a report printed after lunch with the numbers from this morning says so. */
+  function lestNaar() {
+    const t = S.devices.map((d) => (S.cache[d.address] && (S.cacheMeta[d.address] || {}).readAt) || 0).filter(Boolean); if (!t.length) return '';
+    const [a, b] = minMaks(t); if (Date.now() - a < 15 * 60000) return '';
+    const fra = naar(a / 1000), til = naar(b / 1000); return b - a < 5 * 60000 || fra === til ? T(`Lest ${fra}`, `Read ${fra}`) : T(`Lest fra ${fra} til ${til}`, `Read from ${fra} to ${til}`);
+  }
   function rapportTekst() {
     const {r, deler} = rapportDeler();
     const linjer = [`${asNavn() || asNokkel()}, ${new Date().toLocaleDateString(T('no', 'en-GB'))}`,
-      T(`${r.t.lest} av ${r.t.total} enheter lest, ${r.t.punkter} punkter`, `${r.t.lest} of ${r.t.total} devices read, ${r.t.punkter} points`), ''];
+      T(`${r.t.lest} av ${r.t.total} enheter lest, ${r.t.punkter} punkter`, `${r.t.lest} of ${r.t.total} devices read, ${r.t.punkter} points`), ...[lestNaar()].filter(Boolean), ''];
     for (const [tittel, rader] of deler) {
       linjer.push(`${tittel} (${rader.length})`);
       for (const x of rader.slice(0, 40)) linjer.push('  ' + x.filter(Boolean).join(', '));
@@ -367,7 +376,7 @@
       <div class="sp-kropp"><div class="sp-rull rap-ark" id="rapArk">
         <div class="rap-hode"><h1>${esc(asNavn() || asNokkel())}</h1>
           <div>${esc([dato, asNavn() === asNokkel() ? '' : asNokkel()].filter(Boolean).join(', '))}</div>
-          <div>${T(`${r.t.lest} av ${r.t.total} enheter lest, ${r.t.punkter} punkter`, `${r.t.lest} of ${r.t.total} devices read, ${r.t.punkter} points`)}</div></div>
+          <div>${T(`${r.t.lest} av ${r.t.total} enheter lest, ${r.t.punkter} punkter`, `${r.t.lest} of ${r.t.total} devices read, ${r.t.punkter} points`)}</div>${lestNaar() ? `<div>${esc(lestNaar())}</div>` : ''}</div>
         ${deler.length ? '' : `<p>${T('Ingen alarmer, ingen feil, ingen overstyringer. Skriv det ut og heng det på veggen.', 'No alarms, no faults, no overrides. Print it and hang it on the wall.')}</p>`}
         ${deler.map(([tittel, rader]) => `<h2>${esc(tittel)} <small>${rader.length}</small></h2>
           <table class="rap-tab"><tbody>${rader.slice(0, 60).map(x => `<tr><td>${esc(x[0] || '')}</td><td>${esc(x[1] || '')}</td><td>${esc(x[2] || '')}</td></tr>`).join('')}</tbody></table>

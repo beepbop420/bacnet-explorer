@@ -233,7 +233,7 @@
         const n = s.n || 'Avvik funnet under igangkjøring';
         slikt(rad, 'prog', 'Feil'); slikt(rad, 'merk', n); slikt(rad, 'feilbesk', n); slikt(rad, 'testet', stempelFor(s.t)); slikt(rad, 'intern', saa(s, p));
       } else {
-        const plausibelt = p && !flagg;
+        const plausibelt = p && !flagg && (!v.svarte || v.svarte.has(p.objid));      // what did not answer now was not read by NABE now
         if (v.autoProg && plausibelt) {
           slikt(rad, 'prog', 'OK'); slikt(rad, 'testet', stempel);
           slikt(rad, 'intern', bevis + ' (lest av NABE, ikke krysset av manuelt)');
@@ -371,6 +371,12 @@
     const v = {sign: $('igSign').value.trim(), ansvarlig: $('igAnsv').value.trim(), merkMangler: $('igMangler').checked, merkFlagg: $('igFlagg').checked, autoProg: $('igAuto').checked};
     skrivLokal(SIGN_NOKKEL, {sign: v.sign, ansvarlig: v.ansvarlig});
     if (v.autoProg && !v.sign) { toast(T('Skriv sign. først: de fylte radene får navnet ditt', 'Enter your sign. first: the filled rows carry your name'), true); return; }
+    let tause = 0;
+    if (v.autoProg) {
+      const her = tilst, naa = rader().filter((r) => r.prot && r.p && !tilst.sjekk[nokkelFor(r)]).map((r) => r.p.objid);
+      v.svarte = await svarerNaa(naa); tause = naa.filter((o) => !v.svarte.has(o)).length;
+      if (tilst !== her) return;
+    }
     const fyllinger = byggFyll(rader().filter(r => r.prot), v, a.navn);
     if (!fyllinger.length) { toast(T('Ingenting å fylle inn ennå. Kryss av punkter først.', 'Nothing to fill in yet. Tick off some points first.'), true); return; }
     const svar = await fetch('/api/igang/fyll', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({id: tilst.prot.id, fyllinger})}).catch(() => null);
@@ -385,7 +391,8 @@
     lenke.click();
     setTimeout(() => URL.revokeObjectURL(lenke.href), 2000);
     toast(T(`Kopi laget: ${svar.headers.get('X-Nabe-Fylt')} felt fylt, ${svar.headers.get('X-Nabe-Hoppet')} hoppet over (hadde innhold fra før)`,
-            `Copy made: ${svar.headers.get('X-Nabe-Fylt')} fields filled, ${svar.headers.get('X-Nabe-Hoppet')} skipped (already had content)`));
+            `Copy made: ${svar.headers.get('X-Nabe-Fylt')} fields filled, ${svar.headers.get('X-Nabe-Hoppet')} skipped (already had content)`)
+      + (tause ? '. ' + T(`${tause} punkter svarte ikke nå og er ikke satt OK.`, `${tause} points did not answer now and are not set OK.`) : ''));
   }
 
   /* What has been done on this device before. Also when the device is chosen in here: what it had was written over with nothing. */
@@ -435,12 +442,17 @@
           if (!rad || !rad.p) return;
           if (tilst.sjekk[k] && tilst.sjekk[k].s === el.dataset.s) delete tilst.sjekk[k];   // samme knapp en gang til tar den bort
           else {
+            // What goes into the protocol is what the point shows now. It could be hours old when Live was off.
+            const her = tilst; el.disabled = true;
+            const svarte = (await svarerNaa([rad.p.objid])).has(rad.p.objid); el.disabled = false;
+            if (tilst !== her) return;
+            if (!svarte && el.dataset.s === 'ok') { toast(iFortid() ? T('Fortiden kan ses, ikke krysses av. Gå tilbake til nå først.', 'The past can be seen, not ticked off. Go back to now first.') : T('Punktet svarte ikke nå, så det er ikke krysset av.', 'The point did not answer now, so it is not ticked off.'), true); return; }
             let notat = '';
             if (el.dataset.s === 'avvik') {
               notat = await nabeDialog(T('Hva er avviket? (kan stå tomt)', 'What is the deviation? (may be left empty)'), {standard: ''});
               if (notat === null) return;
             }
-            tilst.sjekk[k] = {s: el.dataset.s, v: verdiTekst(rad.p), t: Math.floor(Date.now() / 1000), n: String(notat || '').trim()};
+            tilst.sjekk[k] = {s: el.dataset.s, v: svarte ? verdiTekst(rad.p) : 'svarte ikke', t: Math.floor(Date.now() / 1000), n: String(notat || '').trim()};
           }
           const apen = lag.querySelector('.ig-fyll')?.open;
           lagre(tilst); tegn();

@@ -220,7 +220,7 @@ const NYTT = {
   '2.82': [
     ['Har noen andre endret tidsprogrammet mens du hadde det oppe, spør NABE før det skrives over', 'If somebody else changed the schedule while you had it open, NABE asks before writing over it'],
     ['Test av pådrag starter ikke på et punkt som er tvunget fra før, og slipper derfor aldri andres overstyring', 'The output test does not start on a point that is already forced, so it never lets go of somebody else’s override'],
-    ['Det du har merket, lært bort og notert, går ikke tapt når to ting lagres samtidig eller strømmen går', 'What you have marked, taught and noted is not lost when two things are saved at once or the power goes'],
+    ['Punktkontroll og igangkjøring godkjenner bare det som svarer nå. Før kunne en verdi fra tidligere på dagen få OK', 'The point check and commissioning only approve what answers now. A value from earlier in the day could get an OK'],
     ['Igangkjøring: det du har krysset av, følger raden sin når protokollen får nye rader, og blandes ikke mellom to anlegg', 'Commissioning: what you ticked off stays with its row when the protocol gets new rows, and is not mixed between two plants'],
     ['Lister til og fra Excel: «-RT401» blir ikke til 0, og æ, ø og å kommer riktig inn', 'Lists to and from Excel: “-RT401” does not become 0, and special letters come in right'],
     ['Små verdier vises med tallet sitt i stedet for 0, og KNX har riktig størrelse på prosent, tid og vannmengde', 'Small values are shown with their number instead of 0, and KNX has the right size for percentages, times and flows'],

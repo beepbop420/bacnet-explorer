@@ -35,8 +35,12 @@
       const r = {enhet: '', punkt: '', lav: null, hoy: null, merknad: ''};
       kol.forEach((k, i) => {
         if (!k || c[i] === undefined) return;
-        if (k === 'lav' || k === 'hoy') r[k] = tallEller(c[i]); else r[k] = c[i];
+        if (k !== 'lav' && k !== 'hoy') { r[k] = c[i]; return; }
+        r[k] = tallEller(c[i]);
+        // «ca 20» is no limit NABE can hold a value against. It is kept in the note, or the point would be approved without one.
+        if (r[k] === null && /\d/.test(c[i])) (r.uklar = r.uklar || []).push(`${k === 'lav' ? 'min' : 'maks'}: ${c[i].trim()}`);
       });
+      if (r.uklar) r.merknad = [r.merknad, ...r.uklar].filter(Boolean).join(', ');
       return r;
     }).filter((r) => r.punkt);
   }
@@ -109,6 +113,12 @@
     if (flagg.includes('in-alarm')) return {status: 'alarm'};
     return {status: 'ok'};
   }
+  /* What you approved by hand is what you saw then. Another verdict is not approved with it. Gives true when an approval fell. */
+  function doem(r, res) {
+    const falt = r.godkjent === true && !!r.res && r.res.status !== res.status && res.status !== 'ok';
+    if (falt) r.godkjent = false;
+    r.res = res; return falt;
+  }
   const ferdig = (r) => !!(r.res && (r.res.status === 'ok' || r.godkjent === true));
   function oppsummer(rader) {
     const ut = {total: rader.length, ok: 0, godkjent: 0, avvik: 0, varsel: 0, ikkeKjort: 0};
@@ -138,7 +148,7 @@
   async function kjor(fremdrift) {
     if (KJORER) return;
     KJORER = true;
-    const L = liste();
+    const L = liste(), lestNaa = new Set(); let falt = 0;
     try {
       const devices = S.devices || [];
       // Devices the list names that have not been read, or were read long ago: their status flags are what is judged
@@ -155,7 +165,7 @@
       const arbeid = async () => {
         while (kø.length) {
           const d = kø.shift();
-          try { await lesEnhet(d); } catch { PRE.failed.add(d.address); }
+          try { await lesEnhet(d); lestNaa.add(d.address); } catch { PRE.failed.add(d.address); }
           gjort++;
           if (fremdrift) fremdrift(T(`Leser enheter ${gjort} av ${trenger.size}`, `Reading devices ${gjort} of ${trenger.size}`));
         }
@@ -167,22 +177,25 @@
       for (const {f} of funn) if (f.status === 'funnet') (mal[f.d.address] = mal[f.d.address] || []).push(f.p.objid);
       let ferske = {};
       if (Object.keys(mal).length) {
-        try { const d = await api('/api/poll', {targets: mal, cov: false}); if (d.status === 'done') ferske = d.values || {}; } catch { /* the values already read are used */ }
+        try { const d = await api('/api/poll', {targets: mal, cov: false}); if (d.status === 'done') ferske = d.values || {}; } catch { /* judged below as not answering */ }
       }
       const nu = Date.now();
       for (const {r, f} of funn) {
-        if (f.status !== 'funnet') { r.res = {status: f.status, t: nu}; r.verdi = null; continue; }
+        if (f.status !== 'funnet') { falt += doem(r, {status: f.status, t: nu}); r.verdi = null; continue; }
         const v = (ferske[f.d.address] || {})[f.p.objid];
+        // No answer now is no answer. What was read some minutes ago approved points in a device that had gone.
+        if (v === undefined && !lestNaa.has(f.d.address)) { falt += doem(r, {status: 'ikke', t: nu}); r.verdi = null; r.ord = ''; r.funnet = {ip: f.d.address, objid: f.p.objid, enhet: navnPaaEnhet(f.d), navn: f.p.name || f.p.objid}; continue; }
         const verdi = v !== undefined ? v : f.p.value;
         if (v !== undefined) { f.p.value = v; f.p._t = nu; }
-        r.res = {...vurder(r, f.p, verdi), t: nu};
-        r.verdi = typeof verdi === 'number' ? Math.round(verdi * 1000) / 1000 : verdi;
+        falt += doem(r, {...vurder(r, f.p, verdi), t: nu});
+        r.verdi = typeof verdi === 'number' ? (Math.abs(verdi) < 1 ? +verdi.toPrecision(4) : Math.round(verdi * 1000) / 1000) : verdi;
         r.enh = f.p.unit_symbol || '';
         r.ord = typeof verdi === 'number' && !f.p.state_text ? '' : verdiOrd({...f.p, value: verdi});
         r.funnet = {ip: f.d.address, objid: f.p.objid, enhet: navnPaaEnhet(f.d), navn: f.p.name || f.p.objid};
       }
       L.kjort = nu;
       lagre();
+      return falt;
     } finally { KJORER = false; }
   }
 
@@ -282,9 +295,11 @@
     const L = liste();
     const har = new Set(L.rader.map((r) => `${r.enhet}|${r.punkt}`));
     let n = 0;
-    for (const r of nye) { const k = `${r.enhet}|${r.punkt}`; if (har.has(k)) continue; har.add(k); L.rader.push({...r}); n++; }
+    let uklar = 0;
+    for (const {uklar: u, ...r} of nye) { const k = `${r.enhet}|${r.punkt}`; if (har.has(k)) continue; har.add(k); L.rader.push(r); n++; if (u) uklar++; }
     lagre();
     msg = nye.length ? T(`${n} lagt til${nye.length - n ? `, ${nye.length - n} fantes fra før` : ''}.`, `${n} added${nye.length - n ? `, ${nye.length - n} were already there` : ''}.`) : T('Fant ingen punkter å legge til.', 'Found no points to add.');
+    if (uklar) msg += ' ' + (uklar === 1 ? T('Én grense lot seg ikke lese som tall. Den står i merknaden.', 'One limit could not be read as a number. It is in the note.') : T(`${uklar} punkter har en grense som ikke lot seg lese som tall. Den står i merknaden.`, `${uklar} points have a limit that could not be read as a number. It is in the note.`));
     visImport = false;
     tegn();
   }
@@ -322,7 +337,10 @@
     } else if (k === 'kjor') {
       const b = e.target.closest('button');
       b.disabled = true;
-      try { await kjor((t) => { const m = $('satMsg'); if (m) m.textContent = t; }); msg = ''; } catch (x) { msg = T('Kontrollen ble ikke ferdig: ', 'The check did not finish: ') + (x.message || x); }
+      try {
+        const n = await kjor((t) => { const m = $('satMsg'); if (m) m.textContent = t; });
+        msg = !n ? '' : n === 1 ? T('Ett punkt du hadde godkjent, har fått et annet resultat og må ses på igjen.', 'One point you had approved has another result now and needs a new look.') : T(`${n} punkter du hadde godkjent, har fått et annet resultat og må ses på igjen.`, `${n} points you had approved have another result now and need a new look.`);
+      } catch (x) { msg = T('Kontrollen ble ikke ferdig: ', 'The check did not finish: ') + (x.message || x); }
       tegn();
     } else if (k === 'csv') downloadText(csvTekst(), `idriftsettelse_${dagNaa()}.csv`);
     else if (k === 'rapport') { MOTT = 'rapport'; lag.innerHTML = rapportHtml(); }
@@ -346,7 +364,7 @@
     else if (f === 'lav' || f === 'hoy') {
       r[f] = tallEller(e.target.value);
       // The range changed: judged again from the value already read, so nothing has to be read again
-      if (r.funnet) { const p = (S.cache[r.funnet.ip] || []).find((q) => q.objid === r.funnet.objid); if (p) r.res = {...vurder(r, p, r.verdi), t: Date.now()}; }
+      if (r.funnet) { const p = (S.cache[r.funnet.ip] || []).find((q) => q.objid === r.funnet.objid); if (p && r.verdi !== null && r.verdi !== undefined) doem(r, {...vurder(r, p, r.verdi), t: Date.now()}); }
     }
     lagre();
     // Only the result cells and the sum are replaced, so a Tab from one field to the next keeps its place

@@ -63,6 +63,13 @@ f = bygg([rad(5, 'RT400')], {'p|X|5': {s: 'avvik', v: '12', t, n: 'x'}}); ut.avv
     sjekk("igangkjøring: en ny rad i protokollen flytter ikke avkryssingen til naboraden", r.get("en") == ["", "OK", "14.11.2023/MaLi"] and r.get("to") == ["", "", "OK"], str(r))
     sjekk("igangkjøring: datoen og verdien er fra da punktet ble krysset av, også for avvik", r.get("avvik") == ["14.11.2023/MaLi", True], str(r))
     sjekk("igangkjøring: to enheter med samme nummer deler ikke avkryssing, og den gamle følger med", r.get("arvet") == {"a": 1} and r.get("annet") == {}, str(r))
+    r = _node(r"""
+const s = require('fs').readFileSync('app.js', 'utf8'), a = s.indexOf('async function svarerNaa'); let svar = {}, spurt = [], past = false;
+const P = (o, v, t) => ({objid: o, value: v, _t: t}), S = {activeDev: {address: 'a'}, pointIndex: new Map([P('gml', 1, 1), P('ny', 2, Date.now()), P('taus', 3, 1)].map((p) => [p.objid, p]))};
+const f = new Function('S', 'api', 'iFortid', 'taGrunn', s.slice(a, s.indexOf('\nasync function refreshMany', a)) + '; return svarerNaa;')(S, async (p, b) => { spurt.push(b.targets.a.join()); if (svar === null) throw new Error(); return {values: {a: svar}}; }, () => past, () => {});
+(async () => { svar = {gml: 21, taus: null}; const u = [...await f(['gml', 'ny', 'taus'])].sort().join(), v = S.pointIndex.get('gml').value, sp = spurt.join('/'); S.pointIndex.get('gml')._t = 1; svar = null; const feil = (await f(['gml'])).size; past = true; console.log(JSON.stringify([u, v, sp, feil, (await f(['ny'])).size])); })();
+""")
+    sjekk("igangkjøring: det som krysses av, er lest nå, og en som ikke svarer, krysses ikke av", r == ["gml,ny", 21, "gml,taus", 0, 0], str(r))
     import ast
     import urllib.parse
     import xml.etree.ElementTree as ET
@@ -85,6 +92,28 @@ const f = (b) => ({arrayBuffer: async () => Uint8Array.from(b).buffer}), T = 'Ti
     ut = [nabe_knx.parse_group_list(k.encode(e), "a.csv")["points"][0]["name"] for e in ("cp1252", "utf-8-sig", "utf-16")] + [nabe_modbus.parse_map_bytes(m.encode(e), "a.csv")["points"][0]["name"] for e in ("cp1252", "utf-8-sig", "utf-16")]
     sjekk("fil: også for grupper og registre", ut == ["Kjøkken lys på"] * 3 + ["Kjøling på"] * 3, str(ut))
     sjekk("fil: et filnavn med tankestrek eller norske bokstaver stopper ikke nedlastingen", "UTF-8''Bl%C3%A5b%C3%A6r%20%E2%80%93" in v and v.count('"') == 2, v)
+
+
+def _punktkontroll(sjekk) -> None:
+    """The point check ends in a signed report: what did not answer now is not approved from an old value."""
+    r = _node(r"""
+const vm = require('vm'), el = () => new Proxy({}, {get: (o, k) => (k in o ? o[k] : () => el()), set: (o, k, v) => { o[k] = v; return true; }}), hoved = require('fs').readFileSync('app.js', 'utf8'), i = hoved.indexOf('const filNavn');
+let svar = {};
+const c = {window: {}, console, localStorage: {getItem: () => null, setItem() {}}, clearTimeout() {}, setTimeout: () => 0, document: {createElement: el, addEventListener() {}, body: {append() {}}}, $: () => null, T: (a) => a, SPRAAK: 'no', PRE: {failed: new Set()},
+  S: {devices: [{address: 'a', object_name: 'E', device_instance: 1}], cache: {a: [{objid: 'x', name: 'RT401', value: 20}, {objid: 'y', name: 'RT402', value: 20}]}, cacheMeta: {a: {readAt: Date.now()}}}, asNokkel: () => 'k',
+  flaggene: () => [], verdiOrd: (p) => String(p.value), navnPaaEnhet: () => 'E', utenPrefiks: (a) => a, api: async () => ({status: 'done', values: svar})};
+vm.createContext(c); vm.runInContext(hoved.slice(i, hoved.indexOf('\nconst tusen', i)) + '\n' + require('fs').readFileSync('js/nabe-sat.js', 'utf8'), c);
+const N = c.window.nabeSat, ut = {}, st = () => N.liste().rader.map((r) => [r.res.status, r.godkjent === true]);
+(async () => {
+  N.leggTil([{enhet: '', punkt: 'RT401', lav: 18, hoy: 22, merknad: ''}, {enhet: '', punkt: 'RT402', lav: 18, hoy: 22, merknad: ''}]);
+  svar = {a: {x: 21, y: 30}}; await N.kjor(); ut.foerst = st(); N.liste().rader[1].godkjent = true;
+  await N.kjor(); ut.samme = st(); svar = {a: {x: 21}}; await N.kjor(); ut.taus = st();
+  ut.liste = N.parsPunktliste('enhet;punkt;min;maks\nE;RT1;ca 20;24,5\nE;RT2;;').map((r) => [r.lav, r.hoy, r.merknad]); console.log(JSON.stringify(ut));
+})();
+""")
+    sjekk("punktkontroll: en enhet som ikke svarer nå, godkjennes ikke på en gammel verdi", r.get("foerst") == [["ok", False], ["utenfor", False]] and (r.get("taus") or [0, 0])[1][0] == "ikke", str(r))
+    sjekk("punktkontroll: det du godkjente for hånd, gjelder det resultatet og ikke et nytt", r.get("samme") == [["ok", False], ["utenfor", True]] and r.get("taus") == [["ok", False], ["ikke", False]], str(r))
+    sjekk("punktkontroll: en grense som ikke er et tall, blir ikke borte", r.get("liste") == [[None, 24.5, "min: ca 20"], [None, None, ""]], str(r.get("liste")))
 
 
 def _historie(sjekk) -> None:
@@ -520,7 +549,7 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
 
 
 def kjor(sjekk) -> None:
-    for f in (_filer, _protokoll, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
+    for f in (_filer, _protokoll, _punktkontroll, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

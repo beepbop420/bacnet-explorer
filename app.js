@@ -3183,6 +3183,18 @@ function taGrunn(p, grunner, ip) {
   if (g) { p.reliability = g.r; p.status = g.f ? ['fault'] : []; p.mistet = g.sist; } else if (p.reliability) { delete p.reliability; delete p.mistet; p.status = []; }
   return for_ !== `${p.reliability || ''}|${(p.status || []).join()}`;
 }
+/* The points that answer now, with their values taken in. For what is written down as seen at this minute: a value from the memory is not that.
+   Something heard in the last ten seconds is now. */
+async function svarerNaa(objids) {
+  const adr = S.activeDev && S.activeDev.address, ut = new Set(); if (!adr || iFortid()) return ut;
+  const spor = objids.filter((o) => { const p = S.pointIndex.get(o), ny = p && p._t && Date.now() - p._t < 10000 && p.value !== null && p.value !== undefined; if (ny) ut.add(o); return p && !ny; });
+  if (!spor.length) return ut;
+  let d = null; try { d = await api('/api/poll', {targets: {[adr]: spor}, behold: true}); } catch { return ut; }
+  const v = (d && d.values && d.values[adr]) || {};
+  if (!S.activeDev || S.activeDev.address !== adr) return ut;
+  for (const o of spor) { const p = S.pointIndex.get(o); if (p && v[o] !== undefined && v[o] !== null) { p.value = v[o]; p._t = Date.now(); taGrunn(p, d.grunner, adr); ut.add(o); } }
+  return ut;
+}
 async function refreshMany(objids) {
   if (!S.activeDev || !objids.length) return;
   const adr = S.activeDev.address, d = await api('/api/poll', {targets: {[adr]: objids}});
