@@ -209,6 +209,7 @@ def les(data: bytes) -> Dict[str, Any]:
 # ------------------------------------------------------------------ utfylling
 
 def _xml_tekst(t: str) -> str:
+    t = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", t)         # a name padded with noughts by the controller made a book Excel would not open
     return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 

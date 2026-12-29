@@ -669,6 +669,12 @@ const dagNaa = (d) => veggtid(d).slice(0, 10);
 // A number in a file for Excel. With a full stop in it a Norwegian Excel reads 21.5 as the 21st of May.
 const filTall = (v) => (typeof v !== 'number' || !isFinite(v) ? String(v ?? '') : SPRAAK === 'en' ? String(Number(v.toFixed(6))) : String(Number(v.toFixed(6))).replace('.', ','));
 /* A mark like -RT401 or =360.001-RT401 is a sum to Excel: the name of the point was shown as 0. Said as ="-RT401" it stands as it is. */
+/* A list from a file. Excel writes its plain CSV in the old Windows letters and its "Unicode text" in two bytes a letter, and both came in with broken æøå. */
+async function lesTekstfil(fil) {
+  const buf = await fil.arrayBuffer(), b = new Uint8Array(buf);
+  if ((b[0] === 255 && b[1] === 254) || (b[0] === 254 && b[1] === 255)) return new TextDecoder(b[0] === 255 ? 'utf-16le' : 'utf-16be').decode(buf).replace(/^\uFEFF/, '');
+  try { return new TextDecoder('utf-8', {fatal: true}).decode(buf).replace(/^\uFEFF/, ''); } catch { return new TextDecoder('windows-1252').decode(buf); }
+}
 const filNavn = (x) => { const s = String(x ?? ''); return /^[=+@-](?![\d\s.,]*$)/.test(s) && s.length < 250 ? `="${s.replace(/"/g, '""')}"` : s; };
 const filCelle = (x) => `"${filNavn(x).replace(/"/g, '""')}"`;
 /* The cells of one line somebody has made, in Excel or by hand: a separator inside quotes is not one, and ="-RT401" is -RT401. */

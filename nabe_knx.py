@@ -556,7 +556,13 @@ def parse_group_list(data: bytes, filename: str = "") -> Dict[str, Any]:
     (Group name; Address; ...; Description; Datapoint Type), or columns of address, name, dpt, description."""
     if data[:2] == b"PK":
         return _from_knxproj(data)
-    text = data.decode("utf-8-sig", "replace") if not data.startswith(b"\xff\xfe") else data.decode("utf-16")
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = data.decode("utf-16", "replace")
+    else:
+        try:
+            text = data.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = data.decode("cp1252", "replace")      # the plain CSV from Excel and older ETS
     sample = text[:3000]
     delim = max(";\t,", key=sample.count)
     reader = csv.reader(io.StringIO(text), delimiter=delim)

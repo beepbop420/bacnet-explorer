@@ -334,7 +334,7 @@
   lag.addEventListener('change', async (e) => {
     const L = liste();
     if (e.target.id === 'satFil' && e.target.files[0]) {
-      try { $('satTekst').value = await e.target.files[0].text(); } catch { msg = T('Fikk ikke lest fila', 'Could not read the file'); }
+      try { $('satTekst').value = await lesTekstfil(e.target.files[0]); } catch { msg = T('Fikk ikke lest fila', 'Could not read the file'); }
       return;
     }
     const tr = e.target.closest('tr[data-i]'), f = e.target.dataset.felt;

@@ -47,6 +47,46 @@ console.log(JSON.stringify({ut: N.slice(0, 4).map(f), like: JSON.stringify(c(N.m
     sjekk("opptak: små tall blir ikke 0, og det som ikke er et tall, står tomt", c == ["21,3", "0,0004", "0", "", "", "active"], str(c))
 
 
+def _protokoll(sjekk) -> None:
+    """What was ticked off belongs to the row and the device it was ticked off for, and the copy can be opened."""
+    r = _node(r"""
+const lager = {}, vm = require('vm'), ls = {getItem: (k) => (k in lager ? lager[k] : null), setItem: (k, v) => { lager[k] = String(v); }, removeItem: (k) => { delete lager[k]; }};
+const c = {window: {}, S: {activeDev: {device_instance: 1, object_name: 'A'}, points: [], devices: []}, SPRAAK: 'no', T: (a) => a, verdiOrd: (p) => String(p.value), flaggene: () => [], localStorage: ls, $: () => null, fetch: async () => ({json: async () => ({status: 'error'})})};
+vm.createContext(c); vm.runInContext(require('fs').readFileSync('js/nabe-igang.js', 'utf8'), c); const I = c.window.nabeIgang, ut = {};
+const rad = (nr, system) => ({rad: nr, system, komp: 'Temp', plass: '', funk: '', modul: '', kanal: ''}), felt = (f, nr, x) => (f.find((q) => q.rad === nr && q.felt === x) || {}).verdi || '';
+const bygg = (rr, s) => I.byggFyll(rr.map((p) => ({prot: p, p: {name: p.system, value: 99, objid: p.system}, art: 'ok'})), {sign: 'MaLi'}, 'X', s), t = 1700000000, sj = {'p|X|6': {s: 'ok', v: '20', t, n: ''}};
+let f = bygg([rad(5, 'RT400'), rad(6, 'RT500')], sj); ut.en = [felt(f, 5, 'io'), felt(f, 6, 'io'), felt(f, 6, 'testet')];
+f = bygg([rad(5, 'RT400'), rad(6, 'RT401'), rad(7, 'RT500')], sj); ut.to = [felt(f, 5, 'io'), felt(f, 6, 'io'), felt(f, 7, 'io')];
+f = bygg([rad(5, 'RT400')], {'p|X|5': {s: 'avvik', v: '12', t, n: 'x'}}); ut.avvik = [felt(f, 5, 'testet'), /: 12 \(RT400\)$/.test(felt(f, 5, 'intern'))];
+(async () => { lager['nabe.igang.1'] = JSON.stringify({sjekk: {a: 1}}); await I.hentFram(); ut.arvet = I.tilstand().sjekk; c.S.activeDev = {device_instance: 1, object_name: 'B'}; await I.hentFram(); ut.annet = I.tilstand().sjekk; console.log(JSON.stringify(ut)); })();
+""")
+    sjekk("igangkjøring: en ny rad i protokollen flytter ikke avkryssingen til naboraden", r.get("en") == ["", "OK", "14.11.2023/MaLi"] and r.get("to") == ["", "", "OK"], str(r))
+    sjekk("igangkjøring: datoen og verdien er fra da punktet ble krysset av, også for avvik", r.get("avvik") == ["14.11.2023/MaLi", True], str(r))
+    sjekk("igangkjøring: to enheter med samme nummer deler ikke avkryssing, og den gamle følger med", r.get("arvet") == {"a": 1} and r.get("annet") == {}, str(r))
+    import ast
+    import urllib.parse
+    import xml.etree.ElementTree as ET
+    import nabe_igang as ni
+    t = ni._xml_tekst("RT401" + chr(0) * 3 + chr(27) + " <æ>" + chr(10) + "x")
+    sjekk("igangkjøring: usynlige tegn i et navn ødelegger ikke arbeidsboka", ET.fromstring("<a>" + t + "</a>").text == "RT401 <æ>" + chr(10) + "x", repr(t))
+    kilde, ns = (HER / "server.py").read_text(encoding="utf-8"), {"urllib": urllib}
+    exec(next(ast.get_source_segment(kilde, n) for n in ast.parse(kilde).body if isinstance(n, ast.FunctionDef) and n.name == "_vedlegg"), ns)
+    v = ns["_vedlegg"]('Blåbær – "3".xlsx'); v.encode("latin-1")
+    r = _node(r"""
+const s = require('fs').readFileSync('app.js', 'utf8'), a = s.indexOf('async function lesTekstfil'), les = new Function(s.slice(a, s.indexOf('\nconst filNavn', a)) + '; return lesTekstfil;')();
+const f = (b) => ({arrayBuffer: async () => Uint8Array.from(b).buffer}), T = 'Tilluft kjøling 21 °C';
+(async () => console.log(JSON.stringify({l: await Promise.all([Buffer.from(T, 'latin1'), Buffer.from('\ufeff' + T, 'utf8'), Buffer.from(T, 'utf8'), Buffer.from('\ufeff' + T, 'utf16le')].map((b) => les(f([...b]))))})))();
+""")
+    sjekk("fil: æøå kommer riktig inn uansett hvordan Excel har lagret lista", r.get("l") == ["Tilluft kjøling 21 °C"] * 4, str(r))
+    import nabe_knx
+    import nabe_modbus
+    k = "Group name;Address;Datapoint Type\nKjøkken lys på;1/2/3;DPST-1-1\n"
+    m = "adresse;funksjon;navn\n10;3;Kjøling på\n"
+    ut = [nabe_knx.parse_group_list(k.encode(e), "a.csv")["points"][0]["name"] for e in ("cp1252", "utf-8-sig", "utf-16")] + [nabe_modbus.parse_map_bytes(m.encode(e), "a.csv")["points"][0]["name"] for e in ("cp1252", "utf-8-sig", "utf-16")]
+    sjekk("fil: også for grupper og registre", ut == ["Kjøkken lys på"] * 3 + ["Kjøling på"] * 3, str(ut))
+    sjekk("fil: et filnavn med tankestrek eller norske bokstaver stopper ikke nedlastingen", "UTF-8''Bl%C3%A5b%C3%A6r%20%E2%80%93" in v and v.count('"') == 2, v)
+
+
 def _historie(sjekk) -> None:
     import nabe_historie as nh
     h, t0 = nh.Historie(), 1_800_000_000.0
@@ -480,7 +520,7 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
 
 
 def kjor(sjekk) -> None:
-    for f in (_filer, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
+    for f in (_filer, _protokoll, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

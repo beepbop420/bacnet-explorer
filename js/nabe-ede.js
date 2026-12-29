@@ -226,7 +226,7 @@ function startEdeCompare() {
 async function onEdeFile(ev) {
   const f = ev.target.files && ev.target.files[0];
   if (!f) return;
-  const text = await f.text();
+  const text = await lesTekstfil(f);
   const parsed = parseEDE(text);
   if (parsed.error) { toast(parsed.error, true); return; }
   if (!parsed.rows.length) { toast(T('Fant ingen punkter i fila', 'Found no points in the file'), true); return; }

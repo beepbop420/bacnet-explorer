@@ -645,11 +645,7 @@ function oppdaterKilder() {
 }
 
 /* EDE files arrive as Windows-1252 from older tools and UTF-8 from newer. */
-async function lesTekst(fil) {
-  const buf = await fil.arrayBuffer();
-  try { return new TextDecoder('utf-8', {fatal: true}).decode(buf).replace(/^\uFEFF/, ''); }
-  catch { return new TextDecoder('windows-1252').decode(buf); }
-}
+const lesTekst = (fil) => lesTekstfil(fil);
 
 const EDE_ENHET_NAVN = (() => {
   const m = {};

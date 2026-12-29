@@ -126,8 +126,17 @@
     });
   }
 
-  const lagNokkel = () => 'nabe.igang.' + ((S.activeDev && S.activeDev.device_instance) ?? 'x');
-  const hent = () => { try { return JSON.parse(localStorage.getItem(lagNokkel()) || '{}') || {}; } catch { return {}; } };
+  // Kept by number and name: number 1 is found in many plants, and what was ticked off in one is not ticked off in the next.
+  const nummer = () => (S.activeDev && S.activeDev.device_instance) ?? 'x';
+  const lagNokkel = () => `nabe.igang.${nummer()}|${(S.activeDev && S.activeDev.object_name) || ''}`;
+  const hent = () => {
+    try {
+      const gml = 'nabe.igang.' + nummer(), d = localStorage.getItem(lagNokkel());
+      if (d || !S.activeDev) return JSON.parse(d || '{}') || {};
+      const g = localStorage.getItem(gml); if (g) { localStorage.setItem(lagNokkel(), g); localStorage.removeItem(gml); }      // from before the name was part of it
+      return JSON.parse(g || '{}') || {};
+    } catch { return {}; }
+  };
   const lagre = (d) => { try { localStorage.setItem(lagNokkel(), JSON.stringify(d)); } catch { /* uten lagring virker den like fullt, bare ikke etter omstart */ } };
   const SIGN_NOKKEL = 'nabe.igang.sign';
   const lesLokal = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
@@ -138,7 +147,28 @@
   const klokke = (t) => new Date(t * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {hour: '2-digit', minute: '2-digit'});
   const verdiTekst = (p) => (p ? verdiOrd(p) : '');
   const arkNaa = () => (prot ? prot.ark.find(a => a.navn === tilst.prot.ark) || prot.ark[0] : null);
-  const nokkelFor = (r) => r.prot ? `p|${(arkNaa() || {}).navn}|${r.prot.rad}` : NORM(r.p ? (r.p.name || r.p.objid) : r.io.navn);
+  /* A row in the protocol is known by what stands in it, not by its number: in a revised one with a row put in, every OK below it moved one down. */
+  const RADNR = new WeakMap();
+  const innhold = (x) => [x.system, x.komp, x.plass, x.funk, x.modul, x.kanal].map((v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ')).join('~');
+  function radNokkel(ark, x) {
+    let m = RADNR.get(ark);
+    if (!m) { const n = {}; RADNR.set(ark, m = new Map()); for (const q of ark.rader || []) { const i = innhold(q); n[i] = (n[i] || 0) + 1; m.set(q.rad, i + (n[i] > 1 ? '~' + n[i] : '')); } }
+    return `p|${ark.navn}|${m.get(x.rad) || innhold(x)}`;
+  }
+  // What was ticked off while the rows were known by number: the file it was done in is the one that is open, so they can still be told.
+  function flyttNokler() {
+    for (const ark of (prot && prot.ark) || []) for (const q of ark.rader || []) {
+      const g = `p|${ark.navn}|${q.rad}`; if (!tilst.sjekk[g]) continue;
+      tilst.sjekk[radNokkel(ark, q)] = tilst.sjekk[g]; delete tilst.sjekk[g];
+    }
+  }
+  /* RT40.1 and RT401 are the same without the full stop. Where two points are, the object number tells them apart. */
+  let likt = {av: null, n: new Map()};
+  function punktNokkel(p) {
+    const pts = S.points || []; if (likt.av !== pts || likt.ant !== pts.length) { likt = {av: pts, ant: pts.length, n: new Map()}; for (const q of pts) { const k = NORM(q.name || q.objid); likt.n.set(k, (likt.n.get(k) || 0) + 1); } }
+    const k = NORM(p.name || p.objid); return likt.n.get(k) > 1 ? `${k}|${p.objid}` : k;
+  }
+  const nokkelFor = (r) => r.prot ? radNokkel(arkNaa() || {}, r.prot) : r.p ? punktNokkel(r.p) : NORM(r.io.navn);
 
   function rader() {
     // Only what has a value can be checked. The device itself, its logs and its alarm classes have none.
@@ -183,22 +213,25 @@
   function byggFyll(alle, v, ark) {
     const nu = new Date(), dato = nu.toLocaleDateString('nb-NO', {day: '2-digit', month: '2-digit', year: 'numeric'}).replace(/\//g, '.');
     const tid = nu.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'});
-    const stempel = v.sign ? `${dato}/${v.sign}` : dato;
+    // Tested the day it was ticked off, whatever day the copy is made.
+    const dag = (t) => new Date(t * 1000).toLocaleDateString('nb-NO', {day: '2-digit', month: '2-digit', year: 'numeric'}).replace(/\//g, '.');
+    const stempelFor = (t) => (v.sign ? `${dag(t)}/${v.sign}` : dag(t)), stempel = v.sign ? `${dato}/${v.sign}` : dato;
     const f = [];
     const slikt = (rad, felt, verdi) => { if (verdi) f.push({ark, rad, felt, verdi}); };
+    const saa = (s, p) => `NABE ${new Date(s.t * 1000).toLocaleString('nb-NO', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}: ${s.v}${p ? ` (${p.name || p.objid})` : ''}`;       // what it showed when you judged it
     let alleOk = alle.length > 0;
     for (const r of alle) {
       const rad = r.prot.rad, s = tilst.sjekk[nokkelFor(r)], p = r.p;
       const bevis = p ? `NABE ${dato} ${tid}: ${verdiTekst(p)} (${p.name || p.objid})` : '';
       const flagg = flaggTekst(p);
       if (s && s.s === 'ok') {
-        slikt(rad, 'io', 'OK'); slikt(rad, 'prog', 'OK'); slikt(rad, 'testet', stempel);
-        slikt(rad, 'intern', `NABE ${new Date(s.t * 1000).toLocaleString('nb-NO', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}: ${s.v}${p ? ` (${p.name || p.objid})` : ''}`);
+        slikt(rad, 'io', 'OK'); slikt(rad, 'prog', 'OK'); slikt(rad, 'testet', stempelFor(s.t));
+        slikt(rad, 'intern', saa(s, p));
         if (v.merkFlagg && flagg) slikt(rad, 'merk', `Punktet står som ${flagg} i NABE`);
       } else if (s && s.s === 'avvik') {
         alleOk = false;
         const n = s.n || 'Avvik funnet under igangkjøring';
-        slikt(rad, 'prog', 'Feil'); slikt(rad, 'merk', n); slikt(rad, 'feilbesk', n); slikt(rad, 'testet', stempel); slikt(rad, 'intern', bevis);
+        slikt(rad, 'prog', 'Feil'); slikt(rad, 'merk', n); slikt(rad, 'feilbesk', n); slikt(rad, 'testet', stempelFor(s.t)); slikt(rad, 'intern', saa(s, p));
       } else {
         const plausibelt = p && !flagg;
         if (v.autoProg && plausibelt) {
@@ -355,6 +388,17 @@
             `Copy made: ${svar.headers.get('X-Nabe-Fylt')} fields filled, ${svar.headers.get('X-Nabe-Hoppet')} skipped (already had content)`));
   }
 
+  /* What has been done on this device before. Also when the device is chosen in here: what it had was written over with nothing. */
+  async function hentFram() {
+    tilst = Object.assign({io: [], sjekk: {}, prot: null}, hent());
+    prot = null; filter = 'alle';
+    if (tilst.prot && tilst.prot.id) {
+      const her = tilst, r = await fetch('/api/igang/hent?id=' + encodeURIComponent(tilst.prot.id)).then(x => x.json()).catch(() => ({status: 'error'}));
+      if (tilst !== her) return;                                        // another device was chosen meanwhile
+      if (r.status === 'done') { prot = r; flyttNokler(); } else tilst.prot = null;
+    }
+  }
+
   async function aapne() {
     let lag = $('igangOverlay');
     if (!lag) {
@@ -366,7 +410,7 @@
       document.body.append(lag);
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; e.stopPropagation(); } }, true);
       lag.addEventListener('change', async (e) => {
-        if (e.target.id === 'igFil' && e.target.files[0]) $('igTekst').value = await e.target.files[0].text();
+        if (e.target.id === 'igFil' && e.target.files[0]) $('igTekst').value = await lesTekstfil(e.target.files[0]);
         else if (e.target.id === 'igProt' && e.target.files[0]) await lastProtokoll(e.target.files[0]);
         else if (e.target.id === 'igArk') { tilst.prot.ark = e.target.value; filter = 'alle'; lagre(tilst); tegn(); }
       });
@@ -375,7 +419,7 @@
         const el = e.target.closest('[data-ig]');
         if (!el) return;
         const op = el.dataset.ig;
-        if (op === 'enhet') { e.stopPropagation(); el.disabled = true; try { await selectDevice(el.dataset.ip); } finally { tegn(); } return; }
+        if (op === 'enhet') { e.stopPropagation(); el.disabled = true; try { await selectDevice(el.dataset.ip); await hentFram(); } finally { tegn(); } return; }
         if (op === 'les') {
           const io = les($('igTekst').value);
           if (!io.length) { toast(T('Fant ingen rader i lista', 'Found no rows in the list'), true); return; }
@@ -404,20 +448,14 @@
         }
       });
     }
-    tilst = Object.assign({io: [], sjekk: {}, prot: null}, hent());
-    prot = null;
-    if (tilst.prot && tilst.prot.id) {
-      const r = await fetch('/api/igang/hent?id=' + encodeURIComponent(tilst.prot.id)).then(x => x.json()).catch(() => ({status: 'error'}));
-      if (r.status === 'done') prot = r; else tilst.prot = null;
-    }
-    filter = 'alle';
+    await hentFram();
     tegn();
     lag.hidden = false;
     clearInterval(puls);
     puls = setInterval(oppdaterVerdier, 3000);
   }
 
-  window.nabeIgang = {les, sammenlign, tagFra, kobl, byggFyll: (a, v, ark, s) => { tilst = {io: [], sjekk: s || {}, prot: {ark}}; prot = {ark: [{navn: ark, rader: []}], navn: ''}; return byggFyll(a, v, ark); }};   // for selvtesten
+  window.nabeIgang = {les, sammenlign, tagFra, kobl, byggFyll: (a, v, ark, s) => { tilst = {io: [], sjekk: s || {}, prot: {ark}}; prot = {ark: [{navn: ark, rader: a.map((r) => r.prot)}], navn: ''}; flyttNokler(); return byggFyll(a, v, ark); }, radNokkel, hentFram, tilstand: () => tilst};   // for selvtesten
   window.aapneIgang = aapne;
   const knapp = $('igangBtn');
   if (knapp) knapp.onclick = () => { closeMenus(); aapne(); };

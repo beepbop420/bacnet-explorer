@@ -6061,7 +6061,10 @@ async def opptak_start(body: OpptakBody):
     OPPTAK_DIR.mkdir(parents=True, exist_ok=True)
     fil = OPPTAK_DIR / f"opptak-{time.strftime('%Y%m%d-%H%M%S')}.csv"
     navn = _opptak_hode([(p.get("navn") or p["objid"], p.get("enhet") or "", p["address"]) for p in body.punkter])
-    fil.write_text("\ufeff" + ";".join([t("Tid", "Time")] + navn) + "\r\n", encoding="utf-8", newline="")
+    try:
+        fil.write_text("\ufeff" + ";".join([t("Tid", "Time")] + navn) + "\r\n", encoding="utf-8", newline="")
+    except OSError as e:
+        return {"status": "error", "error": t("Fikk ikke laget fila til opptaket: ", "Could not make the file for the recording: ") + str(e)[:120]}
     OPPTAK.update(fil=str(fil), punkter=body.punkter, hvem={a: e.instans for a, e in FOLG.enheter.items()}, start=time.time(), rader=0, bom=0, ko=[],
                   intervall=max(1, min(3600, body.intervall)),
                   slutt=time.time() + min(body.timer, 168) * 3600 if body.timer else None)
@@ -6216,7 +6219,8 @@ def _pend_les_fil(fil: Path):
             continue
         for i in range(len(hode)):
             try:
-                kol[i].append(float(c[i + 1].replace(",", ".")))
+                tall = float(c[i + 1].replace(",", "."))
+                kol[i].append(tall if math.isfinite(tall) else None)       # older recordings can hold nan
             except (ValueError, IndexError):
                 kol[i].append(None)
     diff = sorted(b - a for a, b in zip(tider, tider[1:]) if b > a)
@@ -6233,6 +6237,12 @@ class PendlingBody(BaseModel):
     alle: bool = False         # also the calm ones, with their numbers
 
 
+def _vedlegg(navn: str) -> str:
+    """The name of a file in the answer. A header holds plain letters only: a name with others in it took the whole answer with it."""
+    enkel = navn.encode("ascii", "replace").decode("ascii").replace("?", "_").replace('"', "_")
+    return f"attachment; filename=\"{enkel}\"; filename*=UTF-8''{urllib.parse.quote(navn)}"
+
+
 class XlsxBody(BaseModel):
     filnavn: str = "nabe"
     ark: List[Dict[str, Any]]
@@ -6247,7 +6257,7 @@ def lag_xlsx(body: XlsxBody):
     navn = re.sub(r"[^\w.\- ]", "_", body.filnavn or "nabe")[:80] or "nabe"
     return Response(nabe_xlsx.skriv_xlsx(body.ark),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f'attachment; filename="{navn}.xlsx"'})
+                    headers={"Content-Disposition": _vedlegg(navn + ".xlsx")})
 
 
 # ---------------------------------------------------------------- igangkjøringsprotokoll
@@ -6297,8 +6307,11 @@ async def igang_les(request: Request, navn: str = "protokoll.xlsm"):
         return {"status": "error", "error": t("Fant ingen igangkjøringsark i fila (de har kolonnene Kanalnr., Systemnr. og Prog.-funksjon).",
                                               "Found no commissioning sheets in the file (they have the columns Kanalnr., Systemnr. and Prog.-funksjon).")}
     IGANG_DIR.mkdir(parents=True, exist_ok=True)
-    (IGANG_DIR / f"{id_}.bin").write_bytes(data)
-    (IGANG_DIR / f"{id_}.json").write_text(json.dumps({"navn": navn}, ensure_ascii=False), encoding="utf-8")
+    try:
+        nm.skriv_hel(IGANG_DIR / f"{id_}.bin", data)
+        nm.skriv_hel(IGANG_DIR / f"{id_}.json", json.dumps({"navn": navn}, ensure_ascii=False))
+    except OSError as e:
+        return {"status": "error", "error": t("Fikk ikke tatt vare på protokollen: ", "Could not keep the protocol: ") + str(e)[:120]}
     # Kopier eldre enn to måneder ryddes bort
     for f in IGANG_DIR.glob("*.*"):
         try:
@@ -6333,7 +6346,7 @@ def igang_fyll(body: IgangFyllBody):
     nytt = f"{stamme or navn}_NABE_{datetime.date.today().isoformat()}.{ende}"
     return Response(ut, media_type="application/vnd.ms-excel.sheet.macroEnabled.12" if ende == "xlsm"
                     else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f'attachment; filename="{nytt}"', "X-Nabe-Fylt": str(tall["fylt"]), "X-Nabe-Hoppet": str(tall["hoppet"]),
+                    headers={"Content-Disposition": _vedlegg(nytt), "X-Nabe-Fylt": str(tall["fylt"]), "X-Nabe-Hoppet": str(tall["hoppet"]),
                              "X-Nabe-Filnavn": urllib.parse.quote(nytt)})
 
 

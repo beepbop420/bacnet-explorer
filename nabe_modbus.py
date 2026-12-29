@@ -1043,7 +1043,7 @@ def parse_map_bytes(data: bytes, filename: str = "", base: Optional[int] = None,
                            "scale, unit, description, Regin EXOL lists and Niagara exports of Modbus points")
         return _build_map(rows, "", False, ["Excel-fil lest"], base, real_scale, "xlsx")
     try:
-        text = data.decode("utf-8-sig")
+        text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
     except UnicodeDecodeError:
         text = data.decode("cp1252", "replace")
     return parse_map(text, base, real_scale)
