@@ -110,7 +110,7 @@
   const maalere = (ips) => S.devices.filter((d) => (!ips || ips.has(d.address)) && !erTvilling(d)).flatMap(avEnhet);
 
   /* ------------------------------------------------------------ the counter */
-  const ML = new Map();                       // key -> {v, kw, t}: what was counted, at what rate it goes on, and when that was
+  const ML = perAdr(new Map());                       // key -> {v, kw, t}: what was counted, at what rate it goes on, and when that was
   function telle(m, o) { const v = o.energi !== null ? o.energi : o.volum, g = ML.get(m.key); const kw = o.energi !== null ? o.effekt : o.flow; if (v === null) return null; if (!g || g.v !== v) ML.set(m.key, {v, kw: kw || 0, t: performance.now()}); else g.kw = kw || 0; return o.energi !== null ? 'kWh' : 'm³'; }
   function verk(m, o, stor) {
     const u = telle(m, o); if (!u) return ''; const v = ML.get(m.key).v, n = Math.max(5, String(Math.floor(Math.max(0, v))).length);

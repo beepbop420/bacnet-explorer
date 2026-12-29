@@ -31,7 +31,7 @@
   function lagre() {
     const d = les(), k = omrNokkel();
     if (S.watch.length) {
-      d[k] = {t: Date.now(), punkter: S.watch.map(w => ({ip: w.ip, objid: w.objid, name: w.name, unit: w.unit}))};
+      d[k] = {t: Date.now(), punkter: S.watch.map(w => ({ip: w.ip, inst: w.inst, objid: w.objid, name: w.name, unit: w.unit}))};
     } else delete d[k];
     // The newest sites only: the list should not grow for as long as the PC lives.
     const nyeste = Object.entries(d).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, MAKS_ANLEGG);
@@ -48,7 +48,7 @@
     S.watch = punkter.map(p => {
       // What the page already knows about the point is better than what was saved.
       const q = (S.cache[p.ip] || []).find(x => x.objid === p.objid);
-      return {ip: p.ip, objid: p.objid, name: (q && q.name) || p.name, unit: (q && q.unit_symbol) || p.unit || '',
+      return {ip: p.ip, inst: p.inst, objid: p.objid, name: (q && q.name) || p.name, unit: (q && q.unit_symbol) || p.unit || '',
               hist: [], value: q ? q.value : undefined};
     });
     renderWatch();

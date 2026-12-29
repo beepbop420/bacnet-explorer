@@ -330,7 +330,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.78"
+VERSJON = "2.79"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -1103,6 +1103,7 @@ class SvarBody(BaseModel):
     address: str
     padrag: str
     maaling: str
+    instans: Optional[int] = None
     maaling_address: Optional[str] = None
     trinn: List[float] = [0, 50, 100]
     pause_s: float = 30
@@ -1169,7 +1170,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
             st["fase"] = "trinn"
             st["trinn_i"] = i
             r = await write(WriteBody(address=b.address, objid=b.padrag, value=trinn, priority=b.prioritet,
-                                      auto_release_min=samlet_min))
+                                      auto_release_min=samlet_min, instans=b.instans))
             skrevet = True
             if r.get("status") != "done":
                 raise RuntimeError(r.get("error") or t("Skrivingen ble avvist.", "The write was refused."))
@@ -1205,7 +1206,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
         if skrevet:
             for _ in range(3):
                 try:
-                    r = await write(WriteBody(address=b.address, objid=b.padrag, release=True, priority=b.prioritet))
+                    r = await write(WriteBody(address=b.address, objid=b.padrag, release=True, priority=b.prioritet, instans=b.instans))
                     if r.get("status") == "done":
                         st["sluppet"] = True
                         break
@@ -3088,6 +3089,7 @@ class PollBody(BaseModel):
     targets: Dict[str, List[str]]
     cov: bool = True                  # false: every value is asked for, none is left to the device to report by itself
     behold: bool = False              # true: ask for the values and leave the subscriptions of the live view alone
+    instans: Dict[str, int] = {}      # which device each address was when its points were read
 
 
 class DetailBody(BaseModel):
@@ -3106,6 +3108,8 @@ class WriteBody(BaseModel):
     # a point during commissioning and then being called away is how plants
     # get left in a forced state; this makes the override self-cancelling.
     auto_release_min: Optional[float] = None
+    # Which device it was meant for. Many plants use the same private addresses, and with another VPN up it is another device that answers.
+    instans: Optional[int] = None
     # Set for good: a setpoint that is to be what it is now, and nothing anybody is to hand back. NABE writes it and lets it be.
     varig: bool = False
 
@@ -3143,7 +3147,7 @@ RELEASE_FILE = DATA_DIR / "pending-releases.json"
 # How long to keep trying when the plant is unreachable at release time. The
 # link on a site VPN comes and goes in bursts, so giving up on the first miss
 # is giving up far too early.
-RELEASE_RETRY_SECONDS = 30
+RELEASE_RETRY_SECONDS = float(_env("FRIGI_HVERT", "30") or 30)
 RELEASE_MAX_WAIT = 6 * 3600
 
 
@@ -3168,6 +3172,98 @@ def _save_pending(data: Dict[str, Any]) -> None:
         _VENTER["ulagret"] = False
     except OSError as e:
         print(f"ADVARSEL: kunne ikke lagre ventende frigivelser: {e}")
+
+
+def _frist_nokkel(ip: str, objid: str, pri: Any, instans: Optional[int]) -> str:
+    """The same address in two plants is two points, and each has a release of its own."""
+    return f"{ip}|{objid}|{pri}" + (f"|{instans}" if instans is not None else "")
+
+
+def _avlys_frist(ip: str, objid: str, pri: Any, instans: Optional[int]) -> None:
+    """What was owed on this slot is no longer owed. One from before NABE kept track of which device it was is taken with it."""
+    for key in {_frist_nokkel(ip, objid, pri, None), _frist_nokkel(ip, objid, pri, instans)}:
+        oppgave = _release_tasks.pop(key, None)
+        if oppgave and not oppgave.done():
+            oppgave.cancel()
+        _pending_remove(key)
+
+
+_HVEM: Dict[Tuple[str, int], float] = {}
+_HOS: Dict[str, int] = {}                 # address: the device it was the last time somebody said which
+
+
+def _enhet_byttet(ip: str, instans: Optional[int]) -> None:
+    """Another device than last time at this address: what the first one reported by itself, and what it could do, is not true of this one."""
+    if instans is None:
+        return
+    foer = _HOS.get(ip)
+    _HOS[ip] = instans
+    if foer is None or foer == instans:
+        return
+    _glem_cov(ip)
+    LEVENDE.pop(ip, None)
+    _UTEN_LISTE.pop(ip, None)
+    _SVAR_ADR.pop(ip, None)
+    bc.forget_caps(str(device_address(ip)))
+
+
+def _glem_cov(ip: str) -> None:
+    for k, c in list(COV.items()):
+        if k[0] == ip:
+            if c.get("task"):
+                c["task"].cancel()
+            COV.pop(k, None)
+
+
+async def _er_annen(ip: str, instans: Optional[int]) -> bool:
+    """Has another device taken over the address? A silent one has not: that is told of by itself."""
+    try:
+        return await _rett_enhet(ip, instans, 30.0, 1) is False
+    except asyncio.TimeoutError:
+        return False
+
+
+async def _rett_enhet(ip: str, instans: Optional[int], alder: float = 0.0, forsok: int = 3) -> Optional[bool]:
+    """Is it still the device it was that answers at this address? Asked by reading its own device object: another device does not have it.
+    None when that cannot be told (nobody said which it was, or it refuses the question). TimeoutError when nobody answers."""
+    if instans is None or ip.startswith(IKKE_BACNET):
+        return None
+    if alder and time.time() - _HVEM.get((ip, instans), 0.0) < alder:
+        return True
+    app_ = await _app_for(ip)
+    if app_ is None:
+        return None
+    for i in range(forsok):
+        try:
+            v = await asyncio.wait_for(app_.read_property(device_address(ip), f"device,{instans}", "object-identifier"), timeout=2.0)
+        except ErrorRejectAbortNack as e:
+            if "unknown-object" not in str(e).lower():
+                return None
+            _HVEM.pop((ip, instans), None)
+            return False
+        except asyncio.TimeoutError:
+            continue
+        except COMM_ERRORS:
+            return None
+        if int(v[1]) != instans:
+            return False
+        for k in [k for k in _HVEM if k[0] == ip and k[1] != instans]:
+            del _HVEM[k]
+        _HVEM[(ip, instans)] = time.time()
+        return True
+    raise asyncio.TimeoutError()
+
+
+async def _feil_enhet(ip: str, instans: Optional[int]) -> Optional[str]:
+    """The reason nothing is to be written, or None. Asked first by everything that changes something in a plant."""
+    try:
+        rett = await _rett_enhet(ip, instans)
+    except asyncio.TimeoutError:
+        return t("Enheten svarte ikke. Ingenting er skrevet.", "The device did not answer. Nothing was written.")
+    if rett is False:
+        return t(f"En annen enhet svarer på {ip} nå. Ingenting er skrevet. Er du på riktig anlegg?",
+                 f"Another device answers at {ip} now. Nothing was written. Are you on the right plant?")
+    return None
 
 
 def _pending_add(key: str, entry: Dict[str, Any]) -> None:
@@ -4078,6 +4174,8 @@ async def poll(body: PollBody):
             return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
         targets = {}                                     # what is on the other buses is read all the same
 
+    annen: List[str] = []
+
     async def en_buss(a: str, objids: List[str]) -> Dict[str, Any]:
         g: Dict[str, Dict[str, Any]] = {}
         if a.startswith("mu:"):
@@ -4092,17 +4190,14 @@ async def poll(body: PollBody):
     async def one_device(ip: str, objids: List[str]) -> Dict[str, Any]:
         addr = device_address(ip)
         enhet_app = await _app_for(ip) or bacnet_app
+        _enhet_byttet(ip, body.instans.get(ip))
         if body.behold:
             fra_cov, les = {}, list(objids)
         elif body.cov:
             fra_cov, les = _cov_del(enhet_app, ip, objids)
         else:
             # Polling only: anything the device was already watched for is let go, and every value is asked for
-            for k, c in list(COV.items()):
-                if k[0] == ip:
-                    if c.get("task"):
-                        c["task"].cancel()
-                    COV.pop(k, None)
+            _glem_cov(ip)
             fra_cov, les = {}, list(objids)
 
         async def det_som_leses():
@@ -4115,14 +4210,22 @@ async def poll(body: PollBody):
 
         naa, mine = time.time(), LEVENDE.get(ip) or {}
         snakker = [o for o in objids if o in mine and naa - mine[o] >= LEVENDE_HVERT]
-        lest, meldt, sagt = await asyncio.gather(det_som_leses(), _cov_se_over(enhet_app, ip, fra_cov), _les_levende(enhet_app, addr, ip, snakker))
+        lest, meldt, sagt, feil = await asyncio.gather(det_som_leses(), _cov_se_over(enhet_app, ip, fra_cov), _les_levende(enhet_app, addr, ip, snakker),
+                                                       _er_annen(ip, body.instans.get(ip)))
+        if feil:                     # the values of another plant are not to stand under the names of this one
+            _glem_cov(ip)
+            return {"": None}
         return {**lest, **meldt, "": (list(meldt), sagt)}
 
-    svar = await _live_svar({a: (("live", a, body.cov, body.behold, tuple(o)), functools.partial(one_device if a in targets else en_buss, a, o))
+    svar = await _live_svar({a: (("live", a, body.cov, body.behold, body.instans.get(a), tuple(o)), functools.partial(one_device if a in targets else en_buss, a, o))
                              for a, o in body.targets.items() if o and (a in targets or a.startswith(IKKE_BACNET))})
     for a, v in svar.items():
         if a in targets:
-            meldt, sagt = v.pop("", ([], {}))
+            ekstra = v.pop("", ([], {}))
+            if ekstra is None:
+                annen.append(a)
+                continue
+            meldt, sagt = ekstra
             out[a] = v
             if meldt:
                 cov_ok[a] = meldt
@@ -4138,7 +4241,7 @@ async def poll(body: PollBody):
         HISTORIE.noter(a, v, {}, time.time(), _hull(a))
     return {"status": "done", "ts": time.time(), "values": out, "tider": tider, "taus": {a: s for a in body.targets if (s := _taus_siden(a))},
             "cov": sum(1 for c in COV.values() if c.get("ok") and c.get("har") and c.get("status") != "stille"),
-            "cov_stille": _cov_stille_i(targets), "cov_ok": cov_ok, "grunner": grunner, "tekster": tekster}
+            "cov_stille": _cov_stille_i(targets), "cov_ok": cov_ok, "grunner": grunner, "tekster": tekster, "annen": annen}
 
 
 @app.post("/api/object/detail")
@@ -4187,7 +4290,7 @@ async def object_all(body: DetailBody):
 
 async def _auto_release(addr: Address, objid: str, prop: str,
                         priority: int, delay_s: float, ip: str,
-                        key: Optional[str] = None) -> None:
+                        key: Optional[str] = None, instans: Optional[int] = None) -> None:
     """Release a commanded priority again after `delay_s`.
 
     Keeps trying if the plant is unreachable when the time comes. The previous
@@ -4195,7 +4298,8 @@ async def _auto_release(addr: Address, objid: str, prop: str,
     links is a normal event - and it left the point commanded with no record
     that the release had been skipped.
     """
-    key = key or f"{ip}|{objid}|{priority}"
+    key = key or _frist_nokkel(ip, objid, priority, instans)
+    annen = False                    # the last who answered was somebody else
     try:
         if delay_s > 0:
             await asyncio.sleep(delay_s)
@@ -4207,6 +4311,13 @@ async def _auto_release(addr: Address, objid: str, prop: str,
     while True:
         bacnet_app = await _app_for(ip)
         if bacnet_app is not None:
+            # With another VPN up, the same address is another plant's. It waits then, as it does for one that is out of reach.
+            try:
+                annen = await _rett_enhet(ip, instans, 0.0) is False
+                ute = annen
+            except asyncio.TimeoutError:
+                ute = True
+        if bacnet_app is not None and not ute:
             try:
                 result = await bc.write_value(
                     bacnet_app, addr, objid, None, prop=prop, priority=priority
@@ -4217,7 +4328,7 @@ async def _auto_release(addr: Address, objid: str, prop: str,
             if result.get("status") == "done":
                 _pending_remove(key)
                 log_write({
-                    "address": ip, "objid": objid, "prop": prop, "priority": priority,
+                    "address": ip, "objid": objid, "prop": prop, "priority": priority, "instans": instans,
                     "action": "auto-release", "value": None,
                     "status": "done", "error": None,
                     "attempts": forsok + 1,
@@ -4229,9 +4340,10 @@ async def _auto_release(addr: Address, objid: str, prop: str,
             # this point may still be commanded.
             _pending_remove(key)
             log_write({
-                "address": ip, "objid": objid, "prop": prop, "priority": priority,
+                "address": ip, "objid": objid, "prop": prop, "priority": priority, "instans": instans,
                 "action": "auto-release", "value": None, "status": "error",
-                "error": t(f"Ga opp etter {forsok} forsøk over {RELEASE_MAX_WAIT // 3600} timer. Punktet kan fortsatt være tvunget.",
+                "error": t(f"En annen enhet svarte på {ip}, så punktet ble ikke frigitt. Det kan fortsatt være tvunget på anlegget du skrev det på.",
+                           f"Another device answered at {ip}, so the point was not released. It may still be forced at the plant you wrote it on.") if annen else t(f"Ga opp etter {forsok} forsøk over {RELEASE_MAX_WAIT // 3600} timer. Punktet kan fortsatt være tvunget.",
                            f"Gave up after {forsok} attempts over {RELEASE_MAX_WAIT // 3600} hours. The point may still be forced."),
                 "attempts": forsok,
             })
@@ -4259,7 +4371,7 @@ async def _restore_pending_releases() -> None:
             addr = device_address(e['address'])
             _release_tasks[key] = asyncio.create_task(
                 _auto_release(addr, e["objid"], e.get("prop", "present-value"),
-                              int(e["priority"]), igjen, e["address"], key)
+                              int(e["priority"]), igjen, e["address"], key, e.get("instans"))
             )
         except (KeyError, ValueError, TypeError):
             _pending_remove(key)
@@ -4328,14 +4440,16 @@ def mine_overstyringer(simulert: bool = False) -> List[Dict[str, Any]]:
             continue
         if e.get("status") != "done":
             continue
-        k = (e.get("address"), e.get("objid"), e.get("priority"))
+        k = (e.get("address"), e.get("objid"), e.get("priority"), e.get("instans"))
         if e.get("action") == "write" and not e.get("varig"):
+            aktive.pop(k[:3] + (None,), None)
             aktive[k] = e
         elif e.get("varig") or e.get("action") in ("release", "auto-release", "forget"):
             # forget: released some other way - from Niagara, by a colleague -
             # and taken off the list by hand.
-            aktive.pop(k, None)
-    return [{"address": k[0], "objid": k[1], "priority": k[2], "value": e.get("value"),
+            for n in [n for n in aktive if n[:3] == k[:3] and (k[3] is None or n[3] in (None, k[3]))]:
+                aktive.pop(n)
+    return [{"address": k[0], "objid": k[1], "priority": k[2], "instans": k[3], "value": e.get("value"),
              "ts": e.get("ts")} for k, e in aktive.items()]
 
 
@@ -4572,13 +4686,21 @@ async def get_mine(fersk: int = 0):
         for o in ut:
             if o["address"] in stille:
                 o["naabar"] = False
+
+        async def hos_en_annen(o: Dict[str, Any]) -> None:
+            try:
+                if await _rett_enhet(o["address"], o.get("instans"), 0.0 if fersk else 30.0, 1) is False:
+                    o.update(naabar=False, annen=True)
+            except asyncio.TimeoutError:
+                pass
+        await asyncio.gather(*[hos_en_annen(o) for o in ut if o["naabar"]])
     # What each is called, and when it is let go by itself: the phone has neither read the point nor set the timer.
     frist = _load_pending() if ut else {}
     for o in ut:
-        o.update({k: v for k, v in _kjente_punkter(o["address"], _instans_for(o["address"])).get(o["objid"], {}).items() if k != "writable"})
+        o.update({k: v for k, v in _kjente_punkter(o["address"], o["instans"] if o.get("instans") is not None else _instans_for(o["address"])).get(o["objid"], {}).items() if k != "writable"})
         if o["address"] in FOLG.enheter:
             o["enhet"] = FOLG.enheter[o["address"]].navn
-        slippes = (frist.get(f"{o['address']}|{o['objid']}|{o['priority']}") or {}).get("due_ts")
+        slippes = (frist.get(_frist_nokkel(o["address"], o["objid"], o["priority"], o.get("instans"))) or {}).get("due_ts")
         if slippes:
             o["slippes"] = slippes
     return {"status": "done", "overstyrt": ut}
@@ -4588,18 +4710,15 @@ class GlemBody(BaseModel):
     address: str
     objid: str
     priority: int
+    instans: Optional[int] = None
 
 
 @app.post("/api/mine/glem")
 def glem_mine(body: GlemBody):
     """Off the list without writing anything to the plant: the value is to stay as it is, or the point was
     released some other way. A release that is owed is dropped with it. Logged like everything else."""
-    key = f"{body.address}|{body.objid}|{body.priority}"
-    oppgave = _release_tasks.pop(key, None)
-    if oppgave and not oppgave.done():
-        oppgave.cancel()
-    _pending_remove(key)
-    log_write({"address": body.address, "objid": body.objid, "prop": "present-value",
+    _avlys_frist(body.address, body.objid, body.priority, body.instans)
+    log_write({"address": body.address, "objid": body.objid, "prop": "present-value", "instans": body.instans,
                "priority": body.priority, "action": "forget", "value": None, "status": "done"})
     return {"status": "done"}
 
@@ -4806,6 +4925,7 @@ class SchedWriteBody(BaseModel):
     address: str
     objid: str
     dager: List[List[Dict[str, Any]]]
+    instans: Optional[int] = None
 
 
 @app.post("/api/schedule/write")
@@ -4816,6 +4936,9 @@ async def schedule_write(body: SchedWriteBody):
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
         return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
+    galt = await _feil_enhet(body.address, body.instans)
+    if galt:
+        return {"status": "error", "error": galt}
     addr = device_address(body.address)
     try:
         res = await bc.write_weekly_schedule(bacnet_app, addr, body.objid, body.dager)
@@ -4885,6 +5008,7 @@ class UrUnntakBody(BaseModel):
     address: str
     objid: str
     unntak: List[Dict[str, Any]]
+    instans: Optional[int] = None
 
 
 class UrPeriodeBody(BaseModel):
@@ -4892,12 +5016,14 @@ class UrPeriodeBody(BaseModel):
     objid: str
     fra: str
     til: str
+    instans: Optional[int] = None
 
 
 class KalenderBody(BaseModel):
     address: str
     objid: str
     datoer: List[Dict[str, Any]]
+    instans: Optional[int] = None
 
 
 @app.post("/api/schedule/detail")
@@ -4919,13 +5045,16 @@ def schedule_helligdager(aar: int = 0):
     return {"status": "done", "dager": nur.helligdager(aar if 2000 <= aar <= 2100 else datetime.date.today().year)}
 
 
-async def _ur_skriv(address: str, objid: str, prop: str, verdi: str, kjor):
+async def _ur_skriv(address: str, objid: str, prop: str, verdi: str, kjor, instans: Optional[int] = None):
     """Alle skrivinger til ur og kalendere: samme lesemodus-sperre og samme logg."""
     if state["read_only"]:
         return {"status": "error", "error": t("Lesemodus er pa - skriving er blokkert.", "Read-only is on - writing is blocked.")}
     bacnet_app = await _app_for(address)
     if bacnet_app is None:
         return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
+    galt = await _feil_enhet(address, instans)
+    if galt:
+        return {"status": "error", "error": galt}
     try:
         res = await kjor(bacnet_app, device_address(address))
     except bc.COMM_ERRORS as e:
@@ -4940,23 +5069,24 @@ async def schedule_exceptions_write(body: UrUnntakBody):
     async def kjor(a, addr):
         _, lag_verdi = await bc.schedule_value_maker(a, addr, body.objid)
         return await nur.skriv_unntak(a, addr, body.objid, body.unntak, lag_verdi, bc.COMM_ERRORS)
-    return await _ur_skriv(body.address, body.objid, "exception-schedule", f"{len(body.unntak)} unntak", kjor)
+    return await _ur_skriv(body.address, body.objid, "exception-schedule", f"{len(body.unntak)} unntak", kjor, body.instans)
 
 
 @app.post("/api/schedule/period/write")
 async def schedule_period_write(body: UrPeriodeBody):
     return await _ur_skriv(body.address, body.objid, "effective-period", f"{body.fra} til {body.til}",
-                           lambda a, addr: nur.skriv_periode(a, addr, body.objid, body.fra, body.til, bc.COMM_ERRORS))
+                           lambda a, addr: nur.skriv_periode(a, addr, body.objid, body.fra, body.til, bc.COMM_ERRORS), body.instans)
 
 
 @app.post("/api/calendar/write")
 async def calendar_write(body: KalenderBody):
     return await _ur_skriv(body.address, body.objid, "date-list", f"{len(body.datoer)} oppføringer",
-                           lambda a, addr: nur.skriv_kalender(a, addr, body.objid, body.datoer, bc.COMM_ERRORS))
+                           lambda a, addr: nur.skriv_kalender(a, addr, body.objid, body.datoer, bc.COMM_ERRORS), body.instans)
 
 
 class ClockBody(BaseModel):
     address: str
+    instans: Optional[int] = None
 
 
 class ForcedBody(BaseModel):
@@ -5022,6 +5152,9 @@ async def device_clock(body: ClockBody):
     bacnet_app = await _app_for(body.address)
     if bacnet_app is None:
         return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
+    galt = await _feil_enhet(body.address, body.instans)
+    if galt:
+        return {"status": "error", "error": galt}
     addr = device_address(body.address)
     try:
         res = await bc.sync_clock(bacnet_app, addr)
@@ -5044,7 +5177,8 @@ async def _slipp_egne(bacnet_app, addr: Address, body: WriteBody) -> Tuple[List[
     """A value set for good is not to lie hidden under what this NABE forced on the same point a while ago. Only what still stands as
     NABE wrote it is let go of: a slot somebody else has written in since is theirs. Returns the priorities let go of, and the ones left."""
     mine = {o["priority"]: o["value"] for o in mine_overstyringer(simulert=True)
-            if o["address"] == body.address and o["objid"] == body.objid and o["priority"] < (body.priority or 16)}
+            if o["address"] == body.address and o["objid"] == body.objid and o["priority"] < (body.priority or 16)
+            and (body.instans is None or o["instans"] in (None, body.instans))}
     if not mine:
         return [], []
     try:
@@ -5057,7 +5191,7 @@ async def _slipp_egne(bacnet_app, addr: Address, body: WriteBody) -> Tuple[List[
     for pri, v in sorted(mine.items()):
         staar = _som(pa[pri - 1]) if len(pa) >= pri else None
         if staar is None:
-            log_write({"address": body.address, "objid": body.objid, "prop": "present-value", "priority": pri, "sim": _sim_adresse(body.address),
+            log_write({"address": body.address, "objid": body.objid, "prop": "present-value", "priority": pri, "sim": _sim_adresse(body.address), "instans": body.instans,
                        "action": "forget", "value": None, "status": "done"})
             continue
         v = _som(v)
@@ -5068,7 +5202,7 @@ async def _slipp_egne(bacnet_app, addr: Address, body: WriteBody) -> Tuple[List[
         if not likt:
             igjen.append(pri)
             continue
-        r = await write(WriteBody(address=body.address, objid=body.objid, priority=pri, release=True))
+        r = await write(WriteBody(address=body.address, objid=body.objid, priority=pri, release=True, instans=body.instans))
         (slapp if r.get("status") == "done" else igjen).append(pri)
     return slapp, igjen
 
@@ -5085,6 +5219,9 @@ async def write(body: WriteBody):
     value = None if body.release else body.value
     if not body.release and value is None:
         return {"status": "error", "error": t("Ingen verdi angitt.", "No value given.")}
+    galt = await _feil_enhet(body.address, body.instans)
+    if galt:
+        return {"status": "error", "error": galt}
 
     # Read the value back first so the log (and the UI's confirmation) records
     # what the point actually stood at before it was touched.
@@ -5102,13 +5239,10 @@ async def write(body: WriteBody):
     )
     _cov_glem(body.address, body.objid)
 
-    key = f"{body.address}|{body.objid}|{body.priority}"
-    existing = _release_tasks.pop(key, None)
-    if existing and not existing.done():
-        existing.cancel()
     # A new write or a manual release supersedes whatever was owed on this
     # slot, so the stored timer goes too.
-    _pending_remove(key)
+    key = _frist_nokkel(body.address, body.objid, body.priority, body.instans)
+    _avlys_frist(body.address, body.objid, body.priority, body.instans)
 
     scheduled = None
     if (
@@ -5124,17 +5258,17 @@ async def write(body: WriteBody):
         # the release is still owed, and start-up will pick it up.
         _pending_add(key, {
             "address": body.address, "objid": body.objid, "prop": body.prop,
-            "priority": body.priority, "due_ts": time.time() + delay,
+            "priority": body.priority, "due_ts": time.time() + delay, "instans": body.instans,
         })
         _release_tasks[key] = asyncio.create_task(
             _auto_release(addr, body.objid, body.prop, body.priority,
-                          delay, body.address, key)
+                          delay, body.address, key, body.instans)
         )
         scheduled = body.auto_release_min
 
     log_write({
         "address": body.address, "objid": body.objid, "prop": body.prop,
-        "priority": body.priority, "sim": _sim_adresse(body.address),
+        "priority": body.priority, "sim": _sim_adresse(body.address), "instans": body.instans,
         "action": "release" if body.release else "write",
         "before": before, "value": value,
         "auto_release_min": scheduled, **({"varig": True} if body.varig and not body.release else {}),
@@ -5700,10 +5834,13 @@ async def _opptak_les() -> None:
     async def paa_buss(ip: str, objids: List[str]) -> None:
         verdier[ip] = await _buss_verdier(ip, objids, max(3.0, min(10.0, OPPTAK["intervall"])), "opptak") or {}
 
+    async def les(a, ip: str) -> Dict[str, Any]:
+        return {} if await _er_annen(ip, OPPTAK["hvem"].get(ip)) else await bc.poll_values(a, device_address(ip), grupper[ip])
+
     async def paa_bacnet() -> None:
         kort = {ip: await _app_for(ip) for ip in grupper if not ip.startswith(IKKE_BACNET)} if bacnet_app else {}
         # A row waits for the slow ones no longer than until the next one is due, and not at all for one that has been switched off
-        verdier.update(await _live_svar({ip: (("opptak", ip, tuple(grupper[ip])), functools.partial(bc.poll_values, a, device_address(ip), grupper[ip]))
+        verdier.update(await _live_svar({ip: (("opptak", ip, tuple(grupper[ip])), functools.partial(les, a, ip))
                                          for ip, a in kort.items() if a is not None}, min(12.0, max(LIVE_VENT, float(OPPTAK["intervall"])))))
 
     await asyncio.gather(paa_bacnet(), *[paa_buss(ip, o) for ip, o in grupper.items() if ip.startswith(IKKE_BACNET)])
@@ -5758,7 +5895,7 @@ async def opptak_start(body: OpptakBody):
     fil = OPPTAK_DIR / f"opptak-{time.strftime('%Y%m%d-%H%M%S')}.csv"
     navn = [(p.get("navn") or p["objid"]).replace(";", ",") + (f" ({p['enhet']})" if p.get("enhet") else "") for p in body.punkter]
     fil.write_text("\ufeff" + ";".join([t("Tid", "Time")] + navn) + "\r\n", encoding="utf-8", newline="")
-    OPPTAK.update(fil=str(fil), punkter=body.punkter, start=time.time(), rader=0, bom=0, ko=[],
+    OPPTAK.update(fil=str(fil), punkter=body.punkter, hvem={a: e.instans for a, e in FOLG.enheter.items()}, start=time.time(), rader=0, bom=0, ko=[],
                   intervall=max(1, min(3600, body.intervall)),
                   slutt=time.time() + min(body.timer, 168) * 3600 if body.timer else None)
     OPPTAK["task"] = asyncio.create_task(_opptak_lokke())
@@ -6832,7 +6969,7 @@ def _vakt_nokkel(adresse: str, objid: str) -> str:
 def _vakt_ny(adresse: str, objid: str, navn: str, enhet: str) -> Dict[str, Any]:
     lengde = int(VAKT_MIN * 60 / VAKT_SEK) + 5
     return {"address": adresse, "objid": objid, "navn": navn, "enhet": enhet, "lav": None, "hoy": None,
-            "paa": None, "stille": None, "fart": None, "sist_ok": time.time(), "paa_siden": None, "regler": {},
+            "paa": None, "stille": None, "fart": None, "instans": None, "sist_ok": time.time(), "paa_siden": None, "regler": {},
             "t": collections.deque(maxlen=lengde), "v": collections.deque(maxlen=lengde)}
 
 
@@ -6932,7 +7069,11 @@ async def _vakt_les() -> None:
         grupper.setdefault(p["address"], []).append(p["objid"])
     nu = time.time()
 
+    hvem = {p["address"]: p.get("instans") for p in VAKT["punkter"].values()}
+
     async def paa_bacnet(a, ip: str, oids: List[str]) -> Dict[str, Any]:
+        if await _er_annen(ip, hvem.get(ip)):
+            return {}
         fra_cov, les = _cov_del(a, ip, oids)
         lest = await bc.poll_values(a, device_address(ip), les) if les else {}
         return {**(lest or {}), **await _cov_se_over(a, ip, fra_cov)}
@@ -6984,7 +7125,7 @@ def _vakt_lagre() -> None:
         VAKT_FIL.parent.mkdir(parents=True, exist_ok=True)
         d = {"t": time.time(), "sek": VAKT_SEK,
              "punkter": [{"address": p["address"], "objid": p["objid"], "navn": p["navn"], "enhet": p["enhet"],
-                          "lav": p.get("lav"), "hoy": p.get("hoy"), "paa": p.get("paa"), "stille": p.get("stille"), "fart": p.get("fart"),
+                          "lav": p.get("lav"), "hoy": p.get("hoy"), "paa": p.get("paa"), "stille": p.get("stille"), "fart": p.get("fart"), "instans": p.get("instans"),
                           "t": list(p["t"]), "v": list(p["v"])} for p in VAKT["punkter"].values()]}
         tmp = VAKT_FIL.with_suffix(".tmp")
         tmp.write_text(json.dumps(d), encoding="utf-8")
@@ -7005,7 +7146,7 @@ def _vakt_last() -> None:
         try:
             p = _vakt_ny(q["address"], q["objid"], q.get("navn") or "", q.get("enhet") or "")
             p["lav"], p["hoy"] = q.get("lav"), q.get("hoy")
-            p["paa"], p["stille"], p["fart"] = q.get("paa"), q.get("stille"), q.get("fart")
+            p["paa"], p["stille"], p["fart"], p["instans"] = q.get("paa"), q.get("stille"), q.get("fart"), q.get("instans")
             for t, v in zip(q.get("t") or [], q.get("v") or []):
                 if t >= grense:
                     p["t"].append(t)
@@ -7398,6 +7539,7 @@ class VaktPunkt(BaseModel):
     paa: Optional[float] = None      # minutes it may stay on
     stille: Optional[float] = None   # minutes it may stay unread
     fart: Optional[float] = None     # how much it may change in a minute (in its own unit)
+    instans: Optional[int] = None    # which device it is on
 
 
 class VaktSett(BaseModel):
@@ -7426,7 +7568,10 @@ async def vakt_sett(body: VaktSett):
     nye: Dict[str, Dict[str, Any]] = {}
     for q in body.punkter[:VAKT_MAKS]:
         k = _vakt_nokkel(q.address, q.objid)
-        p = VAKT["punkter"].get(k) or _vakt_ny(q.address, q.objid, q.navn, q.enhet)
+        p = VAKT["punkter"].get(k)
+        if p is None or (q.instans is not None and p.get("instans") not in (None, q.instans)):      # the same address in another plant is another point
+            p = _vakt_ny(q.address, q.objid, q.navn, q.enhet)
+        p["instans"] = q.instans if q.instans is not None else p.get("instans")
         p["navn"], p["enhet"] = q.navn or p["navn"] or q.objid, q.enhet
         if tuple(p.get(k) for k in ("lav", "hoy", "paa", "stille", "fart")) != (q.lav, q.hoy, q.paa, q.stille, q.fart):
             p["lav"], p["hoy"], p["paa"], p["stille"], p["fart"] = q.lav, q.hoy, q.paa, q.stille, q.fart
@@ -8228,7 +8373,7 @@ async def folg_sett(body: FolgBody, request: Request):
     VINDUER.sett("folg", _vindu(request), body.alle[:4000])
     alle = VINDUER.alle("folg")
     for e in body.enheter:
-        _KJENTE.pop(e.adr, None)                # it has been read since: what its points were called before that is no longer the answer
+        _KJENTE.pop((e.adr, e.instans), None)                # it has been read since: what its points were called before that is no longer the answer
     FOLG.sett([{**e.model_dump(), "t": naa - max(0.0, e.alder)} for e in body.enheter[:4000]], alle, naa)
     for e in body.enheter[:4000]:
         HISTORIE.kjenn(e.adr, e.instans, {o: str(x.get("name") or "") for o, x in list(e.ord.items())[:40]})
@@ -8323,12 +8468,12 @@ def _instans_for(adr: str) -> Optional[int]:
     return next((d.get("device_instance") for s in SITES.values() for d in s.get("enheter") or [] if d.get("address") == adr), None)
 
 
-_KJENTE: Dict[str, Tuple[float, Dict[str, Dict[str, Any]]]] = {}
+_KJENTE: Dict[Tuple[str, Optional[int]], Tuple[float, Dict[str, Dict[str, Any]]]] = {}
 
 
 def _kjente_punkter(adr: str, instans: Optional[int]) -> Dict[str, Dict[str, Any]]:
     """What the points of a device are called, as it said the last time it was read. Nothing is asked of it."""
-    h = _KJENTE.get(adr)
+    h = _KJENTE.get((adr, instans))
     if h and time.time() - h[0] < 60:
         return h[1]
     felt = ("name", "description", "type", "units", "unit_symbol", "state_text", "writable", "sagt", "fnavn", "alarmkode", "tekst0")
@@ -8347,12 +8492,12 @@ def _kjente_punkter(adr: str, instans: Optional[int]) -> Dict[str, Dict[str, Any
         punkter = []
     ut = {p["objid"]: {k: p[k] for k in felt if p.get(k) not in (None, "")} for p in punkter}
     e = FOLG.enheter.get(adr)
-    if not ut and e:
+    if not ut and e and instans in (None, e.instans):
         ut = dict(e.ord)
     if len(_KJENTE) > 200:
         _KJENTE.clear()
     if ut:                                      # nothing is known yet: ask again the next time
-        _KJENTE[adr] = (time.time(), ut)
+        _KJENTE[(adr, instans)] = (time.time(), ut)
     return ut
 
 
@@ -8372,6 +8517,9 @@ async def _folg_les(adr: str) -> None:
     if a is None:
         return
     addr = device_address(adr)
+    if await _er_annen(adr, e.instans):
+        FOLG.bommet(adr, time.time())
+        return
     try:
         raa, spurt = await bc.les_rolig(a, addr, e.punkter, gate=_gate_for({"background": True}, a))
     except COMM_ERRORS:

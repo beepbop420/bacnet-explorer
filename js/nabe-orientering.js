@@ -12,7 +12,7 @@
 
 (function orientering() {
   /* ------------------------------------------------------ forrige lesning */
-  const MAAL = new Map();
+  const MAAL = perAdr(new Map());
   const MIN_AVSTAND_MS = 4000, MAKS_PER_PUNKT = 20, MAKS_PUNKTER = 8000;
 
   etter('cachePoints', function (_r, ip, points) {

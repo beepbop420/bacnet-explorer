@@ -10,11 +10,11 @@
 
 (function moderne() {
   const TAKT_MS = 10000, HOLD_MS = 30 * 60 * 1000, MAKS = 180;
-  const TREND = new Map(); // "ip|objid" -> [[tid, verdi]]
+  const TREND = perAdr(new Map()); // "ip|objid" -> [[tid, verdi]]
   const nokkel = (ip, o) => `${ip}|${o}`;
   // Anlegget skriver 360.001, 360_001 eller 360-001. Her er de samme nummer.
   const norm = (s) => String(s).toLowerCase().replace(/[_\- ]/g, '.');
-  const HIST = new Map(); // "ip|objid" -> [[tid, verdi]] fra enhetens egen trendlogg
+  const HIST = perAdr(new Map()); // "ip|objid" -> [[tid, verdi]] fra enhetens egen trendlogg
   const DOGN = 24 * 3600 * 1000;
 
   // Historikken først, så det NABE har lest selv fra der loggen slutter.
@@ -100,9 +100,9 @@
   const stokk = () => window.nabeVei.omstokk('.tom-hjem :is(.hj-hode,.by-rot,.hj-opp,.hj-rekke,.hj-ghode,.hj-kort,.hj-rad)', () => window.nabeHjem.oppdater());
 
   /* ----------------------------------------------- trendlogger og ukeprogram */
-  const UR = new Map();      // ip -> {hentet, liste, logger, kalendere}
-  const FORLOP = new Map();  // "ip|ur" -> {dato, skift}
-  const LOGG = new Map();    // "ip|trendlogg" -> tidspunktet den ble lest
+  const UR = perAdr(new Map());      // ip -> {hentet, liste, logger, kalendere}
+  const FORLOP = perAdr(new Map());  // "ip|ur" -> {dato, skift}
+  const LOGG = perAdr(new Map());    // "ip|trendlogg" -> tidspunktet den ble lest
   const FERSK_MS = 30 * 60 * 1000;
   let henter = false;
 
@@ -151,7 +151,7 @@
 
   /* Død føler: trendloggen dekker minst 20 timer av siste døgn og har nøyaktig samme tall hele veien.
      En logg som bare skriver ved endring får aldri nok linjer til å dømmes, så den sier vi ingenting om. */
-  const DOD = new Map(); // "ip|objid" -> {t, v} (v er null når føleren lever)
+  const DOD = perAdr(new Map()); // "ip|objid" -> {t, v} (v er null når føleren lever)
   async function sjekkDod(ip, o, logg) {
     const k = nokkel(ip, o), f = DOD.get(k);
     if (f && Date.now() - f.t < 4 * 3600 * 1000) return null;
@@ -194,7 +194,7 @@
 
   /* What the server has read of a card's two numbers since before this page was opened, so that a curve is there at once. Asked for one time each:
      from there on the page reads them itself. What stands before a time when nobody read is left out, for a card has no room to say so. */
-  const SPURT = new Set();
+  const SPURT = perAdr(new Set());
   async function fraHistorien(kort) {
     const per = new Map(); let noe = false;
     for (const k of kort) for (const h of [k.hoved, k.hoved2]) { const nk = h && h.o ? nokkel(k.ip, h.o) : ''; if (nk && !SPURT.has(nk)) { SPURT.add(nk); per.set(k.ip, [...(per.get(k.ip) || []), h.o]); } }
@@ -246,7 +246,7 @@
 
   /* ------------------------------------------------------------- pendling */
   // Samme regel som ellers i NABE (/api/pendling), på det siste sammenhengende stykket av trenden.
-  const PEND = new Map(); // "ip|objid" -> {sjekket, dom, periode, sykluser, spenn}
+  const PEND = perAdr(new Map()); // "ip|objid" -> {sjekket, dom, periode, sykluser, spenn}
   function jevnt(l) {
     let i = l.length - 1;
     while (i > 0 && l[i][0] - l[i - 1][0] <= 150000) i--;

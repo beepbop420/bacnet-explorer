@@ -10,9 +10,9 @@
   const STREK = ['', '9 4', '2 3', '12 4 2 4', '5 5', '1 5'];
   const MAKS = SAMMEN_FARGER.length;
   const PERIODER = [['6', 6], ['24', 24], ['168', 168], ['alt', 0]];
-  const KU = {kilder: new Map(), valgt: [], data: new Map(), feil: new Map(), periode: 24, sok: '', leter: ''};
-  const LIVE = new Map();   // "ip|objid" -> [[time, value]] for watched points, kept while Live runs
-  const FANT = new Map();   // ip -> {tid, liste} of the trend logs found on a device
+  const KU = {kilder: new Map(), valgt: [], data: perAdr(new Map()), feil: new Map(), periode: 24, sok: '', leter: ''};
+  const LIVE = perAdr(new Map());   // "ip|objid" -> [[time, value]] for watched points, kept while Live runs
+  const FANT = perAdr(new Map());   // ip -> {tid, liste} of the trend logs found on a device
 
   const nk = (ip, o) => `${ip}|${o}`;
   const enhetsNavn = (ip) => navnPaaEnhet(ip);

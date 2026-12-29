@@ -26,7 +26,7 @@
     if (sig === sist) return;
     sist = sig;
     const r = alle();
-    const mine = S.watch.map(w => ({ip: w.ip, objid: w.objid, name: w.name, unit: w.unit})).slice(0, MAKS_PUNKTER);
+    const mine = S.watch.map(w => ({ip: w.ip, inst: w.inst, objid: w.objid, name: w.name, unit: w.unit})).slice(0, MAKS_PUNKTER);
     if (mine.length) r[key] = {t: Date.now(), p: mine};
     else delete r[key];
     const nokler = Object.keys(r).sort((a, b) => r[b].t - r[a].t).slice(0, MAKS_ANLEGG);
@@ -45,7 +45,7 @@
     for (const w of lagret.p) {
       if (!her.has(w.ip) || finnes.has(w.ip + '|' + w.objid)) continue;
       const p = (S.cache[w.ip] || []).find(x => x.objid === w.objid);
-      S.watch.push({ip: w.ip, objid: w.objid, name: w.name, unit: w.unit || '', hist: [], value: p ? p.value : null});
+      S.watch.push({ip: w.ip, inst: w.inst, objid: w.objid, name: w.name, unit: w.unit || '', hist: [], value: p ? p.value : null});
       n++;
     }
     if (!n) return;

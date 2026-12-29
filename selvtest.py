@@ -1905,6 +1905,46 @@ def mine_uten_kontakt():
         kall("/api/write", {"address": adr, "objid": "analog-value,1", "priority": 7, "release": True})
 
 
+def to_anlegg_samme_adresse():
+    """Two plants with the same private addresses, and the VPN changed from one to the other: nothing meant for a device in the first is
+    written to the one that has its address in the second, and its values are not taken for the first one's."""
+    adr, sp, her = "127.0.0.99", "analog-value,1", {}
+    bytt = lambda nr: i_loop(lambda: (her["app"].close() if her.get("app") else None, her.update(app=lag_enhet(99, nr, f"SIM-{nr}"))))
+    verdi = lambda: float(next(x for x in her["app"].objectIdentifier.values() if str(x.objectIdentifier) == sp).presentValue)
+    skriv = lambda nr, v, **mer: kall("/api/write", {"address": adr, "objid": sp, "value": v, "priority": 8, "instans": nr, **mer})
+    mine = lambda: {o["instans"]: o for o in kall("/api/mine?fersk=1").get("overstyrt", []) if o["address"] == adr}
+    les = lambda nr: kall("/api/poll", {"targets": {adr: [sp]}, "instans": {adr: nr}})
+    bytt(9101)
+    a = skriv(9101, 25.0, auto_release_min=0.08)
+    les(9101); time.sleep(1.2)
+    sjekk("samme adresse: riktig enhet kan skrives til", a.get("status") == "done" and verdi() == 25.0, str(a))
+    bytt(9102)
+    time.sleep(0.2)
+    b = skriv(9102, 23.0)
+    feil = skriv(9101, 30.0)
+    sjekk("samme adresse: det som er ment for enheten i det andre anlegget, skrives ikke", b.get("status") == "done" and feil.get("status") == "error"
+          and verdi() == 23.0, f"{b} {feil} {verdi()}")
+    time.sleep(6.5)
+    sjekk("samme adresse: en tidsstyrt frigivelse venter på sin egen enhet", verdi() == 23.0, str(verdi()))
+    m = mine()
+    sjekk("samme adresse: lista skiller de to, og bare den som svarer kan slippes nå", set(m) == {9101, 9102} and m[9102]["naabar"] and not m[9101]["naabar"]
+          and m[9101].get("slippes") and not m[9102].get("slippes"), str(m))
+    p = les(9102)
+    sjekk("samme adresse: verdien er den nye enhetens egen, også når den gamle meldte fra selv", (p.get("values", {}).get(adr) or {}).get(sp) == 23.0, str(p)[:300])
+    _t = kall("/api/device/clock", {"address": adr, "instans": 9101})
+    sjekk("samme adresse: klokka stilles heller ikke på feil enhet", _t.get("status") == "error" and adr in str(_t.get("error")), str(_t))
+    bytt(9101)
+    for _ in range(30):
+        time.sleep(0.5)
+        if 9101 not in mine():
+            break
+    m = mine()
+    sjekk("samme adresse: tilbake på riktig anlegg slippes den av seg selv, og den andre står igjen", set(m) == {9102}, str(m))
+    kall("/api/mine/glem", {"address": adr, "objid": sp, "priority": 8, "instans": 9102})
+    i_loop(lambda: her["app"].close())
+    sjekk("samme adresse: lista er tom til slutt", not mine(), str(mine()))
+
+
 def vakt():
     """The pinned points are recorded in the background, and what was recorded can
     be looked at: the numbers, a file, and the hunting detector, which also says
@@ -5227,6 +5267,7 @@ def kjor_tester():
     pendling()
     # Last: it silences the simulated device on 127.0.0.6.
     mine_uten_kontakt()
+    to_anlegg_samme_adresse()
 
     import xml.etree.ElementTree as ET
     tekst = (HER / "js" / "nabe-lev-logo.js").read_text(encoding="utf-8")
@@ -5347,7 +5388,7 @@ async def main():
     _bsalt = os.urandom(16).hex()
     env = dict(os.environ, NABE_ALLOWED_ORIGINS=BASE, NABE_DATA=data,
                NABE_BOG_SALT=_bsalt, NABE_BOG_HASH=_nb._hash_av("selvtest-kode", _bsalt, 1000), NABE_BOG_ITER="1000",
-               NABE_MB_LEDIG="4", NABE_FOLG_BASE="1", NABE_COV_LIFETIME="6", NABE_COV_PAA_NYTT="3", NABE_TILLAT_LOOPBACK="1", NABE_VAKT_SEK="1", NABE_SYK_MIN_S="20",
+               NABE_MB_LEDIG="4", NABE_FOLG_BASE="1", NABE_COV_LIFETIME="6", NABE_COV_PAA_NYTT="3", NABE_TILLAT_LOOPBACK="1", NABE_FRIGI_HVERT="2", NABE_VAKT_SEK="1", NABE_SYK_MIN_S="20",
                NABE_VIRKNING_MIN="0.3", NABE_FART_S="8", NABE_STORM_WHOIS="5", NABE_STORM_VINDU="4", NABE_MOBIL_PORT="18093", NABE_MOBIL_MAC_TEST="127.0.0.1=02:00:00:aa:bb:cc")
     server = subprocess.Popen([sys.executable, "-m", "uvicorn", "server:app", "--host", "127.0.0.1",
                                "--port", str(PORT), "--log-level", "warning"], cwd=HER, env=env)

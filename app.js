@@ -307,7 +307,17 @@ window.addEventListener('unhandledrejection', (e) => {
 });
 const I_ANLEGGET = /\/write$|\/device\/clock$|\/test\/svar$/;            // done in the plant: never a second time by itself
 const EN_GANG = /\/api\/(lokal\/|mobil\/|del\/st|nyhetsbrev|oppdater|ki\/|lagre|vis-fil|velg-mappe|apne-mappe|webside|stotte|opptak\/|sim\/|regler\/|reconnect|port$|start$|stop$|scan$|\w+\/(scan|serial|utforsk|les-alle|routing)|nabo\/bog\/lag$)/;
+/* Which device it is, sent along with everything that is asked of the plant by address. Many plants use the same private addresses, and with
+   another VPN up it is another device that answers: then the server writes nothing, and hands over no values. */
+const instansFor = (adr) => { const d = S.devices.find((x) => x.address === adr); return d && (!d.protocol || d.protocol === 'bacnet') && Number.isInteger(d.device_instance) ? d.device_instance : undefined; };
+function medEnhet(path, body) {
+  if (!body) return body;
+  if (path === '/api/poll' && body.targets && !body.instans) return {...body, instans: Object.fromEntries(Object.keys(body.targets).map((a) => [a, instansFor(a)]).filter((x) => x[1] !== undefined))};
+  return I_ANLEGGET.test(path) && body.address && body.instans === undefined ? {...body, instans: instansFor(body.address)} : body;
+}
+
 async function api(path, body) {
+  body = medEnhet(path, body);
   if (I_ANLEGGET.test(path) && iFortid()) throw apiFeil(T('Fortiden kan ses, ikke endres. Gå tilbake til nå først.', 'The past can be seen, not changed. Go back to now first.'));
   const send = () => fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
   const borte = () => { meldBackend(true); return apiFeil(T('Ingen kontakt med NABE på denne PC-en. Er programmet lukket?', 'No contact with NABE on this PC. Has the program been closed?')); };
@@ -1036,6 +1046,28 @@ function fjernEnheter(borte, msg, etterpaa) {
   toast(msg, false, {gjor: () => { const her = new Set(S.devices.map(d => d.address)); S.devices = S.devices.concat(borte.filter(d => !her.has(d.address))); vis(); if (akt && !S.activeDev) selectDevice(akt); }});
 }
 
+/* Everything the page keeps by address, wherever it is kept. A module that keeps something of its own says so here. */
+const PER_ADR = [], perAdr = (m) => { PER_ADR.push(m); return m; }, HVEM_VAR = new Map();
+const erOmAdr = (k, ip) => typeof k === 'string' && (k = k.replace(/^live:/, ''), k === ip || k.startsWith(ip + '|') || k.endsWith('|' + ip));
+/* Another device than the one that was read answers at this address: another plant with the same private addresses, as a rule. Nothing that
+   was read of the first is to stand under the name of the second. */
+function glemAdresse(ip) {
+  const jobb = PRE.jobs.get(ip); if (jobb) { api('/api/job/' + jobb + '/cancel').catch(() => {}); PRE.jobs.delete(ip); }
+  for (const o of [S.cache, S.cacheMeta, S.identity, S.urCache, ALARM_CACHE]) if (o) delete o[ip];
+  for (const m of [...PER_ADR, PRE.fra, PRE.failed, PRE.forsok, PRE.igjen]) for (const k of [...m.keys()]) if (erOmAdr(k, ip)) m.delete(k);
+  for (const w of S.watch) if (w.ip === ip) { w._p = null; w.value = undefined; w.hist = []; }
+  if (S.activeDev && S.activeDev.address === ip) slippEnheten();
+  // What was read over Modbus, KNX or M-Bus at the same address was of the first plant too, and has nothing in it that says who it is
+  if (!ip.includes('m')) for (const a of new Set([...Object.keys(S.cache), ...Object.keys(S.cacheMeta)])) if (/^(mb|mr|kx|mu):/.test(a) && a.split(/[:/]/).includes(ip.split(':')[0])) glemAdresse(a);
+}
+function merkHvem(d) {
+  if (!d || d.device_instance == null || (d.protocol && d.protocol !== 'bacnet')) return;
+  const foer = HVEM_VAR.get(d.address); HVEM_VAR.set(d.address, d.device_instance);
+  if (foer !== undefined && foer !== d.device_instance) glemAdresse(d.address);
+}
+/* A pinned point belongs to the device it was pinned on. */
+const festetHer = (w) => { const i = instansFor(w.ip); return w.inst === undefined || w.inst === null || i === undefined || i === w.inst; };
+
 /* Switching interface invalidates everything discovered through the old one. */
 function clearDiscovery() {
   VALG_GEN++; if (S.job) { api('/api/job/' + S.job + '/cancel').catch(() => {}); S.job = null; }
@@ -1170,6 +1202,8 @@ function mergeDevices(funnet, subnet) {
   for (const d of funnet || []) {
     const eksisterende = S.devices.find(x => x.address === d.address);
     if (iDenne) window.nabeNett.noterAdresse(eksisterende, d, iDenne);
+    if (eksisterende && !HVEM_VAR.has(d.address)) merkHvem(eksisterende);
+    merkHvem(d);
     if (eksisterende) Object.assign(eksisterende, d, {_range: subnet});
     else {
       // Marked so the list can stage its arrival once, and only once - a
@@ -3079,7 +3113,7 @@ function renderSelBar() {
    and a failure part-way names exactly which points were already released. */
 async function releaseSelected() {
   // Which device this is about is settled once. Another may be opened while the releases go out, and it has the same object numbers.
-  const adr = S.activeDev && S.activeDev.address, rows = adr ? selectedVisible().filter(p => p.writable) : [];
+  const adr = S.activeDev && S.activeDev.address, instans = instansFor(adr), rows = adr ? selectedVisible().filter(p => p.writable) : [];
   if (!rows.length) { toast(T('Ingen skrivbare punkter valgt', 'No writable points selected'), true); return; }
   if (S.readOnly) { toast(T('Lesemodus er på: skriving er blokkert', 'Read-only is on: writing is blocked'), true); return; }
   const pri = parseInt($('selPri').value, 10);
@@ -3100,7 +3134,7 @@ async function releaseSelected() {
       const p = rows[i];
       status(T(`Frigir ${i + 1} av ${rows.length}…`, `Releasing ${i + 1} of ${rows.length}…`));
       try {
-        const r = await api('/api/write', {address: adr, objid: p.objid,
+        const r = await api('/api/write', {address: adr, instans, objid: p.objid,
                                            value: null, priority: pri, release: true});
         if (r.status === 'done') ok++;
         else feil.push((p.name || p.objid) + ': ' + (r.error || T('feilet', 'failed')));
@@ -3148,7 +3182,7 @@ function pinSelected() {
   let added = 0;
   rows.forEach(p => {
     if (S.watch.some(w => w.ip === S.activeDev.address && w.objid === p.objid)) return;
-    S.watch.push({ip: S.activeDev.address, objid: p.objid,
+    S.watch.push({ip: S.activeDev.address, inst: instansFor(S.activeDev.address), objid: p.objid,
                   name: p.name || p.objid, unit: p.unit_symbol || '',
                   hist: [], value: p.value});
     added++;
@@ -3522,7 +3556,7 @@ async function rescanOnce(manuell) {
           // Same flag the scan uses, so a controller that turns up while the
           // network is being watched arrives the way every other one does
           // rather than simply being there on the next redraw.
-          S.devices.push(Object.assign({}, d, {_range: subnet, _seen: [], _ny: true}));
+          S.devices.push(Object.assign({}, d, {_range: subnet, _seen: [], _ny: true})); merkHvem(d);
         }
       }
     }
@@ -7001,6 +7035,7 @@ function syncMenuStates() {
 const ORDENHET = {years: ['år', 'yr'], months: ['mnd', 'mo'], weeks: ['uker', 'wk']};
 function ordEnheter(points) { for (const p of points || []) { const e = p && ORDENHET[p.units]; if (e) p.unit_symbol = T(...e); } }
 function cachePoints(ip, points) {
+  merkHvem(S.devices.find((d) => d.address === ip));
   if (!S.cache[ip]) ORD_LEST++;
   // A pinned point on this device has a value now, whether Live runs or not.
   if (S.watch.some(w => w.ip === ip)) { for (const w of S.watch) if (w.ip === ip) w._p = null; setTimeout(renderWatch, 0); }
@@ -7764,7 +7799,7 @@ function radAttr(k, v) {
 }
 function startRediger(dd) {
   const prop = dd.dataset.prop, raw = JSON.parse(dd.dataset.raw), gammel = dd.innerHTML, type = typeof raw;
-  const p = S.pointIndex.get(S.selected), adr = S.activeDev && S.activeDev.address, oid = S.selected;      // what the field was opened for
+  const p = S.pointIndex.get(S.selected), adr = S.activeDev && S.activeDev.address, instans = instansFor(adr), oid = S.selected;      // what the field was opened for
   const felt = type === 'boolean'
     ? `<select class="red-felt field"><option value="true"${raw ? ' selected' : ''}>true</option><option value="false"${raw ? '' : ' selected'}>false</option></select>`
     : `<input class="red-felt field" type="text"${type === 'number' ? ' inputmode="decimal"' : ''} value="${esc(raw === null ? '' : type === 'number' ? (SPRAAK === 'en' ? String(raw) : String(raw).replace('.', ',')) : String(raw))}">`;
@@ -7792,7 +7827,7 @@ function startRediger(dd) {
     if (!await nabeBekreft(msg, {kort, tittel: T('Endrer en egenskap', 'Changing a property')})) return;
     dd.classList.add('lagrer');
     let r;
-    try { r = await api('/api/write', {address: adr, objid: oid, prop, value: ny}); } catch (err) { r = {status: 'error', error: err.message}; }
+    try { r = await api('/api/write', {address: adr, instans, objid: oid, prop, value: ny}); } catch (err) { r = {status: 'error', error: err.message}; }
     if (r.status !== 'done') {
       const e = String(r.error || '');
       const grunn = /write-access-denied/.test(e) ? T('Enheten tillater ikke at denne egenskapen endres', 'The device does not allow this property to be changed')
@@ -8325,7 +8360,7 @@ function holderUenig(p, d) {
 /* The one way to write, whoever asks for it: the form in the panel or the row in the table. What it says now, what it will say and for how long stand in the
    question, and afterwards everything about the point is read again. */
 async function skrivPunkt(p, {raa = '', pri = null, autoMin = null, release = false, felt = null, varig = false, velg = false, paa = null} = {}) {
-  const adr = S.activeDev && S.activeDev.address; if (!adr) return;
+  const adr = S.activeDev && S.activeDev.address, instans = instansFor(adr); if (!adr) return;
   // The form was made for a point on one device. With another one open by now, the same number is another thing.
   if (paa && paa !== adr) { toast(T('En annen enhet er åpnet. Ingenting er skrevet.', 'Another device was opened. Nothing was written.'), true); return; }
   if (release || pri === null || varig) autoMin = null;
@@ -8363,7 +8398,7 @@ async function skrivPunkt(p, {raa = '', pri = null, autoMin = null, release = fa
   if (!await nabeBekreft(msg, {kort, tittel: release ? T('Frigir ' + priTxt, 'Releasing ' + priTxt) : velg ? kort.maater[kort.valgt].tittel : varig ? fastTittel : T('Skriver til anlegget', 'Writing to the plant')})) return;
   if (velg && kort.valgt === 1) { varig = true; pri = null; autoMin = null; }
   if (!release && !utenPri(d) && !/-output$/.test(p.type)) savePrefs({skrivFast: varig});
-  const r = await api('/api/write', {address: adr, objid: p.objid, value, priority: pri, release, auto_release_min: autoMin, varig: varig && !release});
+  const r = await api('/api/write', {address: adr, instans, objid: p.objid, value, priority: pri, release, auto_release_min: autoMin, varig: varig && !release});
   if (r.status !== 'done') { toast(r.error || T('Skriving feilet', 'The write failed'), true); return; }
   if (typeof hentMine === 'function') hentMine();
   toast(varig ? T(`Satt til ${nyTxt}${enhet ? ' ' + enhet : ''}. Den blir stående`, `Set to ${nyTxt}${enhet ? ' ' + enhet : ''}. It stays`) : release ? (pri === null ? T('Frigitt', 'Released') : T(`Prioritet ${pri} er frigitt`, `Priority ${pri} is released`))
@@ -8471,7 +8506,7 @@ function togglePin(objid) {
   if (i >= 0) S.watch.splice(i, 1);
   else {
     const p = S.pointIndex.get(objid);
-    S.watch.push({ip, objid, name: p.name || objid, unit: p.unit_symbol || '', hist: [], value: p.value});
+    S.watch.push({ip, inst: instansFor(ip), objid, name: p.name || objid, unit: p.unit_symbol || '', hist: [], value: p.value});
     festFly(objid, p.name || objid);
   }
   renderPoints(); renderWatch();
@@ -8637,7 +8672,7 @@ function pollTargets() {
     // A bus coupler gives its whole image in a few questions, however many channels there are in it.
     t[S.activeDev.address] = [...ut].slice(0, S.points.some((p) => p.klemme) ? 600 : LIVE_TAK);
   }
-  S.watch.forEach(w => {
+  S.watch.filter(festetHer).forEach(w => {
     (t[w.ip] = t[w.ip] || []);
     if (!t[w.ip].includes(w.objid)) t[w.ip].push(w.objid);
   });
@@ -8652,6 +8687,16 @@ function raderISynet() {
   return ut;
 }
 
+/* The device that was read is not the one that answers now. Said once, and again only if it has been right in between. */
+const ANNEN = new Set();
+function sagtAnnen(naa, spurt) {
+  for (const ip of spurt) if (!naa.includes(ip)) ANNEN.delete(ip);
+  const nye = naa.filter((ip) => !ANNEN.has(ip)); if (!nye.length) return;
+  nye.forEach((ip) => ANNEN.add(ip));
+  toast(T(`En annen enhet svarer på ${nye[0]} nå. Verdiene her er fra den du leste først. Skann på nytt hvis du har byttet anlegg.`,
+    `Another device answers at ${nye[0]} now. The values here are from the one you read first. Scan again if you have changed plant.`), true);
+}
+
 async function pollTick() {
   if (S.pollBusy || !(S.live || ZOOM_T) || iFortid()) return;
   const targets = pollTargets();
@@ -8664,6 +8709,7 @@ async function pollTick() {
     // otherwise the table would keep claiming the numbers were minutes old
     // while they were being refreshed every few seconds.
     // One that gave no answer has not been read.
+    sagtAnnen(d.annen || [], Object.keys(targets));
     for (const [ip, v] of Object.entries(d.values || {})) {
       if (S.cacheMeta[ip] && Object.values(v).some((x) => x !== null && x !== undefined)) S.cacheMeta[ip].readAt = Date.now();
     }
@@ -8683,7 +8729,7 @@ async function pollTick() {
         } else if (val !== null && val !== undefined) {
           const p = window.nabeFolg.punktet(ip, objid), sagt = d.tekster && d.tekster[ip] && d.tekster[ip][objid]; if (p) { p.value = val; delete p.unread; p._t = Date.now(); if (sagt) p.levende = sagt; }
         }
-        S.watch.filter(w => w.ip === ip && w.objid === objid).forEach(w => {
+        S.watch.filter(w => w.ip === ip && w.objid === objid && festetHer(w)).forEach(w => {
           w.value = val;
           if (typeof val === 'number') { w.hist.push(val); if (w.hist.length > MAX_HIST) w.hist.shift(); }
         });
@@ -9757,7 +9803,7 @@ document.addEventListener('click', async (e) => {
   const ip = utenPrefiks($('diagIp').value.trim()), hva = b.dataset.dg;
   if (hva === 'aapne') {
     const d = S._diagEnhet; if (!d || !d.address) return;
-    if (!S.devices.some(x => x.address === d.address)) { S.devices.push(d); ordneEnheter(); renderDevices(); }
+    if (!S.devices.some(x => x.address === d.address)) { S.devices.push(d); merkHvem(d); ordneEnheter(); renderDevices(); }
     diagLukk(); selectDevice(d.address);
   } else if (hva === 'koble') { diagLukk(); kobleTilPaaNytt(); }
   else if (hva === 'modbus') { diagLukk(); window.aapneModbus(); const f = document.querySelector('#modbusOverlay input'); if (f) f.value = ip; }

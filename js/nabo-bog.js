@@ -334,7 +334,7 @@ function bogForhand(r, rask) {
       BOG.feil = d.status === 'done' || d.error === 'laast' ? '' : String(d.error || 'ukjent feil');
       if (BOG.feil) { bogTegnHoyre(); bogTegnValg(); }
       if (d.status === 'done') { const foerste = !BOG.svar; BOG.svar = d; if (BOG.valg.byggbilde) { d.filer['Hjem/Bygg.jpg'] = BOG.valg.byggbilde; d.filer['maal:Hjem/Bygg.jpg'] = BOG.valg.byggmaal; } if (typeof planBilder === 'function') planBilder(d.filer); if (foerste) bogForstegang(d); bogTegnHoyre(); bogTegnValg(); if (BOG.fasit) tegnBogKilde(); }
-    } catch (e) { BOG.feil = String((e && e.message) || e || 'ingen svar'); bogTegnHoyre(); bogTegnValg(); }
+    } catch (e) { if (mitt !== BOG.neste) return; BOG.feil = String((e && e.message) || e || 'ingen svar'); bogTegnHoyre(); bogTegnValg(); }
     finally { clearTimeout(vent); if (mitt === BOG.neste) bogArbeider(false); }
   };
   if (rask) kjor(); else BOG.tid = setTimeout(kjor, 280);

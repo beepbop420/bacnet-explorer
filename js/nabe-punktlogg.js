@@ -75,7 +75,7 @@
 
   /* ---------------------------------------------------- the file, and the picture */
   let D = null, nokkel = '', skitten = false, sistLagret = 0, DODE = new Map(), RES = {punkter: [], enheter: [], analoge: 0, besok: 0};
-  const SETT = new Map(), SIST = new Map();
+  const SETT = perAdr(new Map()), SIST = perAdr(new Map());
   const planNokkel = () => (typeof asNokkel === 'function' ? asNokkel() : '');
 
   function bygDode() {

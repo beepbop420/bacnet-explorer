@@ -217,6 +217,11 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.79': [
+    ['Bytter du VPN til et anlegg med samme IP-adresser, merker NABE at det er en annen enhet. Da skriver han ingenting', 'If you change VPN to a plant with the same IP addresses, NABE notices that it is another device. Then he writes nothing'],
+    ['En tidsstyrt frigivelse venter på enheten den hører til, også når du har byttet anlegg', 'A timed release waits for the device it belongs to, also when you have changed plant'],
+    ['Verdier, kurver og festede punkter fra forrige anlegg blir ikke stående under navnene i det nye', 'Values, curves and pinned points from the last plant do not stay under the names in the new one'],
+  ],
   '2.78': [
     ['Søket ser om svar går tapt på veien, og spør da flere ganger. En god linje er like rask som før', 'The search sees when answers are lost on the way, and then asks more times. A good link is as fast as before'],
     ['Når du går, står hele navnet og verdien på det du har overstyrt. Slapp ikke et punkt, står det hvorfor', 'When you leave, the whole name and the value of what you have overridden are shown. If a point did not let go, it says why'],

@@ -95,11 +95,14 @@
   const S0 = () => (typeof S === 'undefined' ? {} : S);
 
   /* ------------------------------------------------- asking the plant, a little */
-  let SISTE = {liste: [], urLest: 0, urTotalt: 0, tid: 0}, pagar = null;
+  const TOM = {liste: [], urLest: 0, urTotalt: 0, tid: 0};
+  // What was found belongs to the plant it was found in, and so does a check that is under way
+  let SISTE = TOM, hvor = '', pagar = null, gaar = '';
+  const her = () => `${asNokkel()}#${S.devices.map((d) => d.device_instance).join()}`, siste = () => (hvor === her() ? SISTE : TOM);
   const lyttere = [];
   const harUr = (d) => ((S.cacheMeta[d.address] || {}).type_counts || {}).schedule > 0 || !!(S.urCache && S.urCache[d.address] && S.urCache[d.address].klar && (S.urCache[d.address].schedules || []).length);
 
-  async function kontrollerNu() {
+  async function kontrollerNu(mitt) {
     const devs = (S.devices || []).filter((d) => (!d.protocol || d.protocol === 'bacnet') && S.cache[d.address] && harUr(d)).slice(0, 40);
     const ko = devs.filter((d) => !urLest(d));
     const arbeid = async () => { for (let d = ko.shift(); d; d = ko.shift()) { try { await urLes(d); } catch { /* the next one */ } } };
@@ -121,16 +124,18 @@
         }
       } catch { /* what was read before has to do */ }
     }
+    if (mitt !== her()) return siste();
+    hvor = mitt;
     SISTE = {liste, urLest: devs.filter((d) => { const c = S.urCache[d.address]; return c && c.klar && !c.feil; }).length, urTotalt: devs.length, tid: Date.now()};
     lyttere.forEach((f) => { try { f(SISTE); } catch { /* a listener is not worth stopping for */ } });
     return SISTE;
   }
   function kontroller() {
-    if (typeof S === 'undefined' || !S.devices || !S.devices.length) return Promise.resolve(SISTE);
-    if (pagar) return pagar;
-    pagar = kontrollerNu().finally(() => { pagar = null; });
-    return pagar;
+    if (typeof S === 'undefined' || !S.devices || !S.devices.length) return Promise.resolve(TOM);
+    const mitt = her(); if (pagar && gaar === mitt) return pagar;
+    const p = pagar = kontrollerNu(gaar = mitt).finally(() => { if (pagar === p) pagar = null; });
+    return p;
   }
 
-  window.nabeDrift = {kandidater, minSidenAv, tilstandVed, klass, sysAv, kontroller, siste: () => SISTE, pa: (f) => lyttere.push(f), GRACE_MIN};
+  window.nabeDrift = {kandidater, minSidenAv, tilstandVed, klass, sysAv, kontroller, siste, pa: (f) => lyttere.push(f), GRACE_MIN};
 })();

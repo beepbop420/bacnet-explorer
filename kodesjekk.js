@@ -4,6 +4,7 @@
 // knapp  a button that stays dead when the call after it throws
 // usett  a call that changes something, whose answer is not looked at
 // side   an answer to bogSpor put on the page or the plant that is open now, without asking whether it is still the one it was made for
+// adr    something a module keeps by address for as long as the page is open, and that glemAdresse in app.js does not know of
 // sent   a late answer that is put into the page without asking whether what it was asked for is still the one that is open
 'use strict';
 const acorn = require('internal/deps/acorn/acorn/dist/acorn'), fs = require('fs'), path = require('path'), R = __dirname;
@@ -11,7 +12,7 @@ const les = (f) => fs.readFileSync(path.join(R, f), 'utf8').replace(/\r\n/g, '\n
 const filer = ['app.js', ...fs.readdirSync(path.join(R, 'js')).filter((f) => /\.js$/.test(f)).map((f) => 'js/' + f), 'nabe_mobil.html', 'nabe_del.html', 'index.html'];
 const barn = (n) => { const u = []; for (const k in n) { const v = n[k]; if (Array.isArray(v)) u.push(...v.filter((x) => x && x.type)); else if (v && v.type) u.push(v); } return u; };
 const erF = (n) => /Function/.test(n.type);
-const ut = {ruter: [], knapp: [], usett: [], sent: [], side: [], funksjoner: 0, kall: 0};
+const ut = {ruter: [], knapp: [], usett: [], sent: [], side: [], adr: [], funksjoner: 0, kall: 0};
 
 const ruter = [];
 for (const f of fs.readdirSync(R).filter((x) => /\.py$/.test(x) && !/^selvtest/.test(x)))
@@ -82,6 +83,8 @@ for (const fil of filer) {
       if (her.length && !/if \([^)]*(!==|staarPaa|gjelder|videre|her\(|staar\(|gammel\(|=== nr)/.test(src.slice(k.e, f.end).slice(0, 900))) { ut.sent.push(hvem); break; }
     }
   };
+  if (/^(app|js\/nabe-).*\.js$/.test(fil)) for (const m of src.matchAll(/^(?:  )?(?:const|let) .*$/gm)) for (const d of m[0].matchAll(/([A-Za-z_$][\w$]*) = (perAdr\()?new (?:Map|Set)\(\)/g))
+    if (!d[2] && new RegExp('(^|[^\\w$.])' + d[1].replace(/\$/g, '\\$') + '\\.(set|add)\\((`\\$\\{(ip|adr|a|d\\.address|p\\.address|w\\.ip)\\}|ip\\b|adr\\b|d\\.address|w\\.ip|nk\\(|nokkel\\(|nokkelFor\\()').test(src)) ut.adr.push(`${fil} ${d[1]}`);
   const alt = (n, o) => {
     if (n.type === 'CallExpression') rute(n);
     if (erF(n)) funksjon(n, (n.id && n.id.name) || (o && o.type === 'VariableDeclarator' && o.id.name) || (o && o.type === 'Property' && (o.key.name || o.key.value)) || (o && o.type === 'AssignmentExpression' && tekst(o.left).slice(0, 40)) || '?');
@@ -89,5 +92,5 @@ for (const fil of filer) {
   };
   alt(tre, null);
 }
-for (const k of ['ruter', 'knapp', 'usett', 'sent', 'side']) ut[k] = [...new Set(ut[k])].sort();
+for (const k of ['ruter', 'knapp', 'usett', 'sent', 'side', 'adr']) ut[k] = [...new Set(ut[k])].sort();
 console.log(JSON.stringify(ut));

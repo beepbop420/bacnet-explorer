@@ -388,6 +388,7 @@
      none of them is allowed to hold the list back for more than a moment. */
   let DRIFT_LYTTER = false, ALARM_LYTTER = false;
   async function hentEkstra() {
+    const hvor = asNokkel();
     const frist = (p, ms = 2500) => Promise.race([p, new Promise((ok) => setTimeout(() => ok(null), ms))]);
     // The schedules take longest to read: the list is drawn again when they are in, if the window is still open
     if (window.nabeDrift && !DRIFT_LYTTER) { DRIFT_LYTTER = true; window.nabeDrift.pa(() => { if (!lag.hidden) tegn(); }); }
@@ -402,9 +403,10 @@
     const [v, al] = await Promise.all([frist(vakt()), frist(alder()),
       frist(window.nabeRegler ? window.nabeRegler.last() : null), frist(window.nabeStorm ? window.nabeStorm.hent() : null),
       frist(window.nabeDrift ? window.nabeDrift.kontroller() : null, 7000)]);
-    return {sykluser: (v && v.sykluser) || [], virkning: (v && v.virkning) || [], overAlder: (al && al.punkter) || {}, overBesok: (al && al.besok) || 0};
+    return {hvor, sykluser: (v && v.sykluser) || [], virkning: (v && v.virkning) || [], overAlder: (al && al.punkter) || {}, overBesok: (al && al.besok) || 0};
   }
   function data(ekstra = {}) {
+    if (ekstra.hvor !== undefined && ekstra.hvor !== asNokkel()) ekstra = {};             // what was counted in the plant that was open before
     const sykluser = ekstra.sykluser || [], virkning = ekstra.virkning || [];
     let varsler = [], avvik = [];
     try { varsler = siteWarnings(); } catch { /* none */ }

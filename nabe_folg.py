@@ -110,6 +110,8 @@ class Folg:
             adr = str(d.get("adr") or "")
             if adr not in har:
                 continue
+            if adr in self.enheter and d.get("instans") is not None and self.enheter[adr].instans not in (None, d["instans"]):
+                del self.enheter[adr]                    # the same address in another plant is another device, and has no past here
             ny = adr not in self.enheter
             e = self.enheter.setdefault(adr, _Enhet())
             e.navn, e.gruppe, e.instans = str(d.get("navn") or ""), str(d.get("gruppe") or ""), d.get("instans")

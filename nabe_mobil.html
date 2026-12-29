@@ -535,6 +535,8 @@ async function hentMedFrist(sti, opt, frist) {
   try { return await fetch(sti, Object.assign({signal: stopp.signal}, opt)); } finally { clearTimeout(t); }
 }
 const SKRIVER = /^\/api\/(write|test\/svar)$/;
+// Which device it is that is meant: the same address in another plant is another device, and the server asks before it writes.
+const instansPaa = (a) => { const l = [S.enhet, S.apent, ...S.pins, ...S.enheter].find(x => x && x.address === a && Number.isInteger(x.instans)); return l ? l.instans : undefined; };
 async function api(sti, body) {
   const opt = body === undefined ? {headers: {'X-Sprak': H['X-Sprak']}} : {method: 'POST', headers: H, body: JSON.stringify(body)};
   const skriving = body !== undefined && SKRIVER.test(sti);
@@ -823,7 +825,8 @@ async function pollEn() {
   const adr = Object.keys(mal);
   if (!adr.length) return;
   try {
-    const r = await api('/api/poll', {targets: Object.fromEntries(adr.map(a => [a, [...new Set(mal[a])]])), cov: false});
+    const r = await api('/api/poll', {targets: Object.fromEntries(adr.map(a => [a, [...new Set(mal[a])]])), cov: false,
+      instans: Object.fromEntries(adr.map(a => [a, instansPaa(a)]).filter(x => x[1] != null))});
     if (r.status === 'done') {
       for (const a of Object.keys(r.values || {})) S.vals[a] = Object.assign(S.vals[a] || {}, r.values[a]);
       // What a ventilation unit says that it is doing, in words of its own.
@@ -1209,7 +1212,7 @@ const lagPunkt = (p, d) => ({address: d.address, enhet: d.navn, instans: d.insta
 
 /* ---------------------------------------------------------------- overstyrt */
 // What would not let go, and what the device said. It stands on its row until it has let go.
-const IKKE_SLUPPET = new Map(), slippNk = o => `${o.address}|${o.objid}|${o.priority}`;
+const IKKE_SLUPPET = new Map(), slippNk = o => `${o.address}|${o.objid}|${o.priority}|${o.instans ?? ''}`;
 const mineSig = () => JSON.stringify(S.mine.map(o => [o.address, o.objid, o.priority, o.value, o.slippes, IKKE_SLUPPET.get(slippNk(o))]));
 async function lastMine() {
   try {
@@ -1246,7 +1249,7 @@ function tegMine() {
   m.onclick = async e => {
     const b = e.target.closest('[data-slipp]');
     // Looked up by what it is and not by where in the list it stood: the list is renewed while a finger is on its way
-    if (b) { const o = S.mine.find(x => slippNk(x) === b.dataset.slipp); if (!o) return; await slipp(o.address, o.objid, o.priority); lastMine(); return; }
+    if (b) { const o = S.mine.find(x => slippNk(x) === b.dataset.slipp); if (!o) return; await slipp(o.address, o.objid, o.priority, false, o.instans); lastMine(); return; }
     if (e.target.id === 'slippAlt') {
       const liste = [...S.mine];   // fanget nå: listen kan fornyes mens du leser bekreftelsen
       if (!await bekreft('', T('Slipp alt', 'Release all'), {tittel: T('Slipper ' + liste.length + ' overstyringer', 'Releasing ' + liste.length + ' overrides'),
@@ -1255,7 +1258,7 @@ function tegMine() {
       knapp.disabled = true;
       for (const [i, o] of liste.entries()) {
         knapp.textContent = T(`Slipper ${i + 1} av ${liste.length}`, `Releasing ${i + 1} of ${liste.length}`);
-        if (!await slipp(o.address, o.objid, o.priority, true)) igjen.push(o);
+        if (!await slipp(o.address, o.objid, o.priority, true, o.instans)) igjen.push(o);
       }
       toast(!igjen.length ? T('Alt sluppet. Anlegget er sitt eget igjen.', 'All released. The plant is its own again.')
         : T(`${liste.length - igjen.length} av ${liste.length} sluppet. Resten står fortsatt.`, `${liste.length - igjen.length} of ${liste.length} released. The rest still stand.`));
@@ -1270,10 +1273,10 @@ function navnFor(o) {
   return o.name || (p && p.name) || o.objid.replace(',', ' ');
 }
 
-async function slipp(address, objid, priority, stille) {
-  const nk = slippNk({address, objid, priority: priority || 8});
+async function slipp(address, objid, priority, stille, instans) {
+  const nk = slippNk({address, objid, priority: priority || 8, instans});
   let r;
-  try { r = await api('/api/write', {address, objid, release: true, priority: priority || 8}); }
+  try { r = await api('/api/write', {address, instans: instans ?? undefined, objid, release: true, priority: priority || 8}); }
   catch { r = {error: T('Telefonen må logge inn på nytt.', 'The phone must sign in again.')}; }
   const ok = r.status === 'done';
   if (ok) IKKE_SLUPPET.delete(nk); else IKKE_SLUPPET.set(nk, r.error || T('Enheten sa nei.', 'The device said no.'));
@@ -1285,7 +1288,7 @@ async function slipp(address, objid, priority, stille) {
 async function utfoerHand(rot, id) {
   if (id === 'slipp') {
     const o = S.mine.find(x => slippNk(x) === rot.dataset.nk);
-    if (o) { await slipp(o.address, o.objid, o.priority); lastMine(); }
+    if (o) { await slipp(o.address, o.objid, o.priority, false, o.instans); lastMine(); }
   } else if (id === 'fest' || id === 'losne') {
     const a = rot.dataset.al && (S.al.alarmer.find(x => alNk(x) === rot.dataset.al) || S.al.borte.find(x => alNk(x) === rot.dataset.al)), p = S.rader.get(rot.dataset.o);
     if (!a && !p) return;
@@ -1307,7 +1310,7 @@ function ctxMeny(w) {
   klone.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
   const lukk = (fn) => { lag.classList.add('ctx-lukker'); setTimeout(() => { lag.remove(); if (fn) fn(); }, 150); };
   const punkter = [[T('Åpne', 'Open'), 'aapne', () => apneArk(p)], [T('Løsne fra Verdier', 'Unpin from Values'), 'losne', () => { festPunkt(p); tegVerdier(); }]];
-  if (kanSkriveNaa() && !TK.statuspunkt(somPunkt(p)) && (p.skrivbar || TYPEGRUPPE.pad.includes(p.type))) punkter.push([T('Slipp prioritet 8', 'Release priority 8'), 'laas', async () => { await slipp(p.address, p.objid, 8); lastMine(); }]);
+  if (kanSkriveNaa() && !TK.statuspunkt(somPunkt(p)) && (p.skrivbar || TYPEGRUPPE.pad.includes(p.type))) punkter.push([T('Slipp prioritet 8', 'Release priority 8'), 'laas', async () => { await slipp(p.address, p.objid, 8, false, p.instans); lastMine(); }]);
   const meny = document.createElement('div');
   meny.className = 'ctx-meny';
   meny.innerHTML = punkter.map(([tekst, ik], i) => `<button data-i="${i}">${esc(tekst)}${IKON_MENY[ik]}</button>`).join('');
@@ -1508,7 +1511,7 @@ function apneArk(p, retning) {
     toast(ny ? T('Festet til Verdier', 'Pinned to Values') : T('Løsnet fra Verdier', 'Removed from Values'));
     $('festP').textContent = S.arkFra.length ? (ny ? T('Løsne fra Verdier', 'Unpin from Values') : T('Fest til Verdier', 'Pin to Values')) : ny ? T('Løsne', 'Unpin') : T('Fest', 'Pin');
   };
-  if ($('slippP')) $('slippP').onclick = async () => { await slipp(p.address, p.objid, 8); lastMine(); };
+  if ($('slippP')) $('slippP').onclick = async () => { await slipp(p.address, p.objid, 8, false, p.instans); lastMine(); };
   document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
     $('skrivV').value = b.dataset.q;
     document.querySelectorAll('#hurtig button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
@@ -1541,7 +1544,7 @@ async function skrivVerdi(p, v) {
     naa: fmt(naa) + (p.sym ? ' ' + p.sym : ''), ny: vtxt + (p.sym ? ' ' + p.sym : ''),
     chips: fast ? [T('Blir stående', 'Stays')] : [T('Prioritet 8', 'Priority 8'), T('Slippes automatisk etter ' + S.maks + ' min', 'Released automatically after ' + S.maks + ' min')],
     advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')})) return;
-  const r = await api('/api/write', fast ? {address: p.address, objid: p.objid, value: v, varig: true} : {address: p.address, objid: p.objid, value: v, priority: 8, auto_release_min: S.maks});
+  const r = await api('/api/write', fast ? {address: p.address, instans: p.instans, objid: p.objid, value: v, varig: true} : {address: p.address, instans: p.instans, objid: p.objid, value: v, priority: 8, auto_release_min: S.maks});
   hapt(r.status === 'done' ? 14 : [50, 40, 50]);
   toast(r.status === 'done' && fast ? T('Satt. Den blir stående.', 'Set. It stays.') : r.status === 'done' ? T('Satt. Slippes om ' + (r.auto_release_min || S.maks) + ' min, selv om du glemmer det.', 'Set. Released in ' + (r.auto_release_min || S.maks) + ' min, even if you forget.') : (r.error || T('Feilet', 'Failed')));
   lastMine(); pollVerdier();
@@ -1557,7 +1560,7 @@ async function provSvar(p) {
     under: (p.name || p.objid) + ' → ' + (m.name || maal),
     broed: `${T('Trinn', 'Steps')}: ${trinn.join(', ')} %, ${T('Tid', 'Time')}: ${Math.ceil(sek / 60 * 10) / 10} min\n\n${T('Pådraget settes i manuell (prioritet 8) og slippes automatisk når testen er ferdig, avbrutt eller feiler. Anlegget kan reagere kraftig.', 'The output is put in manual (priority 8) and released automatically when the test finishes, is cancelled or fails. The plant may react strongly.')}`,
     advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')})) return;
-  const r = await api('/api/test/svar', {address: p.address, padrag: p.objid, maaling: maal, trinn, pause_s: pause, prioritet: 8,
+  const r = await api('/api/test/svar', {address: p.address, instans: p.instans, padrag: p.objid, maaling: maal, trinn, pause_s: pause, prioritet: 8,
     enhet_navn: p.enhet || null, padrag_navn: p.name || null, maaling_navn: m.name || null, via: 'mobil'});
   if (r.status !== 'started') return toast(r.error || T('Kunne ikke starte', 'Could not start'));
   S.test = {id: r.id, maaling: maal, maaling_address: p.address, kjorer: true, p, pause, trinn, navnMaal: m.name || maal};

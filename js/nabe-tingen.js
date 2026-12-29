@@ -286,7 +286,7 @@
   }
 
   /* ------------------------------------------------------------ the curve */
-  const SERIER = new Map(), SKREVET = new Map(), LESETAKT = 15; let spenn = 3 * 3600;
+  const SERIER = perAdr(new Map()), SKREVET = perAdr(new Map()), LESETAKT = 15; let spenn = 3 * 3600;
   // One curve, in two sizes: in the panel, and across the room. The large one is there for somebody who has just turned a valve, so it sees a quarter of an hour.
   const LITEN = {id: 'ti', H: 104, akse: 20, marg: 46, pad: 20, skrift: 11, penn: .52}, STOR = {id: 'zk', H: 300, akse: 34, marg: 104, pad: 44, skrift: 17, penn: .84, spenn: 900};
   const TRINNTID = [60, 120, 300, 600, 1200, 1800, 3600, 7200, 10800, 21600];

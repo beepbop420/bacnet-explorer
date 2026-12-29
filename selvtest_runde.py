@@ -314,16 +314,16 @@ SPRAAK = 'en'; ut.push(medKomma(21.5)); console.log(JSON.stringify(ut))""")
     app_ = (HER / "app.js").read_text(encoding="utf-8")
     los = re.search(r"^async function releaseSelected\(.*?^}$", app_, re.M | re.S).group(0)
     r = _node("""const T = (n) => n, $ = () => ({value: '8', disabled: false}), nabeBekreft = async () => true, status = () => {}, toast = () => {}, bevegelseAv = () => true, frisk = [], refreshMany = async (o) => frisk.push(o);
-const S = {activeDev: {address: 'A'}, readOnly: false}, sendt = [], rader = [1, 2, 3].map((n) => ({objid: 'analog-value,' + n, writable: true})), selectedVisible = () => rader;
-const api = async (sti, b) => { sendt.push(b.address); S.activeDev = {address: 'B'}; return {status: 'done'}; };
+const S = {activeDev: {address: 'A'}, readOnly: false}, sendt = [], instansFor = (a) => (a === 'A' ? 11 : 22), rader = [1, 2, 3].map((n) => ({objid: 'analog-value,' + n, writable: true})), selectedVisible = () => rader;
+const api = async (sti, b) => { sendt.push(b.address + b.instans); S.activeDev = {address: 'B'}; return {status: 'done'}; };
 """ + los + """
 releaseSelected().then(() => console.log(JSON.stringify([sendt, frisk.length])))""")
-    sjekk("frigi: bytter du enhet mens det frigis, går resten fortsatt til den du valgte dem på", r == [["A", "A", "A"], 0], str(r))
+    sjekk("frigi: bytter du enhet mens det frigis, går resten fortsatt til den du valgte dem på", r == [["A11", "A11", "A11"], 0], str(r))
     tlf = (HER / "nabe_mobil.html").read_text(encoding="utf-8")
     biter = [re.search(m, tlf, re.M | re.S).group(0) for m in (r"^const IKKE_SLUPPET = [^\n]*$", r"^async function slipp\(.*?^}$")]
     r = _node("""const T = (n) => n, sagt = [], toast = (t) => sagt.push(t); let svar; const api = async () => { if (!svar) throw new Error('401'); return svar; };
 """ + "\n".join(biter) + """
-(async () => { const ut = []; for (svar of [{status: 'error', error: 'nei'}, null, {status: 'usikkert', error: 'kanskje'}, {status: 'done'}]) ut.push([await slipp('a', 'o', 8, true), IKKE_SLUPPET.get('a|o|8') || '']); console.log(JSON.stringify([ut, sagt.length])); })()""")
+(async () => { const ut = []; for (svar of [{status: 'error', error: 'nei'}, null, {status: 'usikkert', error: 'kanskje'}, {status: 'done'}]) ut.push([await slipp('a', 'o', 8, true), IKKE_SLUPPET.get('a|o|8|') || '']); console.log(JSON.stringify([ut, sagt.length])); })()""")
     sjekk("telefon: et punkt som ikke slapp, regnes ikke som sluppet, og grunnen blir stående til det slipper",
           r == [[[False, "nei"], [False, "Telefonen må logge inn på nytt."], [False, "kanskje"], [True, ""]], 0] and "if (!await slipp(" in tlf, str(r))
     sjekk("skrevet: ingen av dem viser den rå verdien, heller ikke vinduet når du går", not raa and "String(o.value)" not in vakt and "feilet.set(nokkel(o)" in vakt, str(raa))
@@ -413,6 +413,12 @@ _RETT_LESING = {"nabe_app.py geo_fil", "nabe_knx.py f", "nabe_modbus.py f", "nab
          "server.py f", "server.py fil", "server.py klar", "server.py meta"}
 
 
+# Kept by address, and looked at: tied to what was read (S.cache), or only for the moment
+_ADR = {"app.js ANNEN", "app.js BORTE_NAA", "app.js HVEM_VAR", "app.js ROMNAVN", "app.js per", "js/nabe-alarmhist.js SETT", "js/nabe-anlegg.js perEnhet",
+        "js/nabe-felt.js feilet", "js/nabe-folg.js lestAv", "js/nabe-folg.js mis", "js/nabe-folg.js nyeSett", "js/nabe-folg.js sendt",
+        "js/nabe-kontakt.js sagtOm", "js/nabe-lesing.js PST", "js/nabe-lesing.js START", "js/nabe-lesing.js TID", "js/nabe-start.js LEST_TELT"}
+
+
 def _kode(sjekk) -> None:
     r = subprocess.run(["node", "--expose-internals", "kodesjekk.js"], cwd=HER, capture_output=True, text=True, encoding="utf-8", timeout=60)
     try:
@@ -425,6 +431,12 @@ def _kode(sjekk) -> None:
     ny = sorted(set(u["usett"]) - _USETT)
     sjekk("kode: ingen lagring uten at svaret blir sett på", not ny, f"se på dem, og bruk apiOk: {ny}")
     sjekk("kode: det NABU lager, havner på siden og anlegget det ble laget for", not u["side"], str(u["side"]))
+    ny = sorted(set(u["adr"]) - _ADR)
+    sjekk("kode: det som huskes per adresse, glemmes når en annen enhet har adressen", not ny, f"bruk perAdr(new Map()): {ny}")
+    kilde = (HER / "server.py").read_text(encoding="utf-8")
+    uten = [m.group(1) for m in re.finditer(r'@app\.post\("(/api/(?:[^"]*/)?(?:write|clock|test/svar))"\)\n(.*?)(?=\n@app\.|\nclass )', kilde, re.S)
+            if not re.search(r"body\.instans", m.group(2)) and not (m.group(1) == "/api/test/svar" and kilde.count("instans=b.instans") == 2)]
+    sjekk("kode: alt som endrer noe i anlegget, spør først hvilken enhet som svarer", not uten and kilde.count("await _feil_enhet(") >= 4, str(uten))
     ny = sorted(set(u["sent"]) - _SETT)
     sjekk("kode: et sent svar legges ikke inn i noe annet enn det som ble spurt om", not ny, f"spør med staarPaa eller lignende etter svaret: {ny}")
     rett = sorted({f"{f.name} {m.group(1)}" for f in HER.glob("*.py") if not f.name.startswith("selvtest")
@@ -432,7 +444,7 @@ def _kode(sjekk) -> None:
     sjekk("kode: egne filer leses med les_hel, så en opptatt fil ikke blir en tom", not rett, str(rett))
     app_, tlf, vindu = ((HER / f).read_text(encoding="utf-8") for f in ("app.js", "nabe_mobil.html", "nabe_app.py"))
     skriv = re.search(r"^async function skrivPunkt\(.*?^}$", app_, re.M | re.S).group(0)
-    svar = _node("""const T = (n) => n, sagt = [], toast = (x) => sagt.push(x), sendt = [], api = async (s, b) => { sendt.push(b); return {status: 'done'}; };
+    svar = _node("""const T = (n) => n, sagt = [], toast = (x) => sagt.push(x), instansFor = () => 1, sendt = [], api = async (s, b) => { sendt.push(b); return {status: 'done'}; };
 const S = {activeDev: {address: 'B'}, readOnly: false, pointIndex: new Map()};
 """ + skriv + """
 skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21', pri: 8, paa: 'A'}).then(() => console.log(JSON.stringify([sendt.length, sagt.length])))""")

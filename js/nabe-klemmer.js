@@ -217,7 +217,7 @@
 
    It is looked for only while somebody has the coupler up, a handful of times, and among what has been read of the controllers already. */
 (function hvem() {
-  const LIK = {t: 0.035, u: 0.15}, FINT = 0.006, ULIK = {t: 0.25, u: 1.5}, NAER = 1.5, MAKS = 900, FOLG = 20 * 60000, JEVNT = 12, GITT = /^(AI|AO|DI|DO)\d+\.[IO]?\d+$/, PAUSER = [0, 9, 14, 25, 45, 75], LETER = new Map();
+  const LIK = {t: 0.035, u: 0.15}, FINT = 0.006, ULIK = {t: 0.25, u: 1.5}, NAER = 1.5, MAKS = 900, FOLG = 20 * 60000, JEVNT = 12, GITT = /^(AI|AO|DI|DO)\d+\.[IO]?\d+$/, PAUSER = [0, 9, 14, 25, 45, 75], LETER = perAdr(new Map());
   const VED_SIDEN = Array.from({length: 12}, (_, i) => (i + 1) / 10).flatMap((x) => [x, -x]);
   const her = (adr) => !!S.activeDev && S.activeDev.address === adr && !document.hidden;
   const plass = (p) => `${p.klemme[0]}.${p.klemme[1]}${p.type === 'binary-input' ? 'i' : p.type === 'binary-output' ? 'o' : ''}`, erTall = (v) => typeof v === 'number' && Number.isFinite(v);

@@ -12,7 +12,7 @@
 'use strict';
 
 (function alarmvei() {
-  const CACHE = new Map();
+  const CACHE = perAdr(new Map());
   let kjorer = null, ferdig = 0, totalt = 0, feilet = 0, lyttere = [];
   const erBacnet = (d) => d && d.device_instance != null && protAv(d) === 'bacnet';
   const nokkelFor = (ip) => (typeof asNokkel === 'function' ? asNokkel() : '') + '|' + ip;

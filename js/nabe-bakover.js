@@ -73,7 +73,7 @@
     if (s === sendt) return;
     sendt = s;
     try {
-      await apiOk('/api/vakt/sett', {punkter: S.watch.map(w => ({address: w.ip, objid: w.objid, navn: w.name, enhet: w.unit || '',
+      await apiOk('/api/vakt/sett', {punkter: S.watch.map(w => ({address: w.ip, instans: w.inst ?? instansFor(w.ip), objid: w.objid, navn: w.name, enhet: w.unit || '',
         lav: lim(gr(w).lav), hoy: lim(gr(w).hoy), paa: lim(gr(w).paa), stille: lim(gr(w).stille), fart: lim(gr(w).fart)}))});
     } catch { sendt = null; }
   }

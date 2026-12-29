@@ -22,6 +22,7 @@ function nnPalettHtml() {
 async function nnPalettBilder(rot) {
   const l = [...rot.querySelectorAll('img[data-sym]:not([src])')]; if (!l.length) return;
   await PX.forbered(PX.parse(`<x>${[...new Set(l.map(i => i.dataset.sym))].map(o => `<Picture image="${esc(o)}"/>`).join('')}</x>`), BOG.svar.filer, nnHent);
+  if (!BOG.svar) return;
   for (const i of l) { const b = PX.bildeFor(i.dataset.sym, BOG.svar.filer); if (b) i.src = b.img; }
 }
 async function nnNyttSymbol(slag, plass, sti, erstatt) {

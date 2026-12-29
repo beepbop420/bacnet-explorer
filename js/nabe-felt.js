@@ -7,13 +7,14 @@
    Kept fresh so the priority list can say who holds a slot, and so closing
    the tool can say what is still commanded. */
 let MINE = new Map();          // "ip|objid|pri" -> {value, ts}
+const mineNk = (o) => `${o.address}|${o.objid}|${o.priority}|${o.instans ?? ''}`;      // the same address in two plants is two points
 let MINE_LEST = false;         // did the last question get an answer? An empty list nobody has read is not a promise
 
 async function hentMine(fersk = false) {
   try {
     const d = await (await fetch('/api/mine' + (fersk ? '?fersk=1' : ''), {cache: 'no-store'})).json();
     if (!Array.isArray(d.overstyrt)) throw new Error('mine');
-    MINE = new Map(d.overstyrt.map(o => [`${o.address}|${o.objid}|${o.priority}`, o]));
+    MINE = new Map(d.overstyrt.map(o => [mineNk(o), o]));
     MINE_LEST = true;
   } catch { MINE_LEST = false; }
   return MINE;
@@ -26,7 +27,8 @@ document.addEventListener('click', (e) => {
 }, true);
 
 function minHolder(ip, objid, pri) {
-  return MINE.get(`${ip}|${objid}|${pri}`) || null;
+  const i = instansFor(ip);
+  return [...MINE.values()].find((o) => o.address === ip && o.objid === objid && o.priority === pri && (o.instans == null || i === undefined || o.instans === i)) || null;
 }
 
 /* The plug that will not come out. Called by the app window when it is being
@@ -51,9 +53,9 @@ async function visLukkVakt() {
   const lokal = SPRAAK === 'en' ? 'en-GB' : 'nb-NO';
   // The point, the device and the value in the words they have elsewhere: the list is read in a hurry, on the way out. The server
   // knows the names from the last reading, also of a device that is not open now.
-  const punkt = (o) => (S.cache[o.address] || []).find(p => p.objid === o.objid) || o;
+  const punkt = (o) => (o.annen ? [] : S.cache[o.address] || []).find(p => p.objid === o.objid) || o;
   const enhet = (o) => navnPaaEnhet(o.address);
-  const nokkel = (o) => `${o.address}|${o.objid}|${o.priority}`, feilet = new Map();
+  const nokkel = mineNk, feilet = new Map();
   const verdi = (o) => verdiOrd({...punkt(o), objid: o.objid, type: o.objid.split(',')[0], value: o.value, unread: false});
   const naar = (o) => (o.ts ? new Date(o.ts * 1000).toLocaleString(lokal, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '');
   const rad = (o) => {
@@ -99,7 +101,7 @@ async function visLukkVakt() {
     lag.querySelectorAll('[data-glem]').forEach(b => b.onclick = async () => {
       const o = MINE.get(b.dataset.glem);
       if (!o) return;
-      await apiOk('/api/mine/glem', {address: o.address, objid: o.objid, priority: o.priority});
+      await apiOk('/api/mine/glem', {address: o.address, instans: o.instans, objid: o.objid, priority: o.priority});
       await hentMine();
       if (![...MINE.values()].some(x => x.naabar !== false)) { lukkLag(); window.pywebview?.api?.lukk(); return; }
       tegn();
@@ -111,7 +113,7 @@ async function visLukkVakt() {
       for (const [i, o] of naa.entries()) {
         if (naa.length > 1) knapp.textContent = T(`Frigir ${i + 1} av ${naa.length}`, `Releasing ${i + 1} of ${naa.length}`);
         try {
-          const r = await api('/api/write', {address: o.address, objid: o.objid, priority: o.priority, release: true});
+          const r = await api('/api/write', {address: o.address, instans: o.instans ?? undefined, objid: o.objid, priority: o.priority, release: true});
           if (r.status === 'done') ok++; else feilet.set(nokkel(o), r.error || T('Enheten sa nei.', 'The device said no.'));
         } catch { feilet.set(nokkel(o), T('NABE fikk ikke svar.', 'NABE got no answer.')); }
       }

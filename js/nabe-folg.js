@@ -34,7 +34,7 @@
     return [...ut].slice(0, MAKS);
   }
   /* And what somebody has looked at, or pinned: from then on it has a past too. */
-  const SETT = new Map(), nyeSett = new Set();
+  const SETT = perAdr(new Map()), nyeSett = new Set();
   function sett_(d, pkt, fulgt) {
     if (window.nabeKlemmer && window.nabeKlemmer.er(pkt)) return [];
     const h = new Set(SETT.get(d.address) || []), har = new Set(fulgt); for (const w of S.watch) if (w.ip === d.address) h.add(w.objid);

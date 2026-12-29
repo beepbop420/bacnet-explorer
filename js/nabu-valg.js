@@ -103,7 +103,7 @@ function nnVarianter(e) {
 async function nnVariantBilde(k) {
   const o = k.dataset.variant, e = NN.valgt[0] && NN.valgt[0].nxEl; if (!e) return;
   await PX.forbered(PX.parse(`<x><PxInclude ord="${esc(o)}"/></x>`), BOG.svar.filer, nnHent);
-  const a = nnAnker(o); if (!a || !k.isConnected) return;
+  const a = nnAnker(o); if (!a || !k.isConnected || !BOG.svar || !BOG.svar.bilder[NN.side]) return;
   const x = PX.parse(`<px><content><CanvasPane viewSize="${a[0]},${a[1]}"><PxInclude layout="0,0,${a[0]},${a[1]}" ord="${esc(o)}" variables="${esc(e.getAttribute('variables') || '')}"/></CanvasPane></content></px>`);
   const b = BOG.svar.bilder[NN.side], v = PX.vis({doc: x, base: NN.base || b.base, filer: BOG.svar.filer}, nnPlante());
   const s = Math.min(64 / a[0], 48 / a[1], 1); v.style.cssText = `width:${a[0]}px;height:${a[1]}px;transform:scale(${s});transform-origin:center;flex:none;background:none`;
