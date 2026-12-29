@@ -177,16 +177,25 @@ function compareEDE(edeRows) {
   const renamed = [];   // same object, different name
   const extra = [];     // in the controller, not in the file
   let same = 0;
+  // Only the points with a value are fetched unless all types are asked for. The device has told how many it has of each kind, so a kind
+  // it has and that is not fetched is not missing. The device itself is on the first line of every file, and is no point.
+  const typer = (S.cacheMeta[S.activeDev.address] || {}).type_counts || {}, hentet = new Set(S.points.map(p => p.objid.split(',')[0])), ikkeHentet = {};
 
   for (const [objid, r] of ede) {
     const p = live.get(objid);
-    if (!p) { missing.push(r); continue; }
+    if (!p) {
+      const [t, nr] = objid.split(',');
+      if (t === 'device' && S.activeDev.device_instance === +nr) same++;
+      else if (t !== 'device' && typer[t] > 0 && !hentet.has(t)) ikkeHentet[t] = (ikkeHentet[t] || 0) + 1;
+      else missing.push(r);
+      continue;
+    }
     if ((p.name || '').trim() !== r.name.trim()) renamed.push({objid, ede: r.name, live: p.name || '', beskr: p.description || ''});
     else same++;
   }
   for (const [objid, p] of live) if (!ede.has(objid)) extra.push(p);
 
-  return {missing, renamed, extra, same, edeCount: edeRows.length, liveCount: S.points.length};
+  return {missing, renamed, extra, same, ikkeHentet, edeCount: edeRows.length, liveCount: S.points.length};
 }
 
 function renderEdeResult(r, filename) {
@@ -200,7 +209,8 @@ function renderEdeResult(r, filename) {
     T(`${filename} mot ${navnPaaEnhet(S.activeDev)}. ${r.edeCount} punkter i fila, ${r.liveCount} i enheten, ${r.same} like.`, `${filename} against ${navnPaaEnhet(S.activeDev)}. ${r.edeCount} points in the file, ${r.liveCount} in the device, ${r.same} the same.`);
 
   $('edeBody').innerHTML =
-    (r.missing.length || r.renamed.length || r.extra.length
+    (Object.keys(r.ikkeHentet).length ? `<p class="ede-more">${esc(T('Ikke sammenlignet, fordi de ikke er hentet: ', 'Not compared, because they are not fetched: ') + Object.entries(r.ikkeHentet).map(([t, n]) => `${n} ${t}`).join(', ') + T('. Slå på alle objekttyper for å ta dem med.', '. Turn on all object types to include them.'))}</p>` : '')
+    + (r.missing.length || r.renamed.length || r.extra.length || Object.keys(r.ikkeHentet).length
       ? ''
       : `<div class="gs-empty">${T('Ingen avvik. Fila stemmer med enheten.', 'No differences. The file matches the device.')}</div>`)
     + sec(T('Mangler i enheten', 'Missing in the device'), r.missing,

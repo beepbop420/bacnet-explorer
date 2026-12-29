@@ -40,26 +40,27 @@
     const sk = window.nabeSkjema;
     const kort = sk ? sk.oversiktKort() : [];
     const navnPaa = (ip) => navnPaaEnhet(ip);
-    const alarmer = [];
+    // The picture is sent every few seconds, also when what it shows is older than that. Whoever looks at it is told.
+    const KO = window.nabeKontakt, stille = (ip) => (KO && KO.borte(ip)) || BORTE_NAA.has(ip), her = S.devices.filter((d) => !erTvilling(d)), leste = her.filter((d) => S.cache[d.address]);
+    const eldst = Math.min(...leste.map((d) => (S.cacheMeta[d.address] || {}).readAt || Infinity)), fra = Date.now() - eldst > 15 * 60000 && Number.isFinite(eldst) ? new Date(eldst).toLocaleString('nb-NO', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : '';
+    const alarmer = []; let antAlarm = 0;
     for (const [ip, pts] of Object.entries(S.cache)) {
       for (const p of pts) {
         if (!hasFlag(p, 'in-alarm')) continue;
-        alarmer.push({navn: sk ? sk.alarmNavn(p, true) : p.name || p.objid, enhet: navnPaa(ip), verdi: verdiOrd(p)});
-        if (alarmer.length >= 40) break;
+        antAlarm++; if (alarmer.length < 40) alarmer.push({navn: sk ? sk.alarmNavn(p, true) : p.name || p.objid, enhet: navnPaa(ip), verdi: verdiOrd(p), stille: stille(ip)});
       }
-      if (alarmer.length >= 40) break;
     }
     let aktiv = null;
     if (S.activeDev) {
-      aktiv = {enhet: navnPaaEnhet(S.activeDev), punkter: (S.points || []).length, alarmer: (S.points || []).filter((p) => hasFlag(p, 'in-alarm')).length, punkt: null};
+      aktiv = {enhet: navnPaaEnhet(S.activeDev), punkter: (S.points || []).length, alarmer: (S.points || []).filter((p) => hasFlag(p, 'in-alarm')).length, punkt: null, stille: stille(S.activeDev.address)};
       const p = S.selected && S.pointIndex ? S.pointIndex.get(S.selected) : null;
       if (p) aktiv.punkt = {navn: p.name || p.objid, beskr: p.description || '', verdi: verdiOrd({...p, unit_symbol: ''}), enhet: p.unit_symbol || ''};
     }
     return {
       navn: plantNavn(),
-      kort: kort.map((k) => ({type: k.s.type, id: k.s.id || k.navn, navn: k.s.id ? k.navn : '', tall: k.tall, alarm: k.alarm, haand: k.haand, enhet: k.enhet})),
-      alarmer, aktiv,
-      fest: (S.watch || []).slice(0, 40).map((w) => ({navn: w.name, enhet: navnPaa(w.ip), ...festetVerdi(w)})),
+      kort: kort.map((k) => ({type: k.s.type, id: k.s.id || k.navn, navn: k.s.id ? k.navn : '', tall: k.tall, alarm: k.alarm, haand: k.haand, enhet: k.enhet, stille: stille(k.ip)})),
+      alarmer, antAlarm, aktiv, lest: [leste.length, her.length], fra, stille: her.filter((d) => stille(d.address)).slice(0, 8).map((d) => navnPaa(d.address)),
+      fest: (S.watch || []).slice(0, 40).map((w) => ({navn: w.name, enhet: navnPaa(w.ip), stille: stille(w.ip), ...festetVerdi(w)})),
     };
   }
 

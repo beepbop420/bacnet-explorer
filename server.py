@@ -1889,6 +1889,9 @@ def forslag(ip: str):
 #
 # Our own colleagues hit the same shape of problem with YABE, where the fix is
 # Udp_ExclusiveUseOfSocket=False. Same root: two programs, one socket.
+PORT_SETT = [False]                 # whether Windows told who holds the ports the last time it was asked
+
+
 def port_naboer(port: int = None) -> List[Dict[str, Any]]:
     """Other processes holding the BACnet port on the interface we are using.
 
@@ -1901,6 +1904,7 @@ def port_naboer(port: int = None) -> List[Dict[str, Any]]:
     port = port or BACNET_PORT
     meg = os.getpid()
     ut: List[Dict[str, Any]] = []
+    PORT_SETT[0] = False
     try:
         import psutil
     except Exception:
@@ -1922,6 +1926,7 @@ def port_naboer(port: int = None) -> List[Dict[str, Any]]:
                 navn = "ukjent program"
             if not any(x["pid"] == c.pid for x in ut):
                 ut.append({"pid": c.pid, "name": navn, "ip": c.laddr.ip})
+        PORT_SETT[0] = True
     except Exception:
         # psutil trenger rettigheter for enkelte prosesser; da er delvis svar
         # bedre enn ingen, og ingen svar bedre enn en feilmelding.
@@ -9547,6 +9552,9 @@ async def diagnose(body: DiagnoseBody):
 
     if steg == "port":
         naboer = port_naboer()
+        if not naboer and not PORT_SETT[0]:
+            return {"status": "advarsel", "detalj": t("Fikk ikke sett hvem som bruker porten", "Could not see who uses the port"),
+                    "forklaring": t("Windows svarte ikke på hvem som har portene. Gå videre til neste sjekk.", "Windows did not answer who holds the ports. Go on to the next check.")}
         if not naboer:
             return {"status": "ok",
                     "detalj": t(f"UDP {BACNET_PORT} er vår alene", f"UDP {BACNET_PORT} is ours alone"),

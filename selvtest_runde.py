@@ -129,6 +129,18 @@ console.log(JSON.stringify([D(e(5, M, P)), D(e(5, [], P)), D(e(9, M, P)), D(e(5,
     sjekk("alarmveier: ok sies bare når alle alarmer er lest og har en mottaker", r == ["ok", "dod", "dod", "ulest", "ulest", "uten", "ingen", "av", False], str(r))
 
 
+def _ede(sjekk) -> None:
+    """A kind of object that is not fetched is not missing in the device, and the device itself is no missing point."""
+    r = _node(r"""
+const src = require('fs').readFileSync('js/nabe-ede.js', 'utf8'), i = src.indexOf('function compareEDE'), kode = src.slice(i, src.indexOf('\nfunction renderEdeResult', i));
+const S = {activeDev: {address: 'a', device_instance: 7}, cacheMeta: {a: {type_counts: {'analog-input': 1, schedule: 2, device: 1}}}, points: [{objid: 'analog-input,1', name: 'A'}]};
+const f = new Function('S', kode + '; return compareEDE;')(S), rad = (objid, name) => ({objid, name, description: ''});
+const r = f([rad('device,7', 'E'), rad('analog-input,1', 'A'), rad('analog-input,9', 'B'), rad('schedule,1', 'Ur'), rad('schedule,2', 'Ur2'), rad('loop,1', 'L')]);
+console.log(JSON.stringify([r.missing.map((x) => x.objid), r.same, r.ikkeHentet, f([rad('device,8', 'E')]).missing.length]));
+""")
+    sjekk("ede: det som ikke er hentet, sies ikke å mangle i enheten", r == [["analog-input,9", "loop,1"], 2, {"schedule": 2}, 1], str(r))
+
+
 def _trendlogg(sjekk) -> None:
     """A log that did not answer is not an empty log, and one that stopped half way is not the whole of it."""
     import asyncio
@@ -604,7 +616,7 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
 
 
 def kjor(sjekk) -> None:
-    for f in (_filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
+    for f in (_filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

@@ -45,7 +45,8 @@ h2{display:flex;align-items:baseline;gap:8px;margin:0 0 14px;font-size:16px;font
   const app = document.getElementById('app');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const TYPER = [['ventilasjon', 'Ventilasjon'], ['varme', 'Varme'], ['kjoling', 'Kjøling']];
-  let ferdig = false, sist = '';
+  let ferdig = false, sist = '', kontakt = 0;
+  const taus = (x) => (x.stille ? ', svarer ikke nå' : '');
   // Gata øverst, tegnet likt hver gang, med lys i noen av vinduene.
   const gate = () => {
     let u = '', x = 0, n = 11; const r = () => (n = (n * 73 + 41) % 101) / 101;
@@ -61,7 +62,7 @@ h2{display:flex;align-items:baseline;gap:8px;margin:0 0 14px;font-size:16px;font
   function kort(k) {
     return `<div class="kort"><div class="topp"><b>${esc(k.id)}</b><span>${esc(k.navn)}</span></div>${k.alarm ? `<p>${esc(k.alarm)} i alarm</p>` : ''}${k.haand ? `<p class="h">${esc(k.haand)} i hånd</p>` : ''}
       ${(k.tall || []).map(([n, v, sp]) => `<div class="rad"><i>${esc(n)}</i><b>${esc(v)}</b>${sp ? `<u>${esc(sp)}</u>` : ''}</div>`).join('')}
-      <div class="sted">${esc(k.enhet)}</div></div>`;
+      <div class="sted">${esc(k.enhet)}${taus(k)}</div></div>`;
   }
 
   function tegn(d) {
@@ -75,18 +76,20 @@ h2{display:flex;align-items:baseline;gap:8px;margin:0 0 14px;font-size:16px;font
     const a = s.aktiv;
     let ut = hode(s.navn || d.navn || 'Delt visning', ['Bare lesing.', fersk].filter(Boolean).join(' '), gamle);
     if (a && a.enhet) {
-      ut += `<section><h2>Avsenderen ser på nå</h2><div class="na"><div class="enhet">${esc(a.enhet)}${a.punkter ? `, ${esc(a.punkter)} punkter` : ''}${a.alarmer ? `, ${esc(a.alarmer)} i alarm` : ''}</div>`;
+      ut += `<section><h2>Avsenderen ser på nå</h2><div class="na"><div class="enhet">${esc(a.enhet)}${a.punkter ? `, ${esc(a.punkter)} punkter` : ''}${a.alarmer ? `, ${esc(a.alarmer)} i alarm` : ''}${taus(a)}</div>`;
       if (a.punkt) ut += `<div class="punkt">${esc(a.punkt.navn)}</div><div class="beskr">${esc(a.punkt.beskr || '')}</div><div class="verdi">${esc(a.punkt.verdi)}<small>${esc(a.punkt.enhet || '')}</small></div>`;
       ut += '</div></section>';
     }
+    const om = [s.stille && s.stille.length ? `Svarer ikke nå: ${s.stille.join(', ')}. Det som står om dem, er fra før de ble stille.` : '', s.fra ? `Noe av det som vises, ble lest ${s.fra}.` : '', s.lest && s.lest[0] < s.lest[1] ? `${s.lest[0]} av ${s.lest[1]} enheter er lest.` : ''].filter(Boolean);
+    if (om.length) ut += `<section><p class="tom">${esc(om.join(' '))}</p></section>`;
     const ks = s.kort || [];
     if (ks.length) {
       ut += TYPER.filter(([t]) => ks.some((k) => k.type === t)).map(([t, n]) => `<section><h2>${n}<small>${ks.filter((k) => k.type === t).length}</small></h2><div class="gitter">${ks.filter((k) => k.type === t).map(kort).join('')}</div></section>`).join('');
     }
-    ut += `<section><h2>Alarmer<small>${(s.alarmer || []).length}</small></h2>` + ((s.alarmer || []).length
-      ? `<div class="liste">${s.alarmer.map((x) => `<div class="r a"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}</small><b>${esc(x.verdi)}</b></div>`).join('')}</div>` : '<p class="tom">Ingen alarmer i det som er lest.</p>') + '</section>';
+    ut += `<section><h2>Alarmer<small>${esc(s.antAlarm || (s.alarmer || []).length)}</small></h2>` + ((s.alarmer || []).length
+      ? `<div class="liste">${s.alarmer.map((x) => `<div class="r a"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}${taus(x)}</small><b>${esc(x.verdi)}</b></div>`).join('')}</div>${s.antAlarm > s.alarmer.length ? `<p class="tom">og ${s.antAlarm - s.alarmer.length} til</p>` : ''}` : '<p class="tom">Ingen alarmer i det som er lest.</p>') + '</section>';
     if ((s.fest || []).length) {
-      ut += `<section><h2>Festede punkter<small>${s.fest.length}</small></h2><div class="liste">${s.fest.map((x) => `<div class="r"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}</small><b>${esc(x.verdi)}${x.e ? ' ' + esc(x.e) : ''}</b></div>`).join('')}</div></section>`;
+      ut += `<section><h2>Festede punkter<small>${s.fest.length}</small></h2><div class="liste">${s.fest.map((x) => `<div class="r"><span>${esc(x.navn)}</span><small>${esc(x.enhet)}${taus(x)}</small><b>${esc(x.verdi)}${x.e ? ' ' + esc(x.e) : ''}</b></div>`).join('')}</div></section>`;
     }
     // Samme bilde som sist, bare eldre: da byttes bare linja som sier hvor gammelt det er.
     const merke = JSON.stringify(s), linje = app.querySelector('header p');
@@ -100,8 +103,11 @@ h2{display:flex;align-items:baseline;gap:8px;margin:0 0 14px;font-size:16px;font
     try {
       const r = await fetch(`/d/${encodeURIComponent(token)}/state`, {cache: 'no-store'});
       if (!r.ok) { ferdig = true; app.innerHTML = '<div class="slutt"><b>Delingen er avsluttet</b>Be avsenderen om en ny lenke.</div>'; return; }
-      tegn(await r.json());
-    } catch (e) { /* nettet blunket: neste runde prøver igjen */ }
+      tegn(await r.json()); kontakt = Date.now();
+    } catch (e) {                                                    // nettet blunket: neste runde prøver igjen, og det som står, er fra før
+      const l = app.querySelector('header p'), s = Math.round((Date.now() - kontakt) / 1000);
+      if (l && kontakt && s > 9) { l.textContent = `Bare lesing. Ingen kontakt med avsenderen på ${s < 120 ? s + ' s' : Math.round(s / 60) + ' min'}. Det som står her, er fra før det.`; l.className = 'gammel'; }
+    }
   }
   // Saved as a file: one picture, taken at one moment, nothing to fetch.
   if (window.__SNAP__) { ferdig = true; tegn({snap: window.__SNAP__.snap, navn: window.__SNAP__.navn, alder_s: null, fil: window.__SNAP__.tid}); return; }

@@ -6229,25 +6229,36 @@ let RAPPORT_TEKST = '';
 function closeRapport() { $('raportOverlay').hidden = true; }
 
 /* What has moved since the snapshot. What did not is not listed: that it did not is the first line. */
-function visSnapshotrapport() {
+async function visSnapshotrapport() {
   if (!S.snapshot || !S.activeDev) {
     toast(T('Ta et snapshot først. Rapporten viser hva som har endret seg siden da.', 'Take a snapshot first. The report shows what has changed since then.'), true);
     return;
   }
   const ip = S.activeDev.address, navn = navnPaaEnhet(S.activeDev), kl = S.snapAt.toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {hour: '2-digit', minute: '2-digit'});
   const endret = [], nye = [], sett = new Set(), lik = (a, c) => (typeof a === 'number' && typeof c === 'number' ? Math.abs(a - c) <= 1e-9 : String(a) === String(c));
+  // Read before it is compared: without that, nothing has changed because nobody has looked.
+  let taus = 0;
+  if (!iFortid()) {
+    $('rapTittel').textContent = T('Endret siden snapshot', 'Changed since the snapshot'); $('rapBody').innerHTML = `<p class="sr-linje"><span class="spin"></span> ${T('Leser punktene på nytt…', 'Reading the points again…')}</p>`; RAPPORT_TEKST = ''; $('raportOverlay').hidden = false;
+    const svart = await svarerNaa(S.points.filter(p => p.value !== null && p.value !== undefined || (ip + '|' + p.objid) in S.snapshot && S.snapshot[ip + '|' + p.objid] !== null).map(p => p.objid));
+    if ($('raportOverlay').hidden) return;
+    if (!S.snapshot || !S.activeDev || S.activeDev.address !== ip) { closeRapport(); return; }
+    for (const p of S.points) { const v = S.snapshot[ip + '|' + p.objid]; if (v !== null && v !== undefined && !svart.has(p.objid)) { p._sroTaus = true; taus++; } else delete p._sroTaus; }
+    if (taus && !svart.size) { $('rapBody').innerHTML = `<p class="sr-linje">${esc(T(`Enheten svarer ikke nå, så det kan ikke sies hva som har endret seg siden ${kl}.`, `The device does not answer now, so it cannot be said what has changed since ${kl}.`))}</p>`; return; }
+  }
   for (const p of S.points) {
-    const n = ip + '|' + p.objid; sett.add(n);
+    const n = ip + '|' + p.objid; sett.add(n); if (taus && p._sroTaus) continue;
     if (!(n in S.snapshot)) nye.push(p); else if (!lik(S.snapshot[n], p.value)) endret.push([p, S.snapshot[n]]);
   }
   const borte = Object.keys(S.snapshot).filter(n => n.startsWith(ip + '|') && !sett.has(n)).map(n => n.split('|')[1]);
   const foer = (p, v) => verdiOrd({...p, value: v, unread: false}), diff = (p, v) => (typeof v === 'number' && typeof p.value === 'number' ? (p.value > v ? '+' : '\u2212') + visTall(Math.abs(Math.round((p.value - v) * 1000) / 1000)) : '');
   endret.sort(([p, v], [q, w]) => (typeof v !== 'number') - (typeof w !== 'number') || Math.abs((q.value - w) / (Math.abs(w) || 1)) - Math.abs((p.value - v) / (Math.abs(v) || 1)) || 0);
-  const linje = endret.length + nye.length + borte.length === 0 ? T(`Ingenting har endret seg siden ${kl}. ${S.points.length} punkter er sammenlignet.`, `Nothing has changed since ${kl}. ${S.points.length} points were compared.`)
+  const linje = endret.length + nye.length + borte.length === 0 ? T(`Ingenting har endret seg siden ${kl}. ${S.points.length - taus} punkter er sammenlignet.`, `Nothing has changed since ${kl}. ${S.points.length - taus} points were compared.`)
     : [endret.length && T(`${endret.length} av ${S.points.length} har ny verdi`, `${endret.length} of ${S.points.length} have a new value`), nye.length && T(`${nye.length} nye punkter`, `${nye.length} new points`), borte.length && T(`${borte.length} er borte`, `${borte.length} are gone`)].filter(Boolean).join(', ') + T(` siden ${kl}.`, ` since ${kl}.`);
-  RAPPORT_TEKST = [`${navn}: ${linje}`, '', ...endret.map(([p, v]) => `${p.name || p.objid}: ${foer(p, v)} -> ${verdiOrd(p)}`), ...nye.map(p => `${T('Ny', 'New')}: ${p.name || p.objid}`), ...borte.map(o => `${T('Borte', 'Gone')}: ${o}`)].join(String.fromCharCode(10));
+  const tausOrd = taus ? T(`${taus} ${taus === 1 ? 'punkt' : 'punkter'} svarte ikke, og er ikke med.`, `${taus} ${taus === 1 ? 'point' : 'points'} did not answer, and ${taus === 1 ? 'is' : 'are'} not included.`) : '';
+  RAPPORT_TEKST = [`${navn}: ${linje}`, ...(tausOrd ? [tausOrd] : []), '', ...endret.map(([p, v]) => `${p.name || p.objid}: ${foer(p, v)} -> ${verdiOrd(p)}`), ...nye.map(p => `${T('Ny', 'New')}: ${p.name || p.objid}`), ...borte.map(o => `${T('Borte', 'Gone')}: ${o}`)].join(String.fromCharCode(10));
   $('rapTittel').textContent = T('Endret siden snapshot', 'Changed since the snapshot');
-  $('rapBody').innerHTML = `<p class="sr-linje">${esc(linje)}</p>
+  $('rapBody').innerHTML = `<p class="sr-linje">${esc([linje, tausOrd].filter(Boolean).join(linje.endsWith('.') ? ' ' : '. '))}</p>
     ${endret.length ? `<table class="sr-tab"><thead><tr><th>${T('Punkt', 'Point')}</th><th>${esc(kl)}</th><th>${T('Nå', 'Now')}</th><th>${T('Endring', 'Change')}</th></tr></thead><tbody>${endret.slice(0, 400).map(([p, v]) => `<tr data-sro="${esc(p.objid)}"><td><b>${esc(p.name || p.objid)}</b><span>${esc(p.description || '')}</span></td><td>${esc(foer(p, v))}</td><td><b>${esc(verdiOrd(p))}</b></td><td>${esc(diff(p, v))}</td></tr>`).join('')}</tbody></table>` : ''}
     ${nye.length ? `<h4>${T('Nye punkter', 'New points')}</h4><p class="sr-navn">${esc(nye.slice(0, 200).map(p => p.name || p.objid).join(', '))}</p>` : ''}${borte.length ? `<h4>${T('Borte', 'Gone')}</h4><p class="sr-navn">${esc(borte.slice(0, 200).join(', '))}</p>` : ''}`;
   $('raportOverlay').hidden = false;
@@ -9007,6 +9018,12 @@ function takeSnapshot() {
 }
 
 /* ------------------------------------------------------------------- CSV */
+/* When the values on the screen are from: the moment the time has been pulled back to, or when the device was read. A file is looked at
+   long after, and the time it was made is not that. `navn` is for the file name, and empty when they are from now. */
+function verdieneFra(ip) {
+  const t = iFortid() ? window.nabeTid.t * 1000 : (S.cacheMeta[ip] || {}).readAt || 0, d = new Date(t);
+  return {t, tekst: t ? d.toLocaleString(T('nb-NO', 'en-GB')) : T('ukjent', 'unknown'), navn: iFortid() ? `_${T('slik_det_var', 'as_it_was')}_${veggtid(d).slice(0, 16).replace(' ', '_').replace(':', '')}` : ''};
+}
 function exportCSV() {
   const rows = actionRows();
   const head = [T('objekt', 'object'), 'type', T('instans', 'instance'), T('navn', 'name'), T('verdi', 'value'), T('tilstandstekst', 'state text'),
@@ -9018,7 +9035,7 @@ function exportCSV() {
     p.alarmkode ? '' : tilstander(p).map((t, i) => `${i + 1}=${t}`).join(' | '),
     p.unit_symbol || '', p.description || '', (p.status || []).join('|'),
   ].map(filCelle).join(';')));
-  downloadText(lines.join('\r\n'), `bacnet_${S.activeDev.device_instance}_${dagNaa()}.csv`);
+  downloadText(lines.join('\r\n'), `bacnet_${S.activeDev.device_instance}_${dagNaa()}${verdieneFra(S.activeDev.address).navn}.csv`);
   toast(T(`${rows.length} rader eksportert`, `${rows.length} rows exported`) + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : ''));
 }
 
@@ -9042,8 +9059,9 @@ async function exportXlsx() {
     [T('Adresse', 'Address'), d.address], [T('Leverandør', 'Vendor'), d.vendor_name || ''],
     [T('Punkter i filen', 'Points in the file'), rows.length],
     [T('Utvalg', 'Selection'), selectedVisible().length ? T('Valgte punkter', 'Selected points') : (S.filters.q ? T('Søk: ', 'Search: ') + S.filters.q : T('Alle viste punkter', 'All shown points'))],
+    [iFortid() ? T('Verdiene er slik de var', 'The values are as they were at') : T('Enheten lest', 'Device read'), verdieneFra(d.address).tekst],
     [T('Eksportert', 'Exported'), na.toLocaleString(T('nb-NO', 'en-GB'))], ['NABE', ($('sbVersjon') || {}).textContent ? $('sbVersjon').textContent.trim() : '']];
-  const navn = `bacnet_${d.device_instance}_${dagNaa(na)}`;
+  const navn = `bacnet_${d.device_instance}_${dagNaa(na)}${verdieneFra(d.address).navn}`;
   let r;
   try {
     r = await fetch('/api/xlsx', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -9073,7 +9091,7 @@ async function exportWatchHistory() {
     try { r = await (await fetch(`/api/historie/punkt?adr=${encodeURIComponent(ip)}&o=${encodeURIComponent(del.map(w => w.objid).join(';'))}&min=1440`, {cache: 'no-store'})).json(); } catch {}
     for (const w of del) {
       const s = r && r.serier && r.serier[w.objid], p = (S.cache[ip] || []).find(x => x.objid === w.objid), rad = (t, v) => lines.push([t, ip, w.objid, w.name, filTall(v), p ? stateTextFor({...p, value: v}) || '' : '', w.unit].map(filCelle).join(';'));
-      if (s && s.t.length) s.t.forEach((t, j) => rad(veggtid(new Date(t * 1000)), s.v[j])); else if (w.value !== undefined && w.value !== null) rad(veggtid(), w.value);
+      if (s && s.t.length) s.t.forEach((t, j) => rad(veggtid(new Date(t * 1000)), s.v[j])); else if (w.value !== undefined && w.value !== null) { const t = (p && p._t) || (S.cacheMeta[ip] || {}).readAt; rad(t ? veggtid(new Date(t)) : '', w.value); }
     }
   }
   downloadText(lines.join('\r\n'), `overvaaking_${dagNaa()}.csv`);
