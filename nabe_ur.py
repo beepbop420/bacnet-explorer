@@ -19,7 +19,7 @@ import asyncio
 import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
-from bacnet_core import COMM_ERRORS, klokkeslett, serialize, skrivefeil, verdimerke
+from bacnet_core import COMM_ERRORS, decode_weekly_schedule, klokkeslett, serialize, skrivefeil, verdimerke
 
 UKE_SPESIAL = {6: "last", 7: "last-1", 8: "last-2", 9: "last-3"}
 
@@ -297,10 +297,13 @@ def unntak_inn(e: Dict[str, Any], lag_verdi):
 
 
 # ------------------------------------------------------------------ lesing og skriving
-async def _les(app, addr, objid, prop, timeout, feil):
+async def _les(app, addr, objid, prop, timeout, feil, ulest: Optional[List[str]] = None, som: str = ""):
+    """None where there is nothing to have. One that did not answer is put in `ulest` as `som`: that is not the same as not having it."""
     try:
         return await asyncio.wait_for(app.read_property(addr, objid, prop), timeout=timeout)
-    except feil:
+    except feil as e:
+        if ulest is not None and "unknown-property" not in str(e).lower():
+            ulest.append(som)
         return None
 
 
@@ -347,10 +350,15 @@ def _uendret(staar: Sequence[Any], ut) -> Any:
 async def les_detalj(app, addr, objid: str, kalender_ids: Sequence[str], uke: Sequence[Dict[str, Any]],
                      serialiser, feil, i_dag: Optional[datetime.date] = None, dager: int = 14,
                      timeout: float = 10.0) -> Dict[str, Any]:
-    """Alt rundt uka for ett ur, og hva det gjør de neste dagene. Egenskaper enheten ikke har blir None."""
-    unntak = await _les(app, addr, objid, "exception-schedule", timeout, feil)
-    periode = await _les(app, addr, objid, "effective-period", timeout, feil)
-    standard = await _les(app, addr, objid, "schedule-default", timeout, feil)
+    """Alt rundt uka for ett ur, og hva det gjør de neste dagene. Egenskaper enheten ikke har blir None.
+    `ulest` er det den ikke svarte på. Mangler noe av det som avgjør dagene, er `forlop` tom: da vet ingen hva uret gjør."""
+    ulest: List[str] = []
+    if len(uke) != 7:
+        ws = await _les(app, addr, objid, "weekly-schedule", timeout, feil, ulest, "uke")
+        uke = [] if ws is None else decode_weekly_schedule(ws)
+    unntak = await _les(app, addr, objid, "exception-schedule", timeout, feil, ulest, "unntak")
+    periode = await _les(app, addr, objid, "effective-period", timeout, feil, ulest, "periode")
+    standard = await _les(app, addr, objid, "schedule-default", timeout, feil, ulest, "standard")
     ut: Dict[str, Any] = {
         "unntak": None if unntak is None else [unntak_ut(x, serialiser) for x in unntak],
         "periode": None if periode is None else {"fra": dato_ut(periode.startDate), "til": dato_ut(periode.endDate)},
@@ -363,14 +371,17 @@ async def les_detalj(app, addr, objid: str, kalender_ids: Sequence[str], uke: Se
             ider.append(u["kalender"])
     for k in ider[:40]:
         navn = await _les(app, addr, k, "object-name", timeout, feil)
-        liste = await _les(app, addr, k, "date-list", timeout, feil)
+        # Only a calendar the exceptions follow decides anything here
+        liste = await _les(app, addr, k, "date-list", timeout, feil,
+                           ulest if any(u["type"] == "kalender" and u["kalender"] == k for u in ut["unntak"] or []) else None, k)
         aktiv = await _les(app, addr, k, "present-value", timeout, feil)
         ut["kalendere"].append({"objid": k, "navn": None if navn is None else str(navn),
                                 "aktiv": None if aktiv is None else bool(aktiv),
                                 "datoer": None if liste is None else [oppforing_ut(x) for x in liste]})
     kart = {k["objid"]: k["datoer"] or [] for k in ut["kalendere"]}
     start = i_dag or datetime.date.today()
-    ut["forlop"] = [dagsforlop(start + datetime.timedelta(days=n), uke, ut["unntak"] or [], kart, ut["periode"], ut["standard"])
+    ut["ulest"] = ulest
+    ut["forlop"] = [] if ulest else [dagsforlop(start + datetime.timedelta(days=n), uke, ut["unntak"] or [], kart, ut["periode"], ut["standard"])
                     for n in range(dager)]
     return ut
 

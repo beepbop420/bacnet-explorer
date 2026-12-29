@@ -9,9 +9,11 @@
 
   /* Hva som kan kopieres til et bestemt mål. Rent regnestykke, uten å røre noe. */
   function klargjor(kilde, mal, valg) {
-    const ut = {unntak: null, hoppet: 0, kalendere: [], mangler: [], periode: null};
+    // `ulest`: what one of the two did not answer about. It is not written: a list nobody has read is not an empty list.
+    const ut = {unntak: null, hoppet: 0, kalendere: [], mangler: [], periode: null, ulest: []}, ikke = (d, k) => (d.ulest || []).includes(k);
     if (valg.unntak) {
-      if (mal.unntak === null || mal.unntak === undefined) ut.unntakSkip = true;
+      if (ikke(kilde, 'unntak') || ikke(mal, 'unntak')) ut.ulest.push(T('unntakene', 'the exceptions'));
+      else if (mal.unntak === null || mal.unntak === undefined) ut.unntakSkip = true;
       else {
         const finnes = new Set((mal.kalendere || []).map((k) => k.objid));
         ut.unntak = [];
@@ -24,11 +26,13 @@
     if (valg.kalendere) {
       const finnes = new Map((mal.kalendere || []).map((k) => [k.objid, k]));
       for (const k of kilde.kalendere || []) {
-        if (finnes.has(k.objid)) ut.kalendere.push({objid: k.objid, datoer: (k.datoer || []).map(ren), navn: k.navn || k.objid});
+        if (!Array.isArray(k.datoer)) ut.ulest.push(k.navn || k.objid);
+        else if (finnes.has(k.objid)) ut.kalendere.push({objid: k.objid, datoer: k.datoer.map(ren), navn: k.navn || k.objid});
         else ut.mangler.push(k.navn || k.objid);
       }
     }
-    if (valg.periode && kilde.periode && mal.periode) ut.periode = kilde.periode;
+    if (valg.periode && (ikke(kilde, 'periode') || ikke(mal, 'periode'))) ut.ulest.push(T('perioden', 'the period'));
+    else if (valg.periode && kilde.periode && mal.periode) ut.periode = kilde.periode;
     return ut;
   }
 
@@ -67,6 +71,7 @@
     const maal = [...lag.querySelectorAll('input[data-i]:checked')].map((c) => alle[+c.dataset.i]);
     if (!maal.length) return toast(T('Velg minst ett ur', 'Choose at least one schedule'), 'err');
     if (!Object.values(valg).some(Boolean)) return toast(T('Velg hva som skal kopieres', 'Choose what to copy'), 'err');
+    if (valg.uke && (kilde.weekly || []).length !== 7) return toast(T('Ukeprogrammet i dette uret er ikke lest, og kan ikke kopieres', 'The week of this schedule has not been read, and cannot be copied'), 'err');
     opptatt = true;
     $('koKjor').disabled = true;
     $('koRes').textContent = T('Leser målene…', 'Reading the targets…');
@@ -80,15 +85,18 @@
         const navn = `${m._dev || m._adr}, ${m.name || m.objid}`;
         if (!p) return `${navn}: ${T('kunne ikke leses', 'could not be read')}`;
         const biter = [];
-        if (valg.unntak) biter.push(p.unntakSkip ? T('har ikke unntak', 'has no exceptions') : T(`unntak ${(r.unntak || []).length} → ${p.unntak.length}`, `exceptions ${(r.unntak || []).length} → ${p.unntak.length}`));
+        if (p.ulest.length) biter.push(T(`${p.ulest.join(', ')} kunne ikke leses, hoppes over`, `${p.ulest.join(', ')} could not be read, skipped`));
+        if (valg.unntak && (p.unntak || p.unntakSkip)) biter.push(p.unntakSkip ? T('har ikke unntak', 'has no exceptions') : T(`unntak ${(r.unntak || []).length} → ${p.unntak.length}`, `exceptions ${(r.unntak || []).length} → ${p.unntak.length}`));
         if (valg.unntak && p.hoppet) biter.push(T(`${p.hoppet} følger en kalender som ikke finnes der, hoppes over`, `${p.hoppet} follow a calendar that is not there, skipped`));
         if (valg.kalendere) biter.push(T(`kalendere ${p.kalendere.length}`, `calendars ${p.kalendere.length}`) + (p.mangler.length ? T(` (${p.mangler.length} finnes ikke der)`, ` (${p.mangler.length} not there)`) : ''));
-        if (valg.periode) biter.push(p.periode ? T('periode', 'period') : T('ingen periode', 'no period'));
+        if (valg.periode && !p.ulest.includes(T('perioden', 'the period'))) biter.push(p.periode ? T('periode', 'period') : T('ingen periode', 'no period'));
         if (valg.uke) biter.push(T('ukeprogram', 'weekly schedule'));
         return `${navn}: ${biter.join(', ')}`;
       };
       const lesbare = planer.filter((x) => x.p);
       if (!lesbare.length) { $('koRes').textContent = planer.map(linje).join('\n'); return; }
+      const noeAaSkrive = (p) => p.unntak || p.periode || p.kalendere.length || valg.uke;
+      if (!lesbare.some((x) => noeAaSkrive(x.p))) { $('koRes').textContent = T('Ingenting å skrive.', 'Nothing to write.') + '\n' + planer.map(linje).join('\n'); return; }
       if (!await nabeBekreft(T('Skrive til disse ur?\n\n', 'Write to these schedules?\n\n') + planer.map(linje).join('\n'), {hold: true})) { $('koRes').textContent = ''; return; }
       const dager = valg.uke ? (kilde.weekly || []).map((x) => (x.entries || []).slice().sort((a, b) => timeToMin(a.time) - timeToMin(b.time))
         .map((e) => ({time: e.time, value: e.value === null ? null : String(e.value ?? '')}))) : null;
@@ -101,8 +109,8 @@
         if (p.unntak) await skriv('/api/schedule/exceptions/write', {address: m._adr, objid: m.objid, unntak: p.unntak});
         if (p.periode) await skriv('/api/schedule/period/write', {address: m._adr, objid: m.objid, fra: p.periode.fra, til: p.periode.til});
         if (dager) await skriv('/api/schedule/write', {address: m._adr, objid: m.objid, dager});
-        if (!feil.length) hele++;
-        res.push(`${m._dev || m._adr}, ${m.name || m.objid}: ${feil.length ? T('feilet, ', 'failed, ') + feil[0] : T('ferdig', 'done')}`);
+        if (!feil.length && !p.ulest.length) hele++;
+        res.push(`${m._dev || m._adr}, ${m.name || m.objid}: ${feil.length ? T('feilet, ', 'failed, ') + feil[0] : p.ulest.length ? T(`ferdig, uten ${p.ulest.join(', ')}`, `done, without ${p.ulest.join(', ')}`) : T('ferdig', 'done')}`);
       }
       $('koRes').innerHTML = res.map(esc).join('<br>');
       toast(`${hele} / ${planer.length} ${T('ur oppdatert', 'schedules updated')}`, hele === planer.length ? undefined : 'err');

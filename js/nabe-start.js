@@ -218,6 +218,12 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.85': [
+    ['Kopier til andre ur: en kalender som ikke lot seg lese, kopieres ikke lenger som tom. Det ville ha slettet datoene i målet', 'Copy to other schedules: a calendar that could not be read is no longer copied as empty. That would have deleted the dates in the target'],
+    ['Et ukeprogram som ikke ble lest, står ikke lenger som tomt', 'A schedule that was not read is no longer shown as empty'],
+    ['De neste 14 dagene regnes ikke ut når uka, unntakene eller perioden mangler. NABE sier hva som ikke svarte', 'The next 14 days are not worked out when the week, the exceptions or the period are missing. NABE says what did not answer'],
+    ['På engelsk blir navn fra anlegget stående som de er i ukeprogram, forslag og bekreftelser', 'In English, names from the plant stay as they are in schedules, suggestions and confirmations'],
+  ],
   '2.84': [
     ['Avvik fra settpunkt sier hvor mange enheter lista bygger på, og hvor gamle de eldste verdiene er', 'Deviation from setpoint says how many devices the list is based on, and how old the oldest values are'],
     ['Enheten står ikke med «Ingen avvik» når noen av punktene ikke er lest, og det samme gjelder arket fra skjemaet', 'A device no longer says “No deviations” when some of its points have not been read, and the same goes for the printed drawing'],

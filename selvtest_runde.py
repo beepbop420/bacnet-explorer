@@ -618,6 +618,29 @@ def _brannmur(sjekk) -> None:
     sjekk("brannmur: telefonen slipper inn bare på porten den bruker, og ulest er ikke åpent", svar == [True, True, False, False, "stoppet", True, None, None], str(svar))
 
 
+def _ur_ulest(sjekk) -> None:
+    """What a schedule did not answer about is told, and no coming days are made up of it."""
+    import asyncio
+    import datetime
+    import nabe_ur as nur
+    from types import SimpleNamespace as N
+    uke = [{"day": str(i), "entries": [{"time": "07:00", "value": 1}]} for i in range(7)]
+
+    def les(taus=(), mangler=(), uka=uke):
+        class App:
+            async def read_property(self, addr, o, p):
+                if p in taus:
+                    raise asyncio.TimeoutError()
+                if p in mangler:
+                    raise RuntimeError("property: unknown-property")
+                return {"weekly-schedule": [N(daySchedule=[]) for _ in range(7)], "exception-schedule": [], "schedule-default": 0}[p]
+        return asyncio.run(nur.les_detalj(App(), "x", "schedule,1", [], uka, lambda v: v, Exception, datetime.date(2026, 1, 5)))
+    p = ("effective-period",)
+    svar = [(d["ulest"], len(d["forlop"])) for d in (les((), p), les(("exception-schedule",), p), les(p), les((), (*p, "exception-schedule")), les((), p, []), les(("weekly-schedule",), p, []))]
+    sjekk("ur: det enheten ikke svarte på blir sagt, og dagene framover regnes ikke ut av det",
+          svar == [([], 14), (["unntak"], 0), (["periode"], 0), ([], 14), ([], 14), (["uke"], 0)], str(svar))
+
+
 def _hendelser(sjekk) -> None:
     """The device's alarm list, page by page: all of it, and nothing twice."""
     import asyncio
@@ -729,7 +752,7 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
 
 
 def kjor(sjekk) -> None:
-    for f in (_brannmur, _hendelser, _filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _vakta, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
+    for f in (_brannmur, _hendelser, _ur_ulest, _filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _vakta, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

@@ -308,7 +308,9 @@ function tegnUke(ny) {
   const sch = S.ukeKladd;
   if (!sch) return;
   WK_H = ukeHoyde();
-  const note = (sch.weekly || []).every(d => !(d.entries || []).length)
+  const note = !(sch.weekly || []).length
+    ? `<div class="wk-note">${T('NABE fikk ikke lest ukeprogrammet i dette uret. Det kan ha tider likevel.', 'NABE could not read the week of this schedule. It may have times all the same.')} <button type="button" class="btn" id="ukeLes">${T('Les på nytt', 'Read again')}</button></div>`
+    : (sch.weekly || []).every(d => !(d.entries || []).length)
     ? `<div class="wk-note">${T('Dette skjemaet har ingen tidspunkt lagt inn i kontrolleren. '
       + 'Dra i en tom dag for å legge inn den første perioden.', 'This schedule has no times in the controller. '
       + 'Drag in an empty day to add the first period.')}</div>`
@@ -319,7 +321,8 @@ function tegnUke(ny) {
   const aktiv = document.activeElement;
   const fokusId = (aktiv && $('schEdit') && $('schEdit').contains(aktiv)) ? aktiv.id : null;
 
-  $('schBody').innerHTML = note + renderWeekGrid(sch, ny === true) + ukeFot();
+  $('schBody').innerHTML = (sch.weekly || []).length ? note + renderWeekGrid(sch, ny === true) + ukeFot() : note;
+  if ($('ukeLes')) $('ukeLes').onclick = () => openSchedules(sch.objid, (S.urDev || S.activeDev).address, true);
   tegnRedigering();
   koblUke();
 
@@ -864,7 +867,7 @@ function tegnUrListe(filter) {
     const delt = s._dev && (s.name || '').startsWith(s._dev) ? (s.name || '').slice(s._dev.length).replace(/^[._\-\s]+/, '') : '';
     const navn = delt || s.name || s.objid;
     const n = deviceNow(s._adr), idag = (n.getDay() + 6) % 7, dag = ((s.weekly || [])[idag] || {}).entries || [];
-    html += `<button class="sch-tab${i === S.urValgt ? ' sel' : ''}" data-i="${i}" title="${esc(`${s.name || s.objid}, ${s._dev}, ${s.objid}. ${T('I dag', 'Today')}: ${urDagTekst(s, dag)}`)}"><span class="st-navn">${esc(navn)}</span><em>${s.entry_count === 0 ? T('tomt', 'empty') : esc(urOrd(s, s.value).toLowerCase())}</em>${urStripe(s, dag, n.getHours() * 60 + n.getMinutes())}</button>`;
+    html += `<button class="sch-tab${i === S.urValgt ? ' sel' : ''}" data-i="${i}" title="${esc(`${s.name || s.objid}, ${s._dev}, ${s.objid}. ${T('I dag', 'Today')}: ${(s.weekly || []).length ? urDagTekst(s, dag) : T('ikke lest', 'not read')}`)}"><span class="st-navn">${esc(navn)}</span><em>${!(s.weekly || []).length ? T('ikke lest', 'not read') : s.entry_count === 0 ? T('tomt', 'empty') : esc(urOrd(s, s.value).toLowerCase())}</em>${urStripe(s, dag, n.getHours() * 60 + n.getMinutes())}</button>`;
   }
   html += `<div class="sch-fot">${leser ? T(`Leser ${leser} enheter til…`, `Reading ${leser} more devices…`)
     : [utenUr ? T(`${utenUr} ${utenUr === 1 ? 'enhet' : 'enheter'} uten ukeprogram`, `${utenUr} ${utenUr === 1 ? 'device' : 'devices'} without a schedule`) : '',

@@ -9028,6 +9028,7 @@ function verdieneFra(ip) {
   return {t, tekst: t ? d.toLocaleString(T('nb-NO', 'en-GB')) : T('ukjent', 'unknown'), navn: iFortid() ? `_${T('slik_det_var', 'as_it_was')}_${veggtid(d).slice(0, 16).replace(' ', '_').replace(':', '')}` : ''};
 }
 function exportCSV() {
+  if (!S.activeDev) { toast(T('Åpne en enhet først', 'Open a device first')); return; }
   const rows = actionRows();
   const head = [T('objekt', 'object'), 'type', T('instans', 'instance'), T('navn', 'name'), T('verdi', 'value'), T('tilstandstekst', 'state text'),
                 T('alle tilstander', 'all states'), T('enhet', 'unit'), T('beskrivelse', 'description'), 'status'];
@@ -10911,9 +10912,13 @@ const HOPP_OVER = /^(SCRIPT|STYLE|CODE|SVG|PATH)$/;
    These are the fields that carry the data, not the panes that contain them:
    the device list also holds the getting-started text and the watch pane its
    own empty state, and both of those are the tool talking. */
-const DATA_SONE = 'tbody, .ctx-name, .sk-lerret, .sk-alarmer button, .nn-tre, .nn-ark, .nb-kort b, .nb-brikke, [data-bynavn], [data-sysnavn], .ns-smuler, .nn-hode b, .nn-hode code, .nabo-kliste, .nf-ek, .nr-eks, .nabe-boble, .startskjerm, #alarmSect, .ruter-info, .dev-name, .dev-ip, .dev-note, '
+const DATA_SONE = 'tbody, .ks-navn, .st-navn, .sch-dev, .bs-navn, .cmp-rad, .sd-rad, .ko-mal, .dlg-under, .bak-navn, .hj-kort i, .ur-tittel, .ctx-name, .sk-lerret, .sk-alarmer button, .nn-tre, .nn-ark, .nb-kort b, .nb-brikke, [data-bynavn], [data-sysnavn], .ns-smuler, .nn-hode b, .nn-hode code, .nabo-kliste, .nf-ek, .nr-eks, .nabe-boble, .startskjerm, #alarmSect, .ruter-info, .dev-name, .dev-ip, .dev-note, '
   + '.watch-name, .watch-ip, .insp-title, .insp-sub, .insp-val, .ting-maal, .ting-fakta, .ting-kurve, .ting-streng, .data-verdier, .cmp-navn, .cmp-v, .omr-forslag, #naboOverlay, .skann-ny, .fo-post.egen, '
   + '.nx-side, .nn-sti code, .nn-hode code, .nn-kursnr, .nn-ark-liste, .bog-rapport-kropp, .hj-topp > b, .hj-alarm > b, .hj-chip, .hj-sted, #tpTrobbel b, .sk-alarmer b, .sk-tagrad, .rk-topp > b, .rp-rad';
+
+/* Where a name from the plant stands in the middle of a sentence of NABE's own. The whole sentence may be swapped for its other half, but no word
+   of it: «Drift» is a schedule there, and the question is what is about to be written to. */
+const PAR_SONE = '.fo-rad, .dlg-tekst, .dlg-tittel, .sch-tab, .ko-res, .rv-flis';
 
 function iDataSone(n) {
   const el = n.nodeType === 1 ? n : n.parentElement;
@@ -10930,6 +10935,7 @@ function parTekst(v, tilEn) {
 }
 /* `bareePar` brukes mens norsk står på: ordboka skal da ikke snu noe, bare tekst som er igjen på engelsk rettes. */
 const snuTekst = (v, tilEn, barePar) => {
+  if (tilEn && T_PAR_EN.has(v.trim()) && !T_PAR.has(v.trim())) return v;            // T() has made it, and it is English already
   const par = parTekst(v, tilEn);           // et helt par først: ordboka kan ellers bytte bare en del av teksten
   return par !== v || barePar ? par : parTekst(oversettTekst(v, tilEn), tilEn);
 };
@@ -10938,7 +10944,8 @@ const snuTekst = (v, tilEn, barePar) => {
    there is remembered, and as long as nobody has written over it that is what comes back. */
 const SNUDD = new WeakMap();
 function snuHusk(n, felt, v, tilEn, barePar) {
-  let h = SNUDD.get(n); const f = h && h[felt], ny = f && f.til === v && f.en !== tilEn ? f.fra : snuTekst(v, tilEn, barePar);
+  let h = SNUDD.get(n); const f = h && h[felt]; let ny = f && f.til === v && f.en !== tilEn ? f.fra : snuTekst(v, tilEn, barePar);
+  if (ny !== v && !barePar && ny !== (f || {}).fra) { const e = n.nodeType === 1 ? n : n.parentElement; if (e && e.closest(PAR_SONE)) ny = parTekst(v, tilEn); }
   if (ny !== v) { if (!h) SNUDD.set(n, h = {}); h[felt] = {fra: v, til: ny, en: tilEn}; }
   return ny;
 }

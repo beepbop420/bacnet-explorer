@@ -233,10 +233,12 @@
         const ur = urFor(k);
         if (!ur) continue;
         const nk = nokkel(k.ip, ur.objid), idag = new Date().toDateString();
-        if ((FORLOP.get(nk) || {}).dato === idag) continue;
+        const har = FORLOP.get(nk) || {};
+        if (har.dato === idag || Date.now() - (har.t || 0) < 600000) continue;
         const r = await api('/api/schedule/detail', {address: k.ip, objid: ur.objid, kalendere: u.kalendere, uke: ur.weekly || []});
         const skift = r.status === 'done' && r.forlop && r.forlop[0] ? r.forlop[0].skift : [];
-        FORLOP.set(nk, {dato: idag, skift});
+        // One that did not answer is asked again in a while, not tomorrow
+        FORLOP.set(nk, {dato: r.status === 'done' && !(r.ulest || []).length ? idag : '', t: Date.now(), skift});
         noe = true;
       }
     } catch { /* historikk og program er tillegg, kortet står fint uten */ } finally { henter = false; }

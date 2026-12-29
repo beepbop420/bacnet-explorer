@@ -100,7 +100,8 @@
       + (urort(l) ? '' : `<span class="ur-ulagret">${T('Ulagrede endringer', 'Unsaved changes')}</span>`);
     // Varselet over uka: det viktigste å vite er at uka ikke er det som skjer
     let varsel = '';
-    if (d) {
+    if (d && ulestTekst(d)) varsel = T(`NABE fikk ikke lest ${ulestTekst(d)}. Uka under er kanskje ikke det som skjer.`, `NABE could not read ${ulestTekst(d)}. The week below may not be what happens.`);
+    else if (d) {
       const idag = d.forlop[0] || {};
       const neste = d.forlop.find((x, i) => i > 0 && x.unntak.length);
       if (idag.utenfor_periode) varsel = T('Uret er utenfor gyldighetsperioden og gjør ingenting i dag.', 'The schedule is outside its effective period and does nothing today.');
@@ -121,7 +122,13 @@
 
   const datoKort = (iso) => { const d = new Date(iso + 'T12:00'); return `${DAG()[(d.getDay() + 6) % 7].slice(0, 3)} ${d.getDate()}. ${MND()[d.getMonth()]}`; };
 
+  // What the device did not answer about, in words. Empty when all of it was read.
+  const ulestTekst = (d) => [...new Set((d.ulest || []).map((k) => ({uke: T('ukeprogrammet', 'the weekly schedule'), unntak: T('unntakene', 'the exceptions'),
+    periode: T('gyldighetsperioden', 'the effective period'), standard: T('standardverdien', 'the default value')}[k] || T('en kalender', 'a calendar'))))].join(', ');
+  const lesIgjen = () => `<button type="button" class="btn" data-u="les-igjen">${T('Les på nytt', 'Read again')}</button>`;
+
   function visDager(l) {
+    if (ulestTekst(l.d)) return `<div class="gs-empty">${T(`NABE fikk ikke lest ${ulestTekst(l.d)}, og kan ikke si hva uret gjør de neste dagene.`, `NABE could not read ${ulestTekst(l.d)}, and cannot say what the schedule does the next days.`)}<p>${lesIgjen()}</p></div>`;
     const d = l.d, s = ur(), lys = urSkala(s), n = deviceNow(s && s._adr), min = n.getHours() * 60 + n.getMinutes();
     return `<div class="ur-note">${T('Slik går uret med unntak og gyldighetsperiode regnet inn, lest fra enheten.', 'What the schedule does with exceptions and effective period taken into account, as read from the device.')}</div>`
       + d.forlop.map((x, i) => `<div class="ur-dag${x.unntak.length ? ' avvik' : ''}">
@@ -170,7 +177,9 @@
           ${felt(T('Fra', 'From'), heltDato(l.periode.fra), 'date', 'data-p="fra"')}${felt(T('Til og med', 'Through'), heltDato(l.periode.til), 'date', 'data-p="til"')}
           <button type="button" class="btn" data-u="alltid">${T('Alltid', 'Always')}</button>
           ${lik(l.periode, d.periode) ? '' : `<button type="button" class="btn primary" data-u="lagre-periode">${T('Lagre perioden', 'Save the period')}</button>`}</div>
-          <div class="ur-note">${l.periode.fra === '*-*-*' && l.periode.til === '*-*-*' ? T('Uret gjelder alltid.', 'The schedule always applies.') : T('Utenfor perioden gjør uret ingenting.', 'Outside the period the schedule does nothing.')}</div></div>` : '';
+          <div class="ur-note">${l.periode.fra === '*-*-*' && l.periode.til === '*-*-*' ? T('Uret gjelder alltid.', 'The schedule always applies.') : T('Utenfor perioden gjør uret ingenting.', 'Outside the period the schedule does nothing.')}</div></div>`
+      : (d.ulest || []).includes('periode') ? `<div class="ur-note">${T('Gyldighetsperioden kunne ikke leses.', 'The effective period could not be read.')}</div>` : '';
+    if (l.unntak === null && (d.ulest || []).includes('unntak')) return periode + `<div class="gs-empty">${T('Unntakene kunne ikke leses. Uret kan ha noen.', 'The exceptions could not be read. The schedule may have some.')}<p>${lesIgjen()}</p></div>`;
     if (l.unntak === null) return periode + `<div class="gs-empty">${T('Dette uret har ikke unntak (exception-schedule).', 'This schedule has no exception schedule.')}</div>`;
     const rader = l.unntak.map((u, i) => `<div class="ur-unntak" data-i="${i}">
         <div class="ur-hode"><b>${esc(hvaTekst(u, d.kalendere))}</b><span>${T('prioritet', 'priority')} ${u.prioritet}</span>
@@ -269,6 +278,11 @@
     if (!b) return;
     const k = b.dataset.u, {l, i, e, kal} = malet(b), s = ur();
     const navn = s.name || s.objid;
+    if (k === 'les-igjen') {
+      const kal = Object.fromEntries(l.d.kalendere.filter((x) => l.kal[x.objid] && !lik(rene(l.kal[x.objid]), x.datoer)).map((x) => [x.objid, l.kal[x.objid]]));
+      last(true, {unntak: lik(rene(l.unntak), l.d.unntak) ? null : l.unntak, periode: lik(l.periode, l.d.periode) ? null : l.periode, kal});
+      return;
+    }
     if (k === 'aapne' || k === 'k-aapne') e._apen = !e._apen;
     else if (k === 'slett') l.unntak.splice(i, 1);
     else if (k === 'k-slett') l.kal[kal].splice(i, 1);
