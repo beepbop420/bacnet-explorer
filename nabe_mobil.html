@@ -1546,7 +1546,7 @@ async function skrivVerdi(p, v) {
     advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')})) return;
   const r = await api('/api/write', fast ? {address: p.address, instans: p.instans, objid: p.objid, value: v, varig: true} : {address: p.address, instans: p.instans, objid: p.objid, value: v, priority: 8, auto_release_min: S.maks});
   hapt(r.status === 'done' ? 14 : [50, 40, 50]);
-  toast(r.status === 'done' && fast ? T('Satt. Den blir stående.', 'Set. It stays.') : r.status === 'done' ? T('Satt. Slippes om ' + (r.auto_release_min || S.maks) + ' min, selv om du glemmer det.', 'Set. Released in ' + (r.auto_release_min || S.maks) + ' min, even if you forget.') : (r.error || T('Feilet', 'Failed')));
+  toast(r.uvisst && !fast && r.auto_release_min ? r.error + ' ' + T('Den slippes uansett av seg selv.', 'It is released by itself either way.') : r.status === 'done' && fast ? T('Satt. Den blir stående.', 'Set. It stays.') : r.status === 'done' ? T('Satt. Slippes om ' + (r.auto_release_min || S.maks) + ' min, selv om du glemmer det.', 'Set. Released in ' + (r.auto_release_min || S.maks) + ' min, even if you forget.') : (r.error || T('Feilet', 'Failed')));
   lastMine(); pollVerdier();
 }
 

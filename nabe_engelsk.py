@@ -52,6 +52,7 @@ PAR: List[Tuple[str, str]] = [
     ("Dagen i {} finnes ikke", "There is no such day as in {}"),
     ("Uka må være 1-5, last eller *", "The week has to be 1-5, last or *"),
     ("Ukjent type unntak: {}", "Unknown kind of exception: {}"),
+    ("Klokkeslettet {} lar seg ikke lese", "The time {} cannot be read"),
     ("Prioriteten må være 1-16", "The priority has to be 1-16"),
     # oppdatering og nyhetsbrev
     ("Uventet adresse for oppdatering", "Unexpected address for the update"),

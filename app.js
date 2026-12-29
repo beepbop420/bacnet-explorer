@@ -8399,7 +8399,7 @@ async function skrivPunkt(p, {raa = '', pri = null, autoMin = null, release = fa
   if (velg && kort.valgt === 1) { varig = true; pri = null; autoMin = null; }
   if (!release && !utenPri(d) && !/-output$/.test(p.type)) savePrefs({skrivFast: varig});
   const r = await api('/api/write', {address: adr, instans, objid: p.objid, value, priority: pri, release, auto_release_min: autoMin, varig: varig && !release});
-  if (r.status !== 'done') { toast(r.error || T('Skriving feilet', 'The write failed'), true); return; }
+  if (r.status !== 'done') { toast(r.error || T('Skriving feilet', 'The write failed'), true); if (r.uvisst) { if (typeof hentMine === 'function') hentMine(); if (staarPaa(adr)) refreshOne(p.objid); } return; }
   if (typeof hentMine === 'function') hentMine();
   toast(varig ? T(`Satt til ${nyTxt}${enhet ? ' ' + enhet : ''}. Den blir stående`, `Set to ${nyTxt}${enhet ? ' ' + enhet : ''}. It stays`) : release ? (pri === null ? T('Frigitt', 'Released') : T(`Prioritet ${pri} er frigitt`, `Priority ${pri} is released`))
     : r.auto_release_min ? T(`Skrevet. Slippes ${window.nabeTolk.klokka(Date.now() + r.auto_release_min * 60000)}`, `Written. Released ${window.nabeTolk.klokka(Date.now() + r.auto_release_min * 60000)}`) : T('Skrevet', 'Written'));

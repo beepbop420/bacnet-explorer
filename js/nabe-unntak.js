@@ -35,7 +35,7 @@
     return `${dag} ${mnd}${a === '*' ? T(' hvert år', ' every year') : ' ' + a}`;
   }
   function hvaTekst(e, kalendere) {
-    if (e.type === 'dato') return datoTekst(e.dato);
+    if (e.type === 'dato') return datoTekst(e.dato) + (+e.ukedag && String(e.dato).includes('*') ? T(`, når det er ${DAG()[+e.ukedag - 1].toLowerCase()}`, `, when it is a ${DAG()[+e.ukedag - 1]}`) : '');
     if (e.type === 'periode') return T(`Fra ${datoTekst(e.fra)} til ${datoTekst(e.til)}`, `From ${datoTekst(e.fra)} to ${datoTekst(e.til)}`);
     if (e.type === 'kalender') { const k = (kalendere || []).find((x) => x.objid === e.kalender); return T('Kalender: ', 'Calendar: ') + ((k && k.navn) || e.kalender); }
     if (e.type === 'monster') {

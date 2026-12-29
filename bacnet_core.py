@@ -9,6 +9,7 @@ import asyncio
 import contextvars
 import datetime
 import math
+import re
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -1254,7 +1255,15 @@ async def write_value(app, addr: Address, objid: str, value: Any,
             )
         return {"status": "done"}
     except COMM_ERRORS as e:
-        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+        return skrivefeil(e)
+
+
+def skrivefeil(e: BaseException) -> Dict[str, Any]:
+    """Why a write failed. `uvisst`: no answer came, so nobody knows whether it was carried out. That is something else than a no."""
+    ut: Dict[str, Any] = {"status": "error", "error": f"{type(e).__name__}: {e}"}
+    if isinstance(e, OSError) or _uten_svar(ut["error"].lower()):
+        ut["uvisst"] = True
+    return ut
 
 
 def bacnet_datetime(date_v, time_v):
@@ -1374,7 +1383,9 @@ def _time_str(t: Any) -> str:
     s = str(t)
     parts = s.split(":")
     if len(parts) >= 2:
-        return f"{parts[0].zfill(2)}:{parts[1].zfill(2)}"
+        h, m, s = ([x.split(".")[0] for x in parts] + ["0"])[:3]
+        h, m, s = (x if x.isdigit() and x != "255" else "0" for x in (h, m, s))
+        return f"{h.zfill(2)}:{m.zfill(2)}" + (f":{s.zfill(2)}" if int(s) else "")
     return s
 
 
@@ -1579,25 +1590,32 @@ async def write_weekly_schedule(app, addr: Address, objid: str,
     if len(dager) != 7:
         return {"status": "error", "error": "Ukeprogrammet må ha sju dager"}
 
+    # A day nobody has touched is sent back as it stands. If it cannot be read, nothing is written.
+    try:
+        staar = list(await asyncio.wait_for(app.read_property(addr, objid, "weekly-schedule"), timeout=timeout) or [])
+    except COMM_ERRORS:
+        return {"status": "error", "ulest": True}
+    merke = lambda dag: [(str(e.get("time")), verdimerke(e.get("value"))) for e in dag]
+    foer = [merke(d["entries"]) for d in decode_weekly_schedule(staar)]
     klasse, lag_verdi = await schedule_value_maker(app, addr, objid, timeout)
 
     # ---- bygg de sju dagene --------------------------------------------
     ukeprogram = []
-    for dag in dager:
+    for nr, dag in enumerate(dager):
+        if nr < len(foer) and merke(dag) == foer[nr]:
+            ukeprogram.append(staar[nr])
+            continue
         tv_liste = []
+        # A time nobody can read is said, not left out: the plant would run without that change, and the page would say it was saved.
+        try:
+            dag = sorted(((klokkeslett(e.get("time")), e) for e in dag), key=lambda x: x[0])
+        except ValueError as ex:
+            return {"status": "error", "error": str(ex)}
         # A controller expects the day's transitions in order; an unsorted
         # list is accepted by some and silently reordered by others.
-        for e in sorted(dag, key=lambda x: str(x.get("time", ""))):
-            tid = str(e.get("time", "")).strip()
-            biter = tid.split(":")
-            if len(biter) < 2:
-                continue
+        for tid, e in dag:
             try:
-                t = Time((int(biter[0]), int(biter[1]), 0, 0))
-            except (TypeError, ValueError):
-                continue
-            try:
-                tv_liste.append(TimeValue(time=t, value=lag_verdi(e.get("value"))))
+                tv_liste.append(TimeValue(time=Time((*tid, 0)), value=lag_verdi(e.get("value"))))
             except (TypeError, ValueError) as ex:
                 return {"status": "error",
                         "error": f"Kunne ikke tolke verdien {e.get('value')!r}: {ex}"}
@@ -1608,10 +1626,27 @@ async def write_weekly_schedule(app, addr: Address, objid: str,
             app.write_property(addr, objid, "weekly-schedule", ukeprogram),
             timeout=timeout)
     except COMM_ERRORS as e:
-        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+        return skrivefeil(e)
 
     return {"status": "done", "verdi_type": klasse.__name__,
             "skift": sum(len(d) for d in dager)}
+
+
+def verdimerke(v: Any) -> str:
+    """A value as it reads, the same whether it comes from the device (1.0), as a number from the page (1) or as text («1»)."""
+    try:
+        return repr(float(v))
+    except (TypeError, ValueError):
+        return str(v).lower()
+
+
+def klokkeslett(tid: Any) -> Tuple[int, int, int]:
+    """«7:00», «07:00» or «07:00:30» as hours, minutes and seconds."""
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:\.\d+)?)?\s*", str(tid or ""))
+    ut = tuple(int(x or 0) for x in m.groups()) if m else (99, 0, 0)
+    if ut[0] > 23 or ut[1] > 59 or ut[2] > 59:
+        raise ValueError(f"Klokkeslettet {tid!r} lar seg ikke lese")
+    return ut
 
 
 async def schedule_value_maker(app, addr: Address, objid: str, timeout: float = 12.0):

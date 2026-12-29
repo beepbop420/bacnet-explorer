@@ -330,7 +330,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.79"
+VERSJON = "2.80"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -3179,6 +3179,55 @@ def _frist_nokkel(ip: str, objid: str, pri: Any, instans: Optional[int]) -> str:
     return f"{ip}|{objid}|{pri}" + (f"|{instans}" if instans is not None else "")
 
 
+def _start_frist(key: str, e: Dict[str, Any]) -> None:
+    """The timer of a release that is owed: the time it has left, and at once if that has run out."""
+    _release_tasks[key] = asyncio.create_task(
+        _auto_release(device_address(e["address"]), e["objid"], e.get("prop", "present-value"), int(e["priority"]),
+                      max(0.0, float(e["due_ts"]) - time.time()), e["address"], key, e.get("instans")))
+
+
+def _samme_verdi(staar: Any, v: Any) -> bool:
+    """Is what stands in the slot what was written there? The device rounds, and has its own words for on and off."""
+    def som(x):
+        return {"active": 1, "inactive": 0, True: 1, False: 0}.get(x, x) if isinstance(x, (str, bool)) else x
+    staar, v = som(staar), som(v)
+    if staar is None or v is None:
+        return staar is v
+    try:
+        return abs(float(staar) - float(v)) <= max(0.011, abs(float(v)) * 1e-4)
+    except (TypeError, ValueError):
+        return str(staar) == str(v)
+
+
+async def _landet(app, addr, body: "WriteBody", value: Any) -> Optional[bool]:
+    """No answer came to the write. Did it land? Read from the slot it was meant for. None: nobody answers, so nobody knows."""
+    for _ in range(2):
+        try:
+            if body.prop == "present-value" and body.priority is not None:
+                pa = bc.serialize_priority_array(await asyncio.wait_for(app.read_property(addr, body.objid, "priority-array"), timeout=5))
+                return _samme_verdi(pa[body.priority - 1], value) if len(pa) >= body.priority else None
+            if value is None:
+                return None
+            return _samme_verdi(bc.serialize(await asyncio.wait_for(app.read_property(addr, body.objid, body.prop), timeout=5)), value)
+        except COMM_ERRORS:
+            continue
+    return None
+
+
+_SLOT_LAS: Dict[Tuple[str, str, Any], asyncio.Lock] = {}
+
+
+def _uvisst(res: Dict[str, Any], hva: Tuple[str, str]) -> Dict[str, Any]:
+    """The same words for every write nobody confirmed: it may have been carried out. And for one that was not sent, because what stands there
+    could not be read, and would have been written over blindly."""
+    if res.pop("ulest", None):
+        res["error"] = t("Fikk ikke lest det som står i enheten fra før, så ingenting er skrevet. Prøv igjen.", "Could not read what is in the device already, so nothing is written. Try again.")
+    if res.get("status") == "error" and res.get("uvisst"):
+        res["error"] = t(f"Enheten kvitterte ikke, så det er usikkert om det kom fram. Les {hva[0]} på nytt før du prøver igjen.",
+                         f"The device did not confirm, so it is not certain that it got through. Read {hva[1]} again before you try once more.")
+    return res
+
+
 def _avlys_frist(ip: str, objid: str, pri: Any, instans: Optional[int]) -> None:
     """What was owed on this slot is no longer owed. One from before NABE kept track of which device it was is taken with it."""
     for key in {_frist_nokkel(ip, objid, pri, None), _frist_nokkel(ip, objid, pri, instans)}:
@@ -3250,6 +3299,7 @@ async def _rett_enhet(ip: str, instans: Optional[int], alder: float = 0.0, forso
         for k in [k for k in _HVEM if k[0] == ip and k[1] != instans]:
             del _HVEM[k]
         _HVEM[(ip, instans)] = time.time()
+        _enhet_byttet(ip, instans)               # whoever finds it out, what the last one was asked to report is let go of
         return True
     raise asyncio.TimeoutError()
 
@@ -3285,7 +3335,7 @@ def _load_write_log() -> None:
     lines = []
     try:
         with WRITE_LOG_FILE.open("r", encoding="utf-8") as fh:
-            lines = fh.readlines()[-MAX_WRITE_LOG:]
+            lines = fh.readlines()
     except OSError:
         return
     for line in lines:
@@ -3297,6 +3347,7 @@ def _load_write_log() -> None:
         except json.JSONDecodeError:
             # A torn last line from a hard kill - skip it and keep the rest.
             continue
+    _kort_logg()
 
 
 def _rotate_write_log() -> None:
@@ -3308,14 +3359,24 @@ def _rotate_write_log() -> None:
             return
         stamp = time.strftime("%Y%m%d-%H%M%S")
         WRITE_LOG_FILE.rename(WRITE_LOG_FILE.with_suffix(f".{stamp}.jsonl"))
+        # The new file starts with what is still forced, or the list would be empty after the next start
+        nm.skriv_hel(WRITE_LOG_FILE, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in _aktive_skrivinger().values()))
     except OSError:
         pass
+
+
+def _kort_logg() -> None:
+    """The last ones are enough to look at. What is still forced is kept however long ago it was: it is the list that must be empty."""
+    if len(WRITE_LOG) <= MAX_WRITE_LOG:
+        return
+    staar = {id(e) for e in _aktive_skrivinger().values()}
+    WRITE_LOG[:] = [e for e in WRITE_LOG[:-MAX_WRITE_LOG] if id(e) in staar] + WRITE_LOG[-MAX_WRITE_LOG:]
 
 
 def log_write(entry: Dict[str, Any]) -> None:
     entry["ts"] = time.time()
     WRITE_LOG.append(entry)
-    del WRITE_LOG[:-MAX_WRITE_LOG]
+    _kort_logg()
     # Written as it happens rather than on shutdown: the case this exists for
     # is the one where the process does not get to shut down cleanly.
     try:
@@ -4364,15 +4425,9 @@ async def _restore_pending_releases() -> None:
     d = _load_pending()
     if not d:
         return
-    naa = time.time()
     for key, e in list(d.items()):
         try:
-            igjen = max(0.0, float(e["due_ts"]) - naa)
-            addr = device_address(e['address'])
-            _release_tasks[key] = asyncio.create_task(
-                _auto_release(addr, e["objid"], e.get("prop", "present-value"),
-                              int(e["priority"]), igjen, e["address"], key, e.get("instans"))
-            )
+            _start_frist(key, e)
         except (KeyError, ValueError, TypeError):
             _pending_remove(key)
     print(f"Gjenopptok {len(d)} ventende frigivelse(r) etter omstart")
@@ -4432,13 +4487,19 @@ def mine_overstyringer(simulert: bool = False) -> List[Dict[str, Any]]:
     A release or an auto-release cancels it, and so does a value set for good on
     the same priority. This is the list that has to be empty before you leave a plant.
     """
+    return [{"address": k[0], "objid": k[1], "priority": k[2], "instans": k[3], "value": e.get("value"), "ts": e.get("ts"),
+             **({"uvisst": True} if e.get("uvisst") else {})} for k, e in _aktive_skrivinger(simulert).items()]
+
+
+def _aktive_skrivinger(simulert: bool = True) -> Dict[tuple, Dict[str, Any]]:
     aktive: Dict[tuple, Dict[str, Any]] = {}
     for e in WRITE_LOG:
         if e.get("sim") and not simulert:
             continue            # written to the simulator: nothing is left commanded in a plant
         if e.get("prop", "present-value") != "present-value" or e.get("priority") is None:
             continue
-        if e.get("status") != "done":
+        # A write nobody confirmed may stand there, so it is on the list until it is let go of. A release nobody confirmed takes nothing off it.
+        if e.get("status") != "done" and not (e.get("uvisst") and e.get("action") == "write" and not e.get("varig")):
             continue
         k = (e.get("address"), e.get("objid"), e.get("priority"), e.get("instans"))
         if e.get("action") == "write" and not e.get("varig"):
@@ -4449,8 +4510,7 @@ def mine_overstyringer(simulert: bool = False) -> List[Dict[str, Any]]:
             # and taken off the list by hand.
             for n in [n for n in aktive if n[:3] == k[:3] and (k[3] is None or n[3] in (None, k[3]))]:
                 aktive.pop(n)
-    return [{"address": k[0], "objid": k[1], "priority": k[2], "instans": k[3], "value": e.get("value"),
-             "ts": e.get("ts")} for k, e in aktive.items()]
+    return aktive
 
 
 _RUTER = {"t": 0.0, "liste": []}
@@ -4943,7 +5003,8 @@ async def schedule_write(body: SchedWriteBody):
     try:
         res = await bc.write_weekly_schedule(bacnet_app, addr, body.objid, body.dager)
     except COMM_ERRORS as e:
-        res = {"status": "error", "error": f"{type(e).__name__}: {e}"}
+        res = bc.skrivefeil(e)
+    _uvisst(res, ("ukeprogrammet", "the schedule"))
 
     # A schedule write changes when plant runs for the rest of the week. It
     # belongs in the same log as every other write, with enough detail to see
@@ -5058,7 +5119,8 @@ async def _ur_skriv(address: str, objid: str, prop: str, verdi: str, kjor, insta
     try:
         res = await kjor(bacnet_app, device_address(address))
     except bc.COMM_ERRORS as e:
-        res = {"status": "error", "error": f"{type(e).__name__}: {e}"}
+        res = bc.skrivefeil(e)
+    _uvisst(res, ("ukeprogrammet", "the schedule"))
     log_write({"address": address, "objid": objid, "prop": prop, "priority": None, "action": "schedule-write",
                "value": verdi, "status": res.get("status"), "error": res.get("error")})
     return res
@@ -5185,21 +5247,14 @@ async def _slipp_egne(bacnet_app, addr: Address, body: WriteBody) -> Tuple[List[
         pa = bc.serialize_priority_array(await asyncio.wait_for(bacnet_app.read_property(addr, body.objid, "priority-array"), timeout=5))
     except COMM_ERRORS:
         return [], sorted(mine)
-    def _som(v):
-        return {"active": 1, "inactive": 0, True: 1, False: 0}.get(v, v) if isinstance(v, (str, bool)) else v
     slapp, igjen = [], []
     for pri, v in sorted(mine.items()):
-        staar = _som(pa[pri - 1]) if len(pa) >= pri else None
+        staar = pa[pri - 1] if len(pa) >= pri else None
         if staar is None:
             log_write({"address": body.address, "objid": body.objid, "prop": "present-value", "priority": pri, "sim": _sim_adresse(body.address), "instans": body.instans,
                        "action": "forget", "value": None, "status": "done"})
             continue
-        v = _som(v)
-        try:
-            likt = abs(float(staar) - float(v)) <= max(0.011, abs(float(v)) * 1e-4)
-        except (TypeError, ValueError):
-            likt = str(staar) == str(v)
-        if not likt:
+        if not _samme_verdi(staar, v):
             igjen.append(pri)
             continue
         r = await write(WriteBody(address=body.address, objid=body.objid, priority=pri, release=True, instans=body.instans))
@@ -5219,6 +5274,18 @@ async def write(body: WriteBody):
     value = None if body.release else body.value
     if not body.release and value is None:
         return {"status": "error", "error": t("Ingen verdi angitt.", "No value given.")}
+    if body.priority is not None and not 1 <= body.priority <= 16:
+        return {"status": "error", "error": t("Prioriteten må være fra 1 til 16.", "The priority must be from 1 to 16.")}
+    if str(value).strip().lower().lstrip("+-") in ("nan", "inf", "infinity"):
+        return {"status": "error", "error": t("Verdien er ikke et tall.", "The value is not a number.")}
+    async with _SLOT_LAS.setdefault((body.address, body.objid, body.priority), asyncio.Lock()):
+        result = await _skriv_slot(bacnet_app, addr, body, value)
+    if result.get("status") == "done" and body.varig and not body.release and body.prop == "present-value":
+        result["slapp"], result["igjen"] = await _slipp_egne(bacnet_app, addr, body)
+    return result
+
+
+async def _skriv_slot(bacnet_app, addr: Address, body: WriteBody, value: Any) -> Dict[str, Any]:
     galt = await _feil_enhet(body.address, body.instans)
     if galt:
         return {"status": "error", "error": galt}
@@ -5233,38 +5300,65 @@ async def write(body: WriteBody):
     except COMM_ERRORS:
         pass
 
-    result = await bc.write_value(
-        bacnet_app, addr, body.objid, value,
-        prop=body.prop, priority=body.priority,
-    )
-    _cov_glem(body.address, body.objid)
-
-    # A new write or a manual release supersedes whatever was owed on this
-    # slot, so the stored timer goes too.
+    # What was owed on this slot rests while this is done, and is not to go off in the middle of it. It stays in the file: it is superseded
+    # by a write or a release that got through, and by nothing else.
     key = _frist_nokkel(body.address, body.objid, body.priority, body.instans)
-    _avlys_frist(body.address, body.objid, body.priority, body.instans)
+    venter = _load_pending()
+    gamle = {k: venter[k] for k in {key, _frist_nokkel(body.address, body.objid, body.priority, None)} if k in venter}
+    for k in gamle:
+        oppgave = _release_tasks.pop(k, None)
+        if oppgave and not oppgave.done():
+            oppgave.cancel()
 
-    scheduled = None
+    ny = None
     if (
-        result.get("status") == "done"
-        and not body.release
+        not body.release
         and body.priority is not None
         and not body.varig
         and body.auto_release_min
         and body.auto_release_min > 0
     ):
-        delay = float(body.auto_release_min) * 60.0
-        # Persisted before the task starts: if the process dies a second later
+        # Persisted before the write is sent: if the process dies a second later
         # the release is still owed, and start-up will pick it up.
-        _pending_add(key, {
-            "address": body.address, "objid": body.objid, "prop": body.prop,
-            "priority": body.priority, "due_ts": time.time() + delay, "instans": body.instans,
-        })
-        _release_tasks[key] = asyncio.create_task(
-            _auto_release(addr, body.objid, body.prop, body.priority,
-                          delay, body.address, key, body.instans)
+        ny = {"address": body.address, "objid": body.objid, "prop": body.prop,
+              "priority": body.priority, "due_ts": time.time() + float(body.auto_release_min) * 60.0, "instans": body.instans}
+        _pending_add(key, ny)
+
+    try:
+        result = await bc.write_value(
+            bacnet_app, addr, body.objid, value,
+            prop=body.prop, priority=body.priority,
         )
-        scheduled = body.auto_release_min
+        if result.get("uvisst"):
+            landet = await _landet(bacnet_app, addr, body, value)
+            if landet:
+                result = {"status": "done", "lest": True}
+            elif landet is False:
+                result = {"status": "error", "error": t("Enheten svarte ikke, og punktet står som før. Prøv igjen.", "The device did not answer, and the point is as it was. Try again.")}
+            else:
+                _uvisst(result, ("verdien", "the value"))
+    except BaseException:            # stopped in the middle: what is owed is still owed
+        for k, e in {**gamle, **({key: ny} if ny else {})}.items():
+            _start_frist(k, e)
+        raise
+    _cov_glem(body.address, body.objid)
+
+    scheduled = None
+    if result.get("status") == "done" or (result.get("uvisst") and ny):
+        for k in gamle:
+            if k != key or not ny:
+                _pending_remove(k)
+        if ny:
+            ny["due_ts"] = time.time() + float(body.auto_release_min) * 60.0
+            _pending_add(key, ny)
+            _start_frist(key, ny)
+            scheduled = body.auto_release_min
+    else:                            # it is as it was, and so is what was owed
+        if ny and key not in gamle:
+            _pending_remove(key)
+        for k, e in gamle.items():
+            _pending_add(k, e)
+            _start_frist(k, e)
 
     log_write({
         "address": body.address, "objid": body.objid, "prop": body.prop,
@@ -5272,10 +5366,8 @@ async def write(body: WriteBody):
         "action": "release" if body.release else "write",
         "before": before, "value": value,
         "auto_release_min": scheduled, **({"varig": True} if body.varig and not body.release else {}),
-        "status": result.get("status"), "error": result.get("error"),
+        "status": result.get("status"), "error": result.get("error"), **({"uvisst": True} if result.get("uvisst") else {}),
     })
-    if result.get("status") == "done" and body.varig and not body.release and body.prop == "present-value":
-        result["slapp"], result["igjen"] = await _slipp_egne(bacnet_app, addr, body)
 
     result["before"] = before
     result["auto_release_min"] = scheduled

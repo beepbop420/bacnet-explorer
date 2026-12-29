@@ -217,6 +217,12 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.80': [
+    ['Unntak som gjelder én ukedag, vises riktig. Før sto «hver mandag» som alle dager, og ble lagret slik', 'Exceptions for one weekday are shown correctly. “Every Monday” used to read as every day, and was saved like that'],
+    ['Det du ikke rører i et tidsprogram, sendes tilbake akkurat som det sto', 'What you do not touch in a schedule is sent back exactly as it was'],
+    ['Går svaret på en skriving tapt, sjekker NABE om verdien landet. Tiden den skal slippes på, gjelder uansett', 'If the answer to a write is lost, NABE checks whether the value landed. Its release time holds either way'],
+    ['En frigivelse som feiler, sletter ikke lenger tiden punktet skal slippes på', 'A release that fails no longer removes the time the point is to be released'],
+  ],
   '2.79': [
     ['Bytter du VPN til et anlegg med samme IP-adresser, merker NABE at det er en annen enhet. Da skriver han ingenting', 'If you change VPN to a plant with the same IP addresses, NABE notices that it is another device. Then he writes nothing'],
     ['En tidsstyrt frigivelse venter på enheten den hører til, også når du har byttet anlegg', 'A timed release waits for the device it belongs to, also when you have changed plant'],

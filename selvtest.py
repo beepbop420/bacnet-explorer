@@ -1417,6 +1417,67 @@ def simulator():
         kall("/api/sim/slett", {"fil": lagret[0]["fil"]})
 
 
+def ur_urort():
+    """A list is written whole. What was not touched is sent back as the very bytes that stood there, also what NABE has no words for, and
+    nothing is written when what stands there cannot be read."""
+    from bacpypes3.object import ScheduleObject, CalendarObject
+    from bacpypes3.basetypes import (CalendarEntry, DailySchedule, DateRange, SpecialEvent, SpecialEventPeriod, TimeValue, WeekNDay)
+    from bacpypes3.primitivedata import Null, Real
+    alt = Date((255, 255, 255, 255))
+    tv = lambda t, v: TimeValue(time=Time(t), value=Null(()) if v is None else Real(v))
+    dato = lambda *d: CalendarEntry(date=Date(d))
+    poster = [dato(255, 255, 255, 1), dato(255, 5, 17, 3), dato(126, 5, 17, 255), CalendarEntry(dateRange=DateRange(startDate=Date((126, 1, 1, 4)), endDate=Date((126, 1, 9, 255)))),
+              CalendarEntry(weekNDay=WeekNDay(bytes([255, 9, 255]))), dato(130, 12, 24, 2)]
+    unntak = lambda: [SpecialEvent(period=SpecialEventPeriod(calendarEntry=p), listOfTimeValues=[tv((0, 0, 0, 0), 1.0), tv((23, 59, 59, 99), None)], eventPriority=5 + i) for i, p in enumerate(poster)]
+    uke = lambda: [DailySchedule(daySchedule=[tv((6, 0, 30, 0), 21.5), tv((23, 59, 59, 99), 1.0)]) for _ in range(7)]
+    her = {}
+
+    def bygg():
+        app = her["app"] = NormalApplication(DeviceObject(objectIdentifier=("device", 9121), objectName="SIM-URORT", vendorIdentifier=999, maxApduLengthAccepted=1476,
+                                                          segmentationSupported="noSegmentation", vendorName="NABE Simulator"), IPv4Address("127.0.0.99/8"))
+        her["kal"] = CalendarObject(objectIdentifier=("calendar", 1), objectName="FERIE", presentValue=False, dateList=list(poster))
+        her["ur"] = ScheduleObject(objectIdentifier=("schedule", 1), objectName="UR", presentValue=Real(1.0), weeklySchedule=uke(), exceptionSchedule=unntak(),
+                                   effectivePeriod=DateRange(startDate=alt, endDate=alt), scheduleDefault=Real(1.0), priorityForWriting=10)
+        app.add_object(her["kal"]); app.add_object(her["ur"])
+        les0 = app.do_ReadPropertyRequest
+
+        async def les_(apdu):
+            if not her.get("stum"):
+                await les0(apdu)
+        app.do_ReadPropertyRequest = les_
+    i_loop(bygg)
+    A, B = {"address": "127.0.0.99", "objid": "schedule,1", "instans": 9121}, {"address": "127.0.0.99", "objid": "calendar,1", "instans": 9121}
+    raa = lambda l: [[(int(t.tag_class), int(t.tag_number), bytes(t.tag_data or b"")) for t in x.encode()] for x in l]
+    som_siden = lambda x: json.loads(json.dumps(x).replace("1.0", "1"))          # JavaScript has one kind of number
+    try:
+        ur, kal, u0, w0, k0 = her["ur"], her["kal"], raa(unntak()), raa(uke()), raa(poster)
+        d = som_siden(kall("/api/schedule/detail", {**A, "kalendere": ["calendar,1"]}))
+        u = d["unntak"]
+        sjekk("ur: «hver mandag» leses som hver mandag, ikke som alle dager", u[0].get("type") == "monster" and u[0].get("ukedag") == 1 and u[1].get("ukedag") == 3, str(u[:2]))
+        u[5]["prioritet"] = 16
+        r = kall("/api/schedule/exceptions/write", {**A, "unntak": u})
+        n = raa(ur.exceptionSchedule)
+        sjekk("ur: endres ett unntak, sendes de andre tilbake akkurat som de sto", r.get("status") == "done" and n[:5] == u0[:5] and n[5] != u0[5], f"{r} {[a == b for a, b in zip(n, u0)]}")
+        k = d["kalendere"][0]["datoer"]
+        del k[5]
+        r = kall("/api/calendar/write", {**B, "datoer": k})
+        sjekk("ur: tas én dato ut av kalenderen, står resten som før", r.get("status") == "done" and raa(kal.dateList) == k0[:5], f"{r} {k}")
+        dager = [[{"time": "06:00:30", "value": "21.5"}, {"time": "23:59:59", "value": "1"}] for _ in range(7)]
+        dager[2] = [{"time": "10:00", "value": "20"}, {"time": "7:00", "value": "21.5"}, {"time": "23:59:59", "value": None}]
+        r = kall("/api/schedule/write", {**A, "dager": dager})
+        n = raa(ur.weeklySchedule)
+        t = [tuple(x.time) for x in ur.weeklySchedule[2].daySchedule]
+        sjekk("ur: endres én ukedag, sendes de seks andre tilbake akkurat som de sto", r.get("status") == "done" and [a == b for a, b in zip(n, w0)] == [True, True, False, True, True, True, True]
+              and t == [(7, 0, 0, 0), (10, 0, 0, 0), (23, 59, 59, 0)], f"{r} {[a == b for a, b in zip(n, w0)]} {t}")
+        her["stum"] = True
+        foer = raa(ur.weeklySchedule)
+        dager[0] = []
+        r = kall("/api/schedule/write", {"address": A["address"], "objid": "schedule,1", "dager": dager}, timeout=60)
+        sjekk("ur: når det som står der ikke lar seg lese, skrives ingenting", r.get("status") == "error" and r.get("error") and raa(ur.weeklySchedule) == foer, str(r))
+    finally:
+        i_loop(lambda: her["app"].close())
+
+
 def ur_og_inn():
     """Exceptions, calendars and the effective period; the extra EDE properties; devices typed in by hand; COV increment;
     Structured View; the shareable site file; the simulator's profiles, alarms and network mode."""
@@ -1943,6 +2004,111 @@ def to_anlegg_samme_adresse():
     kall("/api/mine/glem", {"address": adr, "objid": sp, "priority": 8, "instans": 9102})
     i_loop(lambda: her["app"].close())
     sjekk("samme adresse: lista er tom til slutt", not mine(), str(mine()))
+
+
+def skriving_uten_svar():
+    """A write is not a yes or a no when the answer is lost. What was owed before it is still owed, what landed has its release, and the list
+    of what is forced has it. Every way a write can end, against every thing NABE keeps about the slot."""
+    adr, sp, nr = "127.0.0.99", "analog-value,1", 9111
+    her = {"skriv": "vanlig", "les": True}
+
+    def opp():
+        app = her["app"] = lag_enhet(99, nr, "SIM-TAP")
+        app.do_SubscribeCOVRequest = abonnert
+        skriv0, les0 = app.do_WritePropertyRequest, app.do_ReadPropertyRequest
+
+        async def skriv_(apdu):
+            if her["skriv"] == "tapt":                    # it never arrives
+                return
+            if her["skriv"] == "nekter":
+                raise ExecutionError(errorClass="property", errorCode="writeAccessDenied")
+            if her["skriv"] == "taust":                   # done, and the answer is lost
+                svar, app.response = app.response, (lambda *_a, **_k: asyncio.sleep(0))
+                try:
+                    await skriv0(apdu)
+                finally:
+                    del app.response
+                if her.get("doer"):
+                    her["les"] = False
+                return
+            await skriv0(apdu)
+
+        async def les_(apdu):
+            if her["les"]:
+                await les0(apdu)
+        app.do_WritePropertyRequest, app.do_ReadPropertyRequest = skriv_, les_
+    from bacpypes3.errors import ExecutionError
+    spurt = []
+
+    async def abonnert(apdu):
+        spurt.append(str(apdu.monitoredObjectIdentifier))
+        raise ExecutionError(errorClass="services", errorCode="serviceRequestDenied")
+    i_loop(opp)
+    verdi = lambda: float(next(x for x in her["app"].objectIdentifier.values() if str(x.objectIdentifier) == sp).presentValue)
+    skriv = lambda v=None, **mer: kall("/api/write", {"address": adr, "objid": sp, "value": v, "priority": 8, "instans": nr, **mer}, timeout=60)
+    mine = lambda: [o for o in kall("/api/mine").get("overstyrt", []) if o["address"] == adr]
+
+    def vent_paa(v, s=12):
+        for _ in range(int(s * 5)):
+            if verdi() == v:
+                return True
+            time.sleep(0.2)
+        return False
+    # Two and two at the same time would be two writes to one slot, so they go one after the other
+    skriv(25.0, auto_release_min=0.2)
+    her["skriv"] = "nekter"
+    r = skriv(release=True)
+    m = mine()
+    sjekk("tapt svar: en frigivelse som blir nektet, sletter ikke fristen", r.get("status") == "error" and m and m[0].get("slippes"), f"{r} {m}")
+    her["skriv"] = "vanlig"
+    sjekk("tapt svar: og punktet slippes når tiden er ute", vent_paa(21.0, 20) and not mine(), f"{verdi()} {mine()}")
+    her["skriv"] = "taust"
+    r = skriv(26.0, auto_release_min=0.05)
+    sjekk("tapt svar: verdien som landet uten kvittering, blir lest og regnes som skrevet", verdi() == 26.0 and r.get("status") == "done" and mine(), f"{r} {mine()}")
+    her["skriv"] = "vanlig"
+    sjekk("tapt svar: og fristen gjelder den også", vent_paa(21.0), str(verdi()))
+    her.update(skriv="taust", doer=True)
+    r = skriv(27.0, auto_release_min=0.05)
+    m = mine()
+    sjekk("tapt svar: når ingen vet om den landet, sies det, og punktet står på lista", r.get("status") == "error" and r.get("uvisst") and m and m[0].get("slippes"), f"{r} {m}")
+    her.update(skriv="vanlig", les=True, doer=False)
+    sjekk("tapt svar: den slippes når enheten svarer igjen", vent_paa(21.0) and not mine(), f"{verdi()} {mine()}")
+    her["skriv"] = "tapt"
+    r = skriv(28.0, auto_release_min=0.05)
+    sjekk("tapt svar: en skriving som aldri kom fram, står ikke som overstyrt", r.get("status") == "error" and not r.get("uvisst") and not mine(), f"{r} {mine()}")
+    her["skriv"] = "vanlig"
+    galt = [skriv(1.0, priority=p).get("status") for p in (0, 17)] + [skriv(v).get("status") for v in ("nan", "inf")]
+    sjekk("skriving: prioritet utenfor 1 til 16 og verdier som ikke er tall, stoppes før de sendes", galt == ["error"] * 4 and verdi() == 21.0, f"{galt} {verdi()}")
+    sjekk("tapt svar: det den forrige enheten på adressen skulle melde fra om, spørres ikke den nye om", not spurt, str(spurt))
+    i_loop(lambda: her["app"].close())
+    # The log is cut, and the file is changed for a new one: what is forced is on the list all the same, also after a new start
+    kode = """
+import json, os, sys, tempfile
+os.environ["NABE_DATA"] = tempfile.mkdtemp(); sys.path.insert(0, os.getcwd())
+import server as s
+s.MAX_WRITE_LOG_FILE = 700
+w = lambda n, a, **m: s.log_write({"address": "a", "objid": f"analog-value,{n}", "prop": "present-value", "priority": 8, "action": a, "value": 1, "status": "done", **m})
+w(1, "write"); w(2, "write"); w(3, "write", status="error", uvisst=True); w(4, "write", status="error")
+for i in range(760):
+    w(9, "write" if i % 2 else "release")
+w(2, "release"); w(9, "release")
+ut = [sorted(o["objid"] for o in s.mine_overstyringer())]
+s.WRITE_LOG.clear(); s._load_write_log()
+ut += [sorted(o["objid"] for o in s.mine_overstyringer()), len(s.WRITE_LOG) <= 510]
+import bacnet_core as b
+ut.append([b.klokkeslett("7:00") < b.klokkeslett("10:00"), b.klokkeslett("07:00:30")])
+for x in ("7", "25:00", "", None, "12:61"):
+    try:
+        b.klokkeslett(x); ut.append("godtok " + str(x))
+    except ValueError:
+        pass
+print(json.dumps(ut))
+"""
+    r = subprocess.run([sys.executable, "-c", kode], capture_output=True, text=True, timeout=60, cwd=str(HER), env={**os.environ, "PYTHONUTF8": "1"})
+    ut = (r.stdout.strip().splitlines() or [r.stderr[-300:]])[-1]
+    sjekk("skriveloggen: det som står tvunget, blir stående på lista når loggen kortes og etter omstart",
+          ut.startswith('[["analog-value,1", "analog-value,3"], ["analog-value,1", "analog-value,3"], true'), ut)
+    sjekk("ukeprogram: 7:00 kommer før 10:00, sekundene er med, og et klokkeslett som ikke lar seg lese stopper lagringen", ut.endswith("[true, [7, 0, 30]]]"), ut)
 
 
 def vakt():
@@ -5268,6 +5434,8 @@ def kjor_tester():
     # Last: it silences the simulated device on 127.0.0.6.
     mine_uten_kontakt()
     to_anlegg_samme_adresse()
+    skriving_uten_svar()
+    ur_urort()
 
     import xml.etree.ElementTree as ET
     tekst = (HER / "js" / "nabe-lev-logo.js").read_text(encoding="utf-8")

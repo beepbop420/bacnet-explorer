@@ -114,6 +114,11 @@ def nyhetsbrev(versjon: str, send: bool = True):
 def main():
     versjon = re.search(r'VERSJON = "([^"]+)"', (HER / "server.py").read_text(encoding="utf-8")).group(1)
     tag = f"v{versjon}"
+    # GitHub puts the tag on what it has. 2.79 was tagged on the code of 2.78, because it was released before it was pushed.
+    git = lambda *a: subprocess.run(["git", *a], cwd=HER, capture_output=True, text=True).stdout.split()
+    her, der = git("rev-parse", "HEAD"), git("ls-remote", "origin", "refs/heads/main")
+    if not her or her[:1] != der[:1]:
+        sys.exit("Koden er ikke pushet. Kjør «git push origin main» først, ellers peker utgivelsen på forrige versjon.")
     lag_installasjon.main()
     zipfil = HER / "dist" / "NABE-Installasjon.zip"
     # Signed with the maintainer's key, so an installed NABE can update itself and

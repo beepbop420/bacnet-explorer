@@ -19,6 +19,8 @@ import asyncio
 import datetime
 from typing import Any, Dict, List, Optional, Sequence
 
+from bacnet_core import COMM_ERRORS, klokkeslett, serialize, skrivefeil, verdimerke
+
 UKE_SPESIAL = {6: "last", 7: "last-1", 8: "last-2", 9: "last-3"}
 
 
@@ -121,7 +123,7 @@ def monster_treffer(e: Dict[str, Any], d: datetime.date) -> bool:
 def oppforing_treffer(e: Dict[str, Any], d: datetime.date, kalendere: Dict[str, List[Dict[str, Any]]]) -> bool:
     t = e.get("type")
     if t == "dato":
-        return dato_treffer(e.get("dato", ""), d)
+        return dato_treffer(e.get("dato", ""), d) and str(e.get("ukedag") or "*") in ("*", str(d.isoweekday()))
     if t == "periode":
         return _grense(e.get("fra", "*-*-*"), d, True) and _grense(e.get("til", "*-*-*"), d, False)
     if t == "monster":
@@ -216,7 +218,15 @@ def _uke_inn(s: str) -> int:
 def oppforing_ut(c: Any) -> Dict[str, Any]:
     """CalendarEntry til JSON."""
     if getattr(c, "date", None) is not None:
-        return {"type": "dato", "dato": dato_ut(c.date)}
+        d = dato_ut(c.date)
+        dag = int(c.date[3]) if len(c.date) > 3 else 255
+        # «Every Monday» is a date where only the weekday is given. Without the weekday it says every day of the year.
+        if dag != 255 and "*" in d:
+            a, m, g = d.split("-")
+            if a == g == "*":
+                return {"type": "monster", "maaned": m.lstrip("0") if m.isdigit() else m, "uke": "*", "ukedag": dag}
+            return {"type": "dato", "dato": d, "ukedag": dag}
+        return {"type": "dato", "dato": d}
     if getattr(c, "dateRange", None) is not None:
         return {"type": "periode", "fra": dato_ut(c.dateRange.startDate), "til": dato_ut(c.dateRange.endDate)}
     w = getattr(c, "weekNDay", None)
@@ -232,7 +242,10 @@ def oppforing_inn(e: Dict[str, Any]):
     from bacpypes3.primitivedata import Date
     t = e.get("type")
     if t == "dato":
-        return CalendarEntry(date=Date(dato_inn(e.get("dato"))))
+        d = dato_inn(e.get("dato"))
+        if str(e.get("ukedag") or "*") != "*" and "*" in str(e.get("dato")):
+            d = (*d[:3], int(e["ukedag"]))
+        return CalendarEntry(date=Date(d))
     if t == "periode":
         return CalendarEntry(dateRange=DateRange(startDate=Date(dato_inn(e.get("fra"))), endDate=Date(dato_inn(e.get("til")))))
     if t == "monster":
@@ -245,8 +258,10 @@ def oppforing_inn(e: Dict[str, Any]):
 
 
 def _tid(t: Any) -> str:
+    """Seconds are shown when there are any: 23:59:59 is not 23:59. What is left open (255) starts at nought."""
     try:
-        return f"{int(t[0]) % 24:02d}:{int(t[1]) % 60:02d}"
+        h, m, s = (0 if int(x) == 255 else int(x) for x in t[:3])
+        return f"{h:02d}:{m:02d}" + (f":{s:02d}" if s else "")
     except (TypeError, ValueError, IndexError):
         d = str(t).split(":")
         return f"{d[0].zfill(2)}:{d[1].zfill(2)}" if len(d) > 1 else str(t)
@@ -276,9 +291,8 @@ def unntak_inn(e: Dict[str, Any], lag_verdi):
     if not 1 <= pri <= 16:
         raise ValueError("Prioriteten må være 1-16")
     tider = []
-    for x in sorted(e.get("tider") or [], key=lambda x: _minutt(x["time"])):
-        m = _minutt(x["time"])
-        tider.append(TimeValue(time=Time((m // 60, m % 60, 0, 0)), value=lag_verdi(x.get("value"))))
+    for tid, x in sorted(((klokkeslett(x.get("time")), x) for x in e.get("tider") or []), key=lambda x: x[0]):
+        tider.append(TimeValue(time=Time((*tid, 0)), value=lag_verdi(x.get("value"))))
     return SpecialEvent(period=periode, listOfTimeValues=tider, eventPriority=pri)
 
 
@@ -288,6 +302,37 @@ async def _les(app, addr, objid, prop, timeout, feil):
         return await asyncio.wait_for(app.read_property(addr, objid, prop), timeout=timeout)
     except feil:
         return None
+
+
+class Ulest(Exception):
+    """What stands there could not be read, and what is not touched can then not be sent back as it was."""
+
+
+async def _staar(app, addr, objid: str, prop: str, timeout: float) -> List[Any]:
+    try:
+        return list(await asyncio.wait_for(app.read_property(addr, objid, prop), timeout=timeout) or [])
+    except COMM_ERRORS as e:
+        if "unknown-property" in str(e).lower():
+            return []
+        raise Ulest() from e
+
+
+def _merke(e: Dict[str, Any]) -> str:
+    """An entry as it reads, whatever the page has hung on it."""
+    ren = {k: str(e[k]).lower() for k in ("type", "dato", "fra", "til", "maaned", "uke", "ukedag", "kalender", "prioritet") if e.get(k) is not None}
+    return repr(sorted(ren.items())) + repr([(str(x.get("time")), verdimerke(x.get("value"))) for x in e.get("tider") or []])
+
+
+def _uendret(staar: Sequence[Any], ut) -> Any:
+    """What the page did not touch is sent back as the very thing that was read: a list is written whole, and what NABE cannot show of it
+    (a weekday in a date, hundredths, an entry of a kind it does not know) must not be lost because something else was changed."""
+    igjen: Dict[str, List[Any]] = {}
+    for x in staar:
+        igjen.setdefault(_merke(ut(x)), []).append(x)
+    def finn(e):
+        l = igjen.get(_merke(e))
+        return l.pop(0) if l else None
+    return finn
 
 
 async def les_detalj(app, addr, objid: str, kalender_ids: Sequence[str], uke: Sequence[Dict[str, Any]],
@@ -324,13 +369,16 @@ async def les_detalj(app, addr, objid: str, kalender_ids: Sequence[str], uke: Se
 async def skriv_unntak(app, addr, objid: str, unntak: Sequence[Dict[str, Any]], lag_verdi, feil,
                        timeout: float = 15.0) -> Dict[str, Any]:
     try:
-        liste = [unntak_inn(u, lag_verdi) for u in unntak]
+        som_foer = _uendret(await _staar(app, addr, objid, "exception-schedule", timeout), lambda x: unntak_ut(x, serialize))
+        liste = [som_foer(u) or unntak_inn(u, lag_verdi) for u in unntak]
+    except Ulest:
+        return {"status": "error", "ulest": True}
     except (ValueError, TypeError, KeyError) as e:
         return {"status": "error", "error": str(e)}
     try:
         await asyncio.wait_for(app.write_property(addr, objid, "exception-schedule", liste), timeout=timeout)
     except feil as e:
-        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+        return skrivefeil(e)
     return {"status": "done", "antall": len(liste)}
 
 
@@ -344,18 +392,21 @@ async def skriv_periode(app, addr, objid: str, fra: str, til: str, feil, timeout
     try:
         await asyncio.wait_for(app.write_property(addr, objid, "effective-period", verdi), timeout=timeout)
     except feil as e:
-        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+        return skrivefeil(e)
     return {"status": "done"}
 
 
 async def skriv_kalender(app, addr, objid: str, datoer: Sequence[Dict[str, Any]], feil,
                          timeout: float = 15.0) -> Dict[str, Any]:
     try:
-        liste = [oppforing_inn(x) for x in datoer]
+        som_foer = _uendret(await _staar(app, addr, objid, "date-list", timeout), oppforing_ut)
+        liste = [som_foer(x) or oppforing_inn(x) for x in datoer]
+    except Ulest:
+        return {"status": "error", "ulest": True}
     except (ValueError, TypeError, KeyError) as e:
         return {"status": "error", "error": str(e)}
     try:
         await asyncio.wait_for(app.write_property(addr, objid, "date-list", liste), timeout=timeout)
     except feil as e:
-        return {"status": "error", "error": f"{type(e).__name__}: {e}"}
+        return skrivefeil(e)
     return {"status": "done", "antall": len(liste)}
