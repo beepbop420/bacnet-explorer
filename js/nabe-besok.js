@@ -26,16 +26,19 @@
 
   /* What the plant looks like now, small enough to keep. */
   function besokNaa() {
-    const enheter = {};
+    const enheter = {}, ulest = [];
     for (const d of S.devices) {
       const pts = S.cache[d.address];
-      if (!pts) continue;
+      if (!pts) { ulest.push(d.address); continue; }
       const p = {};
-      for (const x of pts) p[x.objid] = [x.name || '', rund(x.value), (hasFlag(x, 'in-alarm') && !(x.status || []).includes('in-alarm') ? ['alarmpunkt', ...(x.status || [])] : (x.status || []).map((f) => (f === 'in-alarm' && !hasFlag(x, f) ? 'flagget' : f))).join(','), x.unit || ''];
+      // The fifth says what was not read: `v` the value, `s` the flags. No answer is not a change, and not an override that has been let go.
+      for (const x of pts) p[x.objid] = [x.name || '', rund(x.value), (hasFlag(x, 'in-alarm') && !(x.status || []).includes('in-alarm') ? ['alarmpunkt', ...(x.status || [])] : (x.status || []).map((f) => (f === 'in-alarm' && !hasFlag(x, f) ? 'flagget' : f))).join(','), x.unit || '', ...(x.unread || x.status_lest !== true ? [(x.unread ? 'v' : '') + (x.status_lest !== true ? 's' : '')] : [])];
       enheter[d.address] = {n: navnPaaEnhet(d), i: d.device_instance ?? null, p};
     }
-    return {t: Date.now() / 1000, key: asNokkel(), navn: asNavn(), enheter};
+    return {t: Date.now() / 1000, key: asNokkel(), navn: asNavn(), enheter, ulest};
   }
+  const harV = (g) => g[1] != null && !String(g[4] || '').includes('v'), harS = (g) => !String(g[4] || '').includes('s');
+  const annen = (x, y) => x.i != null && y.i != null && x.i !== y.i;
 
   const endret = (a, b, alle) => {
     if (typeof a === 'number' && typeof b === 'number') {
@@ -52,30 +55,47 @@
     if (!a || !b) return ut;
     const naaAdr = new Set(S.devices.map(d => d.address));
     for (const [ip, e] of Object.entries(a.enheter || {})) {
-      if (!b.enheter[ip] && (b !== BES.naa || !naaAdr.has(ip))) ut.borte.push({ip, enhet: e.n || ip});
+      if (!b.enheter[ip] && !(b.ulest || []).includes(ip) && (b !== BES.naa || !naaAdr.has(ip))) ut.borte.push({ip, enhet: e.n || ip});
     }
     for (const [ip, e] of Object.entries(b.enheter || {})) {
       let f = (a.enheter || {})[ip];
       // Another device has the address now. Its points are not the old ones changed.
-      if (f && f.i != null && e.i != null && f.i !== e.i) { ut.borte.push({ip, enhet: f.n || ip}); f = null; }
+      if (f && annen(f, e)) { ut.borte.push({ip, enhet: f.n || ip}); f = null; }
+      if (!f && (a.ulest || []).includes(ip)) continue;           // it was there, and did not answer
       if (!f) { ut.nye.push({ip, enhet: e.n || ip}); continue; }
-      for (const [objid, [navn, verdi, st, enhet]] of Object.entries(e.p)) {
-        const g = f.p[objid];
+      for (const [objid, na] of Object.entries(e.p)) {
+        const [navn, verdi, st, enhet] = na, g = f.p[objid];
         if (!g) continue;
+        const V = harV(g) && harV(na), st2 = harS(g) && harS(na);
         const rad = {ip, enhet: e.n || ip, objid, navn: navn || objid, fra: g[1], til: verdi, u: enhet || ''};
         const foer = new Set(String(g[2] || '').split(',')), naa = new Set(String(st || '').split(','));
         // The device's own flag, or an alarm point that is on. A record from before 2.70 has no word for the latter: with the same value it stood then too.
         const iNaa = naa.has('in-alarm') || naa.has('alarmpunkt'), iFoer = foer.has('in-alarm') || foer.has('alarmpunkt') || (naa.has('alarmpunkt') && g[1] === verdi);
-        if (iNaa && !iFoer) ut.alarmNy.push(rad);
+        if (iNaa && !iFoer && (naa.has('alarmpunkt') ? harV(g) : harS(g))) ut.alarmNy.push(rad);
         // `flagget`: the controller flags it, and nothing is wrong. Before 2.73 that was called an alarm, and it has not gone now.
-        if (!iNaa && iFoer && !naa.has('flagget')) ut.alarmBorte.push(rad);
-        if (naa.has('fault') && !foer.has('fault')) ut.feilNy.push(rad);
-        if (naa.has('overridden') && !foer.has('overridden')) ut.overNy.push(rad);
-        if (!naa.has('overridden') && foer.has('overridden')) ut.overBorte.push(rad);
-        if ((alle || erSettpunktNavn(navn)) && endret(g[1], verdi, alle)) ut.verdi.push(rad);
+        if (!iNaa && iFoer && !naa.has('flagget') && (foer.has('alarmpunkt') ? harV(na) : harS(na))) ut.alarmBorte.push(rad);
+        if (st2 && naa.has('fault') && !foer.has('fault')) ut.feilNy.push(rad);
+        if (st2 && naa.has('overridden') && !foer.has('overridden')) ut.overNy.push(rad);
+        if (st2 && !naa.has('overridden') && foer.has('overridden')) ut.overBorte.push(rad);
+        if (V && (alle || erSettpunktNavn(navn)) && endret(g[1], verdi, alle)) ut.verdi.push(rad);
       }
     }
     return ut;
+  }
+  /* What the comparison could not say anything about: devices read only one of the times, and points that answered only one of them. */
+  function besokHull(a, b) {
+    const ut = {enheter: 0, punkter: 0}; if (!a || !b) return ut;
+    const naaAdr = new Set(S.devices.map((d) => d.address)), A = a.enheter || {}, B = b.enheter || {};
+    for (const ip of Object.keys(A)) if (!B[ip] && ((b.ulest || []).includes(ip) || (b === BES.naa && naaAdr.has(ip)))) ut.enheter++;
+    for (const [ip, e] of Object.entries(B)) {
+      const f = A[ip]; if (!f) { if ((a.ulest || []).includes(ip)) ut.enheter++; continue; } if (annen(f, e)) continue;
+      for (const [o, n] of Object.entries(e.p)) { const g = f.p[o]; if (g && (harV(g) !== harV(n) || (harS(g) !== harS(n) && /in-alarm|fault|overridden/.test(`${g[2]},${n[2]}`)))) ut.punkter++; }
+    }
+    return ut;
+  }
+  function hullOrd(h) {
+    const d = [h.enheter && T(`${h.enheter} ${h.enheter === 1 ? 'enhet' : 'enheter'}`, `${h.enheter} ${h.enheter === 1 ? 'device' : 'devices'}`), h.punkter && T(`${h.punkter} ${h.punkter === 1 ? 'punkt' : 'punkter'}`, `${h.punkter} ${h.punkter === 1 ? 'point' : 'points'}`)].filter(Boolean);
+    return d.length ? T(`${d.join(' og ')} er ikke med, for de svarte ikke begge gangene.`, `${d.join(' and ')} left out, as they did not answer both times.`) : '';
   }
   const antall = (d) => Object.values(d).reduce((n, l) => n + l.length, 0);
 
@@ -153,16 +173,17 @@
     const naa = BES.naa = besokNaa();
     const f = BES.forrige;
     const diff = besokDiff(f, naa, BES.alle);
-    const n = antall(diff);
+    const n = antall(diff), hull = hullOrd(besokHull(f, naa));
     const kropp = !f
       ? `<div class="gs-empty">${T('Dette er første gang NABE leser dette anlegget til ende. Neste besøk blir sammenlignet med dette.', 'This is the first time NABE has read this plant to the end. The next visit is compared with this one.')}</div>`
+      : !n && hull ? `<div class="gs-empty">${T('Ingenting er annerledes i det som er lest.', 'Nothing is different in what has been read.')} ${esc(hull)}</div>`
       : !n ? `<div class="gs-empty">${T('Ingenting er annerledes. Enten er anlegget stabilt, eller så har ingen turt å røre det.', 'Nothing is different. Either the plant is stable, or nobody dared touch it.')}</div>`
       : DELER().filter(([k]) => diff[k].length).map(([k, tittel, kl]) => `
         <div class="bs-del"><div class="bs-tittel ${kl}"><span>${esc(tittel)}</span><b>${diff[k].length}</b></div>
         ${diff[k].slice(0, 80).map(r => `<button type="button" class="bs-rad" data-ip="${esc(r.ip)}" data-o="${esc(r.objid || '')}">
           <span class="bs-enhet">${esc(r.enhet)}</span><span class="bs-navn">${esc(r.navn || '')}</span>
           <span class="bs-verdi">${r.objid ? (k === 'verdi' ? `${esc(vis(r.fra, ''))} → <b>${esc(vis(r.til, r.u))}</b>` : esc(vis(r.til, r.u))) : esc(adrVis(r.ip))}</span></button>`).join('')}
-        ${diff[k].length > 80 ? `<div class="bs-mer">+ ${diff[k].length - 80}</div>` : ''}</div>`).join('');
+        ${diff[k].length > 80 ? `<div class="bs-mer">+ ${diff[k].length - 80}</div>` : ''}</div>`).join('') + (hull ? `<div class="bs-mer">${esc(hull)}</div>` : '');
     lag.innerHTML = `<div class="gs-modal sp-modal"><div class="gs-head"><span class="gd-tittel">${T('Siden sist', 'Since last visit')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
@@ -253,7 +274,7 @@
     lag.hidden = false;
     hentMerker().then(() => { if (!lag.hidden) tegn(); });
   };
-  window.besokDiff = besokDiff;
+  window.besokDiff = besokDiff; window.besokHull = besokHull;
   // Det anleggssiden viser øverst: forrige besøk mot det som ble lest nå, ikke mot et merke man har valgt.
   // Anleggssiden spør hver gang den tegnes, men de to besøkene er de samme til det er lagret et nytt.
   let sidenH = {};

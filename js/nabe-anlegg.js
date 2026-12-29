@@ -216,6 +216,7 @@ function tegnAnleggNu() {
   const alvor = f => f === 'in-alarm' ? 'bad' : f === 'fault' ? 'feil' : 'warn';
   const fram = t.ferdig
     ? (t.feilet ? T(`${t.lest} av ${t.total} lest, ${t.feilet} svarte ikke`, `${t.lest} of ${t.total} read, ${t.feilet} did not answer`)
+                : t.venter ? T(`${t.lest} av ${t.total} lest`, `${t.lest} of ${t.total} read`)
                 : t.total === 1 ? T('lest', 'read') : T(`alle ${t.total} lest`, `all ${t.total} read`))
     : T(`så langt, ${t.lest} av ${t.total} lest`, `so far, ${t.lest} of ${t.total} read`);
   // Where the number comes from, for whoever wonders why the controller's own alarm list is empty.
@@ -226,7 +227,7 @@ function tegnAnleggNu() {
   if (tall.length) {
     hoved = tall.map(f => `<button type="button" class="as-tall ${alvor(f)}${AN.apen === f ? ' apen' : ''}" data-f="${f}"${f === 'in-alarm' && signalHvorfor ? ` title="${esc(signalHvorfor)}"` : ''}
         aria-expanded="${AN.apen === f}"><b>${t.flagg[f].length}</b> ${anFlaggNavn(f)}</button>`).join('');
-  } else if (t.ferdig && t.alleStatus && !t.feilet) {
+  } else if (t.ferdig && t.alleStatus && !t.feilet && !t.venter) {
     hoved = `<span class="as-rolig">${T('Ingen flagg på noen punkter', 'Nothing flagged on any point')}</span>`;
   } else {
     hoved = `<span class="as-tom">${T('Ingen flagg funnet', 'Nothing flagged found')}</span>`;
@@ -454,7 +455,7 @@ function anTekst(t) {
         `${t.total} ${t.total === 1 ? 'device' : 'devices'}, ${t.lest} read${t.feilet ? `, ${t.feilet} did not answer` : ''}, ${t.punkter} points`)
     : T(`${t.lest} av ${t.total} enheter lest så langt, ${t.punkter} punkter`, `${t.lest} of ${t.total} devices read so far, ${t.punkter} points`));
   const med = AN_REKKE.filter(f => t.flagg[f].length);
-  if (!med.length) linjer.push(t.ferdig && t.alleStatus && !t.feilet
+  if (!med.length) linjer.push(t.ferdig && t.alleStatus && !t.feilet && !t.venter
     ? T('Ingen punkter i alarm, med feil, overstyrt eller ute av drift.', 'No points in alarm, faulty, overridden or out of service.')
     : T('Ingen flagg funnet i det som er lest.', 'Nothing flagged in what was read.'));
   // Per controller, and a long run with one cause as one line: a report

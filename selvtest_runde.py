@@ -157,6 +157,12 @@ const window = {nabeSkjema: {systemeneI: () => [{romData: new Map([['1', {beveg:
 const f = new Function('window', src.slice(a, b) + '; return alleHjemme;')(window), natt = new Date(2026, 5, 3, 22, 30), d = [{address: 'a'}];
 console.log(JSON.stringify([f(d, {a: pts}, natt).length, f(d, {a: pts}, natt, () => +natt - 60000).length, f(d, {a: pts}, natt, () => +natt - 8 * 3600e3).length]));
 """)
+    g = _node(r"""
+const src = require('fs').readFileSync('js/nabe-forslag.js', 'utf8'), a = src.indexOf('  function grunnlagOrd'), b = src.indexOf('  const grunnlagNaa');
+const f = new Function('T', src.slice(a, b) + '; return grunnlagOrd;')((no) => no), nu = 1e12, d = [{address: 'a'}, {address: 'b'}, {address: 'c'}], r = {lest: 2, totalt: 3}, kl = (t) => 'kl' + (nu - t) / 60000;
+console.log(JSON.stringify([f(r, d, {a: {readAt: nu}, b: {readAt: nu - 60000}}, () => false, nu, kl), f(r, d, {a: {readAt: nu, heleAt: nu - 3600000}, b: {readAt: nu}}, (ip) => ip !== 'a', nu, kl), f({lest: 0, totalt: 3}, d, {}, () => true, nu, kl)]));
+""")
+    sjekk("forslag: grunnlaget sier hvor gamle verdiene er, og hvem som har sluttet å svare", g == ["Bygger på 2 av 3 enheter som er lest.", "Bygger på 2 av 3 enheter som er lest. De eldste verdiene er fra kl60. 1 av dem svarer ikke nå.", "Bygger på 0 av 3 enheter som er lest."], str(g))
     sjekk("alle hjemme om natta: sies ikke av det som ble lest om dagen", h == [1, 1, 0], str(h))
     sjekk("punktlogg: et punkt som ikke er lest på nytt, telles ikke som et besøk til", r == [3, 1], str(r))
     ut = subprocess.run([sys.executable, "-c", """

@@ -217,6 +217,11 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.83': [
+    ['«Siden sist»: et punkt som ikke svarte, er ikke lenger en endring, og en overstyring er ikke fjernet fordi status ikke ble lest', '“Since last visit”: a point that did not answer is no longer a change, and an override is not gone because its status was not read'],
+    ['«Siden sist» sier også hvor mange enheter og punkter som ikke er med', '“Since last visit” also says how many devices and points are left out'],
+    ['Forslag til service sier hvor gamle verdiene er, og hvor mange som ikke svarer nå', 'Service suggestions say how old the values are, and how many devices do not answer now'],
+  ],
   '2.82': [
     ['Har noen andre endret tidsprogrammet mens du hadde det oppe, spør NABE før det skrives over', 'If somebody else changed the schedule while you had it open, NABE asks before writing over it'],
     ['Test av pådrag starter ikke på et punkt som er tvunget fra før, og slipper derfor aldri andres overstyring', 'The output test does not start on a point that is already forced, so it never lets go of somebody else’s override'],

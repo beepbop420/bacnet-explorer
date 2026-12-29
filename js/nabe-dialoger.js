@@ -198,7 +198,7 @@
       if (!t.total || !t.lest) return;
       const alarm = t.flagg['in-alarm'].length;
       if (alarm >= 50) dia('stortAlarm', {}, {reaktiv: false});
-      else if (t.ferdig && t.alleStatus && !t.feilet && !AN_REKKE.some(f => t.flagg[f].length)) dia('altRolig', {}, {reaktiv: false});
+      else if (t.ferdig && t.alleStatus && !t.feilet && !t.venter && !AN_REKKE.some(f => t.flagg[f].length)) dia('altRolig', {}, {reaktiv: false});
       if (t.flagg['overridden'].length >= 15) dia('mangeOverstyrt', {}, {reaktiv: false});
       try { if (duplicateInstances().length) dia('duplikatInstans', {}, {reaktiv: false}); } catch { /* optional */ }
     });

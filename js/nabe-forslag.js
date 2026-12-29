@@ -407,6 +407,14 @@
     return {hvor, sykluser: (v && v.sykluser) || [], virkning: (v && v.virkning) || [], overAlder: (al && al.punkter) || {}, overBesok: (al && al.besok) || 0};
   }
   const lestNaar = (ip, p) => { const m = S.cacheMeta[ip] || {}; return Math.max(p._t || 0, m.heleAt || m.readAt || 0); };
+  /* What the list is built on, in one sentence: how many are read, how old the oldest of it is, and who has gone silent since. */
+  function grunnlagOrd(r, devices, meta, borte, nu, klokka) {
+    const l = devices.map((d) => meta[d.address] && (meta[d.address].heleAt || meta[d.address].readAt)).filter(Boolean), eldst = l.length ? Math.min(...l) : 0, stille = devices.filter((d) => meta[d.address] && borte(d.address)).length;
+    return T(`Bygger på ${r.lest} av ${r.totalt} enheter som er lest.`, `Based on ${r.lest} of ${r.totalt} devices read.`)
+      + (eldst && nu - eldst > 15 * 60000 ? T(` De eldste verdiene er fra ${klokka(eldst)}.`, ` The oldest values are from ${klokka(eldst)}.`) : '')
+      + (stille ? T(` ${stille} av dem svarer ikke nå.`, ` ${stille} of them ${stille === 1 ? 'does' : 'do'} not answer now.`) : '');
+  }
+  const grunnlagNaa = (r) => grunnlagOrd(r, (S.devices || []).filter((d) => !erTvilling(d)), iFortid() ? {} : S.cacheMeta, (ip) => !!(window.nabeKontakt && window.nabeKontakt.borte(ip)), Date.now(), window.nabeTolk.klokka);
   function data(ekstra = {}) {
     if (ekstra.hvor !== undefined && ekstra.hvor !== asNokkel()) ekstra = {};             // what was counted in the plant that was open before
     const sykluser = ekstra.sykluser || [], virkning = ekstra.virkning || [];
@@ -500,6 +508,7 @@
     SYNLIGE = delt.synlige;
     let kropp;
     if (!r.totalt) kropp = `<div class="fo-tom">${T('Skann et anlegg først. Forslagene bygger på det som er lest.', 'Scan a plant first. The suggestions are built on what has been read.')}</div>`;
+    else if (!r.lest) kropp = `<div class="fo-tom">${T('Ingen enheter er lest ennå. Åpne en enhet, så kommer forslagene.', 'No devices have been read yet. Open a device, and the suggestions come.')}</div>`;
     else if (!r.liste.length) kropp = `<div class="fo-tom">${T('Ingenting å foreslå nå. Alt som er lest ser rolig ut.', 'Nothing to suggest now. Everything that has been read looks calm.')}</div>`;
     else if (!delt.synlige.length) kropp = `<div class="fo-tom">${T('Alt er satt til side eller utført. Det kommer tilbake hvis noe nytt dukker opp.', 'Everything is done or put aside. It comes back if something new turns up.')}</div>`;
     else {
@@ -527,7 +536,7 @@
     }
     const urTekst = r.ur && r.ur.totalt ? T(` Ukeprogram lest på ${r.ur.lest} av ${r.ur.totalt} enheter som har ur.`, ` Schedules read on ${r.ur.lest} of ${r.ur.totalt} devices that have them.`) : '';
     const laertTekst = r.laert ? T(` ${r.laert} ${r.laert === 1 ? 'punkt er' : 'punkter er'} holdt utenfor etter dine valg.`, ` ${r.laert} ${r.laert === 1 ? 'point is' : 'points are'} left out by your choices.`) : '';
-    const grunnlag = r.totalt ? `<div class="fo-grunnlag">${T(`Bygger på ${r.lest} av ${r.totalt} enheter som er lest.`, `Based on ${r.lest} of ${r.totalt} devices read.`)}${urTekst}${window.nabeAlarmvei ? window.nabeAlarmvei.grunnlag() : ''}${laertTekst}</div>` : '';
+    const grunnlag = r.totalt ? `<div class="fo-grunnlag">${grunnlagNaa(r)}${urTekst}${window.nabeAlarmvei ? window.nabeAlarmvei.grunnlag() : ''}${laertTekst}</div>` : '';
     const RG = window.nabeRegler ? window.nabeRegler.siste() : null;
     const fot = window.nabeRegler ? `<div class="fo-fot"><span>${RG && RG.standard ? T(`Standardregler: ${RG.standard} i bruk. `, `Standard rules: ${RG.standard} in use. `) : ''}${RG && RG.finnes ? T(`Egne regler: ${RG.egne} av ${RG.antall} i bruk`, `Own rules: ${RG.egne} of ${RG.antall} in use`) : T('Egne regler: ingen fil ennå', 'Own rules: no file yet')}</span>
       <span class="fo-fot-k"><button type="button" class="btn" data-fo="regler-aapne" title="${esc(T('Åpner fila i Notisblokk. Finnes den ikke, lages en mal med eksempler.', 'Opens the file in Notepad. If there is none, a template with examples is made.'))}">${T('Åpne regelfila', 'Open the rules file')}</button>
@@ -609,14 +618,14 @@
   /* The list as plain text, for the support package and for pasting into a message. */
   window.forslagTekst = async () => {
     const r = bygForslag(data(await hentEkstra()));
-    const linjer = [`${asNavn() || asNokkel()}, ${new Date().toLocaleDateString(T('no', 'en-GB'))}`, T(`Bygger på ${r.lest} av ${r.totalt} enheter som er lest.`, `Based on ${r.lest} of ${r.totalt} devices read.`), ''];
+    const linjer = [`${asNavn() || asNokkel()}, ${new Date().toLocaleDateString(T('no', 'en-GB'))}`, grunnlagNaa(r), ''];
     for (const p of r.liste) {
       linjer.push(`[${p.prio}] ${p.tittel}`, '  ' + p.hvorfor, ...p.sjekk.map((s) => '  - ' + s), ...p.rader.slice(0, 20).map((x) => `  > ${x.navn}${x.tekst ? ', ' + x.tekst : ''}`), '');
     }
     return linjer.join('\n');
   };
   window.bygForslag = bygForslag;
-  window.nabeForslagsregler = {ulikEnhet, tomtHus, alleHjemme, vinduVarme};
+  window.nabeForslagsregler = {grunnlagOrd, ulikEnhet, tomtHus, alleHjemme, vinduVarme};
   /* What is open and what is done, as the list stands now (the visit report uses it) */
   window.forslagNaa = () => {
     if (!S.devices || !S.devices.length) return {synlige: [], skjulte: [], laert: 0, lest: 0, totalt: 0};
