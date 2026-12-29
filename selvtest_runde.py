@@ -602,6 +602,56 @@ print("SVAR" + json.dumps(ut)); sys.stdout.flush(); os._exit(0)
 """
 
 
+def _brannmur(sjekk) -> None:
+    """A rule that blocks wins over one that allows, and is made by one wrong press. Only what is let in on this network is let in."""
+    import nabe_mobil as nm
+    src = (HER / "server.py").read_text(encoding="utf-8")
+    a, b = src.index("def _brannmur_slipper"), src.index("def _brannmur_sjekk")
+    rom: dict = {}
+    exec("from typing import *\n" + src[a:b], rom)
+    f, r = rom["_brannmur_slipper"], lambda h, p="Any", pr="UDP": {"handling": h, "profil": p, "protokoll": pr}
+    svar = [f("Public", []), f("Public", [r("Allow", "Private")]), f("Public", [r("Allow", "Private, Public")]), f("Public", [r("Allow"), r("Block", "Public")]), f("Private", [r("Allow"), r("Block", "Public")]),
+            f("DomainAuthenticated", [r("Allow", "Domain")]), f("Public", [r("Allow", "Any", "TCP")]), f("", [r("Allow", "Public")])]
+    sjekk("brannmur: en regel som stopper går foran, TCP er ikke UDP, og domenenett er Domain", svar == ["nei", "nei", "ja", "stoppet", "ja", "ja", "nei", "nei"], str(svar))
+    d = lambda **x: nm.brannmur_dom({"lest": True, "porter": [], "stopp": [], "nett": ["Public"], **x}, 8093)
+    svar = [d(porter=["8093"]), d(porter="8093"), d(porter=["8094"]), d(), d(porter=["8093"], stopp={"profil": "Public", "protokoll": "TCP"}), d(porter=["8093"], stopp=[{"profil": "Private", "protokoll": "TCP"}]), d(lest=False), nm.brannmur_dom({}, 8093)]
+    sjekk("brannmur: telefonen slipper inn bare på porten den bruker, og ulest er ikke åpent", svar == [True, True, False, False, "stoppet", True, None, None], str(svar))
+
+
+def _hendelser(sjekk) -> None:
+    """The device's alarm list, page by page: all of it, and nothing twice."""
+    import asyncio
+    from types import SimpleNamespace as N
+    src = (HER / "server.py").read_text(encoding="utf-8")
+    a = src.index("class _Hendelser(list)"); b = src.index("@app.post", a)
+    rom: dict = {"asyncio": asyncio, "bc": N(objid_str=str), "_hendelse_kom": lambda e: None, "GetEventInformationRequest": lambda destination: N(lastReceivedObjectIdentifier=None)}
+    exec("from typing import *\n" + src[a:b], rom)
+
+    def app(antall, side, dum):
+        alle, spurt = [f"av,{i}" for i in range(antall)], []
+
+        async def request(req):
+            i = 0 if dum or req.lastReceivedObjectIdentifier is None else alle.index(req.lastReceivedObjectIdentifier) + 1
+            spurt.append(i)
+            return N(moreEvents=i + side < antall, listOfEventSummaries=[N(objectIdentifier=o, acknowledgedTransitions=None, eventState="offnormal", notifyType="alarm") for o in alle[i:i + side]])
+        return N(request=request), spurt
+    ut = []
+    for antall, side, dum in ((300, 10, False), (30, 10, True), (0, 10, False)):
+        ap, spurt = app(antall, side, dum)
+        l = asyncio.run(rom["_hendelsesliste"](ap, "x"))
+        ut.append([len(l), len({x["objid"] for x in l}), len(spurt), l.hel])
+    sjekk("alarmlista: alle sidene kommer med, og en enhet som gir samme side om igjen telles én gang", ut == [[300, 300, 30, True], [10, 10, 2, False], [0, 0, 1, True]], str(ut))
+    import nabe_folg as nf
+    F = nf.Folg()
+    F.sett([{"adr": "A", "punkter": ["a,1", "a,2"], "verdi": {"a,1": 1, "a,2": 1}, "flagg": {"a,1": [], "a,2": []}}], ["A"], 1000.0)
+    A, en, to, r = F.enheter["A"], {"objid": "a,1", "tilstand": "offnormal"}, {"objid": "a,2", "tilstand": "offnormal"}, []
+    for t, h, hel in ((1020.0, [en, to], True), (1040.0, None, True), (1060.0, [en], False), (1080.0, [en], True), (1100.0, [], True)):
+        F.ta_imot("A", {"a,1": 1, "a,2": 1}, {"a,1": [], "a,2": []}, t, hendelser=h, hel=hel)
+        r.append((sorted(A.inne), dict(A.ganger)))
+    sjekk("alarmlista: en alarm er ikke over fordi enheten ikke svarte på lista, eller ga bare deler av den",
+          [x[0] for x in r] == [["a,1", "a,2"]] * 3 + [["a,1"], []] and r[-1][1] == {"a,1": 1, "a,2": 1}, str(r))
+
+
 def _laast(sjekk) -> None:
     """A file somebody else holds for a moment is not an empty file. Taken for one, what was in it is gone at the next save."""
     if os.name != "nt":
@@ -679,7 +729,7 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
 
 
 def kjor(sjekk) -> None:
-    for f in (_filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _vakta, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
+    for f in (_brannmur, _hendelser, _filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _vakta, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

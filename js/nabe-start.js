@@ -42,7 +42,7 @@ async function fyllAlarmer() {
   // The inspector may have moved on while we waited.
   if (S.activeDev !== d || !document.body.contains(boks)) return;
   const r = data.r;
-  const listeOk = r.status === 'done';
+  const listeOk = r.status === 'done', delvis = listeOk && r.hel === false;
   const alle = new Map();
   for (const a of (listeOk ? r.alarmer || [] : [])) alle.set(a.objid, Object.assign({kilde: 'liste'}, a));
   for (const p of S.points || []) {
@@ -74,14 +74,15 @@ async function fyllAlarmer() {
   boks.hidden = false;
   const kildeTekst = da ? T('Slik punktene sto da.', 'As the points stood then.') : !harListe || (alt.length && alt.every(a => a.kilde === 'punkt'))
     ? T('Alarmpunkter som står på. Enheten har ikke satt alarmflagg på dem.', 'Alarm points that are on. The device has set no alarm flag on them.')
+    : delvis ? T('Enheten har flere alarmer i lista si enn den ga fra seg. Her er første del av den, statusflaggene og alarmpunktene.', 'The device has more alarms in its list than it handed over. Here is the first part of it, the status flags and the alarm points.')
     : listeOk ? T('Fra enhetens alarmliste, statusflaggene og alarmpunktene.', 'From the device’s alarm list, the status flags and the alarm points.')
     : T('Enheten svarer ikke på alarmforespørsel. Dette er fra statusflaggene og alarmpunktene.', 'The device does not answer the alarm request. This is from the status flags and the alarm points.');
   if (!alt.length) {
     // Nothing is said in one line, and under it how sure that is.
-    boks.innerHTML = `<div class="sect-head">${lest ? T('Ingen alarmer', 'No alarms') : T('Ingen alarmer så langt', 'No alarms so far')}</div><div class="alarm-tom">${!lest ? T('Punktene er ikke ferdig lest.', 'The points are not fully read yet.')
-      : listeOk ? T('Verken i enhetens egen liste, i flaggene eller på alarmpunktene.', 'Neither in the device’s own list, in the flags nor on the alarm points.')
+    boks.innerHTML = `<div class="sect-head">${lest && !delvis ? T('Ingen alarmer', 'No alarms') : T('Ingen alarmer så langt', 'No alarms so far')}</div><div class="alarm-tom">${!lest ? T('Punktene er ikke ferdig lest.', 'The points are not fully read yet.')
+      : delvis ? kildeTekst : listeOk ? T('Verken i enhetens egen liste, i flaggene eller på alarmpunktene.', 'Neither in the device’s own list, in the flags nor on the alarm points.')
       : T('Enheten svarer ikke når den blir spurt om alarmer. Dette er lest av flaggene og alarmpunktene.', 'The device does not answer when asked for alarms. This is read from the flags and the alarm points.')}</div>`;
-    if (lest && listeOk) nabeSier(T('Ingen alarmer, verken i lista eller i flaggene. Mistenkelig.', 'No alarms, in the list or the flags. Suspicious.'), 'skvatt', 'ingen-alarm:' + d.address);
+    if (lest && listeOk && !delvis) nabeSier(T('Ingen alarmer, verken i lista eller i flaggene. Mistenkelig.', 'No alarms, in the list or the flags. Suspicious.'), 'skvatt', 'ingen-alarm:' + d.address);
     return;
   }
   // The words first, as on the home and over the drawing, and the tag under them.
@@ -221,6 +222,8 @@ const NYTT = {
     ['Avvik fra settpunkt sier hvor mange enheter lista bygger på, og hvor gamle de eldste verdiene er', 'Deviation from setpoint says how many devices the list is based on, and how old the oldest values are'],
     ['Enheten står ikke med «Ingen avvik» når noen av punktene ikke er lest, og det samme gjelder arket fra skjemaet', 'A device no longer says “No deviations” when some of its points have not been read, and the same goes for the printed drawing'],
     ['Sammenligning av to enheter: to verdier som ikke er lest, regnes ikke som like', 'Comparing two devices: two values that have not been read are not counted as alike'],
+    ['Brannmursjekken ser også regler som stopper NABE. De blir til når noen svarer Avbryt på spørsmålet fra Windows', 'The firewall check also sees rules that stop NABE. They are made when somebody answers Cancel to the question from Windows'],
+    ['En alarm fra enhetens egen liste er ikke lenger over fordi enheten ikke svarte, og den telles ikke på nytt', 'An alarm from the device’s own list is no longer over because the device did not answer, and it is not counted again'],
   ],
   '2.83': [
     ['«Siden sist»: et punkt som ikke svarte, er ikke lenger en endring, og en overstyring er ikke fjernet fordi status ikke ble lest', '“Since last visit”: a point that did not answer is no longer a change, and an override is not gone because its status was not read'],

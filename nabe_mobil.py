@@ -32,6 +32,7 @@ import re
 import secrets
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -1278,17 +1279,37 @@ def _ferske(nokkel: str, fn, maks_alder: float):
     return v
 
 
-def brannmur_finnes() -> Optional[bool]:
+def brannmur_dom(d: Any, port: int) -> Any:
+    """True: the phone is let in. False: no rule for it. "stoppet": a rule that blocks this program on a network the PC is on now, and that
+    wins over any rule that allows. None: the rules were not seen. A rule that is switched off, or for another port, lets nobody in."""
+    if not isinstance(d, dict) or d.get("lest") is not True:
+        return None
+    som = lambda x: x if isinstance(x, list) else [x] if x else []
+    nett = {"Domain" if str(k).startswith("Domain") else str(k) for k in som(d.get("nett"))}
+    for r in som(d.get("stopp")):
+        if str(r.get("protokoll") or "Any").upper() in ("ANY", "TCP", "6") and (r.get("profil") == "Any" or any(n in str(r.get("profil")) for n in nett)):
+            return "stoppet"
+    return any(str(p) in ("Any", str(port)) for p in som(d.get("porter")))
+
+
+def brannmur_finnes() -> Any:
     t, v = M["brannmur"]
     if time.time() - t < 20:
         return v
     v = None
     if ln.er_windows():
+        exe = (getattr(sys, "_base_executable", None) or sys.executable).replace("'", "''")
         try:
             r = subprocess.run(["powershell", "-NoProfile", "-Command",
-                                f"@(Get-NetFirewallRule -DisplayName '{BRANNMUR_NAVN}' -ErrorAction SilentlyContinue).Count"],
+                                "$ErrorActionPreference='SilentlyContinue'; $Error.Clear();"
+                                f"$p = @(Get-NetFirewallRule -DisplayName '{BRANNMUR_NAVN}' | Where-Object {{ $_.Enabled -eq 'True' -and $_.Action -eq 'Allow' }} | Get-NetFirewallPortFilter | ForEach-Object {{ $_.LocalPort }});"
+                                f"$f = @(Get-NetFirewallApplicationFilter -Program '{exe}');"
+                                "$lest = -not @($Error | Where-Object { $_.FullyQualifiedErrorId -notlike '*NotFound*' }).Count;"
+                                "$s = @($f | ForEach-Object { $_ | Get-NetFirewallRule } | Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | "
+                                "ForEach-Object { @{profil=[string]$_.Profile; protokoll=[string]($_ | Get-NetFirewallPortFilter).Protocol} });"
+                                "@{lest=$lest; porter=$p; stopp=$s; nett=@(Get-NetConnectionProfile | ForEach-Object { [string]$_.NetworkCategory })} | ConvertTo-Json -Compress -Depth 4"],
                                capture_output=True, text=True, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            v = int(r.stdout.strip() or 0) > 0
+            v = brannmur_dom(json.loads(r.stdout.strip() or "{}"), M["port"])
         except Exception:
             v = None
     M["brannmur"] = (time.time(), v)
@@ -1487,6 +1508,10 @@ def sjekkliste(f: Dict[str, Any]) -> List[Dict[str, Any]]:
     bm = f.get("brannmur")
     if bm is True:
         legg("brannmur", "ok", ("Brannmuren slipper inn lokalt", "The firewall lets the local network in"))
+    elif bm == "stoppet":
+        legg("brannmur", "feil", ("En regel i Windows stopper NABE", "A rule in Windows stops NABE"),
+             ("Den blir til når noen svarer Avbryt på spørsmålet fra Windows, og den går foran regler som tillater. Slett blokkeringen for python.exe under innkommende regler i Windows-brannmuren.",
+              "It is made when somebody answers Cancel to the question from Windows, and it goes before rules that allow. Delete the block for python.exe under inbound rules in the Windows firewall."))
     elif bm is False:
         wp = f.get("wifi_profil") or {}
         if str(wp.get("kat")) == "Public":
@@ -1611,7 +1636,7 @@ def status() -> Dict[str, Any]:
         "adresser": adr, "nadd": nadd, "utenom": rute_utenom(adr) if paa else None, "fast": fast_adresse(M["port"]) if paa else "",
         "tailscale": ts, "vaken": bool(M.get("vaken")) if paa else False,
         "okter": okter, "par": par_status(), "logg": list(M["logg"])[-40:][::-1],
-        "brannmur": _ferske("brannmur", brannmur_finnes, 20) if paa else None,
+        "brannmur": _ferske("brannmur", brannmur_finnes, 20) if paa else None, "brannmur_sjekket": M["brannmur"][0] > 0,
         "hotspot": _ferske("hotspot", hotspot_status, 3) if paa else None,
         "hotspot_vaar": bool(M.get("hotspot_vaar")),
         "hotspot_sperret": bool(M.get("hotspot_sperret")),

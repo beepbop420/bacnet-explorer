@@ -53,20 +53,26 @@
     <div class="mb-stegt"><b>${tittel}</b>${ferdig ? `<span class="skjult-sr"> (${T('gjort', 'done')})</span>` : ''}${inn || ''}</div></li>`;
   /* Stegene tegnes etter tur: det første som ikke er gjort er «her er du», og bare det viser alt innholdet sitt. */
   function stegliste(liste) {
-    const forste = liste.findIndex(x => !x.ferdig);
+    const forste = liste.findIndex(x => !x.ferdig && !x.forbi);              // `forbi`: nobody knows, and it is no reason to stop
     return `<ol class="mb-stegliste">${liste.map((x, i) => steg(i + 1, x.ferdig, x.tittel, i === forste || x.alltid ? x.inn : (x.ferdig ? x.kort || '' : ''), i === forste)).join('')}</ol>`;
   }
   const tekst = (t) => `<p class="mb-hjelp">${t}</p>`;
   const knapper = (...k) => `<div class="lk-handling">${k.join('')}</div>`;
   const knapp = (data, t, primaer) => `<button type="button" class="btn${primaer ? ' primary' : ''}" ${data}>${t}</button>`;
 
+  // Nobody gets in: no rule, or a rule that blocks, which goes before any that allows
+  const stengt = (d) => d.brannmur === false || d.brannmur === 'stoppet';
   function brannmurSteg(d) {
     const offentlig = d.wifi_profil && d.wifi_profil.kat === 'Public';
-    return {ferdig: d.brannmur === true, tittel: T('Slipp telefonen gjennom brannmuren', 'Let the phone through the firewall'),
-      kort: '', inn: d.brannmur === false
+    const ulest = typeof d.brannmur !== 'boolean' && !stengt(d) && !!d.brannmur_sjekket;
+    return {ferdig: d.brannmur === true, forbi: ulest, alltid: ulest, tittel: T('Slipp telefonen gjennom brannmuren', 'Let the phone through the firewall'),
+      kort: '', inn: d.brannmur === 'stoppet'
+        ? tekst(T('En regel i Windows stopper NABE. Den blir til når noen svarer Avbryt på spørsmålet fra Windows, og den går foran regler som tillater. Slett blokkeringen for python.exe under innkommende regler, eller send dette til IT.', 'A rule in Windows stops NABE. It is made when somebody answers Cancel to the question from Windows, and it goes before rules that allow. Delete the block for python.exe under inbound rules, or send this to IT.'))
+        : d.brannmur === false
         ? tekst(T('Gjøres én gang på hver PC. Windows spør om administrator. Har du ikke det, kopier teksten og send den til IT.', 'Done once on each PC. Windows asks for an administrator. Without one, copy the text and send it to IT.')
           + (offentlig ? ' ' + T('Nettet er satt som offentlig, så uten regelen kommer ingen inn.', 'The network is set as public, so without the rule nobody gets in.') : ''))
           + knapper(knapp('data-mb="brannmur"', T('Åpne i brannmuren', 'Open in the firewall'), true), knapp('data-mb="it-tekst"', T('Kopier til IT', 'Copy for IT')))
+        : ulest ? tekst(T('Windows svarte ikke på hvilke regler som gjelder. Gå videre og prøv med telefonen.', 'Windows did not answer which rules apply. Go on and try with the phone.'))
         : tekst(T('Sjekker brannmuren…', 'Checking the firewall…'))};
   }
   function kodeBlokk(d) {
@@ -113,7 +119,7 @@
           hvordan === 'wifi' ? knapp('data-mb="apne" data-hva="wifi"', T('Vis Wi-Fi-nettene', 'Show the Wi-Fi networks'), true)
             : hvordan === 'bluetooth' ? knapp('data-mb="apne" data-hva="bluetooth"', T('Åpne Bluetooth', 'Open Bluetooth'), true) + knapp('data-mb="apne" data-hva="pan"', T('Enheter og skrivere', 'Devices and Printers')) : '')
           + tekst(T('Steget hakes av når PC-en er koblet til.', 'The step ticks off when the PC has joined.'))},
-      brannmurSteg(d), ...skannOgHusk(d, 'delt', !!koblet && d.brannmur !== false),
+      brannmurSteg(d), ...skannOgHusk(d, 'delt', !!koblet && !stengt(d)),
     ];
     return (d.utenom && koblet ? `<div class="lk-feil" style="color:var(--warn)">! ${T('Et VPN på PC-en tar trafikken til telefonen. Koble fra VPN-et mens telefonen brukes, eller be IT slå på tilgang til lokalt nett.', 'A VPN on the PC takes the traffic to the phone. Disconnect it while using the phone, or ask IT to enable local network access.')}</div>` : '')
       + tekst(T('Telefonen deler nettet sitt til PC-en. Ingenting må installeres, og det virker uansett hvor dere er. PC-en bruker da telefonens mobildata til internett.', 'The phone shares its network with the PC. Nothing needs installing, and it works wherever you are. The PC then uses the phone’s mobile data for internet.'))
@@ -145,7 +151,7 @@
       brannmurSteg(d), ...skannOgHusk(d, 'tailscale', !!(ts.paa && (d.adresser || []).some(a => a.type === 'tailscale'))),
     ];
     // Tailscale slipper selv inn på sitt eget nett på de fleste PC-er: brannmuren vises bare når noe faktisk stopper
-    if (d.brannmur === false && d.nadd && d.nadd.tailscale !== undefined) liste[4].ferdig = true;
+    if (stengt(d) && d.nadd && d.nadd.tailscale !== undefined) liste[4].ferdig = true;
     return tekst(T('Reserven når telefonen ikke kan dele nett. Må installeres på PC og telefon. Gratisplanen til Tailscale gjelder bare privat bruk, så avklar med arbeidsgiver.', 'The backup for when the phone cannot share its network. Has to be installed on PC and phone. Tailscale’s free plan is for personal use only, so check with your employer.'))
       + stegliste(liste)
       + knapper(knapp('data-mb="ki-tekst"', T('Kopier hjelpetekst til en KI', 'Copy a help prompt for an AI')))
@@ -165,7 +171,7 @@
       : (d.hotspot_sperret ? `<div class="lk-feil" style="color:var(--warn)">! ${T('Hotspot er sperret på denne PC-en (IT-regler). Bruk telefonens nett i stedet.', 'The hotspot is blocked on this PC (IT rules). Use the phone network instead.')}</div>`
         : knapper(`<button class="btn" data-mb="hotspot-paa"${d.hotspotVenter ? ' disabled' : ''}>${d.hotspotVenter ? T('Starter hotspot…', 'Starting hotspot…') : T('Slå på hotspot på PC-en', 'Turn on the PC hotspot')}</button>`, knapp('data-mb="hotspot"', T('Innstillinger', 'Settings'))) + (d.hotspotFeil ? `<div class="lk-feil">${esc(d.hotspotFeil)}</div>` : ''));
     return tekst(T('Samme Wi-Fi som PC-en, eller hotspot fra PC-en der det er lov. Mange bedriftsnett og gjestenett skjuler enhetene for hverandre.', 'The same Wi-Fi as the PC, or a hotspot from the PC where allowed. Many company and guest networks hide devices from each other.'))
-      + hotspot + stegliste([brannmurSteg(d), ...skannOgHusk(d, vei, !!adr.length && d.brannmur !== false)]);
+      + hotspot + stegliste([brannmurSteg(d), ...skannOgHusk(d, vei, !!adr.length && !stengt(d))]);
   }
 
   function veiviser(d) {
@@ -183,8 +189,8 @@
     const ts = d.tailscale || {}, tlf = ts.telefoner || [];
     const ja = (v) => v ? T('ja', 'yes') : T('nei', 'no');
     return T(
-      `Hjelp meg å koble telefonen min til programmet NABE på jobb-PC-en over Tailscale. Ta ett steg om gangen og vent på svar fra meg før neste.\n\nStatus akkurat nå (lest av programmet):\n- PC: Windows 11\n- Tailscale installert på PC: ${ja(ts.installert)}\n- Pålogget og på: ${ja(ts.paa)}\n- Telefoner i samme Tailscale-nett: ${tlf.length} (på nå: ${ja(tlf.some(x => x.paa))})\n- Brannmurregel for programmet: ${d.brannmur === true ? 'ja' : d.brannmur === false ? 'nei' : 'ukjent'}\n- Telefonen har nådd PC-en over Tailscale: ${ja(d.nadd && d.nadd.tailscale !== undefined)}\n\nKrav: Jeg skal bruke min egen Tailscale-konto, ikke en kollegas, og samme konto på PC og telefon. Minn meg på å avklare med arbeidsgiver (gratisplanen gjelder bare privat bruk). En iPhone kan bare ha én VPN på om gangen. Ikke be om passord eller koder. Når alt er på, åpner jeg adressen programmet viser (http://<PC-ens Tailscale-adresse>:${d.port}) på telefonen og skriver engangskoden.`,
-      `Help me connect my phone to the program NABE on my work PC over Tailscale. Take one step at a time and wait for my answer before the next.\n\nStatus right now (read by the program):\n- PC: Windows 11\n- Tailscale installed on PC: ${ja(ts.installert)}\n- Signed in and on: ${ja(ts.paa)}\n- Phones in the same Tailscale network: ${tlf.length} (on now: ${ja(tlf.some(x => x.paa))})\n- Firewall rule for the program: ${d.brannmur === true ? 'yes' : d.brannmur === false ? 'no' : 'unknown'}\n- The phone has reached the PC over Tailscale: ${ja(d.nadd && d.nadd.tailscale !== undefined)}\n\nRequirements: I will use my own Tailscale account, not a colleague’s, and the same account on PC and phone. Remind me to check with my employer (the free plan is for personal use only). An iPhone can only run one VPN at a time. Do not ask for passwords or codes. When everything is on, I open the address the program shows (http://<the PC’s Tailscale address>:${d.port}) on the phone and type the one-time code.`);
+      `Hjelp meg å koble telefonen min til programmet NABE på jobb-PC-en over Tailscale. Ta ett steg om gangen og vent på svar fra meg før neste.\n\nStatus akkurat nå (lest av programmet):\n- PC: Windows 11\n- Tailscale installert på PC: ${ja(ts.installert)}\n- Pålogget og på: ${ja(ts.paa)}\n- Telefoner i samme Tailscale-nett: ${tlf.length} (på nå: ${ja(tlf.some(x => x.paa))})\n- Brannmurregel for programmet: ${d.brannmur === true ? 'ja' : d.brannmur === false ? 'nei' : d.brannmur === 'stoppet' ? 'en regel blokkerer' : 'ukjent'}\n- Telefonen har nådd PC-en over Tailscale: ${ja(d.nadd && d.nadd.tailscale !== undefined)}\n\nKrav: Jeg skal bruke min egen Tailscale-konto, ikke en kollegas, og samme konto på PC og telefon. Minn meg på å avklare med arbeidsgiver (gratisplanen gjelder bare privat bruk). En iPhone kan bare ha én VPN på om gangen. Ikke be om passord eller koder. Når alt er på, åpner jeg adressen programmet viser (http://<PC-ens Tailscale-adresse>:${d.port}) på telefonen og skriver engangskoden.`,
+      `Help me connect my phone to the program NABE on my work PC over Tailscale. Take one step at a time and wait for my answer before the next.\n\nStatus right now (read by the program):\n- PC: Windows 11\n- Tailscale installed on PC: ${ja(ts.installert)}\n- Signed in and on: ${ja(ts.paa)}\n- Phones in the same Tailscale network: ${tlf.length} (on now: ${ja(tlf.some(x => x.paa))})\n- Firewall rule for the program: ${d.brannmur === true ? 'yes' : d.brannmur === false ? 'no' : d.brannmur === 'stoppet' ? 'a rule blocks it' : 'unknown'}\n- The phone has reached the PC over Tailscale: ${ja(d.nadd && d.nadd.tailscale !== undefined)}\n\nRequirements: I will use my own Tailscale account, not a colleague’s, and the same account on PC and phone. Remind me to check with my employer (the free plan is for personal use only). An iPhone can only run one VPN at a time. Do not ask for passwords or codes. When everything is on, I open the address the program shows (http://<the PC’s Tailscale address>:${d.port}) on the phone and type the one-time code.`);
   }
 
   const nb = (par) => (Array.isArray(par) ? T(par[0], par[1]) : '');

@@ -190,8 +190,8 @@ class Folg:
             e.forsok, e.bom = naa, min(e.bom + 1, 8)
 
     # ------------------------------------------------------------ what it said
-    def ta_imot(self, adr: str, verdi: Dict[str, Any], flagg: Dict[str, List[str]], naa: float, brukt: float = 0.0, spurt: int = 0, hendelser: Optional[List[Dict[str, Any]]] = None) -> int:
-        """The values and flags of one device, and its own event list where it keeps one (None: it does not, or did not answer).
+    def ta_imot(self, adr: str, verdi: Dict[str, Any], flagg: Dict[str, List[str]], naa: float, brukt: float = 0.0, spurt: int = 0, hendelser: Optional[List[Dict[str, Any]]] = None, hel: bool = True) -> int:
+        """The values and flags of one device, and its own event list where it keeps one (None: it does not, or did not answer; `hel` False: only the first part of it came).
         `brukt` is the seconds it took and `spurt` the questions. Returns how many alarms came and went."""
         e = self.enheter.get(adr)
         if e is None:
@@ -210,7 +210,7 @@ class Folg:
             e.verdi[o] = v
             if f is not None:
                 e.flagg[o] = f
-        return self._alarmer(adr, e, naa, foer, set(verdi), hendelser)
+        return self._alarmer(adr, e, naa, foer, set(verdi), hendelser, hel=hel)
 
     @staticmethod
     def _staar(e: _Enhet, o: str, v: str) -> bool:
@@ -225,18 +225,25 @@ class Folg:
             return False
         return len(r) < 4 or not (e.verdi.get(r[1]) == "active" and e.verdi.get(r[2]) == r[3])
 
-    def _alarmer(self, adr: str, e: _Enhet, naa: float, foer: float, lest: set, hendelser: Optional[List[Dict[str, Any]]], grunnlag: bool = False) -> int:
+    def _alarmer(self, adr: str, e: _Enhet, naa: float, foer: float, lest: set, hendelser: Optional[List[Dict[str, Any]]], grunnlag: bool = False, hel: bool = True) -> int:
         staar: Dict[str, Dict[str, Any]] = {o: {} for o, v in e.alarm.items() if self._staar(e, o, v)}
         for o, f in e.flagg.items():
             if "in-alarm" in f and not self._stille(e, o):
                 staar.setdefault(o, {})
         if hendelser is not None:
-            e.hendelser = set()
+            if hel:
+                e.hendelser = set()
             for h in hendelser:
                 o = str(h.get("objid") or "")
+                e.hendelser.discard(o)
                 if o and h.get("tilstand") not in (None, "normal") and not self._stille(e, o):
                     e.hendelser.add(o)
                     staar.setdefault(o, {}).update({k: h[k] for k in ("tilstand", "ukvittert", "kom") if h.get(k)})
+        # Not told is not over: what only the list has said stands until the list has been read again, all of it
+        if hendelser is None or not hel:
+            for o in e.hendelser:
+                if not self._stille(e, o):
+                    staar.setdefault(o, {})
         n = 0
         # One dirty filter is one alarm. The common ones step back while it stands, and have not cleared for that.
         naermest = max((e.summer.get(o, 99) for o in staar), default=0) if e.summer else 0
@@ -256,7 +263,7 @@ class Folg:
                 self.borte = collections.deque((b for b in self.borte if (b["address"], b["objid"]) != (adr, o)), maxlen=BORTE_MAKS)
             else:
                 x.update(mer)
-        for o in [o for o in e.inne if o not in staar and (o in lest or (hendelser is not None and o not in e.verdi))]:
+        for o in [o for o in e.inne if o not in staar and (o in lest or (hendelser is not None and hel and o not in e.verdi))]:
             x = e.inne.pop(o)
             self.nr += 1
             n += 1

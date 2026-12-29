@@ -7033,17 +7033,27 @@ def _hendelse_kom(e) -> Optional[float]:
     return round(s, 1) if naa - 3 * 365 * 86400 < s < naa + 60 else None
 
 
+class _Hendelser(list):
+    """A device's list of events, and whether all of it came."""
+    hel = True
+
+
 async def _hendelsesliste(bacnet_app, addr, vent: float = 6.0) -> List[Dict[str, Any]]:
     """The device's own list of what is not normal, or waits for somebody to acknowledge it. Raises what the network raises."""
-    ut: List[Dict[str, Any]] = []
-    siste = None
-    for _ in range(20):
+    ut = _Hendelser()
+    siste, sett = None, set()
+    for _ in range(200):
         req = GetEventInformationRequest(destination=addr)
         if siste is not None:
             req.lastReceivedObjectIdentifier = siste
         ack = await asyncio.wait_for(bacnet_app.request(req), timeout=vent)
-        for e in ack.listOfEventSummaries or []:
+        ny = [e for e in ack.listOfEventSummaries or [] if bc.objid_str(e.objectIdentifier) not in sett]
+        if not ny:
+            ut.hel = not ack.moreEvents
+            break                                   # it does not understand «the rest», and gave the same page once more
+        for e in ny:
             siste = e.objectIdentifier
+            sett.add(bc.objid_str(siste))
             kvitt = e.acknowledgedTransitions
             ukvittert = [n for i, n in enumerate(("til unormal", "til feil", "til normal"))
                          if kvitt is not None and len(kvitt) > i and not kvitt[i]]
@@ -7056,6 +7066,8 @@ async def _hendelsesliste(bacnet_app, addr, vent: float = 6.0) -> List[Dict[str,
             })
         if not ack.moreEvents:
             break
+    else:
+        ut.hel = False
     return ut
 
 
@@ -7082,7 +7094,7 @@ async def device_alarms(body: AlarmBody):
         if "unrecognized" in tekst.lower() or "service" in tekst.lower() or "reject" in tekst.lower():
             return {"status": "unsupported", "error": t("Enheten støtter ikke alarmlister.", "The device does not support alarm lists.")}
         return {"status": "error", "error": tekst}
-    return {"status": "done", "alarmer": ut}
+    return {"status": "done", "alarmer": ut, "hel": ut.hel}
 
 
 # ------------------------------------------------------------------ routers
@@ -8734,12 +8746,14 @@ async def _folg_les(adr: str) -> None:
         spurt += 1
         try:
             hendelser = await _hendelsesliste(a, addr, 4.0)
-            _UTEN_LISTE.pop(adr, None)
+            _UTEN_LISTE[adr] = -1                                      # it keeps one: from now on it is asked every time, whatever happens
         except asyncio.TimeoutError:
-            _UTEN_LISTE[adr] = _UTEN_LISTE.get(adr, 0) + 1
+            if _UTEN_LISTE.get(adr, 0) >= 0:
+                _UTEN_LISTE[adr] = _UTEN_LISTE.get(adr, 0) + 1
         except COMM_ERRORS:
-            _UTEN_LISTE[adr] = 2
-    FOLG.ta_imot(adr, verdi, flagg, time.time(), time.perf_counter() - t0, spurt, hendelser)
+            if _UTEN_LISTE.get(adr, 0) >= 0:
+                _UTEN_LISTE[adr] = 2
+    FOLG.ta_imot(adr, verdi, flagg, time.time(), time.perf_counter() - t0, spurt, hendelser, hendelser is None or hendelser.hel)
     for o in FOLG.enheter[adr].hendelser if adr in FOLG.enheter else ():
         flagg[o] = list({*flagg.get(o, []), "in-alarm"})             # in alarm by the device's own list of events
     HISTORIE.noter(adr, verdi, flagg, time.time(), _hull(adr))
@@ -9497,6 +9511,17 @@ async def stotte(body: StotteBody):
     return {"status": "done", "fil": str(fil), "bytes": len(ut["bytes"]), "innhold": ut["innhold"]}
 
 
+def _brannmur_slipper(kat: str, regler: List[Dict[str, Any]]) -> str:
+    """What the inbound rules for this program mean on this kind of network: "ja", "nei" (nobody lets it in) or "stoppet". A rule that blocks
+    wins over one that allows, and Windows makes one when its question is answered with Cancel. BACnet is UDP: a rule for TCP says nothing."""
+    profil = "Domain" if kat.startswith("Domain") else kat
+    her = [r for r in regler if str(r.get("protokoll") or "Any").upper() in ("ANY", "UDP", "17")
+           and (str(r.get("profil")) == "Any" or (profil and profil in str(r.get("profil"))))]
+    if any(r.get("handling") == "Block" for r in her):
+        return "stoppet"
+    return "ja" if any(r.get("handling") == "Allow" for r in her) else "nei"
+
+
 def _brannmur_sjekk() -> Dict[str, Any]:
     """
     Will Windows let the plant's answers in?
@@ -9514,13 +9539,16 @@ def _brannmur_sjekk() -> Dict[str, Any]:
     lokal = (state.get("local_address") or "").split("/")[0].split(":")[0]
     alias = next((e["interface"] for e in list_interfaces() if e["ip"] == lokal), None)
     exe = getattr(sys, "_base_executable", None) or sys.executable
+    alias_ps, exe_ps = (alias or "").replace("'", "''"), exe.replace("'", "''")
     ps = (
         "$ErrorActionPreference='SilentlyContinue';"
-        f"$kat = if ('{alias or ''}') {{ (Get-NetConnectionProfile -InterfaceAlias '{alias or ''}').NetworkCategory }} else {{ '' }};"
-        f"$r = @(Get-NetFirewallApplicationFilter -Program '{exe}' | Get-NetFirewallRule | "
-        "Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' } | "
-        "ForEach-Object { [string]$_.Profile });"
-        "@{kat=[string]$kat; profiler=$r} | ConvertTo-Json -Compress"
+        f"$kat = if ('{alias_ps}') {{ (Get-NetConnectionProfile -InterfaceAlias '{alias_ps}').NetworkCategory }} else {{ '' }};"
+        # No rule for the program is an error with a name of its own. Any other means that the rules were not seen.
+        f"$Error.Clear(); $f = @(Get-NetFirewallApplicationFilter -Program '{exe_ps}');"
+        "$lest = -not @($Error | Where-Object { $_.FullyQualifiedErrorId -notlike '*NotFound*' }).Count;"
+        "$r = @($f | ForEach-Object { $_ | Get-NetFirewallRule } | Where-Object { $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' } | "
+        "ForEach-Object { @{profil=[string]$_.Profile; handling=[string]$_.Action; protokoll=[string]($_ | Get-NetFirewallPortFilter).Protocol} });"
+        "@{kat=[string]$kat; lest=$lest; regler=$r} | ConvertTo-Json -Compress -Depth 4"
     )
     try:
         ut = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True,
@@ -9530,13 +9558,22 @@ def _brannmur_sjekk() -> Dict[str, Any]:
     except Exception as e:
         return {"status": "advarsel", "detalj": t("Kunne ikke lese brannmuren", "Could not read the firewall"), "forklaring": str(e)}
     kat = (data.get("kat") or "").strip()
-    profiler = data.get("profiler") or []
-    if isinstance(profiler, str):
-        profiler = [profiler]
-    dekket = any(p == "Any" or (kat and kat in p) for p in profiler)
+    regler = data.get("regler") or []
+    if isinstance(regler, dict):
+        regler = [regler]
+    if data.get("lest") is not True:
+        return {"status": "advarsel", "detalj": t("Kunne ikke lese brannmuren", "Could not read the firewall"),
+                "forklaring": t("Windows svarte ikke på hvilke regler som gjelder. Gå videre til neste sjekk.", "Windows did not answer which rules apply. Go on to the next check.")}
+    slipper = _brannmur_slipper(kat, regler)
     kommando = (f'New-NetFirewallRule -DisplayName "NABE BACnet" -Direction Inbound '
                 f'-Program "{exe}" -Protocol UDP -LocalPort {BACNET_PORT} -Action Allow -Profile Any')
-    if dekket:
+    if slipper == "stoppet":
+        return {"status": "advarsel", "detalj": t("En regel i Windows stopper NABE", "A rule in Windows stops NABE"),
+                "forklaring": t("Den blir til når noen svarer Avbryt på spørsmålet fra Windows, og den går foran regler som tillater. Svar som sendes til alle på nettet, stoppes. "
+                                "Slett blokkeringen for python.exe under innkommende regler i Windows-brannmuren.",
+                                "It is made when somebody answers Cancel to the question from Windows, and it goes before rules that allow. Replies sent to everybody on the network are stopped. "
+                                "Delete the block for python.exe under inbound rules in the Windows firewall.")}
+    if slipper == "ja":
         return {"status": "ok", "detalj": t(f"Tillatt på {kat or 'nettet'}", f"Allowed on {kat or 'the network'}"),
                 "forklaring": t("Svar som kommer som kringkasting slipper inn.", "Replies sent as broadcasts get in.")}
     return {"status": "advarsel",
