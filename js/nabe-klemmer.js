@@ -56,11 +56,11 @@
   }
 
   function kanal(p, felles) {
-    const nr = p.klemme[1], navn = eget(p), tg = ting(p), ny = !!S.activeDev && !!window.nabeKlemmer.nyss && window.nabeKlemmer.nyss(S.activeDev.address, p), dig = /^binary/.test(p.type), o = dig ? '' : ord(p), n = nivaa(p), tekst = dig ? (p.unread ? '' : paa(p) ? T('på', 'on') : T('av', 'off')) : o || (typeof p.value === 'number' ? `${tall(p)} ${p.unit_symbol || ''}`.trim() : '');
+    const nr = p.klemme[1], navn = eget(p), tg = ting(p), enten = !navn && S.activeDev && window.nabeKlemmer.kanskje ? window.nabeKlemmer.kanskje(S.activeDev.address, p, felles) : [], ny = !!S.activeDev && !!window.nabeKlemmer.nyss && window.nabeKlemmer.nyss(S.activeDev.address, p), dig = /^binary/.test(p.type), o = dig ? '' : ord(p), n = nivaa(p), tekst = dig ? (p.unread ? '' : paa(p) ? T('på', 'on') : T('av', 'off')) : o || (typeof p.value === 'number' ? `${tall(p)} ${p.unit_symbol || ''}`.trim() : '');
     return `<button type="button" class="kl-kanal${dig ? ' dig' : ''}${dig && paa(p) ? ' paa' : ''}${o ? ' tom' : ''}${feil(p) ? ' feil' : ''}${navn ? ' navn' : ''}${tg ? ' med-ting' : ''}${ny ? ' nyss' : ''}${S.activeDev && window.nabeLedning.rort(S.activeDev.address, p) ? ' rort' : ''}" data-o="${esc(p.objid)}" title="${esc([navn ? `${navn}, ` : '', p.description || p.name].join(''))}" aria-label="${esc(`${navn || p.name}, ${tekst || T('ikke lest', 'not read')}`)}"><i>${nr}</i>`
       + (dig ? '<svg viewBox="0 0 38 16" aria-hidden="true"><path d="M1 11h9M28 11h9"/><path class="arm" d="M10 11h18"/></svg>'
         : o ? `<em>${esc(o)}</em>` : typeof p.value === 'number' ? `<b>${esc(tall(p))}<small>${esc(p.unit_symbol || '')}</small></b>` : '<em>–</em>')
-      + (n === null ? '' : `<s style="--n:${n.toFixed(3)}"></s>`) + (navn ? `<span>${esc(kortnavn(p, navn, felles))}</span>` : '') + tg + '</button>';
+      + (n === null ? '' : `<s style="--n:${n.toFixed(3)}"></s>`) + (navn ? `<span>${esc(kortnavn(p, navn, felles))}</span>` : enten.length ? `<span class="kl-enten" title="${esc(T('De gjør alltid det samme samtidig, så det går ikke å se hvem av dem det er', 'They always do the same at the same time, so there is no telling which of them it is'))}">${esc(enten.join(T(' eller ', ' or ')))}</span>` : '') + tg + '</button>';
   }
   // Another bus on the terminal (DALI, M-Bus, a serial port): what goes through it is words, and they say nothing one by one. Which bus it is, does.
   const buss = (k) => { const b = /^(.+?), (?=[KE][A-Z]\d{4}|750-)/.exec((k.kan[0] || {}).description || ''), inn = antall(k, 'analog-input'), n = k.kan.length - inn; return `<div class="kl-buss">${b ? `<b>${esc(b[1])}</b>` : ''}<em>${T(`${inn} ord inn`, `${inn} words in`)}<br>${T(`${n} ord ut`, `${n} words out`)}</em></div>`; };
@@ -193,7 +193,7 @@
   }
   function liste(d, pts) {
     const TAB = '\t', hode = [T('Klemme', 'Terminal'), T('Type', 'Type'), T('Kanal', 'Channel'), T('Retning', 'Direction'), T('Navn', 'Name'), T('Verdi', 'Value'), T('Enhet', 'Unit')], RET = {'analog-input': T('analog inn', 'analog in'), 'analog-output': T('analog ut', 'analog out'), 'binary-input': T('digital inn', 'digital in'), 'binary-output': T('digital ut', 'digital out')};
-    const rad = window.nabeKlemmer.rekke(pts).flatMap((k) => (k.kan.length ? k.kan.map((p) => [k.nr, window.nabeKlemmer.hva(k), p.klemme[1], RET[p.type] || '', window.nabeKlemmer.eget(p), /^binary/.test(p.type) ? ett(p, p.value === 'active' || p.value === true) : typeof p.value === 'number' ? visTall(p.value, 2) : window.nabeTolk.kanalOrd(p) || '', p.unit_symbol || '']) : [[k.nr, k.navn, '', '', '', '', '']]));
+    const rad = window.nabeKlemmer.rekke(pts).flatMap((k) => (k.kan.length ? k.kan.map((p) => [k.nr, window.nabeKlemmer.hva(k), p.klemme[1], RET[p.type] || '', window.nabeKlemmer.eget(p) || window.nabeKlemmer.kanskje(d.address, p).join(T(' eller ', ' or ')), /^binary/.test(p.type) ? ett(p, p.value === 'active' || p.value === true) : typeof p.value === 'number' ? visTall(p.value, 2) : window.nabeTolk.kanalOrd(p) || '', p.unit_symbol || '']) : [[k.nr, k.navn, '', '', '', '', '']]));
     return [hode, ...rad].map((r) => r.map((x) => String(x ?? '').replace(/[\t\r\n]+/g, ' ')).join(TAB)).join('\r\n');
   }
   document.addEventListener('click', async (e) => {
@@ -318,13 +318,14 @@
      same factor, and what 10 V stands for has to be a number somebody would have chosen. What stands still has nothing to be known by. */
   const PENE = [1, 1.2, 1.25, 1.5, 1.6, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10], pen = (f) => { const e = f / 10 ** Math.floor(Math.log10(f)); return PENE.some((x) => Math.abs(e / x - 1) < 0.01); };
   const bit = (v) => (v === 'active' || v === true ? 1 : v === 'inactive' || v === false ? 0 : null);
-  function sammenKontakt(a, b, begge, mange) {
-    const par = []; a.forEach((x, i) => { if (x !== null && b[i] !== null) par.push([x, b[i]]); });
-    const bytter = (j) => par.flatMap((p, i) => (i && p[j] !== par[i - 1][j] ? [i] : [])), ba = bytter(0), bb = bytter(1); if (ba.length < 2 || Math.abs(ba.length - bb.length) > 1 || bb.length < 2) return false;
+  function sammenKontakt(a, b, begge, mange, gang) {
+    const par = []; a.forEach((x, i) => { if (x !== null && b[i] !== null) par.push([x, b[i], gang[i]]); });
+    // What is different from one visit to the next says nothing of when it happened, so it is not counted as having happened together
+    const bytter = (j) => par.flatMap((p, i) => (i && p[2] === par[i - 1][2] && p[j] !== par[i - 1][j] ? [i] : [])), ba = bytter(0), bb = bytter(1); if (ba.length < 2 || Math.abs(ba.length - bb.length) > 1 || bb.length < 2) return false;
     for (const snudd of begge ? [0, 1] : [0]) {
       if (par.filter(([x, y]) => (x ^ snudd) !== y).length > ba.length) continue;
       // How often one of all those that move here would have done this by chance. In a busy plant it takes more of them to be sure.
-      let slump = mange * (begge ? 2 : 1); const alle = ba.slice(0, bb.length).every((i) => { const k = bb.filter((q) => Math.abs(q - i) <= 1 && par[q][1] === (par[i][0] ^ snudd)); slump *= (k.includes(i) ? 1 : 3) / par.length; return k.length; });
+      let slump = mange * (begge ? 2 : 1); const alle = ba.slice(0, bb.length).every((i) => { const k = bb.filter((q) => Math.abs(q - i) <= 1 && par[q][2] === par[i][2] && par[q][1] === (par[i][0] ^ snudd)); slump *= (k.includes(i) ? 1 : 3) / par.length; return k.length; });
       if (alle && slump < 0.004) return true;
     }
     return false;
@@ -339,19 +340,44 @@
     return false;
   }
   /* kan: [{o, slag: 'di'|'do'|'ai'|'ao', ende}], ut: [{a, o, tagg, rang, slag}] with the kinds a candidate can be the other end of. */
-  function avgjorFolge(runder, kan, ut) {
-    const treff = [], rad = (f) => runder.map(f), verdi = new Map(ut.map((c) => [c, rad((r) => (r.c[c.a] || {})[c.o])]));
+  function avgjorFolge(runder, kan, ut, nei = () => false) {
+    const treff = [], rad = (f) => runder.map(f), gang = rad((r) => r.gang || 0), verdi = new Map(ut.map((c) => [c, rad((r) => (r.c[c.a] || {})[c.o])]));
     for (const k of kan) {
       const dig = k.slag[0] === 'd', a = rad((r) => { const v = r.k[k.o]; return dig ? bit(v) : erTall(v) ? v / k.ende : null; }); if (new Set(a.filter((x) => x !== null)).size < 2) continue;
       const mange = dig ? ut.filter((c) => c.slag.includes(k.slag) && new Set(verdi.get(c).map(bit).filter((x) => x !== null)).size > 1).length : 0;
-      for (const c of ut) if (c.slag.includes(k.slag) && (dig ? sammenKontakt(a, verdi.get(c).map(bit), k.slag === 'di', mange) : sammenSignal(a, verdi.get(c), k.slag === 'ao'))) treff.push({k, c});
+      for (const c of ut) if (c.slag.includes(k.slag) && !nei(k, c) && (dig ? sammenKontakt(a, verdi.get(c).map(bit), k.slag === 'di', mange, gang) : sammenSignal(a, verdi.get(c), k.slag === 'ao'))) treff.push({k, c});
     }
     const best = new Map(); for (const t of treff) { const n = `${t.k.o}|${t.c.tagg}`, v = best.get(n); if (!v || t.c.rang < v.c.rang) best.set(n, t); }
     // A command and its answer are two wires, so a part may have one of each kind
     const l = [...best.values()], ganger = (f) => { const m = new Map(); for (const t of l) m.set(f(t), (m.get(f(t)) || 0) + 1); return m; }, pk = ganger((t) => t.k.o), pt = ganger((t) => `${t.c.tagg}|${t.k.slag}`);
-    return l.filter((t) => pk.get(t.k.o) === 1 && pt.get(`${t.c.tagg}|${t.k.slag}`) === 1);
+    const ene = (t) => pk.get(t.k.o) === 1 && pt.get(`${t.c.tagg}|${t.k.slag}`) === 1, svar = l.filter(ene);
+    // Two or three that always do the same: which is which nobody can tell, but that it is one of them is worth knowing
+    svar.delt = new Map(); for (const t of l) if (!ene(t) && pk.get(t.k.o) <= 3) svar.delt.set(t.k.o, [...(svar.delt.get(t.k.o) || []), t.c]);
+    for (const [o, c] of svar.delt) if (c.length < 2) svar.delt.delete(o);                          // one left is not an answer: it may be neither
+    return svar;
   }
 
+  /* What was seen is kept from visit to visit, for a fan may start once while somebody looks, and once more the next time. Only the contacts, only
+     those that have moved, and only the moments around it. On a rail with other terminals it is worth nothing. */
+  const SPOR = 'nabe.klemmespor', SPORDAGER = 90, tegnPaa = (pts) => pts.filter((p) => p.klemme).map((p) => `${p.objid}${p.klemme[2] || ''}`).join(' '), sum = (t) => { let h = 7; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; };
+  const sporene = () => { try { return JSON.parse(localStorage.getItem(SPOR)) || {}; } catch { return {}; } };
+  function hentSpor(adr, pts) { const s = sporene()[adr]; return s && s.sign === sum(tegnPaa(pts)) && Date.now() - s.t < SPORDAGER * 86400000 ? s.r : []; }
+  function kortSpor(folge) {
+    const flat = folge.map((r) => { const o = {}; for (const [x, v] of Object.entries(r.k)) if (bit(v) !== null) o[`k|${x}`] = bit(v); for (const [a, l] of Object.entries(r.c)) if (l !== r.k) for (const [x, v] of Object.entries(l || {})) if (bit(v) !== null) o[`${a}|${x}`] = bit(v); return o; });
+    const sett = new Map(), rort = new Set(); for (const o of flat) for (const [n, v] of Object.entries(o)) { if (sett.has(n) && sett.get(n) !== v) rort.add(n); sett.set(n, v); }
+    const skifte = (paa) => { const l = [...rort].filter(paa), s = flat.map((o, i) => i > 0 && l.some((n) => n in o && n in flat[i - 1] && o[n] !== flat[i - 1][n])); return s.map((x, i) => x || !!s[i + 1] || !!s[i - 1]); };
+    // Something that beats every few seconds in the controller is not to push out the one time a fan started
+    const egne = skifte((n) => n.startsWith('k|')), andre = skifte(() => true).map((x, i) => x && !egne[i]), siste = (l, n) => new Set(l.flatMap((x, i) => (x ? [i] : [])).slice(-n)), med = new Set([...siste(egne, 90), ...siste(andre, 30)]);
+    return folge.flatMap((r, i) => {
+      if (!med.has(i)) return []; const k = {}, c = {};
+      for (const n of rort) if (n in flat[i]) { const j = n.indexOf('|'), a = n.slice(0, j), x = n.slice(j + 1), v = flat[i][n] ? 'active' : 'inactive'; if (a === 'k') k[x] = v; else (c[a] = c[a] || {})[x] = v; }
+      return [{k, c, gang: r.gang || 0}];
+    });
+  }
+  function lagreSpor(adr, pts, folge) {
+    const r = kortSpor(folge), alle = sporene(); if (r.length) alle[adr] = {t: Date.now(), sign: sum(tegnPaa(pts)), r}; else delete alle[adr];
+    const l = Object.entries(alle).sort((a, b) => b[1].t - a[1].t).slice(0, 12); try { localStorage.setItem(SPOR, JSON.stringify(Object.fromEntries(l))); } catch { /* no room, and then it begins afresh the next time */ }
+  }
   // Which way a wire goes, and what of a controller can be at the other end of it
   const retning = (p) => (!p.klemme || /^X\d/.test(p.name || '') ? '' : p.type === 'binary-input' ? 'di' : p.type === 'binary-output' ? 'do' : !p.klemme[3] || p.unit_symbol === '°C' ? '' : p.type === 'analog-input' ? 'ai' : p.type === 'analog-output' ? 'ao' : '');
   const SATT = /^(sp|vender|manuell|maal|grense|timer|starter|virkningsgrad|virkning|modus|overhet)$/;          // what somebody has set, or has been worked out, is on no wire
@@ -371,7 +397,7 @@
   const somKanal = (p) => ({o: p.objid, slag: retning(p), ende: p.klemme[3], p});
   // Without anything to say which controller it is, one that fits is not enough: two of them have to be in the same one.
   function folgeSvar(L, kan, ut, eier) {
-    const l = avgjorFolge(L.folge, kan, ut).map((t) => ({k: t.k.p, c: t.c})); if (eier) return l;
+    const svar = avgjorFolge(L.folge, kan, ut, (k, c) => avvist(L.adr, k.p, c)), l = svar.map((t) => ({k: t.k.p, c: t.c})); L.delt = eier ? svar.delt : new Map(); if (eier) return l;
     const n = new Map(); for (const b of l) n.set(b.c.a, (n.get(b.c.a) || 0) + 1); const best = [...n].sort((a, b) => b[1] - a[1]); return best[0] && best[0][1] >= 2 && (!best[1] || best[1][1] < best[0][1]) ? l.filter((b) => b.c.a === best[0][0]) : [];
   }
   /* Of those that move: when what one has been taken for has gone its own way for a while, it was something else. */
@@ -404,11 +430,11 @@
     if (var_ && (var_.gaar || (var_.lest >= lestNaa && Date.now() - var_.t < (var_.ferdig ? 600000 : 15000)))) {
       if (!var_.gaar && !var_.ferdig && !var_.vekk) var_.vekk = setTimeout(() => { var_.vekk = 0; if (her(adr)) let_(adr); }, 15200 - (Date.now() - var_.t)); return;      // gone and back again at once: it goes on when that time has passed
     }
-    const L = {gaar: true, t: Date.now(), lest: lestNaa, runder: [], folge: var_ && Date.now() - var_.t < FOLG ? var_.folge : [], nyss: new Map(), feil: new Map(), sys: null, sier: ''}; LETER.set(adr, L);
+    const L = {adr, gaar: true, t: Date.now(), lest: lestNaa, runder: [], folge: var_ ? var_.folge : hentSpor(adr, S.points), gang: 0, delt: new Map(), nyss: new Map(), feil: new Map(), sys: null, sier: ''}; LETER.set(adr, L); L.gang = Math.max(-1, ...L.folge.map((r) => r.gang || 0)) + 1; let fort = 0;
     try {
       let ut = null, sagt = false; const slutt = Date.now() + FOLG;
       for (let nr = 0; nr < PAUSER.length || (L.sier === 'venter' && Date.now() < slutt); nr++) {
-        const s = nr < PAUSER.length ? PAUSER[nr] : L.eier ? JEVNT : JEVNT * 3;          // with no controller to go by there are many to ask, so they are asked seldom
+        const s = nr < PAUSER.length ? PAUSER[nr] : fort-- > 0 ? 4 : L.eier ? JEVNT : JEVNT * 3;          // with no controller to go by there are many to ask, so they are asked seldom
         if (s) await new Promise((r) => setTimeout(r, s * 1000));
         while (her(adr) && (S.job || S.scanJob || iFortid())) await new Promise((r) => setTimeout(r, 1500));
         const pts = her(adr) && S.connected ? S.points : null; if (!pts) return;
@@ -424,10 +450,13 @@
         const r = await api('/api/poll', {targets, behold: true}); if (r.status !== 'done' || !her(adr)) return;
         // What was read is shown: the rail goes along with what happens in the cabinet
         let rort = false; for (const [o, x] of Object.entries(r.values[adr] || {})) { const p = S.pointIndex.get(o); if (p && x !== null && x !== undefined && p.value !== x) { p.value = x; p._t = Date.now(); rort = true; } } if (rort) renderPoints();
-        if (sent) L.runder = L.runder.slice(-12); noter(L, r.values, adr); L.folge = [...L.folge, L.runder[L.runder.length - 1]].slice(-160);
-        const funnet = [...avgjor(L, kan, ut), ...avgjorUt(L, kanU, utU)], har = new Set(funnet.map((b) => b.k.objid)), hosEier = eier || (funnet[0] && funnet[0].c.a) || '';
+        if (sent) L.runder = L.runder.slice(-12); noter(L, r.values, adr); const forrige = L.folge[L.folge.length - 1], denne = {...L.runder[L.runder.length - 1], gang: L.gang}; L.folge = [...L.folge, denne].slice(-200);
+        // Something went on or off. What follows from it comes in the next seconds, and then it matters which came first.
+        const skiftet = !!forrige && forrige.gang === L.gang && kanF.some((k) => k.slag[0] === 'd' && bit(forrige.k[k.o]) !== null && bit(denne.k[k.o]) !== null && forrige.k[k.o] !== denne.k[k.o]); if (skiftet) fort = 4;
+        const funnet = [...avgjor(L, kan, ut), ...avgjorUt(L, kanU, utU)].filter((b) => !avvist(adr, b.k, b.c)), har = new Set(funnet.map((b) => b.k.objid)), hosEier = eier || (funnet[0] && funnet[0].c.a) || '';
         const nye = [...funnet, ...folgeSvar(L, kanF, utF.filter((c) => !hosEier || c.a === hosEier), hosEier).filter((b) => !har.has(b.k.objid))], hvem = {...kontroller(L, pts, r.values, adr), ...folgeKontroll(L, pts, adr)};
         for (const b of nye) L.nyss.set(b.k.objid, Date.now());
+        const deltNaa = JSON.stringify([...L.delt].map(([o, l]) => [o, l.map((c) => c.tagg)])); if (deltNaa !== L.deltSagt) { L.deltSagt = deltNaa; renderPoints(); } if (skiftet || (forrige && forrige.gang === L.gang && nr % 6 === 0)) lagreSpor(adr, pts, L.folge);
         for (const b of nye) hvem[plass(b.k)] = {a: b.c.a, o: b.c.p.objid, n: navnPaa(b.c.x, b.c.p), b: ordPaa(b.c.x, b.c.p)};
         if (Object.keys(hvem).length && await lagre(adr, hvem) && nye.length && (!sagt || sent) && her(adr)) {
           const d = S.devices.find((x) => x.address === nye[0].c.a), hos = d ? enhNavn(d) : nye[0].c.a, sy = nye[0].c.x.sys, forste = nye[0]; const foerst = !sagt && nye.some((b) => slag(b.k) === 't'); sagt = true;
@@ -438,14 +467,31 @@
     } catch { /* it is a bonus, and nobody asked for it */ } finally { L.gaar = false; L.t = Date.now(); if (L.sier === 'venter') { L.sier = ''; if (her(adr)) renderPoints(); } }
   }
   /* From a channel to the point in the controller, and back: the line in the panel. */
+  /* Whoever stands by the cabinet knows better. What has been said is wrong is not said again, and of two that always do the same one can be chosen. */
+  const NEI = 'nabe.klemmenei', neiene = () => { try { return JSON.parse(localStorage.getItem(NEI)) || {}; } catch { return {}; } };
+  const avvist = (adr, p, c) => (neiene()[adr] || []).includes(`${plass(p)}|${c.a}|${c.tagg || tagg(c)}`);
+  function siNei(adr, p) {
+    const q = (S.cache[p.til.a] || []).find((x) => x.objid === p.til.o), alle = neiene(), t = q ? tagg({a: p.til.a, p: q, x: window.nabeTolk.tolkPunkt(q)}) : ''; if (t) { alle[adr] = [...(alle[adr] || []), `${plass(p)}|${p.til.a}|${t}`].slice(-80); try { localStorage.setItem(NEI, JSON.stringify(alle)); } catch { /* then it is only taken away for now */ } }
+    return lagre(adr, {[plass(p)]: null});
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest && e.target.closest('[data-kl-nei],[data-kl-ja]'), d = S.activeDev, p = b && d && S.pointIndex.get(S.selected); if (!p || !p.klemme) return; b.disabled = true;
+    if ('klNei' in b.dataset) { if (p.til && await siNei(d.address, p)) toast(T('Navnet er tatt bort, og kommer ikke tilbake på den kanalen.', 'The name is taken away, and will not come back on that channel.')); return; }
+    const L = LETER.get(d.address), c = ((L && L.delt.get(p.objid)) || [])[+b.dataset.klJa]; if (!c) return;
+    if (await lagre(d.address, {[plass(p)]: {a: c.a, o: c.p.objid, n: navnPaa(c.x, c.p), b: ordPaa(c.x, c.p)}})) L.nyss.set(p.objid, Date.now());
+  });
+  function valget(p, adr) {
+    const L = p.klemme && !p.til && LETER.get(adr), l = (L && L.delt && L.delt.get(p.objid)) || []; if (l.length < 2) return '';
+    return `<div class="insp-velg"><p>${T('De starter og stopper alltid samtidig. Hvilken er det?', 'They always start and stop together. Which one is it?')}</p>${l.map((c, i) => `<button type="button" class="btn" data-kl-ja="${i}" title="${esc(ordPaa(c.x, c.p))}">${esc(navnPaa(c.x, c.p))}</button>`).join('')}</div>`;
+  }
   function kobling(p, adr) {
-    const til = p.til, fra = !til && adr && window.nabeMbHjelp && window.nabeMbHjelp.kanalFor && /^(analog|binary)/.test(p.type) ? window.nabeMbHjelp.kanalFor(adr, p.objid) : null; if (!til && !fra) return '';
+    const v = valget(p, adr); if (v) return v; const til = p.til, fra = !til && adr && window.nabeMbHjelp && window.nabeMbHjelp.kanalFor && /^(analog|binary)/.test(p.type) ? window.nabeMbHjelp.kanalFor(adr, p.objid) : null; if (!til && !fra) return '';
     const d = S.devices.find((x) => x.address === (til ? til.a : fra.adr)), hvor = d ? enhNavn(d) : til ? til.a : fra.navn, [nr, kanal] = fra ? fra.plass.replace(/[io]$/, '').split('.') : [];
     const o = til ? til.o : fra && ((S.cache[fra.adr] || []).find((q) => q.klemme && plass(q) === fra.plass) || {}).objid || '';
-    return `<button type="button" class="insp-til" data-til="${esc(til ? til.a : fra.adr)}" data-til-o="${esc(o || '')}" data-til-plass="${esc(fra ? fra.plass : '')}"${d ? '' : ' disabled'} title="${esc(til ? T('Funnet ved at de følger hverandre. Trykk for å gå til punktet.', 'Found by the two following each other. Press to go to the point.') : T('Trykk for å gå til klemma', 'Press to go to the terminal'))}"><span>${esc(til ? T('Samme som', 'The same as') : T('Sitter på', 'Wired to'))}</span><b>${esc(til ? til.n : T(`klemme ${nr}, kanal ${kanal}`, `terminal ${nr}, channel ${kanal}`))}</b><span>${esc(T(til ? 'i' : 'på', til ? 'in' : 'on'))} ${esc(hvor)}</span></button>`;
+    return `<button type="button" class="insp-til" data-til="${esc(til ? til.a : fra.adr)}" data-til-o="${esc(o || '')}" data-til-plass="${esc(fra ? fra.plass : '')}"${d ? '' : ' disabled'} title="${esc(til ? T('Funnet ved at de følger hverandre. Trykk for å gå til punktet.', 'Found by the two following each other. Press to go to the point.') : T('Trykk for å gå til klemma', 'Press to go to the terminal'))}"><span>${esc(til ? T('Samme som', 'The same as') : T('Sitter på', 'Wired to'))}</span><b>${esc(til ? til.n : T(`klemme ${nr}, kanal ${kanal}`, `terminal ${nr}, channel ${kanal}`))}</b><span>${esc(T(til ? 'i' : 'på', til ? 'in' : 'on'))} ${esc(hvor)}</span></button>${til ? `<button type="button" class="insp-nei" data-kl-nei>${T('Stemmer ikke', 'Not right')}</button>` : ''}`;
   }
   document.addEventListener('click', (e) => { const b = e.target.closest('.insp-til'); if (!b || b.disabled) return; const {til, tilO, tilPlass} = b.dataset; gaaTilPunkt(til, tilO || undefined);
     // A coupler that has not been read yet has no points to go to. The channel is found when it has.
     if (!tilO && tilPlass) { let n = 0; const t = setInterval(() => { if (++n > 60 || !S.activeDev || (n > 4 && S.activeDev.address !== til)) { clearInterval(t); return; } const p = S.activeDev.address === til && !S.selected && S.points.find((q) => q.klemme && plass(q) === tilPlass); if (p) { clearInterval(t); selectPoint(p.objid); } }, 250); } });
-  Object.assign(window.nabeKlemmer, {leter: (adr) => { const L = LETER.get(adr); return L && L.gaar ? L.sier : ''; }, nyss: (adr, p) => { const L = LETER.get(adr); return !!L && !!L.nyss && Date.now() - (L.nyss.get(p.objid) || 0) < 1500; }, let: let_, kobling, _leter: LETER, _regel: {noter, avgjor, avgjorFolge}});
+  Object.assign(window.nabeKlemmer, {kanskje: (adr, p, felles) => { const L = LETER.get(adr), l = !p.til && L && L.delt && L.delt.get(p.objid); return l ? l.map((c) => { const n = navnPaa(c.x, c.p); return felles && n.startsWith(`${felles} `) ? n.slice(felles.length + 1) : n; }) : []; }, _spor: {kortSpor, hentSpor, lagreSpor}, leter: (adr) => { const L = LETER.get(adr); return L && L.gaar ? L.sier : ''; }, nyss: (adr, p) => { const L = LETER.get(adr); return !!L && !!L.nyss && Date.now() - (L.nyss.get(p.objid) || 0) < 1500; }, let: let_, kobling, _leter: LETER, _regel: {noter, avgjor, avgjorFolge}});
 })();

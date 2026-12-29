@@ -212,7 +212,7 @@
     monAdr = adr; monSeq = 0; monRader = []; monPause = false; monFilter = '';
     mon.innerHTML = `<div class="gs-modal sp-modal tr-modal"><div class="gs-head"><span class="gd-tittel">${T('KNX-monitor', 'KNX monitor')}</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-      <div class="sp-kropp"><div class="sp-topp"><span id="kxMonAnt"></span><span class="tr-filter"><input class="field" id="kxMonFilter" placeholder="${T('Filter: adresse, navn eller kilde', 'Filter: address, name or source')}" spellcheck="false"></span></div>
+      <div class="sp-kropp"><div class="sp-topp"><span id="kxMonAnt"></span><span class="tr-filter"><input class="field" id="kxMonFilter" placeholder="${T('Finn telegram', 'Find telegram')}" title="${T('Adresse, navn eller kilde', 'Address, name or source')}" aria-label="${T('Finn telegram', 'Find telegram')}" spellcheck="false"></span></div>
         <div class="sp-meta" id="kxMonMelding"></div>
         <div class="sp-rull"><table class="sp-tab"><thead><tr><th>${T('Tid', 'Time')}</th><th>${T('Kilde', 'Source')}</th><th>${T('Adresse', 'Address')}</th><th>${T('Navn', 'Name')}</th><th></th><th>${T('Verdi', 'Value')}</th></tr></thead><tbody id="kxMonRader"></tbody></table></div>
         <div class="op-knapper"><button type="button" class="btn" id="kxMonPause"></button><button type="button" class="btn" id="kxMonTom">${T('Tøm', 'Clear')}</button></div></div></div>`;

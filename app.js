@@ -237,12 +237,13 @@ function meldBackend(nede, detalj) {
   if (BACKEND_NEDE === nede) return;
   BACKEND_NEDE = nede;
   sambandEndret(!nede);
-  const el = $('backendWarn');
+  const el = $('backendWarn'), kl = () => new Date((S.activeDev && (S.cacheMeta[S.activeDev.address] || {}).readAt) || Date.now()).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {hour: '2-digit', minute: '2-digit'});
   if (el) {
     el.hidden = !nede;
     if (nede) el.innerHTML = T('Mistet kontakt med NABE på denne PC-en', 'Lost contact with NABE on this PC')
       + '<span class="bw-note">' + T('Dette er programmet, ikke anlegget. ', 'This is the program, not the plant. ')
-      + T('Kjør <b>start.bat</b> igjen, siden kobler seg på av seg selv.', 'Run <b>start.bat</b> again, the page reconnects by itself.') + '</span>';
+      + T('Start NABE igjen, så kobler siden seg på av seg selv.', 'Start NABE again, and the page reconnects by itself.')
+      + (S.points.length ? ' ' + T(`Tallene du ser, er fra ${kl()}.`, `The numbers you see are from ${kl()}.`) : '') + '</span>';
   }
   if (nede) {
     // The address indicator must stop claiming a live connection: with the
@@ -255,7 +256,9 @@ function meldBackend(nede, detalj) {
       $('connAddr').textContent = '';
     }
     $('scanBtn').disabled = true;
+    nabeTie();                                        // what he was about to say would lie on top of it
   }
+  markFreshness();
 }
 
 /* The server writes some messages itself - a diagnosis, why a scan found
@@ -265,6 +268,7 @@ function meldBackend(nede, detalj) {
   const _fetch = window.fetch.bind(window);
   /* Et svar blir ikke sett på før alle skriptene er lest. På en treg PC kom det raske svaret inn mellom to av dem og spurte etter noe
      som først kom med det neste, og da ble lista på startsiden borte til neste runde. Spørsmålene går av gårde med en gang som før. */
+  const vindu = Math.random().toString(36).slice(2, 12);               // two windows may have a plant each open
   let lest = document.readyState !== 'loading';
   const alleLest = lest ? null : new Promise((r) => document.addEventListener('DOMContentLoaded', () => { lest = true; r(); }, {once: true}));
   /* Windows cuts every connection when a VPN or a cable comes or goes, also the one to this PC, and whatever was asked just then got no
@@ -283,7 +287,7 @@ function meldBackend(nede, detalj) {
       o = Object.assign({}, o);
       let sp = 'nb';
       try { sp = SPRAAK; } catch { /* before the language is set */ }
-      o.headers = Object.assign({}, o.headers, {'X-Sprak': sp});
+      o.headers = Object.assign({}, o.headers, {'X-Sprak': sp, 'X-Vindu': vindu});
     }
     return sporr(u, o);
   };
@@ -304,7 +308,7 @@ const EN_GANG = /\/api\/(lokal\/|mobil\/|del\/st|nyhetsbrev|oppdater|ki\/|lagre|
 async function api(path, body) {
   if (I_ANLEGGET.test(path) && iFortid()) throw apiFeil(T('Fortiden kan ses, ikke endres. Gå tilbake til nå først.', 'The past can be seen, not changed. Go back to now first.'));
   const send = () => fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
-  const borte = () => { meldBackend(true); return apiFeil(T('Ingen kontakt med NABE på denne PC-en, kjører start.bat?', 'No contact with NABE on this PC, is start.bat running?')); };
+  const borte = () => { meldBackend(true); return apiFeil(T('Ingen kontakt med NABE på denne PC-en. Er programmet lukket?', 'No contact with NABE on this PC. Has the program been closed?')); };
   let res;
   try { res = await send(); } catch (e) {
     // Gone, or only cut off for a moment by a VPN that came up? NABE is asked before it is said to be gone.
@@ -1674,7 +1678,7 @@ function renderSiteWarnings() {
         sp.textContent = /404|not found/i.test(e.message || '')
           ? T('krever omstart', 'needs a restart') : T('feilet', 'failed');
         sp.title = /404|not found/i.test(e.message || '')
-          ? T('Ping kom i en nyere serverversjon, kjør start.bat igjen', 'Ping came in a newer server version, run start.bat again')
+          ? T('Ping kom i en nyere versjon, start NABE på nytt', 'Ping came in a newer version, start NABE again')
           : e.message;
       }
     });
@@ -3205,7 +3209,7 @@ function renderCtx() {
   el.style.setProperty('--vc', v.color);
   el.innerHTML = `
     <div class="ctx-tittel">
-      <span class="ctx-linje"><span class="ctx-name">${esc(enhNavn(d) || String(d.device_instance ?? '?'))}</span><button type="button" class="ctx-gi" data-ginavn="1">${egetNavn(d) ? T('Endre navn', 'Rename') : T('Gi navn', 'Name it')}</button></span>
+      <span class="ctx-linje"><span class="ctx-name" title="${esc(enhNavn(d) || '')}">${esc(enhNavn(d) || String(d.device_instance ?? '?'))}</span><button type="button" class="ctx-gi" data-ginavn="1">${egetNavn(d) ? T('Endre navn', 'Rename') : T('Gi navn', 'Name it')}</button></span>
       <span class="ctx-under">
         <span class="tf"><small>${v.prot && v.prot !== 'bacnet' && v.label === PROT_NAVN[v.prot] ? T('Buss', 'Bus') : T('Leverandør', 'Vendor')}</small><span class="vendor" style="--vc:${v.color};flex:0 0 auto"><i></i><span>${levLogo(v.label, v.color)}</span></span></span>
         ${d.object_name && enhNavn(d) !== d.object_name ? `<span class="tf"><small>${T('Navn i enheten', 'Name in the device')}</small><b>${esc(d.object_name)}</b></span>` : ''}
@@ -3278,13 +3282,13 @@ function ageText(sek) {
    reads all that is drawn again, round and round. The table has more in it. */
 function markFreshness() {
   const ip = S.activeDev && S.activeDev.address, fulgt = !!ip && document.body.classList.contains('viser-skjema') && !!window.nabeFolg && window.nabeFolg.fersk(new Set([ip]));
-  const taus = !!ip && !!window.nabeKontakt && window.nabeKontakt.borte(ip), sek = ip && (taus || !fulgt) ? valuesAge(ip) : null;
-  const gammel = (!S.live || taus) && sek !== null && sek > FRESH_SECONDS && !iFortid();
+  const taus = !!ip && (BACKEND_NEDE || (!!window.nabeKontakt && window.nabeKontakt.borte(ip))), sek = ip && (taus || !fulgt) ? valuesAge(ip) : null;
+  const gammel = (!S.live || taus) && sek !== null && (BACKEND_NEDE || sek > FRESH_SECONDS) && !iFortid();
   document.body.classList.toggle('stale-values', !!gammel);
   const el = $('sbLive');
   if (!el) return;
-  const base = S.live ? (el.dataset.live ? oversettTekst(el.dataset.live, SPRAAK === 'en') : T('Live på', 'Live on')) : T('Live av', 'Live off');
-  el.textContent = gammel ? `${base}, ${T('verdier', 'values')} ${ageText(sek)}` : base;
+  const base = S.live && BACKEND_NEDE ? T('Live venter', 'Live is waiting') : S.live ? (el.dataset.live ? oversettTekst(el.dataset.live, SPRAAK === 'en') : T('Live på', 'Live on')) : T('Live av', 'Live off');
+  el.textContent = gammel && (sek > FRESH_SECONDS || !S.live) ? `${base}, ${T('verdier', 'values')} ${ageText(sek)}` : base;
   el.classList.toggle('stale', !!gammel);
   if (STATUS_NY && STATUS_NY.eldes) STATUS_NY();
 }
@@ -4367,6 +4371,7 @@ nabeOppdater();
    Norwegian and letting the language sweep translate it afterwards would show
    a half-Norwegian sentence flickering into English. */
 function nabeSnakk(tekst) {
+  if (BACKEND_NEDE) return;                            // the page has something more important to say, and says it right under him
   const m = nabeMerke();
   if (!m) { toast(tekst); return; }
   if (SPRAAK === 'en') tekst = oversettTekst(tekst, true);
@@ -6960,11 +6965,14 @@ function syncMenuStates() {
    device visited this session instead of only the active one. Devices that
    have not been opened yet simply are not in the cache - the result header
    says so rather than pretending the search was exhaustive. */
+// The few units that are words are said in the language of the page
+const ORDENHET = {years: ['år', 'yr'], months: ['mnd', 'mo'], weeks: ['uker', 'wk']};
+function ordEnheter(points) { for (const p of points || []) { const e = p && ORDENHET[p.units]; if (e) p.unit_symbol = T(...e); } }
 function cachePoints(ip, points) {
   if (!S.cache[ip]) ORD_LEST++;
   // A pinned point on this device has a value now, whether Live runs or not.
   if (S.watch.some(w => w.ip === ip)) { for (const w of S.watch) if (w.ip === ip) w._p = null; setTimeout(renderWatch, 0); }
-  S.cache[ip] = points;
+  S.cache[ip] = points; ordEnheter(points);
   // The status of a start block is what the program says, many times a second: there is nothing to set.
   for (const p of points) if (p) { p[PAA_ENHET] = ip; if (p.writable && window.nabeTolk.statuspunkt(p)) p.writable = false; }
   if (window.nabeTolk) window.nabeTolk.fabrikkAv(points);
@@ -10142,7 +10150,7 @@ const ORDBOK = {
   'Kontakt gjenopprettet: sender fra': 'Contact restored: sending from',
   'Kontakt gjenopprettet: velg nettverkskort': 'Contact restored: pick an adapter',
   'Mistet kontakt med NABE på denne PC-en': 'Lost contact with NABE on this PC',
-  'Ingen kontakt med NABE på denne PC-en, kjører start.bat?': 'No contact with NABE on this PC, is start.bat running?',
+  'Ingen kontakt med NABE på denne PC-en. Er programmet lukket?': 'No contact with NABE on this PC. Has the program been closed?',
   'Uventet svar fra serveren (ikke JSON)': 'Unexpected reply from the server (not JSON)',
   'Velg nettverkskort øverst til venstre': 'Pick an adapter at the top left',
   'Fant ingen nettverkskort': 'Found no adapters',
@@ -10344,7 +10352,7 @@ const ORDBOK = {
   'områder': 'ranges',
   'døgn': 'days',
   'dager siden': 'days ago',
-  'Ping kom i en nyere serverversjon, kjør start.bat igjen': 'Ping arrived in a newer server version, run start.bat again',
+  'Ping kom i en nyere versjon, start NABE på nytt': 'Ping came in a newer version, start NABE again',
   /* --- settings and menu state --- */
   'Innstillinger': 'Settings',
   'Oppsett': 'Setup',
@@ -10898,7 +10906,7 @@ function settSprak(kode, lagre) {
     SPRAAK = til ? 'en' : 'nb';
   }
   startSprakObs();
-  if (byttet) { nabeTie(); if (typeof SIER_KO !== 'undefined') SIER_KO.length = 0; tegnPaaNytt(); }      // what he had lined up was in the other language
+  if (byttet) { for (const l of [...Object.values(S.cache), S.points]) ordEnheter(l); nabeTie(); if (typeof SIER_KO !== 'undefined') SIER_KO.length = 0; tegnPaaNytt(); }      // what he had lined up was in the other language
   if (lagre) savePrefs({sprak: SPRAAK});
   const b = $('langBtn');
   if (b) {

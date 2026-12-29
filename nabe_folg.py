@@ -56,6 +56,36 @@ class _Enhet:
         self.hendelser: set = set()                      # those only its own event list tells about
 
 
+class Vinduer:
+    """Whose window has what open. Two windows on the same PC may look at a plant each, and the one that spoke last is not to make the other
+    one's plant forgotten: what is followed is what any of them has open. A window that has not been heard from for a while is closed."""
+    TAUS = 150.0                                         # a hidden window is let through once a minute
+
+    def __init__(self) -> None:
+        self.sist: Dict[str, float] = {}
+        self.har: Dict[Tuple[str, str], List[Any]] = {}
+
+    def hort(self, vindu: str, naa: float) -> bool:
+        """It is still here. True when somebody else is not, and what is followed must be told again."""
+        self.sist[vindu] = naa
+        borte = {v for v, t in self.sist.items() if naa - t > self.TAUS}
+        for v in borte:
+            del self.sist[v]
+        n = len(self.har)
+        self.har = {k: l for k, l in self.har.items() if k[1] not in borte}
+        return len(self.har) != n
+
+    def sett(self, hva: str, vindu: str, liste: List[Any]) -> None:
+        self.har.pop((hva, vindu), None)                 # and last again: of two that say something of the same device the newest counts
+        self.har[(hva, vindu)] = list(liste)
+
+    def mitt(self, hva: str, vindu: str) -> Optional[List[Any]]:
+        return self.har.get((hva, vindu))
+
+    def alle(self, hva: str) -> List[Any]:
+        return [x for (h, _), l in self.har.items() if h == hva for x in l]
+
+
 class Folg:
     def __init__(self) -> None:
         self.enheter: Dict[str, _Enhet] = {}

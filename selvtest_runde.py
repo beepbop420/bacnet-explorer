@@ -261,12 +261,40 @@ console.log(JSON.stringify([
   prov([D('a', 'do')], [C('s1', 'JV40', ['do'])], (i) => [{a: A(i > 9)}, {s1: A(i > 9)}]),
   prov([D('v', 'ai')], [C('x', 'X', ['ai'])], (i) => [{v: sig(i)}, {x: sig(i) * 13.7}])]))""")
     sjekk("klemmer: det som rører seg sammen hører sammen, og to som gjør det samme får ikke navn", r == ["inn=drift ut=start", "inn=frost", "u=sb v=pa", "", "", ""], str(r))
+    r = _node("const erTall = (v) => typeof v === 'number' && Number.isFinite(v);\n" + regel + """
+const A = (b) => (b ? 'active' : 'inactive'), K = ['q1', 'q2'].map((o) => ({o, slag: 'do', ende: 10})), U = [['s1', 'JV40'], ['s2', 'JV50']].map(([o, tagg]) => ({a: 'a', o, tagg, slag: ['do'], rang: 0}));
+const kjor = (n, f, nei) => { const l = avgjorFolge(Array.from({length: n}, (_, i) => { const [x, y, gang] = f(i); return {k: {q1: A(x), q2: A(y)}, c: {a: {s1: A(x), s2: A(y)}}, gang}; }), K, U, nei); return [l.map((t) => `${t.k.o}=${t.c.o}`).sort().join(' '), [...l.delt].map(([o, c]) => o + ':' + c.map((q) => q.o).join('/')).sort().join(' ')]; };
+const besok = (i) => { const g = Math.floor(i / 10), snu = g % 2 === 0; return [(i % 10 >= 5) === snu, i % 10 >= 7, g]; }, likt = (i) => [i > 5 && i < 14, i > 5 && i < 14, 0];
+console.log(JSON.stringify([kjor(10, besok), kjor(30, besok), kjor(40, (i) => [Math.floor(i / 8) % 2 === 1, false, Math.floor(i / 8)]), kjor(30, likt), kjor(30, likt, (k, c) => k.o === 'q1' && c.o === 's2')]))""")
+    sjekk("klemmer: ett skifte per besøk blir sikkert etter hvert, og det som skifter mellom besøk teller ikke", r[0] == ["", ""] and r[1] == ["q1=s1 q2=s2", ""] and r[2] == ["", ""], str(r))
+    sjekk("klemmer: to som følges ad sies som en av to, og er den ene avvist, er ikke den andre bevist", r[3] == ["", "q1:s1/s2 q2:s1/s2"] and r[4] == ["", "q2:s1/s2"], str(r))
+    kort = re.search(r"^  function kortSpor\(.*?^  }\n", src, re.M | re.S).group(0)
+    r = _node("const bit = (v) => (v === 'active' ? true : v === 'inactive' ? false : null);\n" + kort + """
+const A = (b) => (b ? 'active' : 'inactive'), l = kortSpor(Array.from({length: 190}, (_, i) => ({k: {q1: A(i > 20 && i < 25), q2: A(0)}, c: {a: {s1: A(i > 20 && i < 25), puls: A(i % 2)}}, gang: 0})));
+console.log(JSON.stringify([l.length, l.map((r) => r.k.q1).filter((v, i, a) => i && v !== a[i - 1]).join(), 'q2' in l[0].k]))""")
+    sjekk("klemmer: en puls i regulatoren skyver ikke ut den ene gangen vifta gikk", r[0] <= 120 and r[1] == "active,inactive" and r[2] is False, str(r))
     import nabe_kobler as nk
     sjekk("klemmer: en inngang og en utgang med samme nummer holdes fra hverandre", 'r"\\d{1,3}\\.\\d{1,2}[io]?"' in Path(nk.__file__).read_text(encoding="utf-8"))
 
 
+def _vinduer(sjekk) -> None:
+    """Two windows with a plant each: neither makes the other one's forgotten, and a closed one is let go of."""
+    import nabe_folg
+    v = nabe_folg.Vinduer()
+    v.hort("a", 0.0), v.sett("folg", "a", ["127.0.1.1", "127.0.1.2"])
+    v.hort("b", 5.0), v.sett("folg", "b", ["127.0.1.2", "127.0.1.3"])
+    begge, mitt = v.alle("folg"), v.mitt("folg", "a")
+    stille = v.hort("b", 100.0)
+    v.sett("folg", "a", ["127.0.1.9"])
+    ny = v.alle("folg")
+    borte = v.hort("b", 200.0)
+    sjekk("vinduer: to vinduer med hvert sitt anlegg følges begge, og et som er lukket slippes",
+          begge == ["127.0.1.1", "127.0.1.2", "127.0.1.2", "127.0.1.3"] and mitt == ["127.0.1.1", "127.0.1.2"] and not stille and ny[-1] == "127.0.1.9" and "127.0.1.1" not in ny
+          and borte and v.alle("folg") == ["127.0.1.2", "127.0.1.3"] and v.mitt("folg", "a") is None, str((begge, ny, borte)))
+
+
 def kjor(sjekk) -> None:
-    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet):
+    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _vinduer):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

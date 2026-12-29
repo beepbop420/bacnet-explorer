@@ -8052,18 +8052,25 @@ def _kontakt_kort(adr: str) -> str:
 
 
 @app.post("/api/kontakt/folg")
-async def kontakt_folg(body: KontaktBody):
+async def kontakt_folg(body: KontaktBody, request: Request):
     """The devices that are open now, with the plant and the network each belongs to."""
-    KONTAKT.folg([{"adr": e.adr, "navn": e.navn[:120], "instans": e.instans, "gruppe": e.gruppe, "nett": e.nett, "kort": _kontakt_kort(e.adr),
-                   "hvile": 1800 if e.adr.startswith("mu:") else 90 if e.adr.startswith(IKKE_BACNET) else 0} for e in body.enheter[:4000]], time.time())
+    VINDUER.sett("kontakt", _vindu(request), [{"adr": e.adr, "navn": e.navn[:120], "instans": e.instans, "gruppe": e.gruppe, "nett": e.nett, "kort": _kontakt_kort(e.adr),
+                   "hvile": 1800 if e.adr.startswith("mu:") else 90 if e.adr.startswith(IKKE_BACNET) else 0} for e in body.enheter[:4000]])
+    KONTAKT.folg(VINDUER.alle("kontakt"), time.time())
     return {"status": "done", "fulgt": len(KONTAKT.fulgt)}
 
 
 @app.get("/api/kontakt")
-async def kontakt(etter: int = 0):
+async def kontakt(request: Request, etter: int = 0):
     """Which of them answer now, what those that do not have in common, and what has happened since the event numbered `etter`."""
-    naa = time.time()
-    return {"status": "done", "t": round(naa, 1), "enheter": KONTAKT.status(naa), "samlet": KONTAKT.samlet(naa), "ujevne": KONTAKT.ujevne(naa), "logg": [x for x in KONTAKT.logg if x["nr"] > etter][-200:]}
+    naa, v = time.time(), _vindu(request)
+    ut = {"enheter": KONTAKT.status(naa), "samlet": KONTAKT.samlet(naa), "ujevne": KONTAKT.ujevne(naa), "logg": [x for x in KONTAKT.logg if x["nr"] > etter][-200:]}
+    if v:                                       # what another window has open is not this one's business
+        l = VINDUER.mitt("kontakt", v) or []
+        har, steder = {x["adr"] for x in l}, {x["gruppe"] for x in l}
+        ut = {"enheter": {a: x for a, x in ut["enheter"].items() if a in har}, **{k: [x for x in ut[k] if har & set(x["enheter"])] for k in ("samlet", "ujevne")},
+              "logg": [x for x in ut["logg"] if (x["adr"] in har if x["adr"] else x["gruppe"] in steder)]}
+    return {"status": "done", "t": round(naa, 1), **ut}
 
 
 @app.get("/api/kontakt/historie")
@@ -8181,6 +8188,16 @@ async def _stopp_kontakt() -> None:
 # page or a phone has asked for it within the last minute.
 nabe_folg.BASE = float(_env("FOLG_BASE", "") or nabe_folg.BASE)
 FOLG = nabe_folg.Folg()
+VINDUER = nabe_folg.Vinduer()
+
+
+def _vindu(request: Request) -> str:
+    """The window that asks. When another one turns out to be closed, what it had open is let go of."""
+    v = request.headers.get("x-vindu", "")[:40]
+    if VINDUER.hort(v, time.time()):
+        KONTAKT.folg(VINDUER.alle("kontakt"), time.time())
+        FOLG.sett([], VINDUER.alle("folg"), time.time())
+    return v
 HISTORIE = nabe_historie.Historie()             # what they were, from the same readings: nothing is asked for its sake
 _UTEN_LISTE: Dict[str, int] = {}                # devices that keep no list of their own events: how often they were asked in vain
 
@@ -8208,16 +8225,18 @@ class FolgBody(BaseModel):
 
 
 @app.post("/api/folg/sett")
-async def folg_sett(body: FolgBody):
+async def folg_sett(body: FolgBody, request: Request):
     """Which devices are open, and what to follow of those that have been read since last time."""
     naa = time.time()
+    VINDUER.sett("folg", _vindu(request), body.alle[:4000])
+    alle = VINDUER.alle("folg")
     for e in body.enheter:
         _KJENTE.pop(e.adr, None)                # it has been read since: what its points were called before that is no longer the answer
-    FOLG.sett([{**e.model_dump(), "t": naa - max(0.0, e.alder)} for e in body.enheter[:4000]], body.alle[:4000], naa)
+    FOLG.sett([{**e.model_dump(), "t": naa - max(0.0, e.alder)} for e in body.enheter[:4000]], alle, naa)
     for e in body.enheter[:4000]:
         HISTORIE.kjenn(e.adr, e.instans, {o: str(x.get("name") or "") for o, x in list(e.ord.items())[:40]})
         HISTORIE.noter(e.adr, e.verdi, e.flagg, naa - max(0.0, e.alder), _hull(e.adr))
-    HISTORIE.rydd(body.alle[:4000], naa)
+    HISTORIE.rydd(alle, naa)
     return {"status": "done", "fulgt": len(FOLG.enheter), "punkter": sum(len(e.punkter) for e in FOLG.enheter.values()), "nr": FOLG.nr}
 
 
@@ -8260,9 +8279,13 @@ async def historie_foer(adr: str, t: float, min: float = 10.0):
 
 
 @app.get("/api/folg")
-async def folg(etter: int = 0, rolig: int = 0):
-    naa = time.time()
-    return {"status": "done", "t": round(naa, 1), **FOLG.endret(etter, naa, bool(rolig))}
+async def folg(request: Request, etter: int = 0, rolig: int = 0):
+    naa, v = time.time(), _vindu(request)
+    mitt, ut = VINDUER.mitt("folg", v), FOLG.endret(etter, naa, bool(rolig))
+    if v:                                       # one that is not known any more gets nothing, and tells what it has open once more
+        har = set(mitt or ())
+        ut.update({k: {a: x for a, x in ut[k].items() if a in har} for k in ("enheter", "verdier")})
+    return {"status": "done", "t": round(naa, 1), **ut}
 
 
 @app.get("/api/alarmer")

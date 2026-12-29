@@ -977,7 +977,7 @@
     if (spr.length) f.push({id: 'sprinkler', navn: `${T('Sprinkler', 'Sprinkler')}, ${spr.length}`, type: 'sprinkler', l: spr});
     const rom = samleRom(SK.systemer.flatMap(s => [...s.romData.values()]).filter(r => r.temp || r.co2 || r.varme || r.kjol || r.luft || r.lux || r.lys || r.mengde || r.bevegelse || r.spjeld));
     SK.romListe = rom;
-    if (rom.length) f.push({id: 'rom', navn: `${T('Rom', 'Rooms')}, ${rom.length}`, type: 'rom', l: rom});
+    if (rom.length) f.push({id: 'rom', navn: `${T('Rom', 'Rooms')}, ${rom.length}${new Set(rom.map((r) => r.sys)).size === 1 && rom[0].sys ? T(` i ${rom[0].sys}`, ` in ${rom[0].sys}`) : ''}`, type: 'rom', l: rom});
     if (skinnen()) f.push({id: 'klemmer', navn: T('Klemmene', 'The terminals'), type: 'klemmer'});
     return f;
   }
@@ -1292,12 +1292,13 @@
       const v = tall(p);
       return v === null ? '' : `<span class="rk-linje"><i>${navn}</i><span class="rk-bar"><b style="width:${Math.max(0, Math.min(100, v)).toFixed(0)}%"></b></span><em>${esc(verdi(p))}</em></span>`;
     };
+    const ettSys = new Set(rom.map((r) => r.sys)).size === 1;                                   // said in the heading
     return `<div class="sk-romgitter">${sortert.map(r => {
       const a = avvik(r), h = r.temp || r.co2 || r.varme || r.kjol || r.luft || r.lux || r.lys || r.mengde || r.bevegelse || (r.spjeld || [{}])[0], sp = window.nabeTolk.romSpjeld(r), folk = window.nabeTolk.romFolk(r);
       const over = r.co2 && r.co2Sp && tall(r.co2) !== null && tall(r.co2Sp) !== null && tall(r.co2) > tall(r.co2Sp);
       const lyst = paa(r.lys) || (typeof (r.lys || {}).value === 'number' && r.lys.value > 0) || folk;
       return `<button type="button" class="sk-romkort${SK.klikket === h.objid ? ' valgt' : ''}${lyst ? ' lys' : ''}" data-rom="${esc(r.rom)}" data-hus="${esc(r.hus || '')}" data-o="${esc(h.objid)}">
-        <span class="rk-topp"><b>${esc(r.rom)}</b>${window.nabeTolk.romKalt(r) ? `<span class="rk-navn">${esc(window.nabeTolk.romKalt(r))}</span>` : ''}${romAlarm(r).length ? `<span class="rk-haand" title="${esc(T('I alarm: ', 'In alarm: ') + romAlarm(r).map(p => alarmNavn(p)).join(', '))}"><i class="bjelle" aria-hidden="true"></i></span>` : ''}${romHaand(r).length ? `<span class="rk-haand" title="${esc(T('I hånd: ', 'In hand: ') + romHaand(r).map(p => `${venderNavn(p)}, ${verdi(p)}`).join('. '))}">${HAANDTEGN}</span>` : ''}<i>${esc(r.sys)}</i></span>
+        <span class="rk-topp"><b>${esc(r.rom)}</b>${window.nabeTolk.romKalt(r) ? `<span class="rk-navn" title="${esc(window.nabeTolk.romKalt(r))}">${esc(window.nabeTolk.romKalt(r))}</span>` : ''}${romAlarm(r).length ? `<span class="rk-haand" title="${esc(T('I alarm: ', 'In alarm: ') + romAlarm(r).map(p => alarmNavn(p)).join(', '))}"><i class="bjelle" aria-hidden="true"></i></span>` : ''}${romHaand(r).length ? `<span class="rk-haand" title="${esc(T('I hånd: ', 'In hand: ') + romHaand(r).map(p => `${venderNavn(p)}, ${verdi(p)}`).join('. '))}">${HAANDTEGN}</span>` : ''}${ettSys ? '' : `<i>${esc(r.sys)}</i>`}</span>
         <span class="rk-temp">${esc(romStort(r))}</span>
         <span class="rk-sp">${r.tempSp ? `${T('settpunkt', 'setpoint')} ${esc(verdi(r.tempSp))}` : esc(romUnder(r)) || '&nbsp;'}${a !== null && Math.abs(a) >= 0.05 ? `<em>${a > 0 ? '+' : '−'}${des(Math.abs(a).toFixed(1))}</em>` : ''}</span>
         ${bar(T('Varme', 'Heating'), r.varme)}${bar(T('Kjøling', 'Cooling'), r.kjol)}${bar(T('Luft', 'Air'), r.luft)}${sp && r.temp ? `<span class="rk-co2"><i>${T('Spjeld', 'Damper')}</i>${esc(sp.tekst)}</span>` : ''}

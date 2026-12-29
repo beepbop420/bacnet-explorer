@@ -6637,7 +6637,7 @@ html::view-transition-group(vei-nabe){z-index:9;animation:none} html::view-trans
 /* A window that is not high belongs to the table. What the device is has one line, with the most asked for first, and the rest is a pull away. */
 @media (max-height:820px){
   .ctx-bar .ctx-name{font-size:var(--s5)}
-  .ctx-bar{padding:16px 28px 12px} .ctx-tittel{display:flex;flex-flow:row wrap;align-items:baseline;column-gap:18px} .ctx-tittel>*{flex:0 0 100%;min-width:0} .ctx-tittel>.ctx-sti{flex:0 1 auto;max-width:34%;margin:0} .ctx-tittel>.ctx-linje{flex:1 1 0}
+  .ctx-bar{padding:16px 28px 12px} .ctx-tittel{display:flex;flex-flow:row wrap;align-items:baseline;column-gap:18px} .ctx-tittel>*{flex:0 0 100%;min-width:0} .ctx-tittel>.ctx-sti{flex:0 1 auto;max-width:34%;margin:0} .ctx-tittel>.ctx-linje{flex:1 1 0} .pane-main.trang .ctx-tittel>.ctx-sti{max-width:26px;overflow:hidden}
   .ctx-sti-a{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* The switch right under leads to the same drawings. */
   .ctx-tittel>.ctx-sys{display:none}
@@ -6826,6 +6826,8 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 .ctx-gi{position:relative} .ctx-gi::after{content:'';position:absolute;inset:-6px -5px}
 /* What NABE has read out of the tag, where the device gives no description: the same line, a step quieter than what the plant says itself. */
 .av-taggen{color:var(--fg-3)} tr:is(.sel,.picked,:hover) .av-taggen{color:var(--fg-2)}
+body.frakoblet #sbKontakt,body.frakoblet #sbCov,body.frakoblet #sbAlarm{display:none}
+html[data-theme="dark"] .backend-warn:not(.port-warn){color:#2b0b06}
 /* =====================================================================================================================
    THE PLANT: the page you come to. One sheet. The name and one sentence, the building, what needs a hand, and then the systems
    as a list to read down. Everything stands on the same left edge, and space and a thin line are what keeps things apart.
@@ -8031,6 +8033,9 @@ body.uten-bevegelse .ns-tegner path,body.uten-bevegelse .ns-tegner circle{animat
 .kl-folger{margin-top:8px;max-width:72ch;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)}
 .kl-kanal.med-ting{grid-template-columns:18px minmax(0,1fr) 44px} .kl-kanal svg.kl-ting{grid-column:3;grid-row:1/span 3;width:44px;height:46px;margin-right:-4px;fill:revert;stroke:revert;stroke-width:revert;stroke-linecap:revert;transition:none}
 .kl-kanal.navn{min-height:54px} .kl-kanal.navn>span{white-space:normal;max-width:148px} .kl-kanal.nyss .kl-ting,.kl-kanal.nyss>span{animation:kl-funnet 620ms cubic-bezier(.3,1.35,.5,1) both} @keyframes kl-funnet{from{opacity:0;transform:translateX(-14px)}}
+.kl-kanal>span.kl-enten{white-space:normal;max-width:150px;color:var(--tg-sp)}
+.kl-kanal:has(.kl-enten){min-height:50px} .insp-velg{margin:10px 20px 2px;display:flex;flex-wrap:wrap;gap:8px} .insp-velg p{flex:1 0 100%;margin:0 0 2px;font:400 var(--s3)/1.45 var(--sans);color:var(--fg-2)}
+.insp-nei{display:block;margin:4px 20px 0;padding:4px 13px;border:0;background:none;color:var(--fg-3);font:400 var(--s2)/1.4 var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer} .insp-nei:is(:hover,:focus-visible){color:var(--fg)}
 
 /* =====================================================================================================================
    THE LINE OF TIME: the plant as it was (js/nabe-tid.js). It lies on the desk under the sheet, and NABE walks along it.
