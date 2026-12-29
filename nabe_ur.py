@@ -323,6 +323,15 @@ def _merke(e: Dict[str, Any]) -> str:
     return repr(sorted(ren.items())) + repr([(str(x.get("time")), verdimerke(x.get("value"))) for x in e.get("tider") or []])
 
 
+class Endret(Exception):
+    """Somebody else has saved since the page read it."""
+
+
+def _som_lest(staar: Sequence[Any], ut, lest: Optional[Sequence[Dict[str, Any]]]) -> None:
+    if lest is not None and [_merke(ut(x)) for x in staar] != [_merke(e) for e in lest]:
+        raise Endret()
+
+
 def _uendret(staar: Sequence[Any], ut) -> Any:
     """What the page did not touch is sent back as the very thing that was read: a list is written whole, and what NABE cannot show of it
     (a weekday in a date, hundredths, an entry of a kind it does not know) must not be lost because something else was changed."""
@@ -367,12 +376,16 @@ async def les_detalj(app, addr, objid: str, kalender_ids: Sequence[str], uke: Se
 
 
 async def skriv_unntak(app, addr, objid: str, unntak: Sequence[Dict[str, Any]], lag_verdi, feil,
-                       timeout: float = 15.0) -> Dict[str, Any]:
+                       timeout: float = 15.0, lest: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, Any]:
     try:
-        som_foer = _uendret(await _staar(app, addr, objid, "exception-schedule", timeout), lambda x: unntak_ut(x, serialize))
+        staar, ut = await _staar(app, addr, objid, "exception-schedule", timeout), lambda x: unntak_ut(x, serialize)
+        _som_lest(staar, ut, lest)
+        som_foer = _uendret(staar, ut)
         liste = [som_foer(u) or unntak_inn(u, lag_verdi) for u in unntak]
     except Ulest:
         return {"status": "error", "ulest": True}
+    except Endret:
+        return {"status": "error", "endret": True}
     except (ValueError, TypeError, KeyError) as e:
         return {"status": "error", "error": str(e)}
     try:
@@ -382,13 +395,21 @@ async def skriv_unntak(app, addr, objid: str, unntak: Sequence[Dict[str, Any]], 
     return {"status": "done", "antall": len(liste)}
 
 
-async def skriv_periode(app, addr, objid: str, fra: str, til: str, feil, timeout: float = 12.0) -> Dict[str, Any]:
+async def skriv_periode(app, addr, objid: str, fra: str, til: str, feil, timeout: float = 12.0,
+                        lest: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     from bacpypes3.basetypes import DateRange
     from bacpypes3.primitivedata import Date
     try:
         verdi = DateRange(startDate=Date(dato_inn(fra)), endDate=Date(dato_inn(til)))
     except (ValueError, TypeError) as e:
         return {"status": "error", "error": str(e)}
+    if lest is not None:
+        try:
+            p = await asyncio.wait_for(app.read_property(addr, objid, "effective-period"), timeout=timeout)
+        except feil:
+            return {"status": "error", "ulest": True}
+        if (dato_ut(p.startDate), dato_ut(p.endDate)) != (lest.get("fra"), lest.get("til")):
+            return {"status": "error", "endret": True}
     try:
         await asyncio.wait_for(app.write_property(addr, objid, "effective-period", verdi), timeout=timeout)
     except feil as e:
@@ -397,12 +418,16 @@ async def skriv_periode(app, addr, objid: str, fra: str, til: str, feil, timeout
 
 
 async def skriv_kalender(app, addr, objid: str, datoer: Sequence[Dict[str, Any]], feil,
-                         timeout: float = 15.0) -> Dict[str, Any]:
+                         timeout: float = 15.0, lest: Optional[Sequence[Dict[str, Any]]] = None) -> Dict[str, Any]:
     try:
-        som_foer = _uendret(await _staar(app, addr, objid, "date-list", timeout), oppforing_ut)
+        staar = await _staar(app, addr, objid, "date-list", timeout)
+        _som_lest(staar, oppforing_ut, lest)
+        som_foer = _uendret(staar, oppforing_ut)
         liste = [som_foer(x) or oppforing_inn(x) for x in datoer]
     except Ulest:
         return {"status": "error", "ulest": True}
+    except Endret:
+        return {"status": "error", "endret": True}
     except (ValueError, TypeError, KeyError) as e:
         return {"status": "error", "error": str(e)}
     try:

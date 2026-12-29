@@ -217,6 +217,13 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.82': [
+    ['Har noen andre endret tidsprogrammet mens du hadde det oppe, spør NABE før det skrives over', 'If somebody else changed the schedule while you had it open, NABE asks before writing over it'],
+    ['Test av pådrag starter ikke på et punkt som er tvunget fra før, og slipper derfor aldri andres overstyring', 'The output test does not start on a point that is already forced, so it never lets go of somebody else’s override'],
+    ['Det du har merket, lært bort og notert, går ikke tapt når to ting lagres samtidig eller strømmen går', 'What you have marked, taught and noted is not lost when two things are saved at once or the power goes'],
+    ['KNX: prosent, tid og vannmengde som sendes i deler, vises i riktig størrelse', 'KNX: percentages, times and flows sent in fractions are shown at the right size'],
+    ['Små vannmengder vises med tallet sitt i stedet for 0', 'Small flows are shown with their number instead of 0'],
+  ],
   '2.81': [
     ['En skriving NABE har gitt opp, sendes ikke på nytt. Før kunne verdien lande etter at det sto at punktet var som før', 'A write NABE has given up is not sent again. The value could land after it said the point was as before'],
     ['Et tidsprogram som begynner med «slipp», får verdier av riktig type, og 21,5 blir ikke 21', 'A schedule that starts with “let go” gets values of the right type, and 21.5 does not become 21'],
@@ -1297,7 +1304,7 @@ async function visStartskjerm(igjen = false) {
   let steder = [], nett = [], treff = [];
   const naar = (t) => {
     if (!t) return '';
-    const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(t * 1000).setHours(0, 0, 0, 0)) / 864e5);
+    const d = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t * 1000).setHours(0, 0, 0, 0)) / 864e5);
     return d < 1 ? T('i dag', 'today') : d < 2 ? T('i går', 'yesterday') : d < 30 ? T(`for ${d} dager siden`, `${d} days ago`)
       : new Date(t * 1000).toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {day: 'numeric', month: 'long', ...(d > 300 ? {year: 'numeric'} : {})});
   };

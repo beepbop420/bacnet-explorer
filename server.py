@@ -330,7 +330,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.81"
+VERSJON = "2.82"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -1097,6 +1097,7 @@ def mobil_hotspot_av(body: HotspotBody):
 # Skriver til anlegget, så det går alltid via write() (lesemodus, logg, automatisk slipp)
 # og pådraget slippes alltid til slutt, også ved feil og avbrudd.
 SVARTEST: Dict[str, Dict[str, Any]] = {}
+_SVAR_STARTER = asyncio.Lock()
 
 
 class SvarBody(BaseModel):
@@ -1278,14 +1279,25 @@ async def svar_start(body: SvarBody):
         return {"status": "error", "error": t("Bare analoge pådrag kan prøves.", "Only analog outputs can be tried.")}
     if not body.maaling.startswith(("analog-input,", "analog-value,", "analog-output,")):
         return {"status": "error", "error": t("Måleverdien må være et analogt punkt.", "The measurement must be an analog point.")}
-    if any(s["status"] == "kjorer" for s in SVARTEST.values()):
+    if _SVAR_STARTER.locked() or any(s["status"] == "kjorer" for s in SVARTEST.values()):
         return {"status": "error", "error": t("En test kjører allerede.", "A test is already running.")}
+    async with _SVAR_STARTER:
+        return await _svar_sett_i_gang(body)
+
+
+async def _svar_sett_i_gang(body: SvarBody):
     # The steps are per cent. A supply temperature is not to be told to be 0 and 100 degrees to see what happens.
     maales = await _maaleenhet(body.address, body.padrag)
     if maales not in ("", "percent", "no-units"):
         return {"status": "error", "error": t("Testen setter 0 til 100 prosent, og dette punktet måles i noe annet.", "The test sets 0 to 100 percent, and this point is measured in something else.")}
     if not (1 <= len(body.trinn) <= 8) or not (5 <= body.pause_s <= 300):
         return {"status": "error", "error": t("Mellom 1 og 8 trinn, og 5 til 300 s pause.", "1 to 8 steps and a 5 to 300 s pause.")}
+    if not all(0 <= x <= 100 for x in body.trinn):
+        return {"status": "error", "error": t("Trinnene må være fra 0 til 100 prosent.", "The steps must be from 0 to 100 percent.")}
+    # The test lets go of the slot when it is done. What somebody has forced there would have gone with it.
+    if holdt := await _holdes(body.address, body.padrag, body.prioritet):
+        return {"status": "error", "error": t(f"Pådraget er allerede tvunget til {holdt[1]} på prioritet {holdt[0]}. Frigi det først, eller la det stå.",
+                                              f"The output is already forced to {holdt[1]} at priority {holdt[0]}. Release it first, or leave it.")}
     for gammel in sorted(SVARTEST, key=lambda k: SVARTEST[k]["start"])[:-9]:
         SVARTEST.pop(gammel, None)
     sid = hashlib.sha1(f"{time.time()}{body.padrag}".encode()).hexdigest()[:10]
@@ -1749,6 +1761,10 @@ def lagre_fil(body: LagreBody):
     try:
         maal.write_bytes(data)
     except OSError as e:
+        try:
+            maal.unlink(missing_ok=True)                # half a file with the right name is worse than none
+        except OSError:
+            pass
         return {"status": "error", "error": str(e)}
     return {"status": "done", "sti": str(maal)}
 
@@ -3199,6 +3215,18 @@ def _samme_verdi(staar: Any, v: Any) -> bool:
         return str(staar) == str(v)
 
 
+async def _holdes(adresse: str, objid: str, pri: int) -> Optional[Tuple[int, Any]]:
+    """The priority up to `pri` that already holds the point, and the value it holds it at. None when none does, or the device does not say."""
+    app_ = await _app_for(adresse)
+    if app_ is None:
+        return None
+    try:
+        pa = bc.serialize_priority_array(await asyncio.wait_for(app_.read_property(device_address(adresse), objid, "priority-array"), timeout=5))
+    except COMM_ERRORS:
+        return None
+    return next(((i + 1, v) for i, v in enumerate(pa[:pri]) if v is not None), None)
+
+
 async def _i_plassen(app, addr, objid: str, pri: int, tid: float = 3.0) -> Any:
     """What stands in the slot. None when it is free, and when nobody can say."""
     try:
@@ -3231,6 +3259,8 @@ def _uvisst(res: Dict[str, Any], hva: Tuple[str, str]) -> Dict[str, Any]:
     could not be read, and would have been written over blindly."""
     if res.pop("ulest", None):
         res["error"] = t("Fikk ikke lest det som står i enheten fra før, så ingenting er skrevet. Prøv igjen.", "Could not read what is in the device already, so nothing is written. Try again.")
+    if res.get("endret"):
+        res["error"] = t("Noen andre har endret dette siden du åpnet det. Ingenting er skrevet.", "Somebody else has changed this since you opened it. Nothing is written.")
     if res.get("status") == "error" and res.get("uvisst"):
         res["error"] = t(f"Enheten kvitterte ikke, så det er usikkert om det kom fram. Les {hva[0]} på nytt før du prøver igjen.",
                          f"The device did not confirm, so it is not certain that it got through. Read {hva[1]} again before you try once more.")
@@ -5003,6 +5033,7 @@ class SchedWriteBody(BaseModel):
     objid: str
     dager: List[List[Dict[str, Any]]]
     instans: Optional[int] = None
+    lest: Optional[List[List[Dict[str, Any]]]] = None            # as the page read it, to see whether somebody else has saved since
 
 
 @app.post("/api/schedule/write")
@@ -5018,7 +5049,7 @@ async def schedule_write(body: SchedWriteBody):
         return {"status": "error", "error": galt}
     addr = device_address(body.address)
     try:
-        res = await bc.write_weekly_schedule(bacnet_app, addr, body.objid, body.dager)
+        res = await bc.write_weekly_schedule(bacnet_app, addr, body.objid, body.dager, lest=body.lest)
     except COMM_ERRORS as e:
         res = bc.skrivefeil(e)
     _uvisst(res, ("ukeprogrammet", "the schedule"))
@@ -5087,6 +5118,7 @@ class UrUnntakBody(BaseModel):
     objid: str
     unntak: List[Dict[str, Any]]
     instans: Optional[int] = None
+    lest: Optional[List[Dict[str, Any]]] = None            # as the page read it, to see whether somebody else has saved since
 
 
 class UrPeriodeBody(BaseModel):
@@ -5095,6 +5127,7 @@ class UrPeriodeBody(BaseModel):
     fra: str
     til: str
     instans: Optional[int] = None
+    lest: Optional[Dict[str, Any]] = None
 
 
 class KalenderBody(BaseModel):
@@ -5102,6 +5135,7 @@ class KalenderBody(BaseModel):
     objid: str
     datoer: List[Dict[str, Any]]
     instans: Optional[int] = None
+    lest: Optional[List[Dict[str, Any]]] = None            # as the page read it, to see whether somebody else has saved since
 
 
 @app.post("/api/schedule/detail")
@@ -5147,20 +5181,20 @@ async def _ur_skriv(address: str, objid: str, prop: str, verdi: str, kjor, insta
 async def schedule_exceptions_write(body: UrUnntakBody):
     async def kjor(a, addr):
         _, lag_verdi = await bc.schedule_value_maker(a, addr, body.objid)
-        return await nur.skriv_unntak(a, addr, body.objid, body.unntak, lag_verdi, bc.COMM_ERRORS)
+        return await nur.skriv_unntak(a, addr, body.objid, body.unntak, lag_verdi, bc.COMM_ERRORS, lest=body.lest)
     return await _ur_skriv(body.address, body.objid, "exception-schedule", f"{len(body.unntak)} unntak", kjor, body.instans)
 
 
 @app.post("/api/schedule/period/write")
 async def schedule_period_write(body: UrPeriodeBody):
     return await _ur_skriv(body.address, body.objid, "effective-period", f"{body.fra} til {body.til}",
-                           lambda a, addr: nur.skriv_periode(a, addr, body.objid, body.fra, body.til, bc.COMM_ERRORS), body.instans)
+                           lambda a, addr: nur.skriv_periode(a, addr, body.objid, body.fra, body.til, bc.COMM_ERRORS, lest=body.lest), body.instans)
 
 
 @app.post("/api/calendar/write")
 async def calendar_write(body: KalenderBody):
     return await _ur_skriv(body.address, body.objid, "date-list", f"{len(body.datoer)} oppføringer",
-                           lambda a, addr: nur.skriv_kalender(a, addr, body.objid, body.datoer, bc.COMM_ERRORS), body.instans)
+                           lambda a, addr: nur.skriv_kalender(a, addr, body.objid, body.datoer, bc.COMM_ERRORS, lest=body.lest), body.instans)
 
 
 class ClockBody(BaseModel):
@@ -5498,10 +5532,8 @@ def _systemer_husk(adresse: str, instans: Any, punkter: List[Dict[str, Any]]) ->
     SYSTEMER[nokkel] = ny
     while len(SYSTEMER) > SYSTEMER_MAKS:
         SYSTEMER.pop(next(iter(SYSTEMER)))
-    tmp = SYSTEMER_FIL.with_suffix(".tmp")
     try:
-        tmp.write_text(json.dumps(SYSTEMER, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, SYSTEMER_FIL)
+        nm.skriv_hel(SYSTEMER_FIL, json.dumps(SYSTEMER, ensure_ascii=False))
     except OSError:
         pass
 
@@ -6340,10 +6372,8 @@ async def fremgang_lagre(body: Dict[str, Any]):
     tekst = json.dumps(body, ensure_ascii=False)
     if len(tekst) > 200_000:
         return {"status": "error", "error": t("For stort", "Too large")}
-    tmp = PROGRESS_FILE.with_suffix(".tmp")
     try:
-        tmp.write_text(tekst, encoding="utf-8")
-        os.replace(tmp, PROGRESS_FILE)
+        nm.skriv_hel(PROGRESS_FILE, tekst)
     except OSError as e:
         return {"status": "error", "error": str(e)}
     return {"status": "done"}
@@ -6669,9 +6699,7 @@ def lagre_besok(body: BesokBody):
     liste = liste[-BESOK_MAKS:]
     try:
         BESOK_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = fil.with_suffix(".tmp")
-        tmp.write_text(json.dumps(liste, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        tmp.replace(fil)
+        nm.skriv_hel(fil, json.dumps(liste, ensure_ascii=False, separators=(",", ":")))
     except OSError as e:
         return {"status": "error", "error": f"{type(e).__name__}: {e}", "forrige": forrige}
     return {"status": "done", "forrige": forrige, "antall": len(liste)}
@@ -6708,17 +6736,7 @@ _MERKE_LAS = threading.Lock()
 def _merker_lagre(key: str, liste: list):
     """Skriver listen i ett steg. På Windows kan et virusprogram holde filen et øyeblikk, så bytte forsøkes noen ganger før feilen sies."""
     MERKE_DIR.mkdir(parents=True, exist_ok=True)
-    fil = _merke_fil(key)
-    tmp = fil.with_suffix(".tmp")
-    tmp.write_text(json.dumps(liste, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    for forsok in range(6):
-        try:
-            tmp.replace(fil)
-            return
-        except PermissionError:
-            if forsok == 5:
-                raise
-            time.sleep(0.05 * (forsok + 1))
+    nm.skriv_hel(_merke_fil(key), json.dumps(liste, ensure_ascii=False, separators=(",", ":")))
 
 
 @app.post("/api/merke")
@@ -7177,7 +7195,7 @@ def _vakt_verdi(v: Any) -> Any:
     if isinstance(v, bool):
         return 1.0 if v else 0.0
     if isinstance(v, (int, float)):
-        return None if (v != v or v in (float("inf"), float("-inf"))) else round(float(v), 4)
+        return None if (v != v or v in (float("inf"), float("-inf"))) else round(float(v), 4) if abs(v) >= 1 else float(f"{v:.5g}")
     return v if v in ("active", "inactive") else None
 
 
@@ -7245,9 +7263,7 @@ def _vakt_lagre() -> None:
              "punkter": [{"address": p["address"], "objid": p["objid"], "navn": p["navn"], "enhet": p["enhet"],
                           "lav": p.get("lav"), "hoy": p.get("hoy"), "paa": p.get("paa"), "stille": p.get("stille"), "fart": p.get("fart"), "instans": p.get("instans"),
                           "t": list(p["t"]), "v": list(p["v"])} for p in VAKT["punkter"].values()]}
-        tmp = VAKT_FIL.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d), encoding="utf-8")
-        os.replace(tmp, VAKT_FIL)
+        nm.skriv_hel(VAKT_FIL, json.dumps(d))
         VAKT["lagret"] = time.time()
     except OSError:
         pass
@@ -7940,7 +7956,10 @@ async def sim_start(body: SimStart):
         fil = _sim_fil(body.fil)
         if fil is None:
             return {"status": "error", "error": t("Fant ikke simuleringen", "Simulation not found")}
-        snap = json.loads(fil.read_text(encoding="utf-8"))
+        try:
+            snap = json.loads(fil.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"status": "error", "error": t("Simuleringen lar seg ikke lese. Lag den på nytt.", "The simulation cannot be read. Make it again.")}
     else:
         if not body.enheter:
             return {"status": "error", "error": t("Ingen enheter å simulere", "No devices to simulate")}
@@ -9028,7 +9047,13 @@ def _les_anleggsfil(*filer):
         for forsok in range(3):
             try:
                 return {"status": "done", "data": json.loads(fil.read_text(encoding="utf-8"))}
-            except (FileNotFoundError, ValueError):
+            except FileNotFoundError:
+                break
+            except ValueError:                          # damaged: put aside, so what can be saved out of it is not written over by the next save
+                try:
+                    os.replace(fil, fil.with_name(fil.name + ".skadet"))
+                except OSError:
+                    laast = True
                 break
             except OSError:
                 if forsok == 2:
@@ -9058,9 +9083,7 @@ def arbeidsliste_lagre(body: PunktloggBody):
     fil = _arbeidsliste_fil(body.nokkel)
     try:
         ARBEIDSLISTE_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = fil.with_suffix(".tmp")
-        tmp.write_text(tekst, encoding="utf-8")
-        os.replace(tmp, fil)
+        nm.skriv_hel(fil, tekst)
         alle = sorted(ARBEIDSLISTE_DIR.glob("*.json"), key=lambda f: f.stat().st_mtime)
         for g in alle[:-ARBEIDSLISTE_FILER]:
             try:
@@ -9101,11 +9124,13 @@ def laering_lagre(body: PunktloggBody):
     fil = _laering_fil(body.nokkel)
     try:
         LAERING_DIR.mkdir(parents=True, exist_ok=True)
-        if fil.exists():
-            shutil.copyfile(fil, fil.with_suffix(".bak"))
-        tmp = fil.with_suffix(".tmp")
-        tmp.write_text(tekst, encoding="utf-8")
-        os.replace(tmp, fil)
+        try:
+            forrige = fil.read_bytes()
+            if forrige[:1] == b"{":                     # a damaged one does not take the place of the good copy
+                nm.skriv_hel(fil.with_suffix(".bak"), forrige)
+        except OSError:
+            pass                                        # the first time there is none, and a copy that could not be made is no reason not to save
+        nm.skriv_hel(fil, tekst)
         alle = sorted(LAERING_DIR.glob("*.json"), key=lambda f: f.stat().st_mtime)
         for g in alle[:-LAERING_FILER]:
             for h in (g, g.with_suffix(".bak")):
@@ -9135,9 +9160,7 @@ def punktlogg_lagre(body: PunktloggBody):
     fil = _punktlogg_fil(body.nokkel)
     try:
         PUNKTLOGG_DIR.mkdir(parents=True, exist_ok=True)
-        tmp = fil.with_suffix(".tmp")
-        tmp.write_text(tekst, encoding="utf-8")
-        os.replace(tmp, fil)
+        nm.skriv_hel(fil, tekst)
         # The oldest plants go when there are too many, so the folder does not grow without end
         alle = sorted(PUNKTLOGG_DIR.glob("*.json"), key=lambda f: f.stat().st_mtime)
         for g in alle[:-PUNKTLOGG_FILER]:
@@ -9914,9 +9937,7 @@ def _mb_husk(nokkel: str, enheter: Iterable[int]) -> None:
         return
     alle[nokkel] = nye
     try:
-        tmp = MB_ENHETER_FIL.with_suffix(".tmp")
-        tmp.write_text(json.dumps(alle), encoding="utf-8")
-        os.replace(tmp, MB_ENHETER_FIL)
+        nm.skriv_hel(MB_ENHETER_FIL, json.dumps(alle))
     except OSError:
         pass                              # uten fila går neste skann bare i vanlig rekkefølge
 
@@ -10233,9 +10254,7 @@ def _mu_husk(nokkel: str, adresser: Iterable[str]) -> None:
         return
     alle[nokkel] = nye
     try:
-        tmp = MU_KJENTE_FIL.with_suffix(".tmp")
-        tmp.write_text(json.dumps(alle), encoding="utf-8")
-        os.replace(tmp, MU_KJENTE_FIL)
+        nm.skriv_hel(MU_KJENTE_FIL, json.dumps(alle))
     except OSError:
         pass
 

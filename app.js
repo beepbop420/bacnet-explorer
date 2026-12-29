@@ -671,7 +671,7 @@ const filTall = (v) => (typeof v !== 'number' || !isFinite(v) ? String(v ?? '') 
 const filCelle = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
 const tusen = (s) => s.replace(/^([−-]?)(\d{5,})(?!\d)/, (m, f, d) => f + d.replace(/\B(?=(\d{3})+$)/g, '<i class="tus"></i>'));
 // A value as it is said, not as it is stored: a temperature always with one decimal, so that 21,0 stands beside 22,5.
-const tallMed = (v, u) => (typeof v === 'number' && isFinite(v) && /^(°C|°F|K)$/.test(u || '') ? visTall(v, 1) : fmtVal(typeof v === 'number' ? Math.round(v * 100) / 100 : v).t);
+const tallMed = (v, u) => (typeof v === 'number' && isFinite(v) && /^(°C|°F|K)$/.test(u || '') ? visTall(v, 1) : fmtVal(typeof v === 'number' && Math.abs(v) >= .01 ? Math.round(v * 100) / 100 : v).t);
 /* Det minste og det største i en serie. Math.min(...serie) legger hele serien på stabelen, og en trendlogg på et par hundre tusen
    målinger får ikke plass der: da krasjet kurven i stedet for å bli tegnet. */
 function minMaks(l) {

@@ -248,7 +248,9 @@
   async function skriv(sti, body, sporsmaal) {
     const nokkel = nk(), l = her();
     if (!await nabeBekreft(sporsmaal)) return;
-    const r = await api(sti, body).catch((e) => ({status: 'error', error: e.message}));
+    const send = (b) => api(sti, b).catch((e) => ({status: 'error', error: e.message}));
+    let r = await send(body);
+    if (r.endret && await skrivOver()) { const {lest, ...uten} = body; r = await send(uten); }
     if (r.status !== 'done') { toast(r.error || T('Skrivingen feilet', 'The write failed'), true); return; }
     toast(T('Skrevet til kontrolleren. Leser tilbake…', 'Written to the controller. Reading back…'));
     const rest = {unntak: null, periode: null, kal: {}};
@@ -289,16 +291,16 @@
       for (const x of nye) liste.push(k === 'hellig' ? {type: 'dato', dato: x.dato, prioritet: 10, tider: [{time: '00:00', value: l.d.standard}]} : {type: 'dato', dato: x.dato});
       toast(nye.length ? T(`${nye.length} helligdager lagt i kladden. Se over verdien, og lagre.`, `${nye.length} holidays added to the draft. Check the value, then save.`) : T('Helligdagene ligger der allerede.', 'The holidays are already there.'));
     } else if (k === 'lagre') {
-      await skriv('/api/schedule/exceptions/write', {address: s._adr, objid: s.objid, unntak: l.unntak.map(ren)},
+      await skriv('/api/schedule/exceptions/write', {address: s._adr, objid: s.objid, unntak: l.unntak.map(ren), ...(l.d.unntak ? {lest: l.d.unntak} : {})},
         T(`Skrive ${l.unntak.length} unntak til ${navn}?\n\nListen i kontrolleren erstattes.`, `Write ${l.unntak.length} exceptions to ${navn}?\n\nThe list in the controller is replaced.`));
       return;
     } else if (k === 'lagre-periode') {
-      await skriv('/api/schedule/period/write', {address: s._adr, objid: s.objid, fra: l.periode.fra, til: l.periode.til},
+      await skriv('/api/schedule/period/write', {address: s._adr, objid: s.objid, fra: l.periode.fra, til: l.periode.til, ...(l.d.periode ? {lest: l.d.periode} : {})},
         T(`Endre gyldighetsperioden for ${navn}?\n\nUtenfor perioden gjør uret ingenting.`, `Change the effective period of ${navn}?\n\nOutside the period the schedule does nothing.`));
       return;
     } else if (k === 'k-lagre') {
       const kk = l.d.kalendere.find((x) => x.objid === kal);
-      await skriv('/api/calendar/write', {address: s._adr, objid: kal, datoer: l.kal[kal].map(ren)},
+      await skriv('/api/calendar/write', {address: s._adr, objid: kal, datoer: l.kal[kal].map(ren), ...(kk.datoer ? {lest: kk.datoer} : {})},
         T(`Skrive kalenderen ${kk.navn || kal}?\n\nAlle ur som følger den, endres.`, `Write the calendar ${kk.navn || kal}?\n\nEvery schedule that follows it changes.`));
       return;
     }

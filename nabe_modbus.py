@@ -29,7 +29,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Union, Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from xml.etree import ElementTree as ET
 
 MODBUS_PORT = 502
@@ -1142,6 +1142,11 @@ def parse_map(text: str, base: Optional[int] = None, real_scale: float = 0.1) ->
     return _build_map(rows, name, exol, notes, base, real_scale, "generic")
 
 
+def rund(v: float) -> float:
+    """Four decimals, and for what is less than one, as many as it takes: a trickle of 0.00003 m³/s is not nothing."""
+    return round(v, 4) if abs(v) >= 1 else float(f"{v:.6g}")
+
+
 def decode_value(point: Dict[str, Any], words: List[int]) -> Any:
     """The value of one map point from the registers it occupies."""
     typ = point["type"]
@@ -1179,7 +1184,7 @@ def decode_value(point: Dict[str, Any], words: List[int]) -> Any:
     value = value * point.get("scale", 1.0) + point.get("offset", 0.0)
     # Energy meters answer "not a number" in the registers they have no use for. It is no value, and it is not JSON either: one such
     # register used to take the reading of the whole device with it.
-    return round(value, 4) if math.isfinite(value) else None
+    return rund(value) if math.isfinite(value) else None
 
 
 def kanal_grunn(point: Dict[str, Any], status: int) -> str:
@@ -1419,20 +1424,33 @@ def raw_points(count: int = 50) -> List[Dict[str, Any]]:
 
 
 # ------------------------------------------------------------- map storage
-def skriv_hel(fil: Path, tekst: str) -> None:
+_SKRIVELAAS: Dict[str, Any] = {}
+
+
+def skriv_hel(fil: Path, tekst: Union[str, bytes]) -> None:
     """Written beside the file and then moved into its place. A file that was cut short when the PC was switched off read as
     empty the next time, and the first change after that wrote it without all the names given by hand before."""
     ny = fil.with_name(f"{fil.name}.{os.getpid()}-{threading.get_ident()}.ny")
-    ny.write_text(tekst, encoding="utf-8")
-    for forsok in range(6):
+    with _SKRIVELAAS.setdefault(str(fil), threading.RLock()):          # one at a time per file: Windows says no to the second of two
         try:
-            os.replace(ny, fil)
-            return
-        except PermissionError:                     # a virus scanner has it open for a moment
-            if forsok == 5:
+            with open(ny, "wb") as f:
+                f.write(tekst if isinstance(tekst, bytes) else tekst.encode("utf-8"))
+                f.flush()
+                os.fsync(f.fileno())               # on the disk before it takes the place: a power cut left the right name on a file of noughts
+            for forsok in range(6):
+                try:
+                    os.replace(ny, fil)
+                    return
+                except PermissionError:             # a virus scanner has it open for a moment
+                    if forsok == 5:
+                        raise
+                    time.sleep(.05 * (forsok + 1))
+        except OSError:                            # the disk is full, or the file never came free: what was there still is, and nothing is left lying
+            try:
                 ny.unlink(missing_ok=True)
-                raise
-            time.sleep(.05 * (forsok + 1))
+            except OSError:
+                pass
+            raise
 
 
 class FilOpptatt(OSError):

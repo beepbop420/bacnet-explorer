@@ -1600,7 +1600,8 @@ def _log_ts(ts: Any) -> str:
 
 async def write_weekly_schedule(app, addr: Address, objid: str,
                                 dager: Sequence[Sequence[Dict[str, Any]]],
-                                timeout: float = 12.0) -> Dict[str, Any]:
+                                timeout: float = 12.0,
+                                lest: Optional[Sequence[Sequence[Dict[str, Any]]]] = None) -> Dict[str, Any]:
     """
     Replace a Schedule's weekly-schedule with seven days of transitions.
 
@@ -1626,6 +1627,9 @@ async def write_weekly_schedule(app, addr: Address, objid: str,
         return {"status": "error", "ulest": True}
     merke = lambda dag: [(str(e.get("time")), verdimerke(e.get("value"))) for e in dag]
     foer = [merke(d["entries"]) for d in decode_weekly_schedule(staar)]
+    # What the page had read, when it says so. Somebody else may have saved since, and that is not to be written over unseen.
+    if lest is not None and [merke(d) for d in lest] != foer:
+        return {"status": "error", "endret": True}
     klasse, lag_verdi = await schedule_value_maker(app, addr, objid, timeout)
 
     # ---- bygg de sju dagene --------------------------------------------

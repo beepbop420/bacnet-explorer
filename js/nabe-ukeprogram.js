@@ -707,6 +707,10 @@ function ukeSignatur(sch) {
     .join(',')).join('|');
 }
 
+/* Somebody else has saved the same thing since it was read here. Theirs is not written over without being asked. */
+const skrivOver = () => nabeBekreft(T('Noen andre har endret dette siden du åpnet det.\n\nSkriver du nå, forsvinner det de gjorde. Avbryter du, er ingenting skrevet, og endringene dine står her fortsatt.',
+  'Somebody else has changed this since you opened it.\n\nIf you write now, what they did is lost. If you cancel, nothing is written, and your changes are still here.'), {hold: true});
+
 async function lagreUke() {
   const sch = S.ukeKladd, adr = (S.urDev || S.activeDev).address;
 
@@ -743,8 +747,9 @@ async function lagreUke() {
   if (b) { b.disabled = true; b.textContent = T('Skriver…', 'Writing…'); }
   let d;
   try {
-    d = await api('/api/schedule/write',
-                  {address: adr, objid: sch.objid, dager});
+    const send = (mer) => api('/api/schedule/write', {address: adr, objid: sch.objid, dager, ...mer});
+    d = await send(S.ukeOrig ? {lest: (S.ukeOrig.weekly || []).map((x) => x.entries || [])} : {});
+    if (d.endret && await skrivOver()) d = await send({});
   } catch (e) {
     d = {status: 'error', error: e.message};
   }
@@ -754,6 +759,7 @@ async function lagreUke() {
     return;
   }
   toast(T(`Ukeprogrammet er skrevet (${d.skift} skift, ${d.verdi_type})`, `The schedule is written (${d.skift} changes, ${d.verdi_type})`));
+  if (S.ukeKladd !== sch) return;                    // another schedule is open by now, and it is not to be closed for this one
   S.ukeOrig = JSON.parse(JSON.stringify(sch));
   S.ukeRort = false;
   // Read it back: what the controller stored is the truth, not what we sent.

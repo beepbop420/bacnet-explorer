@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from xml.etree import ElementTree as ET
 
-from nabe_modbus import UNIT_NAMES, en_om_gangen, les_hel, skriv_hel
+from nabe_modbus import UNIT_NAMES, en_om_gangen, les_hel, rund, skriv_hel
 
 KNX_PORT = 3671
 SEARCH_REQ, SEARCH_RES, DESC_REQ, DESC_RES = 0x0201, 0x0202, 0x0203, 0x0204
@@ -93,6 +93,12 @@ UNIT_BY_SYMBOL = dict(UNIT_NAMES, **{"m3/s": "cubic-meters-per-second", "k/h": "
                                      "m3/h": "cubic-meters-per-hour", "mv": "millivolts", "ma": "milliamperes"})
 
 
+# Types that are sent as whole numbers of something smaller than their unit: 50 % goes on the wire as 5000.
+UNITS.update({(5, 4): "%", (6, 1): "%", (7, 3): "s", (7, 4): "s", (7, 12): "mA", (7, 13): "lux", (8, 3): "s", (8, 4): "s", (8, 5): "s", (8, 6): "min", (8, 7): "h",
+              (8, 10): "%", (13, 2): "m3/h", (14, 33): "Hz"})
+DEL = {(7, 3): 100, (7, 4): 10, (8, 3): 100, (8, 4): 10, (8, 10): 100, (13, 2): 10000}
+
+
 def parse_dpt(text: Any) -> Tuple[int, int]:
     """DPST-9-1, DPT-9, 9.001, 9 -> (9, 1). (0, 0) when the type is not given."""
     m = re.search(r"(\d+)(?:[-.](\d+))?", str(text or ""))
@@ -102,6 +108,7 @@ def parse_dpt(text: Any) -> Tuple[int, int]:
 def decode(dpt: Tuple[int, int], raw: bytes, small: bool) -> Any:
     """The value of a group telegram payload. `small` is a value that sits in the six bits of the APCI byte (1, 2, 3)."""
     main, sub = dpt
+    delt = lambda v: v / DEL[dpt] if dpt in DEL else v
     try:
         if main == 1:
             return "active" if (raw[0] & 1) else "inactive"
@@ -113,9 +120,10 @@ def decode(dpt: Tuple[int, int], raw: bytes, small: bool) -> Any:
         if main == 6:
             return struct.unpack("!b", raw[:1])[0]
         if main == 7:
-            return struct.unpack("!H", raw[:2])[0]
+            return delt(struct.unpack("!H", raw[:2])[0])
         if main == 8:
-            return struct.unpack("!h", raw[:2])[0]
+            v = struct.unpack("!h", raw[:2])[0]
+            return None if v == 0x7FFF and sub == 10 else delt(v)
         if main == 9:
             v = struct.unpack("!H", raw[:2])[0]
             if v == 0x7FFF:                              # the standard's own way of saying that there is no value
@@ -134,10 +142,10 @@ def decode(dpt: Tuple[int, int], raw: bytes, small: bool) -> Any:
         if main == 12:
             return struct.unpack("!I", raw[:4])[0]
         if main == 13:
-            return struct.unpack("!i", raw[:4])[0]
+            return delt(struct.unpack("!i", raw[:4])[0])
         if main == 14:
             v = struct.unpack("!f", raw[:4])[0]
-            return round(v, 4) if math.isfinite(v) else None
+            return rund(v) if math.isfinite(v) else None
         if main == 16:
             return raw.rstrip(b"\x00").decode("latin-1")
     except (struct.error, IndexError):

@@ -50,6 +50,7 @@ const x = (n, ty, v, m) => { const q = p(n, ty, v, m), r = t.tolkPunkt(q); retur
 const d = (v) => { const q = p('s36041.SYSTEM.Status', 'analog-value', v), r = t.driftsstatus(q); return [r.ord, r.gaar, r.stans]; };
 console.log(JSON.stringify({x1: x('s36041.SYSTEM.Utekomp.X1', 'analog-value', -20), min: x('s36041.SYSTEM.SpMin', 'analog-value', 15), qd: x('s36041.QD401', 'binary-input', 'inactive'), qt: x('s36041.QT401', 'binary-input', 'active'),
   ry: x('s36041.RY401', 'binary-input', 'active'), com: x('SYSTEM.XZ001_COM', 'binary-value', 'inactive'), oe: x('FBOE01.Energy', 'analog-value', 4), ka: x('s36041.SYSTEM.KaInntak', 'binary-output', 'active'), reset: x('s36041.SYSTEM.Reset', 'binary-value', 'active'),
+  smaa: [[.003, 'm³/s'], [.00012, 'l/s'], [.04, 'm³/s'], [0, 'l/s'], [21, '°C'], [.004, '%']].map(([v, u]) => t.verdi(p('X', 'analog-input', v, {unit_symbol: u}))),
   ur: d(16646), hand: d(65794), feil: d(65537), tom: d(0),
   snudd: [['s36041.DI8091.Drift', 'binary-output', ['På', 'Av']], ['s36041.Brannstopp', 'binary-output', ['Drift', 'Stopp']], ['s36041.X', 'binary-input', ['På', 'Av']], ['s36041.DI8091.Drift', 'binary-output', ['Av', 'På']]].map(([n, ty, st]) => !!t.snudd(p(n, ty, 'active', {state_text: st})))}));
 """
@@ -63,6 +64,7 @@ def _tolk(sjekk) -> None:
     sjekk("tolk: kurvepunkter og grenser er innstillinger, og sies med ord på begge språk", r["x1"][:2] == ["innstilling", ""] and "utetemperatur" in (r["x1"][2] or "") and r["x1"][3] != r["x1"][2] and r["min"][0] == "innstilling", str((r["x1"], r["min"])))
     sjekk("tolk: filtervakt og røykdetektor i ro er i orden, frostvakt påstås det ikke noe om", r["qd"][4:] == [True, False] and r["ry"][4:] == [True, True] and r["qt"][4:] == [True, None], str((r["qd"], r["ry"], r["qt"])))
     sjekk("tolk: kommunikasjonsfeil er alarm, kvittering er det ikke", r["com"][4] is True and r["reset"][4] is False, str((r["com"], r["reset"])))
+    sjekk("tolk: en liten mengde vises med tallet sitt, og bare null er 0", r["smaa"] == ["0,003 m³/s", "0,00012 l/s", "0,04 m³/s", "0 l/s", "21,0 °C", "0 %"], str(r["smaa"]))
     sjekk("tolk: FBOE01 er en energimåler, og KaInntak er et spjeld", r["oe"][1] == "energimaaler" and r["ka"][1] == "spjeld", str((r["oe"], r["ka"])))
     sjekk("tolk: driftsstatus sier hvem som bestemmer, og null sier ingenting", r["ur"][:2] == ["På, eget ur", True] and r["hand"][:2] == ["På, systemvender", True] and r["feil"] == ["Stoppet av systemfeil", False, True] and r["tom"][0] == "", str([r[k] for k in ("ur", "hand", "feil", "tom")]))
     sjekk("tolk: ord som står feil vei, sees på utganger og aldri på innganger eller stoppsignaler", r["snudd"] == [True, False, False, False], str(r["snudd"]))

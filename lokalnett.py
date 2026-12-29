@@ -523,9 +523,8 @@ def les(fil: Path) -> Dict[str, Any]:
 
 
 def skriv(fil: Path, d: Dict[str, Any]) -> None:
-    tmp = fil.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, fil)
+    from nabe_modbus import skriv_hel
+    skriv_hel(fil, json.dumps(d, ensure_ascii=False, indent=1))
 
 
 def husk(d: Dict[str, Any], nett: str, ip: str, prefix: int, kort: str) -> None:

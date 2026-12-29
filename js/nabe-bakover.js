@@ -34,7 +34,7 @@
 
   const kl = (t) => new Date(t * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'no', {hour: '2-digit', minute: '2-digit'});
   const per = (s) => s < 120 ? `${Math.round(s)} s` : `${medKomma((s / 60).toFixed(1))} min`;
-  const tall = (v) => typeof v === 'number' ? fmtVal(Math.round(v * 100) / 100).t : (v === 'active' ? T('på', 'on') : v === 'inactive' ? T('av', 'off') : '–');
+  const tall = (v) => typeof v === 'number' ? tallMed(v, '') : (v === 'active' ? T('på', 'on') : v === 'inactive' ? T('av', 'off') : '–');
   const numerisk = (v) => typeof v === 'number' ? v : v === 'active' ? 1 : v === 'inactive' ? 0 : null;
   const utenEnhet = (n) => String(n).replace(/ \([^)]*\)$/, '');
   /* The valve at 100 % and the room that does not follow. */

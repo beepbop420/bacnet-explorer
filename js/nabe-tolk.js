@@ -567,7 +567,7 @@
     if (v === true || v === false) return v ? T('på', 'on') : T('av', 'off');          // a schedule that switches something
     const u = p.unit_symbol || p.unit || '';
     // A temperature has one decimal, always: 21,0 beside 22,5. 462 ppm, 71 Pa and 64 % have none. A small air flow, 0.04 m³/s, would be nought with one.
-    const a = Math.abs(v), tall = typeof v === 'number' ? des(/^(°C|K)$/.test(u) ? v.toFixed(1) : a >= 100 || (a >= 10 && /^(%|Pa|ppm|lux)$/.test(u)) ? v.toFixed(0) : a > 0 && a < 1 && u !== '%' ? String(+v.toFixed(2)) : v.toFixed(1).replace(/\.0$/, '')) : datoOrd(String(v)) || String(v);
+    const a = Math.abs(v), tall = typeof v === 'number' ? des(/^(°C|K)$/.test(u) ? v.toFixed(1) : a >= 100 || (a >= 10 && /^(%|Pa|ppm|lux)$/.test(u)) ? v.toFixed(0) : a >= 1e-5 && a < .005 && /m³|m3|l\/|bar|W/.test(u) ? v.toFixed(Math.ceil(-Math.log10(a)) + 1).replace(/0$/, '') : a > 0 && a < 1 && u !== '%' ? String(+v.toFixed(2)) : v.toFixed(1).replace(/\.0$/, '')) : datoOrd(String(v)) || String(v);
     // 185 047 kWh: from ten thousand and up it is read in threes.
     return (typeof v === 'number' && a >= 10000 ? tall.replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f') : tall) + (u ? ' ' + u : '');
   }

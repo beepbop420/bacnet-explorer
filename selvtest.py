@@ -1417,6 +1417,33 @@ def simulator():
         kall("/api/sim/slett", {"fil": lagret[0]["fil"]})
 
 
+def lagring_samtidig():
+    """What NABE keeps on the PC: saved from two places at once, and found damaged after a power cut."""
+    from concurrent.futures import ThreadPoolExecutor
+    for sti in ("/api/arbeidsliste", "/api/laering", "/api/punktlogg"):
+        nokkel = "selvtest samtidig"
+        with ThreadPoolExecutor(8) as ex:
+            svar = list(ex.map(lambda i: kall(sti, {"nokkel": nokkel, "data": {"i": i, "x": "a" * (i % 5 * 9000)}}), range(60)))
+        lest = kall(sti + "?nokkel=" + urllib.parse.quote(nokkel)).get("data") or {}
+        nei = [x for x in svar if x.get("status") != "done"]
+        sjekk(f"lagring: {sti.rsplit('/', 1)[1]} lagret mange ganger samtidig går bra hver gang, og fila er hel", not nei and lest.get("i") in range(60), str(nei[:2]) + str(lest)[:60])
+    import nabe_modbus as nmb
+    with tempfile.TemporaryDirectory() as d:
+        fil = Path(d) / "a.json"
+        nmb.skriv_hel(fil, '{"a": 1}')
+        ekte = os.replace
+        try:
+            os.replace = lambda *a: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+            try:
+                nmb.skriv_hel(fil, '{"a": 2}')
+                sa = ""
+            except OSError as e:
+                sa = str(e)
+        finally:
+            os.replace = ekte
+        sjekk("lagring: er disken full, sies det, det gamle står, og ingen halve filer blir liggende", "space" in sa and fil.read_text() == '{"a": 1}' and len(os.listdir(d)) == 1, f"{sa} {os.listdir(d)}")
+
+
 def ur_urort():
     """A list is written whole. What was not touched is sent back as the very bytes that stood there, also what NABE has no words for, and
     nothing is written when what stands there cannot be read."""
@@ -1471,6 +1498,21 @@ def ur_urort():
         t = [tuple(x.time) for x in ur.weeklySchedule[2].daySchedule]
         sjekk("ur: endres én ukedag, sendes de seks andre tilbake akkurat som de sto", r.get("status") == "done" and [a == b for a, b in zip(n, w0)] == [True, True, False, True, True, True, True]
               and t == [(7, 0, 0, 0), (10, 0, 0, 0), (23, 59, 59, 0)], f"{r} {[a == b for a, b in zip(n, w0)]} {t}")
+        # Two people with the same schedule open: the last one to save is told, and nothing of the first one's is lost
+        d2 = som_siden(kall("/api/schedule/detail", {**A, "kalendere": ["calendar,1"]}))
+        lest_uke = [[dict(e) for e in x] for x in dager]
+        lest_uke[2] = [{"time": "07:00", "value": 21.5}, {"time": "10:00", "value": 20}, {"time": "23:59:59", "value": None}]
+        ur.exceptionSchedule, kal.dateList = list(ur.exceptionSchedule)[:-1], list(kal.dateList)[:-1]
+        ur.weeklySchedule = list(ur.weeklySchedule)[:6] + [DailySchedule(daySchedule=[])]
+        staar = raa(ur.exceptionSchedule), raa(kal.dateList), raa(ur.weeklySchedule)
+        svar = [kall("/api/schedule/period/write", {**A, "fra": "2026-01-01", "til": "2026-12-31", "lest": {"fra": "2025-01-01", "til": "2025-12-31"}}),
+                kall("/api/schedule/exceptions/write", {**A, "unntak": [], "lest": d2["unntak"]}), kall("/api/calendar/write", {**B, "datoer": [], "lest": d2["kalendere"][0]["datoer"]}),
+                kall("/api/schedule/write", {**A, "dager": [[] for _ in range(7)], "lest": lest_uke})]
+        sjekk("ur: har noen andre lagret siden det ble lest, sies det, og ingenting skrives", all(x.get("endret") and x.get("error") for x in svar)
+              and staar == (raa(ur.exceptionSchedule), raa(kal.dateList), raa(ur.weeklySchedule)), str(svar))
+        lest_uke[6] = []
+        r = kall("/api/schedule/write", {**A, "dager": lest_uke[:5] + [[], []], "lest": lest_uke})
+        sjekk("ur: og er det som det ble lest, går lagringen som før", r.get("status") == "done" and not ur.weeklySchedule[5].daySchedule, str(r))
         her["stum"] = True
         foer = raa(ur.weeklySchedule)
         dager[0] = []
@@ -2832,6 +2874,24 @@ def mobil_fil():
         i_loop(lambda: APPS[addr].add_object(AnalogValueObjectCmd(objectIdentifier=("analog-value", 2), objectName="SIM_SB401", presentValue=20.0, relinquishDefault=20.0,
                                                                   units="percent", description="Ventil", statusFlags=[0, 0, 0, 0])))
         PAD = "analog-value,2"
+        # What somebody has forced is not to be let go of by a test, steps are per cent, and two presses at once are one test
+        svar_kropp = {"address": addr, "padrag": PAD, "maaling": PAD, "trinn": [0], "pause_s": 5, "baseline_s": 0}
+        kall("/api/write", {"address": addr, "objid": PAD, "value": 33, "priority": 8})
+        nei = kall("/api/test/svar", svar_kropp)
+        sjekk("svar: er pådraget tvunget fra før, startes ingen test, og det står som det sto", nei.get("status") == "error" and "33" in nei.get("error", "")
+              and next(o for o in APPS[addr].iter_objects() if o.objectName == "SIM_SB401").presentValue == 33, str(nei))
+        kall("/api/write", {"address": addr, "objid": PAD, "release": True, "priority": 8})
+        sjekk("svar: et trinn utenfor 0 til 100 prosent avvises", kall("/api/test/svar", {**svar_kropp, "trinn": [0, 150]}).get("status") == "error")
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(4) as ex:
+            to = list(ex.map(lambda _: kall("/api/test/svar", svar_kropp), range(4)))
+        sjekk("svar: flere trykk på en gang blir én test", sum(x.get("status") == "started" for x in to) == 1, str(to))
+        for x in to:
+            if x.get("id"):
+                for _ in range(40):
+                    if kall("/api/test/svar/" + x["id"]).get("test", {}).get("fase") == "ferdig":
+                        break
+                    time.sleep(.5)
         c, t = g("/api/test/svar", {"address": addr, "padrag": PAD, "maaling": PAD, "trinn": [0, 100], "pause_s": 6, "prioritet": 2})
         sjekk("svar: starter fra mobil", c == 200 and t.get("status") == "started", str(t))
         sjekk("svar: en test til samtidig avvises", g("/api/test/svar", {"address": addr, "padrag": PAD, "maaling": PAD, "trinn": [0], "pause_s": 5})[1].get("status") == "error")
@@ -3144,6 +3204,8 @@ def knx():
     sjekk("knx: temperatur (9.001), prosent (5.001), flyttall (14) og av/på (1) leses",
           nk.decode((9, 1), ks.enc9(21.5), False) == 21.5 and nk.decode((9, 1), ks.enc9(-5.0), False) == -5.0
           and nk.decode((5, 1), bytes([255]), False) == 100.0 and nk.decode((14, 56), struct.pack("!f", 12.5), False) == 12.5
+          and nk.decode((8, 10), struct.pack("!h", 5000), False) == 50.0 and nk.decode((13, 2), struct.pack("!i", 12345), False) == 1.2345
+          and nk.decode((8, 1), struct.pack("!h", 5000), False) == 5000 and nk.decode((14, 77), struct.pack("!f", 0.00003), False) == 0.00003
           and nk.decode((1, 1), bytes([1]), True) == "active" and nk.decode((1, 1), bytes([0]), True) == "inactive")
     frame = nk.ldata_read(nk.parse_ga("1/1/1"))
     sjekk("knx: det eneste NABE kan sende er en lesing (APCI 0), og modulen har ingen skrivefunksjon",
@@ -5462,6 +5524,7 @@ def kjor_tester():
     mine_uten_kontakt()
     to_anlegg_samme_adresse()
     skriving_uten_svar()
+    lagring_samtidig()
     ur_urort()
 
     import xml.etree.ElementTree as ET

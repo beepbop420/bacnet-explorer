@@ -313,7 +313,7 @@ window.addEventListener('load', () => {
 function naarKort(ts) {
   if (!ts) return '';
   const d = new Date(ts * 1000);
-  const dager = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+  const dager = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
   if (dager <= 0) return T('i dag', 'today');
   if (dager === 1) return T('i går', 'yesterday');
   if (dager < 14) return T(`${dager} dager siden`, `${dager} days ago`);

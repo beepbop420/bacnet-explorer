@@ -344,7 +344,8 @@ def logg(okt: str, tekst: str, **felt: Any) -> None:
                     f.write(json.dumps(rad, ensure_ascii=False) + "\n")
                 if LOGG_FIL.stat().st_size > 400_000:
                     ny = LOGG_FIL.read_text(encoding="utf-8").splitlines()[-LOGG_MAKS:]
-                    LOGG_FIL.write_text("\n".join(ny) + "\n", encoding="utf-8")
+                    from nabe_modbus import skriv_hel
+                    skriv_hel(LOGG_FIL, "\n".join(ny) + "\n")
         except OSError:
             pass
 
@@ -464,15 +465,8 @@ def par_les() -> Dict[str, Any]:
 def par_skriv(d: Dict[str, Any]) -> None:
     if not PAR_FIL:
         return
-    tmp = PAR_FIL.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    for _ in range(10):
-        try:
-            os.replace(tmp, PAR_FIL)
-            return
-        except PermissionError:
-            time.sleep(0.05)
-    os.replace(tmp, PAR_FIL)
+    from nabe_modbus import skriv_hel
+    skriv_hel(PAR_FIL, json.dumps(d, ensure_ascii=False, indent=1))
 
 
 def _ny_okt(ip: str, navn: str, ua: str = "", naa: Optional[float] = None) -> str:
