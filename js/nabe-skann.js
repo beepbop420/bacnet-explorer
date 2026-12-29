@@ -301,7 +301,9 @@ window.nabeOmraadeGalt = function (liste) {
 window.addEventListener('load', () => {
   const _skann = runScan;
   runScan = function () {
-    const t = medPunktum($('rangeInput').value.trim());
+    const t = medPunktum($('rangeInput').value.trim()), p = /^(\d+(?:\.\d+){3}):(\d{1,5})$/.exec(t);
+    // An address with a port of its own is one device. A range has no port, and the scan found nothing there without saying why.
+    if (p && window.nabeStedsok.omraade(p[1])) { if (p[2] !== '502') { diagApne(t, true); return Promise.resolve(); } $('rangeInput').value = p[1]; }
     if (t && !S._kunOmraade && !S._autoNeste && erIpTekst(t) && $('modeSel').value !== 'bbmd' && window.nabeOmraadeGalt(parseRanges(t))) return Promise.resolve();
     return _skann.apply(this, arguments);
   };
@@ -320,7 +322,7 @@ function naarKort(ts) {
 
 // The first range in the field, for the windows that search on their own. A name or half an address is not a range, and is not offered as one.
 const forsteOmraade = () => { const x = ($('rangeInput') ? $('rangeInput').value : '').trim().split(/[\s,;]+/)[0]; return /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2}|-\d{1,3}(\.\d{1,3}){0,3})?$/.test(x) ? x : ''; };
-function erIpTekst(s) { return /^[\d.\/\-\s,;*xX]+$/.test(s); }
+function erIpTekst(s) { return /^(?:[\d.\/\-\s,;*xX]+|\d+(?:\.\d+){3}:\d{1,5})$/.test(s); }
 
 function treffAnlegg(q) {
   const ord = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -332,7 +334,7 @@ function treffAnlegg(q) {
 }
 
 function byggRader() {
-  const q = $('rangeInput').value.trim();
+  const q = medPunktum($('rangeInput').value).trim();
   const ql = q.toLowerCase();
   const rader = [];
   if (ql === 'nabo') rader.push({type: 'nabo'});
@@ -559,7 +561,7 @@ function altINarheten() {
 }
 function oversettFelt() {
   const ri = $('rangeInput');
-  const q = ri.value.trim();
+  const q = medPunktum(ri.value).trim();
   if (!q) {
     const alt = altINarheten();
     if (!alt.length) { spill(ri, 'hint', 900); ri.focus(); toast(T('Fant ikke noe nett å se etter enheter på. Skriv en IP eller et område.', 'Found no network to look for devices on. Type an IP or a range.')); return false; }

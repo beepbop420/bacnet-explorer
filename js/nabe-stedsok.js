@@ -14,6 +14,8 @@
 
   /* [first address, how many] of "10.0.0.0/24", "10.0.0.4", "10.0.0.10-40", "10.0.0.10-10.0.1.5". null when it is not one. */
   function omraade(t) {
+    // A mask, a broadcast and an address of nothing are no place to look: nobody lives below 1 or over 223.
+    const forst = parseInt(t, 10); if (forst === 0 || forst > 223) return null;
     let m = /^([\d.]+)\/(\d{1,2})$/.exec(t);
     if (m && erIp(m[1]) && +m[2] >= 8 && +m[2] <= 32) { const n = 2 ** (32 - +m[2]); return [Math.floor(tall(m[1]) / n) * n, n]; }
     m = /^((?:\d{1,3}\.){3})(\d{1,3})-(\d{1,3})$/.exec(t);

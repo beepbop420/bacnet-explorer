@@ -647,29 +647,41 @@
   function gate(rot, steder) {
     if (G.rot !== rot) {
       rot.innerHTML = '<canvas aria-hidden="true"></canvas><canvas aria-hidden="true"></canvas>';
-      Object.assign(G, {rot, c: rot.children[0], liv: rot.children[1], t0: 0, merket: '', vis: null, l: []});
-      new ResizeObserver(() => { if (rot.isConnected && rot.clientWidth !== G.W) tegnGate(); }).observe(rot);
+      Object.assign(G, {rot, c: rot.children[0], liv: rot.children[1], t0: 0, merket: '', vis: null, l: [], ned: [], rekke: [], sider: new Map(), W: 0, side: null, bakNk: ''});
+      new ResizeObserver(() => { if (rot.isConnected && rot.clientWidth !== G.W) { leggUt(); tegnGate(); } }).observe(rot);
     }
     const g = gatehus(), naa = performance.now();
-    G.steder = steder.map((s) => ({...s, hus: g[s.key] || null}));
+    G.steder = iRekke(steder.map((s) => ({...s, hus: g[s.key] || null})));
     // The light comes on the moment a plant answers, one window after the other.
     for (const s of steder) { if (s.svarer && !G.lyst.has(s.key)) G.lyst.set(s.key, G.t0 ? naa : naa + 700); if (!s.svarer) G.lyst.delete(s.key); }
     if (steder.length && !G.t0) G.t0 = naa;
     G.til = Math.max(G.til || 0, naa + (rolig() ? 0 : 2600));
-    tegnGate(); gaaGate();
+    leggUt(); tegnGate(); gaaGate();
+  }
+  /* A house stays where it was built. The list beside it is sorted by who answers, and when the street was too, everybody changed
+     sides each time one more was found. Only when there is no room for one that answers does it take the place of the outermost dark one. */
+  function iRekke(steder) {
+    const m = new Map(steder.map((s) => [s.key, s])), r = (G.rekke || []).filter((k) => m.has(k)), W = G.rot.clientWidth; for (const s of steder) if (!r.includes(s.key)) r.push(s.key);
+    G.rekke = r; if (!W) return steder;
+    for (let n = 0; n < 6; n++) {
+      G.steder = r.map((k) => m.get(k)); const plan = planlegg(W), inne = new Set(plan.map((q) => q.s.key)), k = r.find((x) => m.get(x).svarer && !inne.has(x)), i = r.reduce((x, y, j) => (inne.has(y) && !m.get(y).svarer ? j : x), -1); if (!k || i < 0) break;
+      const j = r.indexOf(k); G.sider.set(k, plan.find((q) => q.s.key === r[i]).x < W / 2 ? 0 : 1); G.sider.delete(r[i]); r[j] = r[i]; r[i] = k;
+    }
+    return r.map((k) => m.get(k));
   }
   let gLokke = 0;
-  function gaaGate() {
-    if (gLokke) return;
+  let gRaskt = false;
+  function gaaGate(straks) {
+    if (gLokke) { if (!straks || gRaskt) return; clearTimeout(gLokke); gLokke = 0; }
     const bilde = () => {
       gLokke = 0;
       if (!G.rot || !G.rot.isConnected || document.hidden) return;
-      if (performance.now() < G.til) tegnGate();
-      livGate();
-      if (performance.now() < G.til || (!rolig() && G.l.some((q) => q.s.svarer))) gaaGate();
+      if (performance.now() < G.til || !G.ro) tegnGate(); else livGate();
+      if (performance.now() < G.til || !G.ro || (!rolig() && G.l.some((q) => q.s.svarer))) gaaGate();
     };
     // Every picture while the houses rise and the lights come on, then every other: only the fans are turning.
-    gLokke = performance.now() < G.til ? requestAnimationFrame(bilde) : setTimeout(() => requestAnimationFrame(bilde), 20);
+    gRaskt = performance.now() < G.til || !G.ro;
+    gLokke = gRaskt ? requestAnimationFrame(bilde) : setTimeout(() => requestAnimationFrame(bilde), 20);
   }
   function aas(c, W, y, hoyde, r, f) {
     const p = []; for (let i = 0; i <= 9; i++) p.push([W * i / 9, y - hoyde * (.35 + r() * .65)]);
@@ -678,70 +690,107 @@
     c.lineTo(W + 2, y + 2); c.closePath(); c.fill();
   }
   function gateModell(W, bakke, p) {
-    const midt = 270, ledig = (W - midt) / 2 - 24, sider = [{x: W / 2 - midt / 2, ret: -1, igjen: ledig}, {x: W / 2 + midt / 2, ret: 1, igjen: ledig}], ut = [], LUFT = 38, naa = performance.now();
+    const midt = 270, ledig = (W - midt) / 2 - 24, sider = [{x: W / 2 - midt / 2, ret: -1, igjen: ledig}, {x: W / 2 + midt / 2, ret: 1, igjen: ledig}], ut = [], LUFT = 38;
     const plassTil = Math.max(118, ledig / Math.ceil(klem(1, G.steder.length, 10) / 2) - LUFT);          // a street has room for ten
     G.steder.forEach((s, i) => {
       const r = frø(s.key), h = s.hus, vinger = h ? h.v.map((v) => [...v]) : [[Math.round(klem(5, 4 + Math.sqrt(s.n || 1) * 1.4 + r() * 3, 13)), 1 + Math.floor(r() * 3), []]].concat((s.n || 1) > 12 ? [[4 + Math.floor(r() * 4), 1 + Math.floor(r() * 2), []]] : []);
       const bred = vinger.reduce((a, v) => a + v[0] * p + 14, 0) + (vinger.length - 1) * 7;
       if (bred > plassTil) for (const v of vinger) v[0] = Math.max(3, Math.floor(v[0] * plassTil / bred));
-      const e = Math.round(p * 1.14), hb = vinger.reduce((a, v) => a + v[0] * p + 14, 0) + (vinger.length - 1) * 7, w = Math.max(hb, 118), side = sider[i % 2].igjen >= w + LUFT ? sider[i % 2] : sider[(i + 1) % 2];
+      const e = Math.round(p * 1.14), hb = vinger.reduce((a, v) => a + v[0] * p + 14, 0) + (vinger.length - 1) * 7, w = Math.max(hb, 118), vant = G.sider.has(s.key) ? G.sider.get(s.key) : i % 2, side = sider[vant].igjen >= w + LUFT ? sider[vant] : sider[1 - vant];
       if (side.igjen < w + LUFT) return;
       const x0 = side.ret > 0 ? side.x + LUFT : side.x - w - LUFT; let x = x0 + (w - hb) / 2;
-      const u = G.t0 && !rolig() ? klem(0, (naa - G.t0 - 80 - ut.length * 70) / 560, 1) : 1, opp = MYK(u), del = [];
+      const del = [];
       for (const [kol, etg] of vinger) {
-        const hh = Math.round((etg * e + 9) * opp), b = {x, w: kol * p + 14, h: hh, y: bakke - hh, vindu: []};
+        const hh = Math.round(etg * e + 9), b = {x, w: kol * p + 14, h: hh, y: bakke - hh, vindu: []};
         for (let f = 0; f < etg; f++) for (let k = 0; k < kol; k++) { const t = r(); b.vindu.push({x: x + 7 + k * p + 2, y: bakke - (f + 1) * e + 1, w: p - 4, h: e - 5, t, varm: r()}); }
         del.push(b); x += b.w + 7;
       }
       const tak = del.reduce((a, b) => (b.w > a.w ? b : a)), n = Math.max(1, Math.min(h ? h.a : 1 + Math.floor(r() * 2), Math.floor((tak.w - 10) / 44))), steg = tak.w / n, agg = [];
       for (let k = 0; k < n; k++) agg.push({x: tak.x + steg * (k + .5) - 14, y: tak.y - 16, w: 28, h: 13});
       side.igjen -= w + LUFT; side.x += side.ret * (w + LUFT);
-      ut.push({s, x: x0, w, hus: del, agg, y: Math.min(...del.map((b) => b.y)) - 20, u});
+      ut.push({s, x: x0, w, hus: del, agg, y: Math.min(...del.map((b) => b.y)) - 20});
     });
     return ut;
   }
+  /* Where everybody stands. Counted once each time somebody comes or goes, and not for every picture. Who was here already glides
+     from where it was seen last, a new one comes up out of the ground, and one that has to go sinks into it. */
+  // as many of the houses as there is room for, drawn a little smaller when they are many
+  function planlegg(W) { let l = []; for (const st of [18, 16, 14, 12]) { l = gateModell(W, GH - BAND, st); if (l.length >= Math.min(10, G.steder.length)) break; } return l; }
+  function leggUt() {
+    const W = G.rot.clientWidth; if (!W) return;
+    const bakke = GH - BAND, naa = performance.now(), foer = new Map((G.l || []).map((q) => [q.s.key, q])), ro = rolig(), bredt = G.W !== W;
+    const l = planlegg(W); let nye = 0; for (const q of l) G.sider.set(q.s.key, q.x < W / 2 ? 0 : 1);
+    for (const q of l) {
+      const f = foer.get(q.s.key); foer.delete(q.s.key);
+      if (f) { const dx = gateX(f, naa) - q.x; Object.assign(q, {fodt: f.fodt, dx: bredt || ro || Math.abs(dx) < .5 ? 0 : dx, tx: naa, borte: f.borte, valgt: f.valgt, bilde: f.bilde, bildeV: f.bildeV, bildeNk: f.bildeNk, M: f.M, kort: f.w === q.w ? f.kort : null}); }
+      else Object.assign(q, {fodt: ro ? -1e9 : Math.max(naa, G.t0 + 80) + nye++ * 70, dx: 0, tx: naa, borte: G.vis && !G.vis.has(q.s.key) ? 1 : 0, valgt: 0});
+    }
+    G.ned = ro ? [] : [...(G.ned || []).filter((q) => naa - q.dod < 420), ...[...foer.values()].map((q) => ({...q, x: gateX(q, naa), x0: q.x, dx: 0, dod: naa}))];
+    G.l = l; G.bakke = bakke; G.W = W; G.forrige = 0;
+  }
+  const GLI = (u) => 1 - Math.pow(1 - u, 3), gateX = (q, naa) => q.x + (q.dx ? q.dx * (1 - GLI(klem(0, (naa - q.tx) / 620, 1))) : 0);
+  /* Every house is drawn once and moved as a picture after that. The lamps are one small picture each, so that they can come on
+     softly without the glow being worked out again for every window. */
+  const nyttLerret = (w, h, D) => { const e = document.createElement('canvas'); e.width = Math.ceil(w * D); e.height = Math.ceil(h * D); const c = e.getContext('2d'); c.scale(D, D); c._d = D; return [e, c]; };
+  function husBilde(q, D) {
+    const p = KVELD, sno = q.s.hus && window.nabeLiv && window.nabeLiv.kaldt(q.s.hus.u ?? NaN) && Date.now() - q.s.hus.t < 432e5, nk = [D, q.w, q.y, q.s.haand ? 1 : 0, sno ? 1 : 0, q.hus.map((b) => [b.w, b.h, b.vindu.length])].join();
+    for (const a of q.agg) a.vifte = a.vifte || {x: a.x + a.w - 7, y: a.y + a.h / 2, r: 4.6};
+    if (q.bilde && q.bildeNk === nk) return;
+    const xb = q.x0 ?? q.x, M = 12, h = G.bakke - q.y + 14, tegn = (vegg) => { const [e, c] = nyttLerret(q.w + M * 2, h, D); c.translate(M - xb, 14 - q.y);
+      for (const b of q.hus) {
+        rund(c, b.x, b.y, b.w, b.h + 1, [9, 9, 0, 0]); c.fillStyle = vegg; c.fill();
+        for (const v of b.vindu) { rund(c, v.x, v.y, v.w, v.h, 2.5); c.fillStyle = p.mork; c.fill(); }
+        // It was below zero there half a day ago or less: then there is still snow on the roof.
+        if (sno) window.nabeLiv.kappe(c, b.x + 4, b.y, b.w - 8, 4.6, froAv(q.s.key + b.w), SNO); else { rund(c, b.x + 5, b.y - 3, b.w - 10, 4, 2); c.fillStyle = p.strek; c.fill(); }
+      }
+      for (const a of q.agg) { rund(c, a.x, a.y, a.w, a.h, 4); c.fillStyle = '#8c9cbc'; c.fill(); c.beginPath(); c.arc(a.x + a.w - 7, a.y + a.h / 2, 4.8, 0, 7); c.fillStyle = '#1c2743'; c.fill(); }
+      if (q.s.haand) { const hx = xb + q.w - 8, hy = q.y - 2; rund(c, hx - 8, hy - 8, 16, 16, 5); c.fillStyle = '#ffd07a'; c.fill(); skriv(c, 'H', hx, hy + 4, '#17213a', 700, 11, 'center'); }
+      return e; };
+    Object.assign(q, {bilde: tegn(p.vegg), bildeV: tegn(p.valgt), bildeNk: nk, M});
+  }
+  const lamper = new Map();
+  function lampe(w, h, varm, D) {
+    const nk = `${w},${h},${varm},${D}`; let e = lamper.get(nk);
+    if (!e) { const [k, c] = nyttLerret(w + 20, h + 20, D); c.shadowColor = 'rgba(255,205,120,.5)'; c.shadowBlur = 7 * D; rund(c, 10, 10, w, h, 2.5); c.fillStyle = varm ? '#ffdc93' : '#ffd07a'; c.fill(); if (lamper.size > 60) lamper.clear(); lamper.set(nk, e = k); }
+    return e;
+  }
+  function gateBak(W, D) {
+    const nk = `${W},${D}`; if (G.bakNk === nk) return; G.bakNk = nk;
+    const [e, c] = nyttLerret(W, GH, D), p = KVELD, bakke = GH - BAND, r = frø('gata'); aas(c, W, bakke, 150, r, p.as1); aas(c, W, bakke, 78, r, p.as2);
+    const gr = c.createLinearGradient(0, bakke, 0, GH); gr.addColorStop(0, p.jord); gr.addColorStop(1, p.jord2); c.fillStyle = gr; c.fillRect(0, bakke, W, BAND); G.bakBilde = e;
+  }
   function tegnGate() {
     const W = G.rot.clientWidth, topp = G.rot.clientHeight - GH; if (!W || topp < -GH) return;
-    G.W = W; G.topp = topp;
-    const bakke = GH - BAND, c = lerret(G.c, W, GH), p = KVELD, naa = performance.now();
-    c.clearRect(0, 0, W, GH);
-    const r = frø('gata'); aas(c, W, bakke, 150, r, p.as1); aas(c, W, bakke, 78, r, p.as2);
-    // as many of the houses as there is room for, drawn a little smaller when they are many
-    let l = []; for (const st of [18, 16, 14, 12]) { l = gateModell(W, bakke, st); if (l.length >= Math.min(10, G.steder.length)) break; }
-    G.l = l; G.bakke = bakke;
-    const gr = c.createLinearGradient(0, bakke, 0, GH); gr.addColorStop(0, p.jord); gr.addColorStop(1, p.jord2); c.fillStyle = gr; c.fillRect(0, bakke, W, BAND);
-    for (const q of l) {
-      const m = q.s.key === G.merket, borte = G.vis && !G.vis.has(q.s.key), paa = G.lyst.get(q.s.key);
-      c.globalAlpha = klem(0, q.u * 2, 1) * (borte ? .22 : 1);
-      for (const b of q.hus) {
-        rund(c, b.x, b.y, b.w, b.h + 1, [9, 9, 0, 0]); c.fillStyle = m ? p.valgt : p.vegg; c.fill();
-        for (const v of b.vindu) {
-          if (v.y < b.y + 3) continue;
-          const lys = paa !== undefined && v.t < .46 && naa > paa + v.t * 1500;
-          c.save();
-          if (lys) { c.shadowColor = 'rgba(255,205,120,.5)'; c.shadowBlur = 7 * c._d; }
-          rund(c, v.x, v.y, v.w, v.h, 2.5); c.fillStyle = lys ? (v.varm > .5 ? '#ffdc93' : '#ffd07a') : p.mork; c.fill(); c.restore();
-        }
-        // It was below zero there half a day ago or less: then there is still snow on the roof.
-        if (b.h > 8 && q.s.hus && window.nabeLiv && window.nabeLiv.kaldt(q.s.hus.u ?? NaN) && Date.now() - q.s.hus.t < 432e5) window.nabeLiv.kappe(c, b.x + 4, b.y, b.w - 8, 4.6, froAv(q.s.key + b.w), SNO);
-        else { rund(c, b.x + 5, b.y - 3, b.w - 10, 4, 2); c.fillStyle = p.strek; if (b.h > 8) c.fill(); }
-      }
-      for (const a of q.agg) if (q.u > .9) { rund(c, a.x, a.y, a.w, a.h, 4); c.fillStyle = '#8c9cbc'; c.fill(); a.vifte = {x: a.x + a.w - 7, y: a.y + a.h / 2, r: 4.6}; c.beginPath(); c.arc(a.vifte.x, a.vifte.y, 4.8, 0, 7); c.fillStyle = '#1c2743'; c.fill(); }
-      if (q.s.haand) { const hx = q.x + q.w - 8, hy = q.y - 2; rund(c, hx - 8, hy - 8, 16, 16, 5); c.fillStyle = '#ffd07a'; c.fill(); skriv(c, 'H', hx, hy + 4, '#17213a', 700, 11, 'center'); }
-      const kort = (t, f, vekt, stor, y) => { c.font = `${vekt} ${stor}px ${SKRIFT}`; if (c.measureText(t).width > q.w + 30) { while (t.length > 3 && c.measureText(t + '…').width > q.w + 30) t = t.slice(0, -1); t = t.trim() + '…'; } skriv(c, t, q.x + q.w / 2, y, f, vekt, stor, 'center'); };
-      kort(q.s.navn, m ? '#ffffff' : p.navn, m ? 600 : 500, 13, bakke + 27); if (q.s.under) kort(q.s.under, p.under, 400, 12, bakke + 45);
+    G.topp = topp; if (G.W !== W || !G.l) leggUt();
+    const bakke = G.bakke, c = lerret(G.c, W, GH), D = c._d, p = KVELD, naa = performance.now(), ro = rolig(), dt = G.forrige ? Math.min(60, naa - G.forrige) : 16; G.forrige = naa;
+    gateBak(W, D); c.clearRect(0, 0, W, GH); c.drawImage(G.bakBilde, 0, 0, W, GH);
+    let ferdig = true; const mot = (x, m) => { const y = ro ? m : x + (m - x) * (1 - Math.exp(-dt / 90)); if (Math.abs(y - m) < .01) return m; ferdig = false; return y; };
+    for (const q of [...(G.ned || []), ...G.l]) {
+      const u = q.dod ? 1 - klem(0, (naa - q.dod) / 400, 1) : klem(0, (naa - q.fodt) / 620, 1); if (u < 1 && (!q.dod || u > 0)) ferdig = false; q.u = u; if (u <= 0) continue;
+      husBilde(q, D); const x = gateX(q, naa), hoy = bakke - q.y + 14, ned = (1 - MYK(u)) * hoy, xb = q.x0 ?? q.x; q.xNaa = x; if (q.dx && naa - q.tx < 620) ferdig = false;
+      q.borte = mot(q.borte || 0, G.vis && !G.vis.has(q.s.key) ? 1 : 0); q.valgt = mot(q.valgt || 0, q.s.key === G.merket ? 1 : 0);
+      const syn = klem(0, u * 2, 1) * (1 - .78 * q.borte), paa = G.lyst.get(q.s.key);
+      c.save(); c.beginPath(); c.rect(x - q.M - 8, 0, q.w + q.M * 2 + 16, bakke); c.clip(); c.translate(x - xb, ned);
+      const bilde = (e, a) => { if (a > .004) { c.globalAlpha = a; c.drawImage(e, xb - q.M, q.y - 14, e.width / D, e.height / D); } };
+      bilde(q.bilde, syn); bilde(q.bildeV, syn * q.valgt);
+      if (paa !== undefined) for (const b of q.hus) for (const v of b.vindu) { if (v.t >= .46) continue; const f = ro ? 1 : klem(0, (naa - paa - v.t * 1500) / 380, 1); if (f < 1) ferdig = false; if (f > 0) { c.globalAlpha = syn * GLI(f); c.drawImage(lampe(v.w, v.h, v.varm > .5 ? 1 : 0, D), v.x - 10, v.y - 10, v.w + 20, v.h + 20); } }
+      c.restore();
+      const kort = (t, vekt, stor) => { const nk = t + stor; q.kort = q.kort || {}; if (q.kort[nk]) return q.kort[nk]; c.font = `${vekt} ${stor}px ${SKRIFT}`; let k = t; if (c.measureText(k).width > q.w + 30) { while (k.length > 3 && c.measureText(k + '…').width > q.w + 30) k = k.slice(0, -1); k = k.trim() + '…'; } return (q.kort[nk] = k); };
+      c.globalAlpha = syn; skriv(c, kort(q.s.navn, 500, 13), x + q.w / 2, bakke + 27, q.valgt > .5 ? '#ffffff' : p.navn, 500, 13, 'center'); if (q.s.under) skriv(c, kort(q.s.under, 400, 12), x + q.w / 2, bakke + 45, p.under, 400, 12, 'center');
     }
     c.globalAlpha = 1; rund(c, -4, bakke - 2, W + 8, 4, 2); c.fillStyle = p.strek; c.fill();
-    const side = G.rot.closest('.startskjerm'); if (side) side.style.setProperty('--bakke', `${BAND}px`);
-    livGate();
+    const side = G.rot.closest('.startskjerm'); if (side && G.side !== side) { G.side = side; side.style.setProperty('--bakke', `${BAND}px`); }
+    G.ro = ferdig; livGate();
   }
   function livGate() {
     const c = lerret(G.liv, G.W || 1, GH), t = performance.now(); c.clearRect(0, 0, G.W, GH);
-    for (const q of G.l) { if (G.vis && !G.vis.has(q.s.key)) continue; for (const a of q.agg) if (a.vifte && q.u > .9) rotor(c, a.vifte, q.s.svarer && !rolig() ? t / 190 + a.x : .4, 5, q.s.svarer ? '#e8eefa' : '#6f7fa3'); }
+    for (const q of G.l || []) { if (q.u < 1 || !q.bilde) continue; c.globalAlpha = 1 - .78 * (q.borte || 0); const dx = (q.xNaa ?? q.x) - q.x; for (const a of q.agg) if (a.vifte) rotor(c, dx ? {...a.vifte, x: a.vifte.x + dx} : a.vifte, q.s.svarer && !rolig() ? t / 190 + a.x : .4, 5, q.s.svarer ? '#e8eefa' : '#6f7fa3'); }
+    c.globalAlpha = 1;
   }
-  function gateMerk(key) { if (!G.rot || G.merket === key) return; G.merket = key; if (G.rot.isConnected) tegnGate(); }
-  function gateVis(sett) { G.vis = sett; if (G.rot && G.rot.isConnected) tegnGate(); }
-  const gateTreff = (x, y0) => { const y = y0 - (G.topp || 0); return (G.l || []).find((q) => x >= q.x - 8 && x <= q.x + q.w + 8 && y >= q.y - 8 && y <= G.bakke + 52)?.s.key || ''; };
+  const roer = () => { if (G.rot && G.rot.isConnected) { G.forrige = 0; tegnGate(); G.til = Math.max(G.til || 0, performance.now() + (rolig() ? 0 : 420)); gaaGate(true); } };
+  function gateMerk(key) { if (!G.rot || G.merket === key) return; G.merket = key; roer(); }
+  function gateVis(sett) { const f = (x) => (x ? [...x].sort().join() : ''); if (f(sett) === f(G.vis)) return; G.vis = sett; roer(); }
+  const gateTreff = (x, y0) => { const y = y0 - (G.topp || 0); return (G.l || []).find((q) => x >= (q.xNaa ?? q.x) - 8 && x <= (q.xNaa ?? q.x) + q.w + 8 && y >= q.y - 8 && y <= G.bakke + 52)?.s.key || ''; };
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden && B.rot) { tegnNaa(true); start(); } });
   // The page moves under a hand that is still: what was pointed at is not there any more.
@@ -775,6 +824,6 @@
   }
   // Built up from the ground again, as the first time: when the search gives way to the page.
   function fraGrunnen() { B.m = null; B.spor = ''; B.sett.clear(); }
-  const gatePlass = (key) => { const q = (G.l || []).find((x) => x.s.key === key); return q ? {x: q.x + q.w / 2, y: (G.topp || 0) + G.bakke - 20} : null; };
+  const gatePlass = (key) => { const q = (G.l || []).find((x) => x.s.key === key); return q ? {x: (q.xNaa ?? q.x) + q.w / 2, y: (G.topp || 0) + G.bakke - 20} : null; };
   window.nabeBygget = {fraGrunnen, gatePlass, farge, strek, rgb, avviksfarge, blekkPaa, rute, modell, slagAv, modus, MODI, velgModus, tegnFast, livData, koble, symbol, gate, gateMerk, gateVis, gateTreff, tilstand: B};
 })();

@@ -94,24 +94,26 @@ function visKarriere() {
   const lag = document.createElement('div');
   lag.id = 'karriere';
   lag.className = 'startskjerm';
-  const rad = (n, nb, en) => `<div class="ss-rad" style="cursor:default"><span class="ss-rad-navn">${T(nb, en)}</span><span class="ss-rad-meta" style="font-size:14px;color:var(--fg)">${(n || 0).toLocaleString('no')}</span></div>`;
+  const rad = (n, nb, en) => `<div class="ka-rad"><dt>${T(nb, en)}</dt><dd>${(n || 0).toLocaleString(T('nb-NO', 'en-GB'))}</dd></div>`;
   const tittel = (t.skann || 0) > 100 ? T('Veteran', 'Veteran') : (t.skann || 0) > 20 ? T('Fast inventar', 'Part of the furniture') : T('Lærling', 'Apprentice');
   lag.innerHTML = `<div class="ss-kort enkel">
     <div class="ss-logo">${NABE_SVG.replace('width="26" height="26"', 'width="72" height="72"')}</div>
     <h2 style="margin:4px 0 2px">${T('Din NABE-karriere', 'Your NABE career')}</h2>
     <div class="ss-under">${esc(tittel)}</div>
-    <div class="ss-liste" style="margin-top:14px;text-align:left">
+    <dl class="ka-liste">
       ${rad(t.aapnet, 'Ganger åpnet', 'Times opened')}
       ${rad(t.skann, 'Skann', 'Scans')}
       ${rad(t.enheter, 'Enheter funnet', 'Devices found')}
       ${rad(t.punkter, 'Punkter lest', 'Points read')}
       ${rad(t.skriv, 'Skrivinger', 'Writes')}
       ${rad((t.sett || []).length, 'Milepæler', 'Milestones')}
-    </div>
+    </dl>
     <div class="ss-fakta">${T('Ingen av disse tallene forlater PC-en din. NABE bare husker dem, og dømmer stille.', 'None of these numbers leave your PC. NABE just remembers them, and judges quietly.')}</div>
   </div>`;
   document.body.appendChild(lag);
-  lag.addEventListener('click', () => lag.remove());
+  // It lies on top of whatever was open, so Esc is for this one first.
+  const lukk = () => { lag.remove(); window.removeEventListener('keydown', tast, true); }, tast = (e) => { if (e.key !== 'Escape') return; e.preventDefault(); e.stopImmediatePropagation(); lukk(); };
+  window.addEventListener('keydown', tast, true); lag.addEventListener('click', lukk);
 }
 let KARRIERE_I = 0;
 const KARRIERE_KODE = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];

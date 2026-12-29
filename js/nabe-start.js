@@ -217,6 +217,13 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.77': [
+    ['Gata er ett trykk unna fra anlegget. Der står alle anleggene du har vært på, side om side', 'The street is one press away from the plant. All the plants you have been to stand there, side by side'],
+    ['Finn ledningen på en Beckhoff-kobler. Hold på føleren eller slå bryteren, og NABE løfter fram kanalen som rører seg. Bare lesing. Klemmelista kan kopieres til Excel', 'Find the wire on a Beckhoff coupler. Hold the sensor or flip the switch, and NABE lifts the channel that moves. Read only. The list of terminals can be copied to Excel'],
+    ['NABE sier fra når VPN-en trolig ikke er på. Han skanner av seg selv når veien er der, og hjelpen for kabel ligger rett ved siden av', 'NABE says when the VPN is probably not on. He scans by himself when the way is there, and the help for a cable is right beside it'],
+    ['Lim inn adressen slik den er. Med nettmaske, som nettadresse, med mellomrom eller «til». NABE rydder den', 'Paste the address as it is. With a mask, as a web address, with spaces or “to”. NABE tidies it'],
+    ['Husene kommer mykt på plass i gata. Et skann er også lettere for trege PC-er', 'The houses settle softly in the street. A scan is easier on slow PCs too'],
+  ],
   '2.76': [
     ['Flere signaler sies med ord. Regulatorer, vendere, faser på målere, minne og disk på undersentralen, og sekvenser og kurver fra Corrigo', 'More signals are said in words. Controllers, switches, meter phases, memory and disk of the controller, and sequences and curves from Corrigo'],
     ['Flere kurver tegnes. Også de som heter RT502_U.X1 og SYSTEM.K_X1, med ord på hvert knekkpunkt', 'More curves are drawn. Also the ones named RT502_U.X1 and SYSTEM.K_X1, with words on every breakpoint'],

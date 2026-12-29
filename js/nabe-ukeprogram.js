@@ -272,7 +272,7 @@ function renderWeekGrid(sch, ny) {
       return `<div class="wk-blk${l === null ? ' slipp' : l === 0 ? ' av' : ''}${l > .45 ? ' lyst' : ''}${sp.carried ? ' carried' : ''}${kan ? ' redigerbar' : ''}${valgt ? ' valgt' : ''}${hgt < 40 ? ' lav' : ''}${hgt < 19 ? ' smal' : ''}"
                    data-dag="${i}" data-idx="${idx}" data-til="${sp.to}" style="top:${top}px;height:${Math.max(hgt, 2)}px;--l:${(l ?? 0).toFixed(2)}"
                    title="${esc(`${ord} ${tid}`)}${kan ? T(', klikk for å endre nedenfor, dra for å flytte', ', click to change below, drag to move') : ''}">
-        ${kan ? '<span class="wk-grep topp"></span>' : ''}<b>${esc(ord)}</b><i>${tid}</i>${kan ? '<span class="wk-grep bunn"></span>' : ''}
+        ${kan ? '<span class="wk-grep topp"></span>' : ''}<b>${esc(ord)}</b><i>${tid.replace('\u2013', '\u2013<wbr>')}</i>${kan ? '<span class="wk-grep bunn"></span>' : ''}
       </div>`;
     }).join('');
     return `<div class="wk-col${i === idag ? ' i-dag' : ''}">

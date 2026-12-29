@@ -130,7 +130,8 @@
   async function skann() {
     if (opptatt) return;                    // Enter i adressefeltet mens et skann går
     const ser = transport === 'ser';
-    const omr = ser ? ($('mbCom').value || '') : ($('mbOmraade').value || '').trim();
+    const omr = ser ? ($('mbCom').value || '') : medPunktum($('mbOmraade').value).trim();
+    if (!ser && omr !== $('mbOmraade').value) $('mbOmraade').value = omr;
     const port = ser ? 0 : (parseInt($('mbPort').value, 10) || 502);
     if (!ser) mbPortSist = port;             // the window is drawn again with the answer, and must show what was asked
     if (!omr) { sett(ser ? T('Velg en seriell port.', 'Choose a serial port.') : T('Skriv inn et IP-område.', 'Enter an IP range.')); return; }
@@ -177,7 +178,7 @@
         mergeDevices(funnet, omr);
         renderDevices();
         const kjente = funnet.filter(d => d.forslag && d.forslag.brukt);
-        if (kjente.length) await hentKart();
+        if (kjente.length) { await hentKart(); renderDevices(); }          // the row said the registers were unknown until something else happened
         // Four names are read, eleven are not
         const navn = [...new Set(kjente.map(d => d.forslag.navn))], hvilke = navn.slice(0, navn.length > 4 ? 3 : 4).join(', ') + (navn.length > 4 ? T(` og ${navn.length - 3} til`, ` and ${navn.length - 3} more`) : ''), sagtSelv = kjente.length && kjente.every(d => d.forslag.fabrikk);
         sett(funnet.length

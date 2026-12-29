@@ -114,6 +114,7 @@
   document.addEventListener('nabe-kart-lukket', () => setTimeout(settGate, 0));
 
   /* ---------------------------------------------------------- line drawings */
+  const GATEN = '<svg viewBox="0 0 26 14" width="26" height="14" aria-hidden="true"><path d="M2.5 13V6.500h5V13M9.500 13V2h6.500v11M18 13V5h5.500v8M.5 13h25"/></svg>';
   const STR = (gaar) => `<path class="hj-str${gaar ? ' gaar' : ''}" d="M5 9.5h54M5 26.5h54"/>`;
   const GLYF = {
     ventilasjon: (gaar) => `<svg class="hj-glyf" viewBox="0 0 64 36" aria-hidden="true"><rect x="1.5" y="5.5" width="61" height="25" rx="4"/>${STR(gaar)}<path d="M11 5.5v25M16 5.5v25"/><path d="M23 11l9 14M32 11l-9 14"/><path d="M38 12l4.5 6-4.5 6"/><g class="hj-snurr${gaar ? ' gaar' : ''}" style="transform-origin:52px 18px"><circle cx="52" cy="18" r="7.5" class="hj-fyll"/><path d="M52 18v-6.5M52 18l5.6 3.3M52 18l-5.6 3.3"/></g></svg>`,
@@ -276,9 +277,11 @@
     else if (eldst !== null && les.lest >= les.total) deler.push(folges ? `<span title="${esc(T(`Alt som står på denne siden leses på nytt hele tiden, hver enhet omtrent hvert ${Math.round(window.nabeFolg.tilstand.runde)}. sekund.`, `All that stands on this page is read again all the time, each device about every ${Math.round(window.nabeFolg.tilstand.runde)} seconds.`))}">${T('følger med', 'keeping watch')}</span>` : `<span>${esc(alderTekst(yngst))}</span>`);
     if (ute !== null) deler.push(`<span>${esc(`${fmtT(ute)} °C ${T('ute', 'outdoors')}`)}</span>`);
     if (les.lest && !iFortid()) deler.push(paaNytt ? `<span class="hj-igjen gaar">${T('Leser på nytt', 'Reading again')}</span>` : `<button type="button" class="hj-igjen${eldst !== null && eldst > GAMMEL_S && !folges ? ' gammel' : ''}" data-lesigjen="1">${T('Les på nytt', 'Read again')}</button>`);
+    // Every plant NABE knows is a house in the street, and the way out to it is over the name, whichever plant one is in.
+    const ut = window.nabeGata && window.nabeKart ? `<button type="button" class="al-tilbake al-gata" data-gata="1" title="${esc(T('Alle anleggene NABE kjenner, side om side', 'All the plants NABE knows, side by side'))}">${GATEN}${T('Gata med alle anlegg', 'The street with all sites')}</button>` : '';
     const overskrift = ips
       ? `<button type="button" class="al-tilbake" data-anlegg="">${T('Alle anlegg', 'All sites')}</button><h2>${esc(stedNavn(HJ.anlegg))}</h2>`
-      : simNavn() ? `<h2>${esc(simNavn())}</h2>` : `<h2><button type="button" class="hj-navnknapp" data-rediger="1" title="${esc(T('Gi anlegget et navn', 'Give the plant a name'))}">${esc(tittel())}</button>${tittel() === (typeof asNokkel === 'function' ? asNokkel().split(' ').join(', ') : '') ? `<button type="button" class="hj-gi" data-rediger="1">${esc(T('Gi navn', 'Name it'))}</button>` : ''}</h2>`;
+      : simNavn() ? `${ut}<h2>${esc(simNavn())}</h2>` : `${ut}<h2><button type="button" class="hj-navnknapp" data-rediger="1" title="${esc(T('Gi anlegget et navn', 'Give the plant a name'))}">${esc(tittel())}</button>${tittel() === (typeof asNokkel === 'function' ? asNokkel().split(' ').join(', ') : '') ? `<button type="button" class="hj-gi" data-rediger="1">${esc(T('Gi navn', 'Name it'))}</button>` : ''}</h2>`;
     const harBygg = !!bygg && (sys > 0 || rommene.length > 0 || les.leser), byggAv = byggSkjult();
     HJ.bygg = harBygg && !byggAv ? {navn: HJ.anlegg || (typeof asNokkel === 'function' ? asNokkel() : '') || 'nabe', rom: rommene, sy: alle, ute} : null;
     // What the windows say. Only what the rooms of this plant have, and only when there is something to choose between.
@@ -460,6 +463,7 @@
   document.addEventListener('click', (e) => {
     const rot = e.target.closest && e.target.closest('.tom-hjem');
     if (!rot) return;
+    if (e.target.closest('[data-gata]')) { if (typeof aapneKart === 'function') aapneKart(); return; }
     const ta = e.target.closest('[data-taus]');
     if (ta) { const [hva, id, gruppe] = ta.dataset.taus.split('|'); if (typeof aapneKart === 'function') aapneKart().then(() => window.nabeKart.visProblem({hva, id, gruppe})); return; }
     const ap = e.target.closest('[data-alarmpunkt]');

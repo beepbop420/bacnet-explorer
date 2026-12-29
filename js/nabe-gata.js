@@ -434,7 +434,9 @@
   /* ------------------------------------------------------------ the clock */
   function ramme(naa) {
     G.raf = 0;
-    if (!G.rot || !G.rot.isConnected || !G.B || document.hidden || !G.rot.getClientRects().length) { G.sist = 0; return; }
+    // Whether the street is on the screen is asked a few times a second: the question makes the browser lay out the whole page there and then.
+    const spor = !G.sist || naa - (G.sett || 0) > 160; if (spor) G.sett = naa;
+    if (!G.rot || !G.rot.isConnected || !G.B || document.hidden || (spor && !G.rot.getClientRects().length)) { G.sist = 0; return; }
     const dt = G.sist ? Math.min(48, naa - G.sist) : 16; G.sist = naa; let rort = false;
     if (G.tur) { const u = klem(0, (naa - G.tur.t0) / G.tur.ms, 1); if (u >= 1) { G.K = {...G.tur.til}; G.tur = null; } else G.K = G.tur.i(EASE(u)); rort = true; }
     else if (G.zoomMot) {             // the wheel: the point under the hand stays under the hand

@@ -291,12 +291,26 @@ async def guard_and_cors(request, call_next):
 # Messages written here reach the screen. The page sends its language with
 # every request (X-Sprak), and t() picks the matching half. Jobs started by a
 # request run in a copy of its context, so their messages follow along.
+import concurrent.futures
 import contextvars
 SPRAAK_VAR: "contextvars.ContextVar[str]" = contextvars.ContextVar("sprak", default="nb")
 
 
 def t(nb: str, en: str) -> str:
     return en if SPRAAK_VAR.get() == "en" else nb
+
+
+class SpraakTraader(concurrent.futures.ThreadPoolExecutor):
+    """The threads slow work is handed to. asyncio hands it over without the context, so the language of the one who asked was lost
+    on the way: the firewall check and the second round of a scan answered in Norwegian on an English page."""
+
+    def submit(self, fn, /, *args, **kwargs):
+        return super().submit(contextvars.copy_context().run, fn, *args, **kwargs)
+
+
+@app.on_event("startup")
+async def _spraak_i_traader():
+    asyncio.get_running_loop().set_default_executor(SpraakTraader(thread_name_prefix="nabe"))
 
 
 def svarfeil(e: BaseException) -> str:
@@ -316,7 +330,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.76"
+VERSJON = "2.77"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -631,6 +645,22 @@ def interfaces():
         return {"status": "error", "error": str(e), "interfaces": []}
 
 
+def veislag(maal: str, kort: List[Dict[str, Any]], ut: str) -> str:
+    """
+    What kind of way it is. Windows always names one: with no VPN a plant on
+    10.x goes out of the door to the internet, and that looked like a way.
+
+    egen: on our own subnet, or a route put up for it. tunnel: only the default
+    route, but that one is a point-to-point adapter, as a full-tunnel VPN is.
+    vanlig: only the default route, out of an ordinary adapter. The network
+    there may still know the way, so it is a likely fault and not a certain one.
+    """
+    if naabar(maal, kort) is not None:
+        return "egen"
+    e = next((k for k in kort if k["ip"] == ut), None)
+    return "tunnel" if e and e["prefix"] == 32 else "vanlig"
+
+
 @app.get("/api/route")
 def route(target: str):
     """Which of our interfaces the OS would use to reach `target`."""
@@ -646,7 +676,7 @@ def route(target: str):
         windows = ip
     kort = list_interfaces()
     win_navn = next((e["interface"] for e in kort if e["ip"] == windows), None)
-    ekstra = {"windows": windows, "windows_interface": win_navn}
+    ekstra = {"windows": windows, "windows_interface": win_navn, "slag": veislag(first, kort, windows)}
     for e in kort:
         if e["ip"] == ip:
             return {"status": "done", "target": first, **e, **ekstra}
@@ -9232,6 +9262,7 @@ async def diagnose(body: DiagnoseBody):
         return await asyncio.get_event_loop().run_in_executor(None, _brannmur_sjekk)
 
     if steg == "ping":
+        ip = re.sub(r":\d+$", "", ip)                              # nobody can ping a port
         sem = asyncio.Semaphore(1)
         svar, ruter = await _ping_svar(ip, body.timeout_ms, sem)
         if ruter:

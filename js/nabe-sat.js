@@ -232,7 +232,7 @@
           <label>${T('Utført av', 'Done by')}<input class="field" id="satAv" value="${esc(L.av)}"></label></div>
         <div id="satSum">${oppsummeringHtml()}</div>
         ${visImport || tom ? `<div class="sat-import"><div class="sp-meta">${T('Lim inn punktlista, eller velg en fil. Kolonner: Enhet; Punkt; Min; Maks; Merknad. Bare Punkt må være med.', 'Paste the point list, or choose a file. Columns: Device; Point; Min; Max; Note. Only Point is required.')}</div>
-          <textarea id="satTekst" class="field" rows="6" spellcheck="false" placeholder="Enhet;Punkt;Min;Maks&#10;RTU-1;RT401;19;23&#10;RTU-1;FS401;;;Fjernes etter test"></textarea>
+          <textarea id="satTekst" class="field" rows="6" spellcheck="false" placeholder="${T('Enhet;Punkt;Min;Maks', 'Device;Point;Min;Max')}&#10;RTU-1;RT401;19;23&#10;RTU-1;FS401;;;${T('Fjernes etter test', 'Remove after the test')}"></textarea>
           <div class="op-knapper"><input type="file" id="satFil" accept=".csv,.txt,.tsv" hidden>
             <button type="button" class="btn" data-sat="fil">${T('Velg fil…', 'Choose file…')}</button>
             <button type="button" class="btn" data-sat="valgte">${T('Fra valgte punkter', 'From selected points')}</button>

@@ -6847,7 +6847,7 @@ td.c-desc .flagg-arsak{margin-left:10px;font:400 var(--s2)/1.2 var(--sans)}
 .hj-stille:hover{background:var(--hover);color:var(--fg)}
 .hj-stille[aria-pressed=true]{background:var(--accent-dim);color:var(--fg)}
 .hj-ord,.hj-hode p.hj-ord{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;margin:6px 0 0;font:400 var(--s3)/1.5 var(--sans);color:var(--fg-3)}
-.al-tilbake{display:block;margin:0 0 6px;font-size:var(--s2)}
+.al-tilbake{display:block;margin:0 0 6px;font-size:var(--s2)} .al-gata{display:inline-flex;align-items:center;gap:9px;margin-bottom:8px} .al-gata svg{flex:none;fill:none;stroke:currentColor;stroke-width:1.400;stroke-linejoin:round;stroke-linecap:round}
 
 /* The building. */
 .by-rot{position:relative;margin:26px 0 0;min-height:200px}
@@ -7253,6 +7253,8 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 .tr-modal .sp-tab{table-layout:auto} .tr-modal .tr-sum-tab td:first-child{width:46%} .tr-modal .sp-tab td{overflow:visible;text-overflow:clip} .tr-modal .sp-tab td .sp-meta{white-space:nowrap}
 /* The rest of the windows that hold a list of their own: when what stands round it is taller than the window, the window rolls as well. */
 .gs-overlay .ur-modal,.gs-overlay .dl-modal,.gs-overlay .ig-kropp,.zoom-overlay{overflow-y:auto;overscroll-behavior:contain}
+/* A long command goes on to the next line, for the end of it is what tells it from the others. */
+.cmd-label{white-space:normal;overflow-wrap:anywhere} .cmd-item{padding-block:7px}
 
 /* =====================================================================================================================
    MENUS AND SMALL WINDOWS
@@ -7324,7 +7326,7 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 
 /* ---- what may not be missed: over the page, never over the names. */
 .nabe-boble{z-index:80}
-body:is(.har-popup,:has(.zoom-overlay:not([hidden]))) .nabe-boble:not(.i-gata){visibility:hidden}
+body:is(.har-popup,:has(> .app > .zoom-overlay:not([hidden]))) .nabe-boble:not(.i-gata){visibility:hidden}
 /* In the street he talks from where he stands, and the words follow him when the street is moved. */
 .nabe-boble.i-gata{will-change:translate;min-height:0;padding:11px 16px 12px;border-radius:16px 16px 16px 5px;background:#f3f6ff;color:#17213a;font:500 var(--s3)/1.45 var(--sans);transform-origin:0 100%;transform:translateY(8px) scale(.92)} .nabe-boble.i-gata.inne{transform:none} .nabe-boble.i-gata:not(.hale){border-radius:16px} .nabe-boble.i-gata.midt{border-radius:16px;transform-origin:50% 100%} .nabe-boble.i-gata.motsatt{border-radius:16px 16px 5px 16px;transform-origin:100% 100%} .nabe-boble.i-gata.hale .nb-hode{display:none}
 /* What stands behind a popup stands still. Each of them by name: a rule for everything would give the whole page a new style every time a popup opens. */
@@ -7516,6 +7518,13 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 /* The way back, and «now»: small words with room around them to hit. */
 .tp-sti button{padding:5px 0;margin:-5px 0} .tp-tid-naa{padding:4px 6px;margin:-4px -6px}
 
+/* What can be folded out has the same arrow everywhere, and not the one of the browser. */
+:is(.ig-fyll,.ig-lista,.mb-fab,.mb-feilsok,.ek-typer,.kl-slik,#stTre details)>summary{list-style:none;cursor:pointer} :is(.ig-fyll,.ig-lista,.mb-fab,.mb-feilsok,.ek-typer,.kl-slik,#stTre details)>summary::-webkit-details-marker{display:none}
+:is(.ig-fyll,.ig-lista,.mb-fab,.mb-feilsok,.ek-typer,.kl-slik,#stTre details)>summary::before{content:'';display:inline-block;width:12px;height:12px;margin-right:9px;vertical-align:-1px;background:var(--fg-3);-webkit-mask:var(--pil) center/12px no-repeat;mask:var(--pil) center/12px no-repeat;rotate:-90deg;transition:rotate var(--vf-t2) var(--vf-inn)} :is(.ig-fyll,.ig-lista,.mb-fab,.mb-feilsok,.ek-typer,.kl-slik,#stTre details)[open]>summary::before{rotate:0deg}
+/* The career: a word and its number on each line. */
+.ka-liste{margin:22px 0 18px;text-align:left} .ka-rad{display:flex;justify-content:space-between;gap:20px;padding:11px 4px;border-bottom:1px solid var(--line-soft);font:400 var(--s4)/1.35 var(--sans);color:var(--fg-2)} .ka-rad:last-child{border:0} .ka-rad dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;color:var(--fg)}
+.cols-name input{margin-right:8px}
+
 /* =====================================================================================================================
    THE DRAWING OF A SYSTEM (js/nabe-tegning.js): the house from the plant page, closer up. In the dark it is evening there too.
    ===================================================================================================================== */
@@ -7651,7 +7660,7 @@ body.viser-skjema .sk-linje{visibility:visible}
 .wk-day{display:flex;align-items:baseline;justify-content:center;gap:6px;height:34px;padding-top:6px;font:400 var(--s3)/1.3 var(--sans);color:var(--fg-2)} .wk-day small{font:400 var(--s2)/1 var(--sans);color:var(--fg-3)} .wk-col.i-dag .wk-day{font-weight:600;color:var(--fg)}
 .wk-body{position:relative;height:var(--wh);border-radius:14px;background:repeating-linear-gradient(var(--line-soft) 0 1px,transparent 1px calc(var(--wh)/8)) 0 calc(var(--wh)/8)/100% 100% no-repeat,var(--ur-spor);overflow:hidden} .wk-col.i-dag .wk-body{overflow:visible}
 .wk-blk{position:absolute;left:0;right:0;display:flex;flex-direction:column;gap:2px;padding:9px 11px;border-radius:12px;background:color-mix(in srgb,var(--ur-lys) calc(var(--l)*100%),var(--ur-svak));color:var(--fg);overflow:hidden;transition:filter var(--vf-t2),box-shadow var(--vf-t1)}
-.wk-blk.lyst{color:#2b2210} .wk-blk b{font:600 var(--s3)/1.25 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .wk-blk i{font:400 var(--s1)/1.3 var(--sans);font-style:normal;font-variant-numeric:tabular-nums;opacity:.78;white-space:nowrap}
+.wk-blk.lyst{color:#2b2210} .wk-blk b{font:600 var(--s3)/1.25 var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .wk-blk i{font:400 var(--s1)/1.3 var(--sans);font-style:normal;font-variant-numeric:tabular-nums;opacity:.78;white-space:nowrap} @media (max-width:1180px){.wk-blk{padding-inline:7px} .wk-blk i{white-space:normal} .wk-blk.lav i{white-space:nowrap}}
 .wk-blk.av{background:none;color:var(--fg-3)} .wk-blk.av b,.wk-blk.av i{font-weight:400;opacity:0;transition:opacity var(--vf-t2)} .wk-blk.av:is(:hover,.valgt) b,.wk-blk.av:is(:hover,.valgt) i{opacity:1}
 .wk-blk.slipp{background:repeating-linear-gradient(115deg,color-mix(in srgb,var(--fg-3) 34%,transparent) 0 1.5px,transparent 1.5px 8px)} .wk-blk.lav{flex-direction:row;align-items:center;gap:8px;padding:0 11px} .wk-blk.lav i{overflow:hidden;text-overflow:ellipsis} .wk-blk.smal b,.wk-blk.smal i{display:none}
 .wk-blk.redigerbar{cursor:grab} .wk-blk.redigerbar:hover{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--fg) 45%,transparent)} .wk-blk.valgt,.wk-blk.valgt:hover{box-shadow:inset 0 0 0 2px var(--fg);z-index:2} .wk-blk.lyst.valgt{box-shadow:inset 0 0 0 2px var(--panel),0 0 0 2px var(--fg)}
@@ -8013,6 +8022,12 @@ body.uten-bevegelse .ns-tegner path,body.uten-bevegelse .ns-tegner circle{animat
 .insp-til{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;width:calc(100% - 40px);margin:10px 20px 2px;padding:9px 13px;border:0;border-radius:var(--vf-r2);background:var(--raised);color:var(--fg-2);font:400 var(--s2)/1.45 var(--sans);text-align:left;transition:background var(--vf-t2)} .insp-til b{font:500 var(--s3)/1.4 var(--sans);color:var(--fg)}
 .insp-til:is(:hover,:focus-visible):not(:disabled){background:var(--hover)} .insp-til span{overflow-wrap:anywhere}
 
+/* Which terminal the wire sits on: the line over the rail, and the channel that moved stands forward while the others step back. */
+.kl-finn{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:-14px 0 34px;padding-left:20px;color:var(--tg-tekst)} .kl-finn p{margin:0;font:400 var(--s4)/1.45 var(--sans)} .kl-finn-slutt{display:flex;gap:10px;margin-left:auto}
+.kl-funn{display:flex;align-items:baseline;gap:10px;padding:9px 15px;border:0;border-radius:var(--vf-r2);background:var(--tg-maskin);box-shadow:0 0 0 1px var(--tg-kant);color:inherit;font:400 var(--s3)/1.3 var(--sans);animation:tg-vis 260ms ease both} .kl-funn b{font:600 var(--s4)/1.3 var(--sans)} .kl-funn:is(:hover,:focus-visible){background:var(--tg-felt)}
+.kl-kanal{transition:opacity var(--vf-t3),background var(--vf-t2)} .kl-rekke.har-funn .kl-kanal:not(.rort){opacity:.42} .kl-kanal.rort{background:var(--tg-felt);box-shadow:inset 0 0 0 2px var(--tg-tekst);border-radius:6px}
+.kl-slik{margin-top:14px;max-width:72ch;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)} .kl-slik summary{color:var(--fg)} .kl-slik p{margin:10px 0 0}
+
 /* =====================================================================================================================
    THE LINE OF TIME: the plant as it was (js/nabe-tid.js). It lies on the desk under the sheet, and NABE walks along it.
    ===================================================================================================================== */
@@ -8289,7 +8304,7 @@ body.fortid .statusbar #sbMsg{visibility:hidden}
 .le-hud[hidden]{display:none}
 .le-hud h2{flex:1 1 100%;margin:0;font:600 28px/1.2 var(--sans);letter-spacing:-.018em;color:#f3f6ff}
 .le-sum{flex:1 1 220px;margin:6px 0 0;font:400 var(--s4)/1.5 var(--sans);color:#d3ddf2;font-variant-numeric:tabular-nums}
-.le-prot{flex:0 1 380px;display:grid;gap:1px;margin:-24px 0 0;padding:0;list-style:none;font:400 var(--s2)/1.4 var(--sans)}
+.le-prot{flex:0 1 380px;display:grid;gap:1px;margin:-24px 0 0;padding:0;list-style:none;font:400 var(--s2)/1.4 var(--sans)} @media (max-width:1180px){.le-hud{column-gap:24px} .le-prot{flex-basis:300px}}
 .le-prot li{position:relative;display:grid;grid-template-columns:58px 86px minmax(0,1fr);align-items:center;gap:10px;height:28px;color:#d3ddf2}
 .le-prot b{font:500 var(--s2)/1.4 var(--sans);color:#f3f6ff} .le-prot small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:inherit;color:#a9b7d8;text-align:right}
 .le-prot i{position:absolute;left:0;right:0;bottom:1px;height:2px;border-radius:2px;background:color-mix(in srgb,var(--pf) 30%,transparent);transition:background-color var(--vf-t3)}

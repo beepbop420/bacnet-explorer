@@ -40,7 +40,7 @@
 
   const _byggRader = byggRader;
   byggRader = function () {
-    const q = ri.value.trim();
+    const q = medPunktum(ri.value).trim();
     const rader = _byggRader();
     if (q.length < 2 || q === '?' || q.toLowerCase() === 'nabo') return rader;
     const ord = q.toLowerCase().split(/\s+/).filter(Boolean);

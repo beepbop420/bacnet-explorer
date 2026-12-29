@@ -1039,7 +1039,29 @@ function parseRanges(text) {
 
 /* The key for decimals on the number pad gives a comma here: 10,42,12,1 is one address, not four numbers. */
 function medPunktum(text) {
-  return String(text || '').replace(/(?<![\d.,])\d{1,3}(?:,\d{1,3}){3}(?![\d.]|,\d)/g, (x) => x.replace(/,/g, '.'));
+  return ryddAdresse(String(text || '').replace(/(?<![\d.,])\d{1,3}(?:,\d{1,3}){3}(?![\d.]|,\d)/g, (x) => x.replace(/,/g, '.')));
+}
+
+/* An address is pasted from a mail, from the browser and from the window where Windows shows the adapter, and it comes with what stood
+   around it. What can only mean one thing is put right here. The name of a place is left as it is: everything below needs a whole
+   address beside it. "10.1.2.0 255.255.255.0" used to be two places to look, and the other one was the mask. */
+function ryddAdresse(t) {
+  const IP = '\\d{1,3}(?:\\.\\d{1,3}){3}', re = (s) => new RegExp(s, 'gi');
+  if (!re(IP).test(t)) return t;
+  return t.replace(/[\u00a0\u200b\ufeff]/g, ' ')
+    .replace(re(`\\bhttps?://(${IP})(?::\\d+)?(?:/[^\\s,;]*)?`), '$1')
+    .replace(re(`\\b(?:ip|ip-?adresse|ip address|adresse|address|host)\\s*[:=]\\s*(?=${IP})`), '')
+    .replace(re(`["'“”«»()<>\\[\\]]+(?=${IP})`), '').replace(re(`(${IP}(?:[-/]\\d[\\d.]*)?)["'“”«»()<>\\[\\]]+`), '$1')
+    .replace(re(`(?<![\\d.])(${IP})\\.(?=[\\s,;]|$)`), '$1')
+    .replace(re(`(?<![\\d.])${IP}(?![\\d.])`), (x) => x.split('.').map(Number).join('.'))
+    .replace(re(`(${IP})\\s*(?:[,/]|mask|maske|netmask|nettmaske|subnet mask)?\\s*[:=]?\\s*(255(?:\\.\\d{1,3}){3})(?![\\d.])`), (hel, ip, m) => {
+      const n = m.split('.').reduce((a, b) => a * 256 + Number(b), 0), nuller = 2 ** 32 - n, l = Math.log2(nuller);
+      return m.split('.').every((x) => Number(x) < 256) && Number.isInteger(l) ? `${ip}/${32 - l}` : hel;
+    })
+    .replace(re(`(?<![\\d.])(${IP}):47808(?!\\d)`), '$1')                    // the port they all have
+    .replace(re(`(${IP})\\s*[/\\\\]\\s*(\\d{1,2})(?![\\d.])`), '$1/$2')
+    .replace(re(`(${IP})\\s*(?:-|–|—|\\.{2,3}|…|\\b(?:til|to)\\b)\\s*(${IP}|\\d{1,3})(?![\\d./])`), '$1-$2')
+    .replace(re(`(${IP}(?:[-/]\\d[\\d.]*)?)\\s*(?:&|\\+|\\b(?:og|and)\\b)\\s*(?=${IP})`), '$1, ');
 }
 
 /* In a field for an address that key gives a full stop right away. After a whole address it is a comma again: then another one follows. */
@@ -1261,7 +1283,7 @@ async function runScan() {
           skannFramdrift(frak.reduce((a, x) => a + x, 0) / frak.length * 100, false, j.phase, 0, 1);
         } else skannFramdrift(pct, !j.total, j.phase, n, omraader.length);
         status(`${merke}${j.phase || T('søker', 'searching')}, ${j.done}/${j.total} ${T('adresser', 'addresses')}, ${
-          S.devices.length + (j.devices ? Math.max(0, j.devices.length - sist) : 0)} funnet, ${pct}%`);
+          S.devices.length + (j.devices ? Math.max(0, j.devices.length - sist) : 0)} ${T('funnet', 'found')}, ${pct}%`);
         // Devices are published as they answer, so the list fills in while the
         // sweep runs instead of staying empty until it finishes.
         if (j.devices && j.devices.length !== sist) {
@@ -6446,6 +6468,28 @@ function tomtSkannResultat(mode, omraader) {
   tomtHvorfor(el, omr, gen, mode);
 }
 
+/* The door is shut. The help for the one who stands there with a cable is put first, and the way is looked at every few seconds: when
+   it opens, by a VPN or a cable, the scan that was asked for goes on. Only for the range that was asked for, only as long as the message
+   is up and the field still says the same, and only when the way is a new one. */
+function tomtVei(el, omr, gen, foer) {
+  const knapper = el.querySelector('.tomt-knapper'), slutt = Date.now() + 20 * 60000, spor = (r) => (r && r.status === 'done' ? `${r.slag}|${r.ip}` : ''), var_ = spor(foer);
+  if (knapper && !knapper.querySelector('#tomtKabel')) {
+    knapper.querySelectorAll('.primary').forEach((b) => { b.classList.remove('primary'); b.textContent = T('Let en gang til', 'Look once more'); b.onclick = () => runScan(); });
+    knapper.insertAdjacentHTML('afterbegin', `<button class="btn primary" id="tomtKabel">${T('Koble direkte med kabel', 'Connect by cable')}</button>`);
+    knapper.querySelector('#tomtKabel').onclick = () => document.dispatchEvent(new CustomEvent('nabe-kabel'));
+  }
+  const se = async () => {
+    if (gen !== TOMT_GEN || !el.isConnected || !el.querySelector('.tomt-skann') || Date.now() > slutt) return;
+    if (!document.hidden && el.offsetParent && !S.devices.length && !document.body.classList.contains('skanner') && parseRanges($('rangeInput').value).join() === omr.join()) {
+      let r = null; try { r = await (await fetch('/api/route?target=' + encodeURIComponent(omr[0]))).json(); } catch { /* asked again in a moment */ }
+      if (gen !== TOMT_GEN || !el.isConnected) return;
+      if (r && r.status === 'done' && r.slag !== 'vanlig' && spor(r) !== var_) { toast(T(`Veien er åpen gjennom ${r.interface || r.ip}. Skanner.`, `The way is open through ${r.interface || r.ip}. Scanning.`)); runScan(); return; }
+    }
+    setTimeout(se, 4000);
+  };
+  setTimeout(se, 4000);
+}
+
 async function tomtHvorfor(el, omr, gen, mode) {
   const vent = (ms) => new Promise(r => setTimeout(r, ms)), her = () => gen === TOMT_GEN && el.isConnected && el.querySelector('.tomt-steg');
   const steg = (k, s, t) => { const li = el.querySelector(`[data-steg="${k}"]`); if (li) { li.className = s; li.querySelector('span').innerHTML = t; } };
@@ -6453,8 +6497,8 @@ async function tomtHvorfor(el, omr, gen, mode) {
   steg('vei', 'gaar', '');
   let rute = null; try { rute = await (await fetch('/api/route?target=' + encodeURIComponent(omr[0] || ''))).json(); } catch { /* said below */ }
   await vent(bevegelseAv() ? 0 : 320); if (!her()) return;
-  const kort = rute && rute.status === 'done' ? rute : null, navn = kort ? kort.interface || kort.ip : '', key = omr.slice().sort().join(' '), kjent = MINNE[key], sted = typeof SK !== 'undefined' && SK.anlegg.find(x => x.key === key), mangler = !kort || (sted && !sted.naabar);
-  steg('vei', mangler ? 'nei' : 'ja', mangler ? T('Verken kabel eller VPN går dit nå', 'Neither a cable nor a VPN goes there now') : T(`Går gjennom ${esc(navn)}`, `Goes through ${esc(navn)}`));
+  const kort = rute && rute.status === 'done' ? rute : null, navn = kort ? kort.interface || kort.ip : '', key = omr.slice().sort().join(' '), kjent = MINNE[key], sted = typeof SK !== 'undefined' && SK.anlegg.find(x => x.key === key), mangler = !kort || (sted && !sted.naabar), utenom = !mangler && kort.slag === 'vanlig';
+  steg('vei', mangler ? 'nei' : utenom ? 'ukjent' : 'ja', mangler ? T('Verken kabel eller VPN går dit nå', 'Neither a cable nor a VPN goes there now') : utenom ? T(`Går ut på ${esc(navn)}, den vanlige veien, ikke gjennom en VPN`, `Goes out on ${esc(navn)}, the ordinary way, not through a VPN`) : T(`Går gjennom ${esc(navn)}`, `Goes through ${esc(navn)}`));
 
   steg('liv', 'gaar', T('pinger', 'pinging'));
   // The ones that were there the last time tell more than a whole range of empty addresses.
@@ -6482,7 +6526,11 @@ async function tomtHvorfor(el, omr, gen, mode) {
   }
 
   const slag = new Set(hvem.flatMap(x => x.slag));
-  if (mangler) si(T('Ingen vei til anlegget', 'No way to the plant'), T('Koble til VPN-en eller sett i kabelen, og let en gang til.', 'Connect the VPN or plug in the cable, and look once more.'));
+  // With no way there nothing else is worth trying, so the way is what is offered, and NABE stands by the door until it opens.
+  const stengt = mangler || (utenom && !lever.length && !uten);
+  if (stengt) { tomtVei(el, omr, gen, rute); }
+  if (mangler) si(T('Ingen vei til anlegget', 'No way to the plant'), T('Koble til VPN-en eller sett i kabelen. NABE skanner av seg selv når veien er der.', 'Connect the VPN or plug in the cable. NABE scans by itself when the way is there.'));
+  else if (stengt) si(T('VPN-en er trolig ikke på', 'The VPN is probably not on'), T(`Spørsmålene gikk ut på ${esc(navn)} og ingen svarte. Koble til VPN-en eller sett i kabelen, så skanner NABE av seg selv når veien er der.`, `The questions went out on ${esc(navn)} and nobody answered. Connect the VPN or plug in the cable, and NABE scans by itself when the way is there.`));
   else if (uten) si(T('Skannet lette ikke etter BACnet', 'The scan did not look for BACnet'), T('BACnet er slått av ved skanneknappen, og ingen av de andre bussene svarte her.', 'BACnet is switched off beside the scan button, and none of the other buses answered here.'));
   else if (slag.has('ads')) si(hvem.length > 1 ? T('Utstyret er der, men BACnet svarer ikke', 'The equipment is there, but BACnet does not answer') : T('PLS-en er der, men BACnet kjører ikke', 'The PLC is there, but BACnet is not running'), T('TwinCAT svarer, så den har strøm og nett. Se om programmet går, og om BACnet er med i det. «Sjekk én adresse» prøver andre porter også.', 'TwinCAT answers, so it has power and network. See if the program runs, and if BACnet is in it. «Check one address» tries other ports as well.'));
   else if (slag.has('fox')) si(T('En Niagara-stasjon er der, uten BACnet ut', 'A Niagara station is there, with no BACnet out'), T('Den svarer på sitt eget språk. Vil du se punktene her, må stasjonen eksportere dem på BACnet.', 'It answers in its own language. To see its points here, the station has to export them on BACnet.'));
@@ -7047,7 +7095,7 @@ function gsAnleggHtml({anlegg, rom, co2, maks = 8}) {
   const maaler = (x) => (co2 || typeof x.t !== 'number' ? (typeof x.co2 === 'number' ? Math.round(x.co2) + ' ppm' : '') : `${visTall(x.t, 1)} °C${x.avvik && x.sp !== null ? `, ${T('mål', 'target')} ${visTall(x.sp, 1)}` : ''}`);
   return (anlegg.length ? `<div class="gs-nett">${T('Anlegg', 'Systems')}</div>`
       + anlegg.slice(0, 8).map(k => `<button class="gs-enhet gs-anlegg" data-ip="${esc(k.ip)}" data-fane="${esc(k.fane)}" data-key="${esc(k.key)}"><span>${esc([k.id, k.navn].filter(Boolean).join(', '))}</span>`
-        + `<small>${esc(k.enhet)}</small><small>${k.alarm ? `${k.alarm} ${T('i alarm', 'in alarm')}` : ''}</small></button>`).join('') : '')
+        + `<small>${esc(k.enhet)}</small>${k.alarm ? `<small>${k.alarm} ${T('i alarm', 'in alarm')}</small>` : ''}</button>`).join('') : '')
     + (rom.length ? `<div class="gs-nett">${T('Rom', 'Rooms')}${rom.length > maks ? ` <small>${T(`${maks} av ${rom.length}`, `${maks} of ${rom.length}`)}</small>` : ''}</div>`
       + rom.slice(0, maks).map(x => `<button class="gs-enhet gs-rom" data-ip="${esc(x.ip)}" data-rom="${esc(x.rom)}" data-hus="${esc(x.hus || '')}"><span>${esc([x.rom, x.navn].filter(Boolean).join(', '))}</span>`
         + `<small>${esc(x.hus ? `${T('Bygg', 'Building')} ${x.hus}` : x.enhet)}</small><small>${maaler(x)}</small></button>`).join('') : '');
@@ -9579,7 +9627,7 @@ function oppdaterSynlighet() {
 }
 
 function enkeltAdresse(tekst) {
-  const t = String(tekst || '').trim();
+  const t = medPunktum(tekst).trim();
   if (!t || /[\s,;]/.test(t)) return null;          // flere oppforinger = omraade
   const m = t.match(/^(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?(?:\/32)?$/);
   if (!m) return null;

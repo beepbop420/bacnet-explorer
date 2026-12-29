@@ -40,7 +40,7 @@
 
   function kanal(p) {
     const nr = p.klemme[1], navn = eget(p), dig = /^binary/.test(p.type), o = dig ? '' : ord(p), n = nivaa(p), tekst = dig ? (p.unread ? '' : paa(p) ? T('på', 'on') : T('av', 'off')) : o || (typeof p.value === 'number' ? `${tall(p)} ${p.unit_symbol || ''}`.trim() : '');
-    return `<button type="button" class="kl-kanal${dig ? ' dig' : ''}${dig && paa(p) ? ' paa' : ''}${o ? ' tom' : ''}${feil(p) ? ' feil' : ''}${navn ? ' navn' : ''}" data-o="${esc(p.objid)}" title="${esc([navn ? `${navn}, ` : '', p.description || p.name].join(''))}" aria-label="${esc(`${navn || p.name}, ${tekst || T('ikke lest', 'not read')}`)}"><i>${nr}</i>`
+    return `<button type="button" class="kl-kanal${dig ? ' dig' : ''}${dig && paa(p) ? ' paa' : ''}${o ? ' tom' : ''}${feil(p) ? ' feil' : ''}${navn ? ' navn' : ''}${S.activeDev && window.nabeLedning.rort(S.activeDev.address, p) ? ' rort' : ''}" data-o="${esc(p.objid)}" title="${esc([navn ? `${navn}, ` : '', p.description || p.name].join(''))}" aria-label="${esc(`${navn || p.name}, ${tekst || T('ikke lest', 'not read')}`)}"><i>${nr}</i>`
       + (dig ? '<svg viewBox="0 0 38 16" aria-hidden="true"><path d="M1 11h9M28 11h9"/><path class="arm" d="M10 11h18"/></svg>'
         : o ? `<em>${esc(o)}</em>` : typeof p.value === 'number' ? `<b>${esc(tall(p))}<small>${esc(p.unit_symbol || '')}</small></b>` : '<em>–</em>')
       + (n === null ? '' : `<s style="--n:${n.toFixed(3)}"></s>`) + (navn ? `<span>${esc(navn)}</span>` : '') + '</button>';
@@ -69,8 +69,8 @@
   function html(d, pts, n) {
     const l = rekke(pts, n), g = galt(pts);
     return `<div class="sk-alarmer"${g.length ? '' : ' hidden'}>${g.slice(0, 8).map((p) => `<button type="button" data-o="${esc(p.objid)}" title="${esc(p.name || '')}"><i class="bjelle" aria-hidden="true"></i><b>${esc(sier(p))}</b></button>`).join('')}${g.length > 8 ? `<span>${T(`og ${g.length - 8} til`, `and ${g.length - 8} more`)}</span>` : ''}</div>
-      <div class="kl-skap"><div class="kl-rekke">${kobler(d, pts)}${l.map(klemme).join('')}</div></div>
-      <div class="sk-under-tegning"><div class="sk-fot">${T('Klemmene står i den rekkefølgen kobleren melder dem. Mating, avstand og endeklemme melder seg ikke, og er ikke med.', 'The terminals stand in the order the coupler reports them. Power feeds, spacers and the end terminal do not report themselves, and are left out.')}${pts.some((p) => p.til) ? ` ${T('Navnene på kanalene er funnet: de har samme tall samtidig som punktene i regulatoren.', 'The names on the channels have been found: they have the same numbers at the same time as the points in the controller.')}` : ''}</div></div>`;
+      <div class="kl-skap">${window.nabeLedning.linje(d.address, pts)}<div class="kl-rekke${l.some((k) => k.kan.some((p) => window.nabeLedning.rort(d.address, p))) ? ' har-funn' : ''}">${kobler(d, pts)}${l.map(klemme).join('')}</div></div>
+      <div class="sk-under-tegning"><div class="sk-fot">${T('Klemmene står i den rekkefølgen kobleren melder dem. Mating, avstand og endeklemme melder seg ikke, og er ikke med.', 'The terminals stand in the order the coupler reports them. Power feeds, spacers and the end terminal do not report themselves, and are left out.')}${pts.some((p) => p.til) ? ` ${T('Navnene på kanalene er funnet: de har samme tall samtidig som punktene i regulatoren.', 'The names on the channels have been found: they have the same numbers at the same time as the points in the controller.')}` : ''}</div>${window.nabeLedning.slik(d, pts)}</div>`;
   }
 
   /* The same rail small, for the front page: which coupler it is can be seen by its shape. A mark for every channel, and it is strong where
@@ -97,7 +97,85 @@
   }
   // A coupler has a watchdog, and nothing else that NABE reads has a point of that name.
   const er = (pts) => har(pts) || (!!pts && pts.some((p) => p.modbus && (p.name === 'Status.WD' || p.name === 'Status.KB')));
-  window.nabeKlemmer = {har, er, rekke, html, mini, linje, galt, sier, kort};
+  window.nabeKlemmer = {har, er, rekke, html, mini, linje, galt, sier, kort, eget, hva};
+})();
+
+/* ------------------------------------------------------------------ which terminal the wire sits on
+   Somebody stands at a sensor and wants to know where it comes in. So the sensor is held in a hand, the contact is closed or the wire is
+   taken off, and the channel that moves is the one. What the channels do by themselves is seen in the first readings, and one has to go
+   clearly further than that. Only inputs: what an output does is up to the controller. It reads, about once a second, only while somebody
+   is looking, and stops by itself. */
+(function ledning() {
+  const LENGE = 5 * 60000, PAUSE = 1100, J = {adr: '', runde: 0, for: new Map(), stoy: new Map(), treff: new Map(), n: 0, slutt: 0};
+  const inn = (p) => p.klemme && (p.type === 'binary-input' || (p.type === 'analog-input' && !/^X\d/.test(p.name || '')));
+  const terskel = (p) => (p.unit_symbol === '°C' ? 0.4 : p.klemme[3] ? p.klemme[3] * 0.02 : Infinity);
+  const paa = (adr) => !!J.adr && J.adr === adr;
+  const staar = (adr) => !!S.activeDev && S.activeDev.address === adr && !document.hidden && S.connected && !iFortid();
+  /* What a reading says of each channel: {objid: {fra, til, m: how many times further than it would go by itself}}. `grunn` is why one gave no number. */
+  function se(J, pts, v, grunn = {}) {
+    J.n++;
+    for (const p of pts) {
+      const naa = v[p.objid], borte = !!grunn[p.objid]; if ((naa === null || naa === undefined) && !borte) continue;       // it did not answer, and that is no wire
+      const x = borte ? null : naa === 'active' ? true : naa === 'inactive' ? false : naa;
+      if (!J.for.has(p.objid)) { J.for.set(p.objid, x); continue; }
+      const f = J.for.get(p.objid), var_ = J.treff.get(p.objid); let m = 0;
+      if ((f === null) !== (x === null)) m = 60;
+      else if (typeof x === 'boolean') m = x !== f ? 40 : 0;
+      else if (x !== null) { const d = Math.abs(x - f); if (J.n <= 3) { J.stoy.set(p.objid, Math.max(J.stoy.get(p.objid) || 0, d)); } m = d / Math.max(terskel(p), 3 * (J.stoy.get(p.objid) || 0)); }
+      if (m >= 1 && (!var_ || m > var_.m || x !== var_.til)) J.treff.set(p.objid, {fra: f, til: x, m: Math.max(m, var_ ? var_.m : 0), nr: var_ ? var_.nr : J.n});
+      else if (var_ && m < 1) var_.til = x;                                       // let go of again: it was that one all the same
+    }
+  }
+  const beste = (J) => [...J.treff].map(([o, t]) => ({o, ...t})).sort((a, b) => b.m - a.m || b.nr - a.nr);
+  const tegn = () => { if (typeof renderPoints === 'function') renderPoints(); };
+  function stopp() { if (!J.adr) return; J.adr = ''; J.runde++; tegn(); }
+  async function start(adr) {
+    const r = ++J.runde; Object.assign(J, {adr, for: new Map(), stoy: new Map(), treff: new Map(), n: 0, slutt: Date.now() + LENGE}); tegn();
+    let bom = 0;
+    while (r === J.runde) {
+      if (!staar(adr) || Date.now() > J.slutt) { stopp(); return; }
+      if (!S.job && !S.scanJob) {
+        const pts = S.points.filter(inn); let d = null; try { d = await api('/api/poll', {targets: {[adr]: pts.map((p) => p.objid)}, behold: true}); } catch { /* the next one may be answered */ }
+        if (r !== J.runde || !staar(adr)) continue; const v = d && d.status === 'done' && d.values && d.values[adr];
+        if (!v || !Object.keys(v).length) { if (++bom >= 4) { stopp(); toast(T('Kobleren svarer ikke lenger, så letingen er stanset.', 'The coupler no longer answers, so the search has stopped.'), true); return; } }
+        else { bom = 0; let g = false; for (const [o, x] of Object.entries(v)) { const p = S.pointIndex.get(o); if (p) { p.value = x; p._t = Date.now(); g = taGrunn(p, d.grunner, adr) || g; } } if (g) { delete ALARM_CACHE[adr]; renderDevices(); renderCtx(); } se(J, pts, v, (d.grunner || {})[adr]); tegn(); }
+      }
+      await new Promise((f) => setTimeout(f, PAUSE));
+    }
+  }
+  const ett = (p, x) => (x === null ? T('ingen føler', 'no sensor') : typeof x === 'boolean' ? (x ? T('på', 'on') : T('av', 'off')) : `${visTall(x, 1)} ${p.unit_symbol || ''}`.trim());
+  /* The line over the rail: what to do, and then what was found. */
+  function linje(adr, pts) {
+    const kan = pts.filter(inn); if (!kan.length) return '';
+    const kopi = `<button type="button" class="btn" data-kl="kopi" title="${esc(T('En linje for hver kanal, til å lime inn i Excel', 'One line for each channel, to paste into Excel'))}">${T('Kopier klemmelista', 'Copy the terminal list')}</button>`;
+    if (!paa(adr)) return `<div class="kl-finn"><button type="button" class="btn" data-kl="finn"${S.connected && !iFortid() ? '' : ' disabled'} title="${esc(T('Hold på føleren, slå bryteren eller ta av ledningen, så ser du hvilken kanal som rører seg', 'Hold the sensor, flip the switch or take the wire off, and you see which channel moves'))}">${T('Finn ledningen', 'Find the wire')}</button>${kopi}</div>`;
+    const l = beste(J).map((t) => ({...t, p: pts.find((p) => p.objid === t.o)})).filter((t) => t.p), foerst = l[0], klar = foerst && (!l[1] || foerst.m >= l[1].m * 2);
+    const en = (t) => `<button type="button" class="kl-funn" data-o="${esc(t.o)}"><b>${esc(T(`Klemme ${t.p.klemme[0]}, kanal ${t.p.klemme[1]}`, `Terminal ${t.p.klemme[0]}, channel ${t.p.klemme[1]}`))}</b><span>${esc(T(`fra ${ett(t.p, t.fra)} til ${ett(t.p, t.til)}`, `from ${ett(t.p, t.fra)} to ${ett(t.p, t.til)}`))}</span></button>`;
+    const si = J.n < 3 ? T('Vent litt, jeg ser hvor kanalene står nå.', 'One moment, I am looking at where the channels stand now.')
+      : !foerst ? T(`Hold på føleren, slå bryteren eller ta av ledningen. Jeg følger med på ${kan.length} kanaler.`, `Hold the sensor, flip the switch or take the wire off. I am watching ${kan.length} channels.`)
+        : klar ? T('Denne rørte seg:', 'This one moved:') : T('Flere rørte seg, den tydeligste først:', 'Several moved, the clearest first:');
+    return `<div class="kl-finn leter" role="status"><p>${esc(si)}</p>${(J.n < 3 ? [] : klar ? l.slice(0, 1) : l.slice(0, 3)).map(en).join('')}<span class="kl-finn-slutt">${foerst ? `<button type="button" class="btn" data-kl="finn">${T('Neste ledning', 'Next wire')}</button>` : ''}<button type="button" class="btn" data-kl="ferdig">${T('Ferdig', 'Done')}</button></span></div>`;
+  }
+  const rort = (adr, p) => paa(adr) && J.n >= 3 && J.treff.has(p.objid);
+  /* How it is known what stands there. The number of bits is what makes it certain. */
+  function slik(d, pts) {
+    const m = d.model_name || '', wago = /^750/.test(m), ek = /^EK/.test(m), n = window.nabeKlemmer.rekke(pts).length;
+    const hvor = wago ? T('over Modbus, i registrene fra 0x2030', 'over Modbus, in the registers from 0x2030') : ek ? T('over Modbus, i registrene fra 0x6000', 'over Modbus, in the registers from 0x6000') : T('over ADS, i tabell 9 i kobleren', 'over ADS, in table 9 of the coupler');
+    return `<details class="kl-slik"><summary>${T('Hvordan vet NABE dette?', 'How does NABE know this?')}</summary><p>${T(`Kobleren har sin egen liste over klemmene, i den rekkefølgen de er klikket på. Den leses ${hvor}. Her er det ${n}.`, `The coupler has its own list of the terminals, in the order they were clicked on. It is read ${hvor}. There are ${n} here.`)}</p>
+      <p>${T('Ut fra typenummeret er det kjent hvor mange kanaler hver klemme har, hva de måler og hvor mye plass de tar. Legges de etter hverandre, faller hver kanal på sin adresse i Modbus.', 'From the type number it is known how many channels each terminal has, what they measure and how much room they take. Laid one after the other, every channel falls on its address in Modbus.')}</p>
+      <p>${T('Så telles det etter. Kobleren sier også hvor mange biter den har i alt, og regnestykket må gå opp på biten. Gjør det ikke det, står kanalene uten klemme, heller enn på feil klemme.', 'Then it is counted. The coupler also says how many bits it has in all, and the sum has to come out to the bit. If it does not, the channels are shown without a terminal rather than on the wrong one.')}${wago || ek ? '' : ` ${T('En digital klemme melder bare hvor mange kanaler den har, ikke typenummeret.', 'A digital terminal only reports how many channels it has, not its type number.')}`}</p></details>`;
+  }
+  function liste(d, pts) {
+    const TAB = '\t', hode = [T('Klemme', 'Terminal'), T('Type', 'Type'), T('Kanal', 'Channel'), T('Retning', 'Direction'), T('Navn', 'Name'), T('Verdi', 'Value'), T('Enhet', 'Unit')], RET = {'analog-input': T('analog inn', 'analog in'), 'analog-output': T('analog ut', 'analog out'), 'binary-input': T('digital inn', 'digital in'), 'binary-output': T('digital ut', 'digital out')};
+    const rad = window.nabeKlemmer.rekke(pts).flatMap((k) => (k.kan.length ? k.kan.map((p) => [k.nr, window.nabeKlemmer.hva(k), p.klemme[1], RET[p.type] || '', window.nabeKlemmer.eget(p), /^binary/.test(p.type) ? ett(p, p.value === 'active' || p.value === true) : typeof p.value === 'number' ? visTall(p.value, 2) : window.nabeTolk.kanalOrd(p) || '', p.unit_symbol || '']) : [[k.nr, k.navn, '', '', '', '', '']]));
+    return [hode, ...rad].map((r) => r.map((x) => String(x ?? '').replace(/[\t\r\n]+/g, ' ')).join(TAB)).join('\r\n');
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest && e.target.closest('[data-kl]'); if (!b || !S.activeDev) return;
+    if (b.dataset.kl === 'finn') start(S.activeDev.address); else if (b.dataset.kl === 'ferdig') stopp();
+    else if (b.dataset.kl === 'kopi') { const n = window.nabeKlemmer.rekke(S.points).length; try { await navigator.clipboard.writeText(liste(S.activeDev, S.points)); toast(T(`${n} klemmer kopiert. Lim inn i Excel.`, `${n} terminals copied. Paste into Excel.`)); } catch { toast(T('Kunne ikke kopiere', 'Could not copy'), true); } }
+  });
+  window.nabeLedning = {linje, rort, slik, liste, start, stopp, paa, _se: se, _beste: beste, _ny: () => ({for: new Map(), stoy: new Map(), treff: new Map(), n: 0})};
 })();
 
 /* ------------------------------------------------------------------ which sensor it is

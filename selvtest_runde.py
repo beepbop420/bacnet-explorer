@@ -190,8 +190,64 @@ def _tilpass(sjekk) -> None:
     sjekk("nabu: malens egne symboler spør også etter navnene anlegget har", "Include/v.px" in ut and any("$(slotPath)/BO" in q for q in bib.filer.values()), ut + str(bib.filer))
 
 
+def _adresse(sjekk) -> None:
+    """What is pasted into the scan field, tidied when it can only mean one thing. The mask used to be scanned as a place of its own."""
+    src = (HER / "app.js").read_text(encoding="utf-8")
+    kode = "".join(re.search(r"^function %s\(.*?^}\n" % n, src, re.M | re.S).group(0) for n in ("parseRanges", "medPunktum", "ryddAdresse"))
+    fasit = {"10.1.2.0 255.255.255.0": ["10.1.2.0/24"], "IP-adresse: 10.1.2.10 Nettmaske: 255.255.255.0": ["10.1.2.10/24"], "10.1.2.5 255.0.255.0": ["10.1.2.5", "255.0.255.0"],
+             "10.1.2.10 - 26": ["10.1.2.10-26"], "10.1.2.10 til 10.1.2.26": ["10.1.2.10-10.1.2.26"], "10.1.2.10\u201326": ["10.1.2.10-26"], "10,1,2,10": ["10.1.2.10"],
+             "https://10.1.2.10:8443/login": ["10.1.2.10"], "10.1.2.10:47808": ["10.1.2.10"], "10.1.2.10:47809": ["10.1.2.10:47809"], "010.001.002.010": ["10.1.2.10"],
+             "10.1.2.10 og 10.1.2.11": ["10.1.2.10", "10.1.2.11"], "10.1.2.10-26, 10.1.3.4": ["10.1.2.10-26", "10.1.3.4"], "Skole og hall": ["Skole", "og", "hall"], "10.1.2": ["10.1.2"]}
+    r = _node(kode + "console.log(JSON.stringify(Object.fromEntries(%s.map((t) => [t, parseRanges(t)]))))" % json.dumps(list(fasit)))
+    sjekk("felt: det som limes inn blir det området det er ment som, og et navn får stå", r == fasit, str({k: r.get(k) for k in fasit if r.get(k) != fasit[k]} or r)[:300])
+
+
+def _vei(sjekk) -> None:
+    """Windows names a way to every address there is. Only some of them are a way to a plant."""
+    import ast
+    tre = ast.parse((HER / "server.py").read_text(encoding="utf-8"))
+    kode = next(n for n in tre.body if isinstance(n, ast.FunctionDef) and n.name == "veislag")
+    from typing import Any, Dict, List
+    rom = {"Any": Any, "Dict": Dict, "List": List, "naabar": lambda m, k: {"ip": "x"} if m.startswith("10.1.2.") else None}
+    exec(compile(ast.Module([kode], []), "veislag", "exec"), rom)
+    kort = [{"ip": "192.168.0.5", "prefix": 24}, {"ip": "10.9.0.2", "prefix": 32}]
+    svar = [rom["veislag"](*a) for a in (("10.1.2.5", kort, "192.168.0.5"), ("10.7.7.7", kort, "192.168.0.5"), ("10.7.7.7", kort, "10.9.0.2"))]
+    sjekk("vei: den vanlige veien ut på nettet regnes ikke som en vei til anlegget", svar == ["egen", "vanlig", "tunnel"], str(svar))
+
+
+def _spraaktraad(sjekk) -> None:
+    """Work that is handed to a thread answers in the language of the one who asked."""
+    import ast
+    import asyncio
+    import concurrent.futures
+    import contextvars
+    tre = ast.parse((HER / "server.py").read_text(encoding="utf-8"))
+    rom = {"concurrent": concurrent, "contextvars": contextvars, "SPRAAK_VAR": contextvars.ContextVar("sprak", default="nb")}
+    exec(compile(ast.Module([n for n in tre.body if getattr(n, "name", "") in ("t", "SpraakTraader")], []), "spraak", "exec"), rom)
+
+    async def spor():
+        asyncio.get_running_loop().set_default_executor(rom["SpraakTraader"]())
+        ut = []
+        for sp in ("en", "nb"):
+            rom["SPRAAK_VAR"].set(sp)
+            ut.append(await asyncio.get_running_loop().run_in_executor(None, lambda: rom["t"]("søker", "searching")))
+        return ut
+    svar = asyncio.run(spor())
+    sjekk("språk: arbeid i en egen tråd svarer på språket til den som spurte", svar == ["searching", "søker"], str(svar))
+
+
+def _ledning(sjekk) -> None:
+    """Find the wire: the channel somebody has a hand on, and nobody when nobody has."""
+    src = (HER / "js" / "nabe-klemmer.js").read_text(encoding="utf-8")
+    regel = re.search(r"^  function se\(.*?^  }\n", src, re.M | re.S).group(0) + re.search(r"^  const beste = .*?;$", src, re.M).group(0)
+    r = _node("const terskel = () => .4;\n" + regel + """
+const P = ['a', 'b', 'd'].map((objid) => ({objid})), kjor = (f) => { const J = {for: new Map(), stoy: new Map(), treff: new Map(), n: 0}; for (let i = 0; i < 40; i++) { const v = {a: 21 + (i % 2) * .03, b: 21 - (i % 3) * .02, d: 'inactive'}, g = {}; f(v, i, g); se(J, P, v, g); } return (beste(J)[0] || {o: ''}).o; };
+console.log(JSON.stringify([kjor(() => {}), kjor((v, i) => { if (i > 5) v.b += Math.min(6, (i - 5) * .3); }), kjor((v, i) => { if (i === 9) v.d = 'active'; }), kjor((v, i, g) => { if (i > 9) { v.a = null; g.a = 'no-sensor'; } }), kjor((v, i) => { if (i > 9) v.a = null; })]))""")
+    sjekk("klemmer: «Finn ledningen» peker på den som rører seg, og tier om støy og en som ikke svarte", r == ["", "b", "d", "a", ""], str(r))
+
+
 def kjor(sjekk) -> None:
-    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass):
+    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others
