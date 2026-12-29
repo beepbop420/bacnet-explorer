@@ -270,7 +270,7 @@
   function haleord(p, x) {
     const n = String(p.name || '').trim(), i0 = Math.max(n.lastIndexOf('.'), n.lastIndexOf('/')) + 1;
     for (let i = i0; i < n.length;) {
-      const hale = n.slice(i).toLowerCase(), l = O.HALEORD.get(hale) || O.HALEORD.get(hale.replace(/(?<!m)\d+/g, '#')), t = l && l.find((q) => !q.under || q.under.test(n.slice(0, i).toLowerCase()));
+      const hale = n.slice(i).toLowerCase(), l = O.HALEORD.get(hale) || O.HALEORD.get(hale.replace(/(?<!m)\d+/g, '#')), ukjent = !x.kode && !x.art && !x.rom, t = l && l.find((q) => (!q.under || q.under.test(n.slice(0, i).toLowerCase())) && (!q.ukjent || ukjent) && (!q.type || String(p.type).startsWith(q.type)));
       if (t) {
         const nr = hale.match(/(?<!m)\d+/g) || [];
         if (t.si) x.si = t.si.map((s) => { let k = 0; return s.replace(/#/g, () => nr[k++] ?? ''); });

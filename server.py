@@ -316,7 +316,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.75"
+VERSJON = "2.76"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")

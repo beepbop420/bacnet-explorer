@@ -217,6 +217,12 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.76': [
+    ['Flere signaler sies med ord. Regulatorer, vendere, faser på målere, minne og disk på undersentralen, og sekvenser og kurver fra Corrigo', 'More signals are said in words. Controllers, switches, meter phases, memory and disk of the controller, and sequences and curves from Corrigo'],
+    ['Flere kurver tegnes. Også de som heter RT502_U.X1 og SYSTEM.K_X1, med ord på hvert knekkpunkt', 'More curves are drawn. Also the ones named RT502_U.X1 and SYSTEM.K_X1, with words on every breakpoint'],
+    ['Slipp en fil hvor du vil. En EDE åpner NABO. En fil NABE ikke kan lese, får du vite om, og du blir stående der du var', 'Drop a file wherever you like. An EDE opens NABO. You are told about one NABE cannot read, and you stay where you were'],
+    ['NABE snakker ett språk om gangen. Det han hadde på lur, blir borte når du bytter', 'NABE speaks one language at a time. What he had lined up goes away when you switch'],
+  ],
   '2.75': [
     ['Sett et punkt fast, uten å frigi det etterpå. Velg «Sett fast» når du skriver. Verdien blir stående, og NABE minner deg ikke på den. Telefonen kan også gjøre det, når du har sagt ja til det på PC-en', 'Set a point for good, with nothing to release. Choose “Set for good” when you write. The value stays, and NABE does not remind you of it. The phone can do it too, once you have allowed it on the PC'],
     ['Spol hele anlegget tilbake i tid. Trykk T, og tabeller, tegninger og topologi viser det som sto der da. NABE husker mens det er åpent', 'Turn the whole plant back in time. Press T, and tables, drawings and topology show what stood there then. NABE remembers while it is open'],

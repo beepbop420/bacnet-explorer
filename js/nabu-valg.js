@@ -71,7 +71,8 @@ function nnInspEn(d) {
   return h + nnInspKnapper();
 }
 const nnInspKnapper = () => `<section class="nn-knapper"><button type="button" data-gjor="foran">${T('Legg foran', 'Bring to front')}</button><button type="button" data-gjor="bak">${T('Legg bak', 'Send to back')}</button>
-  <button type="button" data-gjor="kopi">${T('Kopier', 'Copy')}</button><button type="button" data-gjor="slett">${T('Ta bort', 'Remove')}</button></section>`;
+  <button type="button" data-gjor="kopi">${T('Kopier', 'Copy')}</button><button type="button" data-gjor="slett">${T('Ta bort', 'Remove')}</button></section>
+  ${NN.rediger && (BOG.svar.palett || []).length ? `<section class="nn-knapper"><button type="button" data-gjor="flere" title="Esc">${T('Flere symboler', 'More symbols')}</button></section>` : ''}`;
 function nnInspFlere() {
   // A symbol out of the palette comes with its name beside it, and both are chosen then. It is to be connected all the same.
   const sy = NN.valgt.filter(d => nnSlagFor(d)), slag = sy.length === 1 && NN.valgt.length < 4 ? nnSlagFor(sy[0]) : '';
@@ -151,6 +152,7 @@ function nnKoblInsp(el) {
     if (k.dataset.rett) { nnRettInn(k.dataset.rett); return; }
     if (k.dataset.gjor === 'slett') { nnTaBort(); return; }
     if (k.dataset.gjor === 'kopi') { nnKopier(); return; }
+    if (k.dataset.gjor === 'flere') { NN.valgt = []; nnVisValg(); nnInsp(); el.querySelector('.nn-palett')?.scrollIntoView({block: 'start'}); return; }      // the chosen part makes way for the palette
     if (k.dataset.gjor === 'foran' || k.dataset.gjor === 'bak') {
       // They are laid out in the order they stand in the list, so the one that is to lie in front of the others comes last there too.
       nnHusk(); const l = nnEndr(NN.side).map(y => ({...y}));

@@ -10850,7 +10850,7 @@ function settSprak(kode, lagre) {
     SPRAAK = til ? 'en' : 'nb';
   }
   startSprakObs();
-  if (byttet) tegnPaaNytt();
+  if (byttet) { nabeTie(); if (typeof SIER_KO !== 'undefined') SIER_KO.length = 0; tegnPaaNytt(); }      // what he had lined up was in the other language
   if (lagre) savePrefs({sprak: SPRAAK});
   const b = $('langBtn');
   if (b) {

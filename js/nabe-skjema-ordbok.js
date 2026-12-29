@@ -326,14 +326,15 @@ const REGIN_FORAN = /^(?:Vent(?:Actual|Settings)\.(?:Cor|A|S)_|Cor_)/, REGIN_SUM
   [/^(TimeForService|LowEfficiency|SupplyAir(Max|Min)Limit|(Max|Min)LimitSupplyTemp|ExtraControllercontollError|Deicingpress(ure)?Guard)$/i, {rolle: 'alarm'}],
 ];
 
-/* «keys|what stands in front|norsk|english|role,art=,sted=» to a list per key. SYS is the folder the unit's own settings lie in. */
+/* «keys|what stands in front|norsk|english|role,art=,sted=» to a list per key. SYS is the folder the unit's own settings lie in. «ukjent» is a word
+   for a point nothing else is known about, never instead of what its code says, and «type=» is the kind of point it holds for. */
 function lesHaler(t) {
   const ut = new Map();
   for (const l of t.trim().split('\n')) {
-    const [nk, foer, nb, en, mer] = l.split('|'), nye = {};
-    for (const m of (mer || '').split(',').filter(Boolean)) { const [k, v] = m.split('='); if (v === undefined) nye.rolle = k; else nye[k] = v; }
+    const [nk, foer, nb, en, mer] = l.split('|'), nye = {}, bare = {};
+    for (const m of (mer || '').split(',').filter(Boolean)) { const [k, v] = m.split('='); if (k === 'ukjent' || k === 'type') bare[k] = v || true; else if (v === undefined) nye.rolle = k; else nye[k] = v; }
     const under = foer ? new RegExp(foer.split(',').filter(Boolean).map((f) => (f === 'SYS' ? '(^|[._/])(system|iv\\d*)[._]$' : f)).join('|')) : null, naken = !!foer && foer.endsWith(',');
-    for (const k of nk.split(',')) { if (!ut.has(k)) ut.set(k, []); ut.get(k).push({under: naken && k !== 'ur' ? null : under, si: nb ? [nb, en] : null, nye}); }
+    for (const k of nk.split(',')) { if (!ut.has(k)) ut.set(k, []); ut.get(k).push({under: naken && k !== 'ur' ? null : under, si: nb ? [nb, en] : null, nye, ...bare}); }
   }
   return ut;
 }
@@ -691,8 +692,8 @@ const SKJEMA_ORDBOK = {
      back where the words have one. The second column is what has to stand in front: SpMin is the lowest supply temperature under the system, and the
      lowest output under a fan. The last column is for what the name alone was read wrongly as. */
   HALEORD: lesHaler(String.raw`
-x#|utek,kurve,rt\d{3}_u[._]$,_k[._]$|Knekkpunkt #, utetemperatur|Breakpoint #, outdoor temperature|innstilling
-y#|utek,kurve,rt\d{3}_u[._]$,_k[._]$|Knekkpunkt #, settpunkt|Breakpoint #, setpoint|innstilling
+x#|utek,kurve,rt\d{3}_u[._]$,[._]k[._]$|Knekkpunkt #, utetemperatur|Breakpoint #, outdoor temperature|innstilling
+y#|utek,kurve,rt\d{3}_u[._]$,[._]k[._]$|Knekkpunkt #, settpunkt|Breakpoint #, setpoint|innstilling
 rmin|utek,kurve|Laveste settpunkt fra kurven|Lowest setpoint from the curve|innstilling
 rmax|utek,kurve|Høyeste settpunkt fra kurven|Highest setpoint from the curve|innstilling
 rakt|utek,kurve,rt\d{3}_u[._]$|Utregnet settpunkt|Calculated setpoint|
@@ -808,6 +809,51 @@ cpu||CPU-bruk|CPU use|annet
 disk||Diskbruk|Disk use|annet
 memtot||Minnebruk|Memory use|annet
 memprog||Minnebruk, programmet|Memory use, the program|annet
+menstorused||Lagringsminne brukt|Storage memory used|annet
+menprogused||Programminne brukt|Program memory used|annet
+diskused||Diskbruk|Disk use|annet
+hb_kv||Livstegn fra SD, utregnet|Heartbeat from the BMS, calculated|annet
+kmd_akt|SYS|Regulering nå|Control now|annet
+sp|[._]reg[._]$|Regulator, settpunkt|Controller, setpoint|sp,ukjent
+man|[._]reg[._]$|Regulator, manuell verdi|Controller, manual value|manuell,ukjent
+ao|[._]reg[._]$|Regulator, pådrag|Controller, output|paadrag,ukjent
+am||Vender av, manuell, auto|Switch off, manual, auto|vender,ukjent,type=multi
+auto||Vender auto og manuell|Switch auto and manual|vender,ukjent,type=multi
+kmd||Vender|Switch|vender,ukjent,type=multi
+man,manuell||Manuell verdi|Manual value|manuell,ukjent,type=analog
+bo||Startsignal|Start signal|start,ukjent,type=binary-output
+ao||Pådrag|Output|paadrag,ukjent,type=analog
+rem||Bryter for ur fra SD|Switch for the BMS schedule|annet,ukjent,type=binary
+avvik||Avvik fra settpunkt|Deviation from setpoint|annet,ukjent,type=analog
+sp_min||Laveste settpunkt|Lowest setpoint|innstilling,ukjent
+sp_max||Høyeste settpunkt|Highest setpoint|innstilling,ukjent
+sp_tid||Innstilt tid|Set time|innstilling,ukjent
+v_l#|[eo]m\d+[._]$,m[aå]ler|Spenning L#|Voltage L#|
+v_l#_l#|[eo]m\d+[._]$,m[aå]ler|Spenning L# til L#|Voltage L# to L#|
+a_l#|[eo]m\d+[._]$,m[aå]ler|Strøm L#|Current L#|
+energy_#|m-?bus|Energi, verdi #|Energy, value #|
+volume_#|m-?bus|Volum, verdi #|Volume, value #|
+power_#|m-?bus|Effekt, verdi #|Power, value #|
+ei|lc\d+[._]$|Varmer eller kjøler|Heating or cooling|vender
+prg|lc\d+[._]$|Program: auto, min, natt eller maks|Program: auto, min, night or max|vender
+stby|lc\d+[._]$|Standby|Standby|annet
+curve#_x#||Kurve #, knekkpunkt #, inn|Curve #, breakpoint #, in|innstilling
+curve#_y#||Kurve #, knekkpunkt #, ut|Curve #, breakpoint #, out|innstilling
+seqy#pid_pband||Sekvens Y#, proporsjonalbånd|Sequence Y#, proportional band|innstilling
+seqy#pid_itime||Sekvens Y#, integrasjonstid|Sequence Y#, integral time|innstilling
+ao_seqy#||Sekvens Y#, pådrag|Sequence Y#, output|annet
+aoselect_sequencey#||Sekvens Y#, vender|Sequence Y#, switch|vender
+aomanual_sequencey#||Sekvens Y#, manuelt pådrag|Sequence Y#, manual output|manuell
+ai_extrasensor#||Ekstra føler #|Extra sensor #|
+extrasensor#highlimit||Ekstra føler #, øvre grense|Extra sensor #, high limit|innstilling
+extrasensor#lowlimit||Ekstra føler #, nedre grense|Extra sensor #, low limit|innstilling
+ai_roomtemp#||Romtemperatur #|Room temperature #|
+malf_saf#||Driftsfeil tilluftsvifte #|Supply fan # malfunction|alarm
+malf_eaf#||Driftsfeil avtrekksvifte #|Extract fan # malfunction|alarm
+ala_freq_conv_saf#||Alarm fra omformeren, tilluftsvifte #|Alarm from the converter, supply fan #|alarm
+ala_freq_conv_eaf#||Alarm fra omformeren, avtrekksvifte #|Alarm from the converter, extract fan #|alarm
+warn_freq_conv_saf#||Varsel fra omformeren, tilluftsvifte #|Warning from the converter, supply fan #|annet
+warn_freq_conv_eaf#||Varsel fra omformeren, avtrekksvifte #|Warning from the converter, extract fan #|annet
 `),
 
   /* The same, from the description, for names with no tail to read. */

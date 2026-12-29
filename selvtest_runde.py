@@ -65,6 +65,28 @@ def _tolk(sjekk) -> None:
     sjekk("tolk: ord som står feil vei, sees på utganger og aldri på innganger eller stoppsignaler", r["snudd"] == [True, False, False, False], str(r["snudd"]))
 
 
+_ORD = r"""
+const fs = require('fs'), vm = require('vm'), w = {}, el = () => ({style: {}, classList: {add() {}, remove() {}, toggle() {}}, setAttribute() {}, append() {}, appendChild() {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => []});
+const c = vm.createContext({window: w, console, T: (a) => a, SPRAAK: 'nb', S: {devices: []}, $: () => null, loadPrefs: () => ({}), etter() {}, selectPoint() {}, navigator: {}, setTimeout, performance, document: {documentElement: {}, body: el(), addEventListener() {}, createElement: el, querySelector: () => null, getElementById: () => null}});
+for (const f of ['nabe-skjema-ordbok', 'nabe-rom', 'nabe-tolk', 'nabe-kurve']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), c);
+const p = (name, type, value, i) => ({name, type, value, objid: type + ',' + (i || 1), description: '', units: '', status: []}), t = w.nabeTolk;
+const x = (n, ty, v) => { const q = p(n, ty, v), r = t.tolkPunkt(q); return [r.rolle, r.si && r.si[0], r.si && r.si[1], t.erAlarmpunkt(q)]; };
+const k = (st) => { let i = 1; const l = []; for (const [a, b] of [[-15, 32], [-10, 30], [2, 26], [22, 20]]) l.push(p(st + 'X' + Math.ceil(i / 2), 'analog-value', a, i++), p(st + 'Y' + Math.ceil(i / 2), 'analog-value', b, i++)); const r = w.nabeKurve.les(l, '10.1.2.3'); return [r.length, r[0] && r[0].punkter.length]; };
+console.log(JSON.stringify({am: x('AM', 'multi-state-value', 3), amTall: x('AM', 'analog-value', 3), rtMan: x('s36041.RT401.Man', 'analog-value', 20), disk: x('DiskUsed', 'analog-value', 41), malf: x('Malf_SAF1', 'binary-value', 'inactive'),
+  k1: x('s36041.SYSTEM.K_X1', 'analog-value', -15), k2: x('s36099.RT502_U.Y2', 'analog-value', 30), kurver: [k('s36099.RT502_U.'), k('s36041.SYSTEM.K_')]}));
+"""
+
+
+def _ord(sjekk) -> None:
+    r = _node(_ORD)
+    if isinstance(r.get("feil"), str):
+        sjekk("ord: tolken og kurvene går uten nettleser", False, r["feil"])
+        return
+    sjekk("ord: et ord for ukjente punkter gjelder bare punkttypen sin, og går aldri foran koden", r["am"][0] == "vender" and r["am"][1] != r["am"][2] and r["amTall"][0] != "vender" and r["rtMan"][1] != "Manuell verdi", str((r["am"], r["amTall"], r["rtMan"])))
+    sjekk("ord: diskbruk har ord, og driftsfeil på en vifte er alarm", r["disk"][1:3] == ["Diskbruk", "Disk use"] and r["malf"][0] == "alarm" and r["malf"][3] is True, str((r["disk"], r["malf"])))
+    sjekk("kurve: _U.X1 og K_X1 blir hver sin kurve, med ord på knekkpunktene", r["kurver"] == [[1, 4], [1, 4]] and r["k1"][1] == "Knekkpunkt 1, utetemperatur" and r["k2"][1] == "Knekkpunkt 2, settpunkt", str((r["kurver"], r["k1"], r["k2"])))
+
+
 def _ur(sjekk) -> None:
     import nabu_ur as nu
     feil = [t for t, v in (("s36041.SYSTEM.ShedOnOff.UR", [("360", 41)]), ("Drifts UR | 360.041", [("360", 41)]), ("434.001-UR01", []), ("Schedule 12", []), ("434.001 320.002-UR001", [("320", 2)])) if nu.numre(t) != v]
@@ -169,7 +191,7 @@ def _tilpass(sjekk) -> None:
 
 
 def kjor(sjekk) -> None:
-    for f in (_historie, _tolk, _ur, _maskinnr, _tegning, _planrom, _tilpass):
+    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

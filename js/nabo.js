@@ -747,21 +747,44 @@ function navnFraFil(filnavn) {
   return deler.length && !deler.every(d => /^[\d.]+$/.test(d)) ? deler.join('_') : '';
 }
 
+/* NABU knows what most files are. One nobody can use is told about by name, never let go of in silence. */
+function slippVidere(e) {
+  e.preventDefault(); const f = [...e.dataTransfer.files]; if (!f.length) return;
+  if (typeof bogOppe === 'function' && bogOppe() && BOG.svar && !document.querySelector('.gs-overlay:not([hidden]):not(#naboOverlay)')) {
+    const plan = f.filter((x) => /\.(pdf|png|jpe?g|webp)$/i.test(x.name)), bog = f.filter((x) => /\.bog$/i.test(x.name));
+    if (plan.length && BOG.fane !== 'bilder' && nkRader().some((r) => r.gaa === 'plan')) { bogGaaTil('plan'); planLeggTil(plan); return; }
+    if (bog.length) { bogGaaTil('klar'); if (NK.aapen !== 'laert') nkAapne('laert'); nkLaerFiler(bog); return; }
+    if (plan.length) { toast(T('Plantegninger slippes under Klargjør, Planbilder', 'Floor plans are dropped under Prepare, Floor plans')); return; }
+  }
+  toast(T(`${f[0].name} kan ikke slippes her`, `${f[0].name} cannot be dropped here`));
+}
+
+// Read before the page is changed: a text file that is no EDE must not take anybody away from what they were doing.
+async function naboKjenner(filer) {
+  let feil = '';
+  for (const f of filer) {
+    if (/\.ini$|_(StateTexts|ObjTypes|Units|TagSettings)\.csv$/i.test(f.name)) return '';
+    const t = await lesTekst(f); if (/^\uFEFF?BacnetNetwork;/.test(t)) return '';
+    const r = lesEdeFil(t, f.name); if (!r.error) return ''; feil = feil || r.error;
+  }
+  return feil;
+}
+
 async function leggTilFiler(filer) {
   const liste = [...filer];
   const basis = n => n.replace(/_(EDE|StateTexts|ObjTypes|Units|TagSettings)\.csv$/i, '').toLowerCase();
   const tilst = new Map();
   for (const f of liste.filter(f => /_StateTexts\.csv$/i.test(f.name)))
     tilst.set(basis(f.name), lesStateTexts(await lesTekst(f)));
-  let n = 0, pkt = 0;
+  let n = 0, pkt = 0, inn = false;                                            // a file that was turned down changes nothing on the screen
   for (const f of liste) {
-    if (/\.ini$/i.test(f.name)) { await lesIniFil(f); continue; }
+    if (/\.ini$/i.test(f.name)) { await lesIniFil(f); inn = true; continue; }
     if (/_(StateTexts|ObjTypes|Units|TagSettings)\.csv$/i.test(f.name)) continue;
     if (!/\.(csv|txt)$/i.test(f.name)) continue;
     const tekst = await lesTekst(f);
     if (/^\uFEFF?BacnetNetwork;/.test(tekst)) {
       NABO.fasit = lesVariabel(tekst, f.name);
-      NABO.visning = 'diff';
+      NABO.visning = 'diff'; inn = true;
       toast(T(`${f.name} lest inn til sammenligning`, `${f.name} read in for comparison`));
       continue;
     }
@@ -774,7 +797,7 @@ async function leggTilFiler(filer) {
   }
   if (n) toast(T(`${n} ${n === 1 ? 'enhet' : 'enheter'} lagt til fra EDE, ${pkt} punkter`,
                  `${n} ${n === 1 ? 'device' : 'devices'} added from EDE, ${pkt} points`));
-  tegnNabo();
+  if (n || inn) tegnNabo();
 }
 
 /* ------------------------------------------------------ the header .ini */
@@ -2173,11 +2196,13 @@ function koblNabo(ov) {
     leggTilFiler(e.target.files); e.target.value = '';
   });
   const modal = ov.querySelector('.nabo-modal');
-  modal.addEventListener('dragover', (e) => { e.preventDefault(); modal.classList.add('slipper'); });
+  // NABU lives in the same window. What a frame in there has taken is taken, and the rest goes where it belongs.
+  modal.addEventListener('dragover', (e) => { if (e.defaultPrevented) { modal.classList.remove('slipper'); return; } e.preventDefault(); modal.classList.toggle('slipper', !(typeof bogOppe === 'function' && bogOppe())); });
   modal.addEventListener('dragleave', (e) => { if (!modal.contains(e.relatedTarget)) modal.classList.remove('slipper'); });
   modal.addEventListener('drop', (e) => {
-    e.preventDefault(); modal.classList.remove('slipper');
-    if (e.dataTransfer?.files?.length) leggTilFiler(e.dataTransfer.files);
+    modal.classList.remove('slipper'); if (e.defaultPrevented) return; e.preventDefault();
+    const f = [...(e.dataTransfer?.files || [])]; if (!f.length) return;
+    if (f.some((x) => /\.(csv|txt|ini)$/i.test(x.name))) leggTilFiler(f); else slippVidere(e);
   });
 }
 
@@ -2271,12 +2296,16 @@ function naboHusTittel() {
      files NABO reads, and only when nothing else on the page took the drop. */
   const naboFil = (e) => [...(e.dataTransfer?.items || [])].some(i => i.kind === 'file')
     && $('naboOverlay').hidden && !document.querySelector('.gs-overlay:not([hidden])');
-  window.addEventListener('dragover', (e) => { if (!e.defaultPrevented && naboFil(e)) e.preventDefault(); });
-  window.addEventListener('drop', (e) => {
-    if (e.defaultPrevented || !naboFil(e)) return;
+  // A file let go where nobody takes it must never be opened by the window in place of NABE. NABU knows what most of them are.
+  const erFil = (e) => [...(e.dataTransfer?.types || [])].includes('Files') && !e.target.closest?.('input[type="file"]');
+  window.addEventListener('dragover', (e) => { if (!e.defaultPrevented && erFil(e)) e.preventDefault(); });
+  window.addEventListener('drop', async (e) => {
+    if (e.defaultPrevented || !erFil(e)) return;
+    if (!naboFil(e)) { slippVidere(e); return; }
     const filer = [...e.dataTransfer.files].filter(f => /\.(csv|txt|ini)$/i.test(f.name));
-    if (!filer.length) return;
+    if (!filer.length) { slippVidere(e); return; }
     e.preventDefault();
+    const feil = await naboKjenner(filer); if (feil) { toast(feil, true); return; }
     $('startskjerm')?.querySelector('.ss-videre')?.click();
     aapneNabo();
     leggTilFiler(filer);

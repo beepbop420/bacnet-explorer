@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   /* Navnet deles i «hvilken kurve» og «hva i kurven»: A_320.001_IV001_Utekomp_X1, _rAkt (utregnet settpunkt), _r_X_Akt (styrende ute). */
-  const DEL = /^(.*?(?:utekomp|kompkurve|kurve)[a-zæøå]*)[._ -]+(?:([xy])(\d)|(r?[._ ]?x[._ ]?akt)|(r?akt)|r?min|r?max|offset|offnatt)(?![0-9a-z])/i;
+  const DEL = /^(.*?(?:(?:utekomp|kompkurve|kurve)[a-zæøå]*|rt\d{3}_u|system[._]k))[._ -]+(?:([xy])(\d)|(r?[._ ]?x[._ ]?akt)|(r?akt)|r?min|r?max|offset|offnatt)(?![0-9a-z])/i;
 
   // Some curves are only X and Y on the sensor they serve: RT400_X1, RT400_Y1_MAX.
   const DELRT = /^(.*?(?<![a-zæøå])rt4\d\d)[._]([xy])(\d)(?:[._](?:max|min))?$/i;
