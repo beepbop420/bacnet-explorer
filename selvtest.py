@@ -1422,7 +1422,9 @@ def ur_urort():
     nothing is written when what stands there cannot be read."""
     from bacpypes3.object import ScheduleObject, CalendarObject
     from bacpypes3.basetypes import (CalendarEntry, DailySchedule, DateRange, SpecialEvent, SpecialEventPeriod, TimeValue, WeekNDay)
-    from bacpypes3.primitivedata import Null, Real
+    from bacpypes3.primitivedata import Null, Real, Unsigned
+    from bacpypes3.basetypes import PriorityValue
+    import bacnet_core as bc
     alt = Date((255, 255, 255, 255))
     tv = lambda t, v: TimeValue(time=Time(t), value=Null(()) if v is None else Real(v))
     dato = lambda *d: CalendarEntry(date=Date(d))
@@ -1474,6 +1476,21 @@ def ur_urort():
         dager[0] = []
         r = kall("/api/schedule/write", {"address": A["address"], "objid": "schedule,1", "dager": dager}, timeout=60)
         sjekk("ur: når det som står der ikke lar seg lese, skrives ingenting", r.get("status") == "error" and r.get("error") and raa(ur.weeklySchedule) == foer, str(r))
+        # What kind of value a schedule holds is read from the entries that hold one. "Let go" holds none.
+        her["stum"] = False
+        skriv = lambda v: kall("/api/schedule/write", {**A, "dager": [[{"time": "05:00", "value": v}]] + [[] for _ in range(6)]})
+        slag = lambda: type(ur.weeklySchedule[0].daySchedule[0].value.get_value()).__name__
+        ur.weeklySchedule = [DailySchedule(daySchedule=[tv((5, 0, 0, 0), None), tv((6, 0, 0, 0), 20.0)]) for _ in range(7)]
+        r = skriv("21,5")
+        sjekk("ur: begynner uka med «slipp», skrives verdien likevel som den typen uret har, og komma er et desimaltegn",
+              r.get("status") == "done" and slag() == "Real" and float(ur.weeklySchedule[0].daySchedule[0].value.get_value()) == 21.5, f"{r} {slag()}")
+        ur.weeklySchedule, ur.exceptionSchedule = [DailySchedule(daySchedule=[]) for _ in range(7)], []
+        ur.scheduleDefault = Unsigned(1)
+        r1, r2 = skriv("21.5"), skriv("nan")
+        tomt = all(not d.daySchedule for d in ur.weeklySchedule)
+        sjekk("ur: en verdi som ikke passer, blir ikke rundet av og skrevet", tomt and all(x.get("status") == "error" and "passer ikke" in x["error"] for x in (r1, r2)), f"{r1} {r2}")
+        plasser = bc.serialize_priority_array([PriorityValue(null=()), PriorityValue(real=Real(float("nan"))), PriorityValue(time=Time((7, 0, 0, 0))), PriorityValue(real=Real(2.0))])
+        sjekk("prioriteter: en plass som holdes av noe som ikke er et tall, er ikke ledig", plasser == [None, "NaN", "07:00", 2.0], str(plasser))
     finally:
         i_loop(lambda: her["app"].close())
 
@@ -2077,6 +2094,16 @@ def skriving_uten_svar():
     r = skriv(28.0, auto_release_min=0.05)
     sjekk("tapt svar: en skriving som aldri kom fram, står ikke som overstyrt", r.get("status") == "error" and not r.get("uvisst") and not mine(), f"{r} {mine()}")
     her["skriv"] = "vanlig"
+    time.sleep(7)                                         # longer than it takes the library to ask once more
+    sjekk("tapt svar: og den kommer ikke fram senere, etter at det er sagt at punktet står som før", verdi() == 21.0, str(verdi()))
+    from bacpypes3.basetypes import PriorityValue
+    from bacpypes3.primitivedata import Real
+    plass = lambda v: next(x for x in her["app"].objectIdentifier.values() if str(x.objectIdentifier) == sp).priorityArray.__setitem__(7, PriorityValue(null=()) if v is None else PriorityValue(real=Real(v)))
+    skriv(25.0, auto_release_min=0.05)
+    i_loop(lambda: plass(23.0))
+    time.sleep(6)
+    sjekk("frigivelse: har noen andre overstyrt punktet i mellomtiden, røres ikke det", verdi() == 23.0 and not mine(), f"{verdi()} {mine()}")
+    i_loop(lambda: plass(None))
     galt = [skriv(1.0, priority=p).get("status") for p in (0, 17)] + [skriv(v).get("status") for v in ("nan", "inf")]
     sjekk("skriving: prioritet utenfor 1 til 16 og verdier som ikke er tall, stoppes før de sendes", galt == ["error"] * 4 and verdi() == 21.0, f"{galt} {verdi()}")
     sjekk("tapt svar: det den forrige enheten på adressen skulle melde fra om, spørres ikke den nye om", not spurt, str(spurt))

@@ -217,6 +217,13 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.81': [
+    ['En skriving NABE har gitt opp, sendes ikke på nytt. Før kunne verdien lande etter at det sto at punktet var som før', 'A write NABE has given up is not sent again. The value could land after it said the point was as before'],
+    ['Et tidsprogram som begynner med «slipp», får verdier av riktig type, og 21,5 blir ikke 21', 'A schedule that starts with “let go” gets values of the right type, and 21.5 does not become 21'],
+    ['Har noen andre overstyrt punktet etter deg, slipper ikke NABE det når tiden din er ute', 'If somebody else has forced the point after you, NABE does not release it when your time is up'],
+    ['Lagrer du unntak, blir ulagrede endringer i kalenderen stående', 'Saving exceptions keeps unsaved changes in the calendar'],
+    ['Store målertall rundes ikke av i egenskapene, og små verdier vises ikke som 0', 'Large meter readings are not rounded in the properties, and small values are not shown as 0'],
+  ],
   '2.80': [
     ['Unntak som gjelder én ukedag, vises riktig. Før sto «hver mandag» som alle dager, og ble lagret slik', 'Exceptions for one weekday are shown correctly. “Every Monday” used to read as every day, and was saved like that'],
     ['Det du ikke rører i et tidsprogram, sendes tilbake akkurat som det sto', 'What you do not touch in a schedule is sent back exactly as it was'],

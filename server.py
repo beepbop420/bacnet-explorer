@@ -330,7 +330,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.80"
+VERSJON = "2.81"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -3199,6 +3199,15 @@ def _samme_verdi(staar: Any, v: Any) -> bool:
         return str(staar) == str(v)
 
 
+async def _i_plassen(app, addr, objid: str, pri: int, tid: float = 3.0) -> Any:
+    """What stands in the slot. None when it is free, and when nobody can say."""
+    try:
+        pa = bc.serialize_priority_array(await asyncio.wait_for(app.read_property(addr, objid, "priority-array"), timeout=tid))
+        return pa[pri - 1] if len(pa) >= pri else None
+    except COMM_ERRORS:
+        return None
+
+
 async def _landet(app, addr, body: "WriteBody", value: Any) -> Optional[bool]:
     """No answer came to the write. Did it land? Read from the slot it was meant for. None: nobody answers, so nobody knows."""
     for _ in range(2):
@@ -4379,6 +4388,14 @@ async def _auto_release(addr: Address, objid: str, prop: str,
             except asyncio.TimeoutError:
                 ute = True
         if bacnet_app is not None and not ute:
+            vaart = (_load_pending().get(key) or {}).get("staar")
+            naa = await _i_plassen(bacnet_app, addr, objid, priority) if vaart is not None else None
+            if naa is not None and not _samme_verdi(naa, vaart):
+                # Somebody has forced it to something else since. That is theirs, and not for NABE to let go of.
+                _pending_remove(key)
+                log_write({"address": ip, "objid": objid, "prop": prop, "priority": priority, "instans": instans, "action": "forget", "value": None, "status": "done",
+                           "error": t(f"Ikke frigitt: noen andre har satt punktet til {naa} etter deg.", f"Not released: somebody else has set the point to {naa} after you.")})
+                return
             try:
                 result = await bc.write_value(
                     bacnet_app, addr, objid, None, prop=prop, priority=priority
@@ -5351,6 +5368,15 @@ async def _skriv_slot(bacnet_app, addr: Address, body: WriteBody, value: Any) ->
         if ny:
             ny["due_ts"] = time.time() + float(body.auto_release_min) * 60.0
             _pending_add(key, ny)
+            if result.get("status") == "done" and body.prop == "present-value":
+                # As the device has it, rounded and all. If something else stands there when the time is up, somebody else has put it there.
+                try:
+                    if (staar := await _i_plassen(bacnet_app, addr, body.objid, body.priority)) is not None:
+                        ny["staar"] = staar
+                        _pending_add(key, ny)
+                except BaseException:
+                    _start_frist(key, ny)
+                    raise
             _start_frist(key, ny)
             scheduled = body.auto_release_min
     else:                            # it is as it was, and so is what was owed

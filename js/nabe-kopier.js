@@ -93,6 +93,7 @@
       const dager = valg.uke ? (kilde.weekly || []).map((x) => (x.entries || []).slice().sort((a, b) => timeToMin(a.time) - timeToMin(b.time))
         .map((e) => ({time: e.time, value: e.value === null ? null : String(e.value ?? '')}))) : null;
       const res = [];
+      let hele = 0;
       for (const {m, p} of lesbare) {
         const feil = [];
         const skriv = async (sti, body) => { const r = await api(sti, body).catch((e) => ({status: 'error', error: e.message})); if (r.status !== 'done') feil.push(r.error || '?'); };
@@ -100,10 +101,11 @@
         if (p.unntak) await skriv('/api/schedule/exceptions/write', {address: m._adr, objid: m.objid, unntak: p.unntak});
         if (p.periode) await skriv('/api/schedule/period/write', {address: m._adr, objid: m.objid, fra: p.periode.fra, til: p.periode.til});
         if (dager) await skriv('/api/schedule/write', {address: m._adr, objid: m.objid, dager});
+        if (!feil.length) hele++;
         res.push(`${m._dev || m._adr}, ${m.name || m.objid}: ${feil.length ? T('feilet, ', 'failed, ') + feil[0] : T('ferdig', 'done')}`);
       }
       $('koRes').innerHTML = res.map(esc).join('<br>');
-      toast(`${res.filter((x) => !/feilet|failed/.test(x)).length} / ${res.length} ${T('ur oppdatert', 'schedules updated')}`);
+      toast(`${hele} / ${planer.length} ${T('ur oppdatert', 'schedules updated')}`, hele === planer.length ? undefined : 'err');
     } catch (e) {
       $('koRes').textContent = e.message || String(e);
     } finally {

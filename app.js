@@ -655,7 +655,7 @@ new ResizeObserver(() => { const e = $('sbMsg'); e.classList.toggle('trang', e.s
    a number all the way through is not one. parseFloat stopped at the comma, so 21,5 was written to the plant as 21. */
 function visTall(v, des) {
   if (typeof v !== 'number' || !isFinite(v)) return String(v ?? '');
-  const a = Math.abs(v), n = des ?? (a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : 3);
+  const a = Math.abs(v), n = des ?? (a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : a >= 0.001 || a < 1e-5 ? 3 : Math.ceil(-Math.log10(a)) + 1);       // a trickle of 0.00012 is not nothing
   const s = des === undefined ? Number(v.toFixed(n)).toString() : v.toFixed(n);
   return (SPRAAK === 'en' ? s : s.replace('.', ',')).replace(/^-(?=0([.,]0*)?$)/, '').replace(/^-/, '\u2212');
 }
@@ -7792,7 +7792,8 @@ const LAAST_PROP = new Set(['object-identifier', 'object-type', 'property-list',
   'vendor-name', 'vendor-identifier', 'model-name', 'firmware-revision', 'application-software-version', 'protocol-version', 'protocol-revision',
   'segmentation-supported', 'max-apdu-length-accepted', 'change-of-state-count', 'change-of-state-time']);
 /* A property as it is read: seven figures is all a controller has behind a number, and the rest is the sum of the conversion. */
-const propTall = (v) => (Number.isInteger(v) ? String(v) : (SPRAAK === 'en' ? String(Number(v.toPrecision(7))) : String(Number(v.toPrecision(7))).replace('.', ','))).replace(/^-/, '\u2212');
+const enkelTall = (v) => (Math.abs(v) >= 1e5 ? Number(v.toFixed(2)) : Number(v.toPrecision(7)));       // 0.1 as the device stores it is 0.10000000149; a meter on 12 345 678.9 is not 12 345 680
+const propTall = (v) => (Number.isInteger(v) ? String(v) : (SPRAAK === 'en' ? String(enkelTall(v)) : String(enkelTall(v)).replace('.', ','))).replace(/^-/, '\u2212');
 function radAttr(k, v) {
   if (S.readOnly || !erBacnet(S.activeDev || {}) || LAAST_PROP.has(k) || !(v === null || v === undefined || ['string', 'number', 'boolean'].includes(typeof v))) return '';
   return ` class="red" tabindex="0" title="${esc(T('Endre', 'Change'))}" data-prop="${esc(k)}" data-raw="${esc(JSON.stringify(v === undefined ? null : v))}"`;

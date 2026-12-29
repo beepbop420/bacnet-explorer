@@ -18,6 +18,31 @@ from bacpypes3.basetypes import DateTime, ErrorType
 from bacpypes3.apdu import ErrorRejectAbortNack
 from bacpypes3.primitivedata import BitString, Boolean, Date, Enumerated, Null, OctetString, Time
 
+def _gi_opp_er_gi_opp() -> None:
+    """A question NABE has stopped waiting for is not sent again.
+
+    bacpypes3 asks up to four times, six seconds apart, and went on with it after the one who asked had left. A write that got no answer in
+    eight seconds was told as "the point is as it was", and landed at twelve: forced, with nothing to release it and not on the list. It
+    could also land on top of what had been written in the meantime."""
+    from bacpypes3 import app as ba, appservice as bs
+    if getattr(ba.Application, "_nabe_gi_opp", False):
+        return
+    ferdig = ba.Application._request_done
+
+    def _request_done(self, apdu, future):
+        ferdig(self, apdu, future)
+        if future.cancelled():
+            for tr in list(getattr(getattr(self, "asap", None), "clientTransactions", ())):
+                if tr.invokeID == apdu.apduInvokeID and tr.pdu_address == apdu.pduDestination and tr.state not in (bs.COMPLETED, bs.ABORTED):
+                    tr.set_state(bs.ABORTED)
+
+    ba.Application._request_done = _request_done
+    ba.Application._nabe_gi_opp = True
+
+
+_gi_opp_er_gi_opp()
+
+
 def _hold_udp_i_gang() -> None:
     """Windows: one failed re-arming of the UDP read ends it for good, and the socket is deaf until NABE connects again.
 
@@ -422,7 +447,8 @@ def serialize_priority_array(value: Any) -> List[Optional[Any]]:
     for entry in (value or []):
         found = None
         for attr in ("null", "real", "boolean", "integer", "unsigned",
-                     "enumerated", "double", "characterString"):
+                     "enumerated", "double", "characterString", "time", "date", "datetime", "octetString", "bitString",
+                     "objectidentifier", "constructedValue"):
             try:
                 candidate = getattr(entry, attr, None)
             except COMM_ERRORS:
@@ -432,7 +458,10 @@ def serialize_priority_array(value: Any) -> List[Optional[Any]]:
             if attr == "null":
                 found = None
                 break
+            # The slot is taken, also by what is not a number: shown as free, somebody would look for a hand switch that is not there.
             found = serialize(candidate)
+            if found is None:
+                found = "NaN" if attr in ("real", "double") else str(candidate)
             break
         out.append(found)
     return out
@@ -1617,8 +1646,7 @@ async def write_weekly_schedule(app, addr: Address, objid: str,
             try:
                 tv_liste.append(TimeValue(time=Time((*tid, 0)), value=lag_verdi(e.get("value"))))
             except (TypeError, ValueError) as ex:
-                return {"status": "error",
-                        "error": f"Kunne ikke tolke verdien {e.get('value')!r}: {ex}"}
+                return {"status": "error", "error": str(ex)}
         ukeprogram.append(DailySchedule(daySchedule=tv_liste))
 
     try:
@@ -1628,7 +1656,7 @@ async def write_weekly_schedule(app, addr: Address, objid: str,
     except COMM_ERRORS as e:
         return skrivefeil(e)
 
-    return {"status": "done", "verdi_type": klasse.__name__,
+    return {"status": "done", "verdi_type": klasse.__name__ if klasse else "Null",
             "skift": sum(len(d) for d in dager)}
 
 
@@ -1652,36 +1680,44 @@ def klokkeslett(tid: Any) -> Tuple[int, int, int]:
 async def schedule_value_maker(app, addr: Address, objid: str, timeout: float = 12.0):
     """The value class a Schedule uses, and a function that makes values of it.
     Weekly entries and exceptions must carry the same type."""
-    from bacpypes3.primitivedata import Unsigned, Real, Integer
+    from bacpypes3.primitivedata import Double, Integer, Real, Unsigned
 
-    mal = None
-    try:
-        naa = await asyncio.wait_for(
-            app.read_property(addr, objid, "weekly-schedule"), timeout=timeout)
-        for dag in (naa or []):
-            for tv in (getattr(dag, "daySchedule", None) or []):
-                if getattr(tv, "value", None) is not None:
-                    mal = tv.value
-                    break
-            if mal is not None:
-                break
-    except COMM_ERRORS:
-        pass
-    if mal is None:
+    def innhold(v):
+        # AnyAtomic wraps the real thing; unwrap before asking what class it is.
+        getter = getattr(v, "get_value", None)
+        if callable(getter):
+            try:
+                v = getter()
+            except Exception:
+                pass
+        return None if isinstance(v, Null) else v
+
+    async def les(prop):
         try:
-            mal = await asyncio.wait_for(
-                app.read_property(addr, objid, "present-value"), timeout=timeout)
+            return await asyncio.wait_for(app.read_property(addr, objid, prop), timeout=timeout)
         except COMM_ERRORS:
-            mal = None
+            return None
 
-    # AnyAtomic wraps the real thing; unwrap before asking what class it is.
-    getter = getattr(mal, "get_value", None)
-    if callable(getter):
-        try:
-            mal = getter()
-        except Exception:
-            pass
-    klasse = type(mal) if mal is not None else Unsigned
+    async def finn():
+        """Null is "stop commanding" and says nothing of the type: the first entry that holds a value does."""
+        for prop, liste in (("weekly-schedule", "daySchedule"), ("exception-schedule", "listOfTimeValues")):
+            for x in (await les(prop)) or []:
+                for tv in getattr(x, liste, None) or []:
+                    if (v := innhold(tv.value)) is not None:
+                        return type(v)
+        for prop in ("schedule-default", "present-value"):
+            if (v := innhold(await les(prop))) is not None and not is_error(v):
+                return type(v)
+        for ref in (await les("list-of-object-property-references")) or []:
+            if str(ref.propertyIdentifier) == "present-value":
+                slag = str(ref.objectIdentifier[0])
+                for start, k in (("analog-", Real), ("binary-", Enumerated), ("multi-state-", Unsigned)):
+                    if slag.startswith(start):
+                        return k
+        return None
+
+    klasse = await finn()
+    AV_PAA = {"1": 1, "1.0": 1, "true": 1, "active": 1, "on": 1, "på": 1, "0": 0, "0.0": 0, "false": 0, "inactive": 0, "off": 0, "av": 0}
 
     def lag_verdi(v):
         # A schedule entry may hold Null, which means the schedule stops
@@ -1689,17 +1725,27 @@ async def schedule_value_maker(app, addr: Address, objid: str, timeout: float = 
         # travel as BACnet Null, not as the string "None".
         if v is None:
             return Null(())
+        if klasse is None:
+            raise ValueError("Uret sier ikke hva slags verdi det tar imot")
         tekst = str(v).strip()
-        if klasse in (Real,):
-            return klasse(float(tekst))
-        if klasse in (Unsigned, Integer, Enumerated):
-            return klasse(int(float(tekst)))
-        if klasse is Boolean:
-            return klasse(tekst.lower() in ("1", "true", "active", "on"))
+        galt = ValueError(f"Verdien {tekst!r} passer ikke i dette uret")
         try:
+            if klasse is Boolean:
+                return klasse(bool(AV_PAA[tekst.lower()]))
+            if issubclass(klasse, (Real, Double, Unsigned, Integer, Enumerated)):
+                if issubclass(klasse, Enumerated) and tekst.lower() in AV_PAA:
+                    return klasse(AV_PAA[tekst.lower()])
+                tall = float(tekst.replace(",", "."))
+                if not math.isfinite(tall):
+                    raise galt
+                if issubclass(klasse, (Real, Double)):
+                    return klasse(tall)
+                if tall != int(tall):                    # 21.5 is not 21
+                    raise galt
+                return klasse(int(tall))
             return klasse(tekst)
-        except (TypeError, ValueError):
-            return Unsigned(int(float(tekst)))
+        except (TypeError, ValueError, KeyError):
+            raise galt from None
 
     return klasse, lag_verdi
 

@@ -67,7 +67,7 @@
     p.addEventListener('change', endre);
   }
 
-  async function last(tvang) {
+  async function last(tvang, kladd) {
     skjelett();
     const s = ur(), nokkel = nk();
     if (!s) return;
@@ -81,6 +81,12 @@
     else {
       l.d = r; l.unntak = kopi(r.unntak); l.periode = kopi(r.periode);
       for (const k of r.kalendere) l.kal[k.objid] = kopi(k.datoer);
+      // Only one of the lists was saved. What is not saved yet in the others is still there.
+      if (kladd) {
+        if (kladd.unntak) l.unntak = kladd.unntak;
+        if (kladd.periode) l.periode = kladd.periode;
+        for (const [k, d] of Object.entries(kladd.kal)) if (l.kal[k]) l.kal[k] = d;
+      }
     }
     if (nk() === nokkel) tegn();
   }
@@ -240,11 +246,20 @@
   }
 
   async function skriv(sti, body, sporsmaal) {
+    const nokkel = nk(), l = her();
     if (!await nabeBekreft(sporsmaal)) return;
     const r = await api(sti, body).catch((e) => ({status: 'error', error: e.message}));
     if (r.status !== 'done') { toast(r.error || T('Skrivingen feilet', 'The write failed'), true); return; }
     toast(T('Skrevet til kontrolleren. Leser tilbake…', 'Written to the controller. Reading back…'));
-    await last(true);
+    const rest = {unntak: null, periode: null, kal: {}};
+    if (l && l.d) {
+      if (!body.unntak && !lik(rene(l.unntak), l.d.unntak)) rest.unntak = l.unntak;
+      if (!body.fra && !lik(l.periode, l.d.periode)) rest.periode = l.periode;
+      for (const k of l.d.kalendere || []) if (k.objid !== body.objid && !lik(rene(l.kal[k.objid]), k.datoer)) rest.kal[k.objid] = l.kal[k.objid];
+    }
+    // Another schedule is open by now: its draft is its own. The one that was saved is read anew when it is opened.
+    if (nk() !== nokkel) { if (!rest.unntak && !rest.periode && !Object.keys(rest.kal).length) lager.delete(nokkel); return; }
+    await last(true, rest);
   }
 
   async function klikk(ev) {
