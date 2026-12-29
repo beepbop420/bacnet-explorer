@@ -20,7 +20,7 @@
 (function besok() {
   const BES = {forrige: null, naa: null, sendt: '', sendtT: 0, kilde: '', alle: false, merker: []};
 
-  const rund = (v) => typeof v === 'number' ? Math.round(v * 1000) / 1000
+  const rund = (v) => typeof v === 'number' ? (Math.abs(v) < 1 ? +v.toPrecision(4) : Math.round(v * 1000) / 1000)
     : v == null || typeof v === 'string' || typeof v === 'boolean' ? (v ?? null)
     : JSON.stringify(v).slice(0, 80);
 

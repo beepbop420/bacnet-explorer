@@ -26,7 +26,7 @@
     const linjer = String(tekst || '').replace(/^﻿/, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
     if (!linjer.length) return [];
     const skille = linjer.some((l) => l.includes(';')) ? ';' : linjer.some((l) => l.includes('\t')) ? '\t' : ',';
-    const celler = linjer.map((l) => l.split(skille).map((c) => c.trim().replace(/^"(.*)"$/, '$1')));
+    const celler = linjer.map((l) => csvCeller(l, skille));
     let kol = ['enhet', 'punkt', 'lav', 'hoy', 'merknad'], start = 0;
     const hode = celler[0].map((c) => (FELT.find(([, re]) => re.test(c)) || [''])[0]);
     if (hode.filter(Boolean).length >= 2 && hode.includes('punkt')) { kol = hode; start = 1; }
@@ -268,7 +268,7 @@
   }
   function csvTekst() {
     const S0 = STATUSTEKST();
-    const celle = (v) => { const x = v === null || v === undefined ? '' : String(v); return /[;"\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const celle = (v) => { const x = filNavn(v); return /[;"\n]/.test(x) ? filCelle(v) : x; };
     const rader = [[T('Enhet', 'Device'), T('Punkt', 'Point'), T('Verdi', 'Value'), T('Enhet (måleenhet)', 'Unit'), 'Min', 'Maks', T('Resultat', 'Result'), T('Godkjent', 'Approved'), T('Merknad', 'Note'), T('Kommentar', 'Comment')]];
     for (const r of liste().rader) {
       rader.push([r.funnet ? r.funnet.enhet : r.enhet, r.punkt, tallTekst(r.verdi), r.enh || '', tallTekst(r.lav), tallTekst(r.hoy), r.res ? S0[r.res.status] : '',

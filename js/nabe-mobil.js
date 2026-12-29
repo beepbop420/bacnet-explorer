@@ -241,7 +241,7 @@
         <button class="btn" data-mb="logg-tom">${T('Tøm', 'Clear')}</button></div></div>`;
   }
   function loggCsv(l) {
-    const c = (x) => '"' + String(x == null ? '' : x).replace(/"/g, '""') + '"';
+    const c = filCelle;
     return ['tid;telefon;ip;type;enhet;punkt;verdi;ok;tekst'].concat(l.slice().reverse().map(r =>
       [new Date(r.t * 1000).toLocaleString(), r.navn, r.ip, r.type, r.enhet, r.punkt, r.verdi, r.ok === undefined ? '' : (r.ok ? 'ja' : 'nei'), r.tekst].map(c).join(';'))).join('\n');
   }

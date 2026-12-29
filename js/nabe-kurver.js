@@ -368,7 +368,7 @@
   function csv() {
     const u = utsnitt();
     if (!u) return;
-    const felt = (x) => (/[;"\n]/.test(String(x)) ? `"${String(x).replace(/"/g, '""')}"` : x);
+    const felt = (x) => (/[;"\n]/.test(filNavn(x)) ? filCelle(x) : x);
     const rader = [[T('tid', 'time'), T('enhet', 'device'), T('punkt', 'point'), T('verdi', 'value'), T('benevning', 'unit')]];
     for (const s of u.serier) {
       for (const [t, v] of s.alle.filter((q) => q[0] >= u.t0)) rader.push([veggtid(new Date(t)), enhetsNavn(s.k.ip), s.k.navn, filTall(v), s.k.unit]);

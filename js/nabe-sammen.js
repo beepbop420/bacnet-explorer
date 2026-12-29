@@ -111,7 +111,7 @@ function sammenCsv() {
     const p = S.pointIndex.get(o);
     for (const [t, v] of SAMMEN.hist.get(`${S.activeDev.address}|${o}`) || []) rader.push([veggtid(new Date(t)), p.name || o, filTall(v), p.unit_symbol || '']);
   }
-  downloadText(rader.map(r => r.map(x => /[;"\n]/.test(String(x)) ? `"${String(x).replace(/"/g, '""')}"` : x).join(';')).join('\r\n'), 'sammen.csv', true);
+  downloadText(rader.map(r => r.map(x => /[;"\n]/.test(filNavn(x)) ? filCelle(x) : x).join(';')).join('\r\n'), 'sammen.csv', true);
 }
 
 /* ---------------------------------------------------- the chart */

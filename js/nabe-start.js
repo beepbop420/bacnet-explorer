@@ -221,6 +221,7 @@ const NYTT = {
     ['Har noen andre endret tidsprogrammet mens du hadde det oppe, spør NABE før det skrives over', 'If somebody else changed the schedule while you had it open, NABE asks before writing over it'],
     ['Test av pådrag starter ikke på et punkt som er tvunget fra før, og slipper derfor aldri andres overstyring', 'The output test does not start on a point that is already forced, so it never lets go of somebody else’s override'],
     ['Det du har merket, lært bort og notert, går ikke tapt når to ting lagres samtidig eller strømmen går', 'What you have marked, taught and noted is not lost when two things are saved at once or the power goes'],
+    ['Punkter som heter noe med minus eller likhetstegn først, står riktig i Excel. Før kunne «-RT401» bli 0', 'Points whose name starts with a minus or an equals sign are right in Excel. “-RT401” could become 0'],
     ['KNX: prosent, tid og vannmengde som sendes i deler, vises i riktig størrelse', 'KNX: percentages, times and flows sent in fractions are shown at the right size'],
     ['Små vannmengder vises med tallet sitt i stedet for 0', 'Small flows are shown with their number instead of 0'],
   ],

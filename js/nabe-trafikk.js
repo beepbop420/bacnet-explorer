@@ -103,7 +103,7 @@
     const alle = filtrert();
     const stamp = veggtid().replace(/[: ]/g, '-');
     if (type === 'json') { downloadText(JSON.stringify(alle, null, 1), `nabe-trafikk-${stamp}.json`, false); return; }
-    const celle = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const celle = filCelle;
     const linjer = [(SPRAAK === 'en' ? ['time', 'device', 'card', 'service', 'object', 'property', 'ms', 'answer', 'code', 'attempts'] : ['tid', 'enhet', 'kort', 'tjeneste', 'objekt', 'egenskap', 'ms', 'svar', 'kode', 'forsok']).join(';')]
       .concat(alle.map(r => [veggtid(new Date(r.t * 1000)), r.til, r.kort || '', r.tjeneste, r.obj, r.prop, String(r.ms).replace('.', ','),
                              r.svar, r.kode, r.forsok].map(celle).join(';')));

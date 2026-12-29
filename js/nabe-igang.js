@@ -33,7 +33,7 @@
     const linjer = String(tekst || '').replace(/\r/g, '').split('\n').filter(l => l.trim());
     if (!linjer.length) return [];
     const skille = linjer.some(l => l.includes('\t')) ? '\t' : (linjer[0].split(';').length >= linjer[0].split(',').length ? ';' : ',');
-    const rader = linjer.map(l => l.split(skille).map(c => c.trim().replace(/^"(.*)"$/, '$1').trim()));
+    const rader = linjer.map(l => csvCeller(l, skille));
     const FELT = {
       navn: /^(navn|name|tag|punkt|punktnavn|signal|objekt|objektnavn|object.?name)$/i,
       besk: /^(besk|beskrivelse|description|desc|tekst|funksjon)/i,
@@ -306,7 +306,7 @@
 
   function eksport() {
     const alle = rader();
-    const q = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
+    const q = filCelle;
     const funn = (r) => r.art === 'ok' ? 'OK' : r.art === 'punkt' ? '' : r.art === 'avvik' ? ART.avvik(r) : ART[r.art](r);
     const linjer = [['Navn', 'Beskrivelse', 'Objekt', 'Enhet i lista', 'Enhet i enheten', 'Funn', 'Verdi ved sjekk', 'Status', 'Tidspunkt', 'Notat'].map(q).join(';')];
     for (const r of alle) {

@@ -23,6 +23,30 @@ def _node(kode: str):
         return {"feil": (r.stderr or r.stdout)[-300:]}
 
 
+def _filer(sjekk) -> None:
+    """What NABE writes for Excel. A mark like -RT401 is a sum to it, and the name of the point was shown as 0."""
+    import ast
+    import math as _m
+    from typing import Any, List, Tuple
+    r = _node(r"""
+const s = require('fs').readFileSync('app.js', 'utf8'), a = s.indexOf('const filNavn');
+const [f, c] = new Function(s.slice(a, s.indexOf('\nconst tusen', a)) + '; return [filCelle, csvCeller];')();
+const N = ['-RT401', '=360.001-RT401', '+RT4;1', '-3,5', '- ikke i bruk "x"', 'vanlig', '-', '5" rør'];
+console.log(JSON.stringify({ut: N.slice(0, 4).map(f), like: JSON.stringify(c(N.map(f).join(';'))) === JSON.stringify(N), tab: c('a\t5" rør\t"b;c"', '\t')}));
+""")
+    sjekk("fil: et merke som begynner med = + eller - står som det er i Excel, og leses likt inn igjen", r.get("ut") == ['"=""-RT401"""', '"=""=360.001-RT401"""', '"=""+RT4;1"""', '"-3,5"'] and r.get("like") is True and r.get("tab") == ["a", '5" rør', "b;c"], str(r))
+    ns = {"re": re, "math": _m, "Any": Any, "List": List, "Tuple": Tuple}
+    kilde = (HER / "server.py").read_text(encoding="utf-8")
+    for n in ast.parse(kilde).body:
+        if isinstance(n, ast.FunctionDef) and n.name in ("_opptak_hode", "_opptak_navn", "_opptak_celle"):
+            exec(ast.get_source_segment(kilde, n), ns)
+    h = ns["_opptak_hode"]([("-RT401", "°C", "a"), ("RT401", "", "a"), ("RT401", "", "b")])
+    sjekk("opptak: to punkter med samme navn er to kolonner, også når fila leses igjen", h == ['="-RT401 (°C)"', "RT401 [a]", "RT401 [b]"] and ns["_opptak_navn"]("Tid;" + ";".join(h)) == ["-RT401 (°C)", "RT401 [a]", "RT401 [b]"]
+          and ns["_opptak_navn"]("Tid;A;A") == ["A", "A (2)"], str(h))
+    c = [ns["_opptak_celle"](v) for v in (21.299999237, .0004, 0.0, float("nan"), None, "active")]
+    sjekk("opptak: små tall blir ikke 0, og det som ikke er et tall, står tomt", c == ["21,3", "0,0004", "0", "", "", "active"], str(c))
+
+
 def _historie(sjekk) -> None:
     import nabe_historie as nh
     h, t0 = nh.Historie(), 1_800_000_000.0
@@ -456,7 +480,7 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
 
 
 def kjor(sjekk) -> None:
-    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
+    for f in (_filer, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

@@ -5966,11 +5966,28 @@ class OpptakBody(BaseModel):
     timer: Optional[float] = None
 
 
+def _opptak_hode(punkter: List[Tuple[str, str, str]]) -> List[str]:
+    """The columns of a recording: the name and the unit, and the device where two of them would have been called the same. A mark like -RT401 is a
+    sum to Excel and was shown as 0, so it is written the way Excel takes for text."""
+    navn = [re.sub(r"[;\r\n]", ",", n).replace('"', "'") + (f" ({e})" if e else "") for n, e, _ in punkter]
+    navn = [f"{n} [{p[2]}]" if navn.count(n) > 1 else n for n, p in zip(navn, punkter)]
+    return [f'="{n}"' if re.match(r"[=+@-]", n) and len(n) < 250 else n for n in navn]
+
+
+def _opptak_navn(linje: str) -> List[str]:
+    """The names back again, each of them once: a column that shares its name with another would have taken its place."""
+    ut: List[str] = []
+    for n in linje.split(";")[1:]:
+        n = re.sub(r'^="(.*)"$', r"\1", n)
+        ut.append(n if n not in ut else next(f"{n} ({i})" for i in range(2, 1000) if f"{n} ({i})" not in ut))
+    return ut
+
+
 def _opptak_celle(v: Any) -> str:
-    if v is None:
+    if v is None or (isinstance(v, float) and not math.isfinite(v)):
         return ""
     if isinstance(v, float):
-        return f"{v:.3f}".rstrip("0").rstrip(".").replace(".", ",")
+        return f"{v if abs(v) >= 1 else float(f'{v:.5g}'):.{3 if abs(v) >= 1 else 9}f}".rstrip("0").rstrip(".").replace(".", ",")
     return str(v).replace(";", ",")
 
 
@@ -6043,7 +6060,7 @@ async def opptak_start(body: OpptakBody):
         return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
     OPPTAK_DIR.mkdir(parents=True, exist_ok=True)
     fil = OPPTAK_DIR / f"opptak-{time.strftime('%Y%m%d-%H%M%S')}.csv"
-    navn = [(p.get("navn") or p["objid"]).replace(";", ",") + (f" ({p['enhet']})" if p.get("enhet") else "") for p in body.punkter]
+    navn = _opptak_hode([(p.get("navn") or p["objid"], p.get("enhet") or "", p["address"]) for p in body.punkter])
     fil.write_text("\ufeff" + ";".join([t("Tid", "Time")] + navn) + "\r\n", encoding="utf-8", newline="")
     OPPTAK.update(fil=str(fil), punkter=body.punkter, hvem={a: e.instans for a, e in FOLG.enheter.items()}, start=time.time(), rader=0, bom=0, ko=[],
                   intervall=max(1, min(3600, body.intervall)),
@@ -6188,7 +6205,7 @@ def _pend_analyser(serier: Dict[str, List[Optional[float]]], dt: float, vurder=N
 
 def _pend_les_fil(fil: Path):
     linjer = fil.read_text(encoding="utf-8-sig").splitlines()
-    hode = linjer[0].split(";")[1:]
+    hode = _opptak_navn(linjer[0])
     tider: List[float] = []
     kol: List[List[Optional[float]]] = [[] for _ in hode]
     for linje in linjer[1:]:
@@ -7436,7 +7453,7 @@ def _syk_les_fil(fil: Path) -> List[Dict[str, Any]]:
     linjer = fil.read_text(encoding="utf-8-sig").splitlines()
     if len(linjer) < 5:
         return []
-    hode = linjer[0].split(";")[1:]
+    hode = _opptak_navn(linjer[0])
     tider: List[float] = []
     kol: List[List[str]] = [[] for _ in hode]
     for linje in linjer[1:]:
@@ -7769,7 +7786,7 @@ async def vakt_eksport(body: VaktMinutter):
     punkter = [p for p in VAKT["punkter"].values() if len(p["t"])]
     if not punkter:
         return {"status": "error", "error": t("Ingenting er tatt opp ennå", "Nothing has been recorded yet")}
-    navn = [(p["navn"] or p["objid"]).replace(";", ",") + (f" ({p['enhet']})" if p["enhet"] else "") for p in punkter]
+    navn = _opptak_hode([(p["navn"] or p["objid"], p["enhet"] or "", p["address"]) for p in punkter])
     OPPTAK_DIR.mkdir(parents=True, exist_ok=True)
     fil = OPPTAK_DIR / f"opptak-bakover-{time.strftime('%Y%m%d-%H%M%S')}.csv"
     start = max(fra, min(p["t"][0] for p in punkter))

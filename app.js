@@ -668,7 +668,20 @@ const veggtid = (d = new Date()) => new Date(+d - new Date(d).getTimezoneOffset(
 const dagNaa = (d) => veggtid(d).slice(0, 10);
 // A number in a file for Excel. With a full stop in it a Norwegian Excel reads 21.5 as the 21st of May.
 const filTall = (v) => (typeof v !== 'number' || !isFinite(v) ? String(v ?? '') : SPRAAK === 'en' ? String(Number(v.toFixed(6))) : String(Number(v.toFixed(6))).replace('.', ','));
-const filCelle = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
+/* A mark like -RT401 or =360.001-RT401 is a sum to Excel: the name of the point was shown as 0. Said as ="-RT401" it stands as it is. */
+const filNavn = (x) => { const s = String(x ?? ''); return /^[=+@-](?![\d\s.,]*$)/.test(s) && s.length < 250 ? `="${s.replace(/"/g, '""')}"` : s; };
+const filCelle = (x) => `"${filNavn(x).replace(/"/g, '""')}"`;
+/* The cells of one line somebody has made, in Excel or by hand: a separator inside quotes is not one, and ="-RT401" is -RT401. */
+function csvCeller(linje, skille = ';') {
+  const ut = []; let s = '', q = false;
+  for (let i = 0; i < linje.length; i++) {
+    const c = linje[i];
+    if (q) { if (c !== '"') s += c; else if (linje[i + 1] === '"') { s += c; i++; } else q = false; }
+    else if (c === '"' && !s.trim()) { s = ''; q = true; }
+    else if (c === skille) { ut.push(s); s = ''; } else s += c;
+  }
+  return [...ut, s].map((c) => c.trim().replace(/^="(.*)"$/, (m, x) => x.replace(/""/g, '"')).trim());
+}
 const tusen = (s) => s.replace(/^([−-]?)(\d{5,})(?!\d)/, (m, f, d) => f + d.replace(/\B(?=(\d{3})+$)/g, '<i class="tus"></i>'));
 // A value as it is said, not as it is stored: a temperature always with one decimal, so that 21,0 stands beside 22,5.
 const tallMed = (v, u) => (typeof v === 'number' && isFinite(v) && /^(°C|°F|K)$/.test(u || '') ? visTall(v, 1) : fmtVal(typeof v === 'number' && Math.abs(v) >= .01 ? Math.round(v * 100) / 100 : v).t);
