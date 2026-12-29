@@ -68,16 +68,19 @@ def _median(x: List[float]) -> Optional[float]:
 
 
 def oppsummer(steg: List[Dict[str, Any]], pause_s: float) -> Dict[str, Any]:
-    """Én dom for hele testen: ingen / treg / ok, retning og om svaret er lineært."""
+    """Én dom for hele testen: ingen / ulest / treg / ok, retning og om svaret er lineært."""
     med_endring = [s for s in steg if s["til"] != s["fra"]]
     reag = [s for s in med_endring if s["reagerte"]]
-    uten = [i for i, s in enumerate(steg) if s["til"] != s["fra"] and not s["reagerte"]]
+    ulest = [i for i, s in enumerate(steg) if s["til"] != s["fra"] and s.get("antall", 3) < 3]      # målingen svarte ikke: det sier ingenting om utstyret
+    uten = [i for i, s in enumerate(steg) if s["til"] != s["fra"] and not s["reagerte"] and i not in ulest]
     per10 = [s["per_10"] for s in reag if s["per_10"] is not None]
     res: Dict[str, Any] = {
         "dom": "ingen", "retning": None, "per_10": None, "dode_s": None, "t63_s": None,
-        "lineaer": None, "uten_svar": uten, "reagerte": len(reag), "av": len(med_endring),
+        "lineaer": None, "uten_svar": uten, "ulest": ulest, "reagerte": len(reag), "av": len(med_endring),
     }
     if not reag:
+        if ulest:
+            res["dom"] = "ulest"
         return res
     mp = _median(per10)
     res["per_10"] = round(mp, 3) if mp is not None else None

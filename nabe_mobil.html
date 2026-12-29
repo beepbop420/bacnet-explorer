@@ -743,7 +743,7 @@ function oppdaterVerdier() {
     const el = w.querySelector('.w-verdi'), t = fmt(v, p);
     const ny = (TK.staarIAlarm(somPunkt(p, v)) ? BJELLE + ' ' : '') + esc(t) + `<small>${esc(p.sym || '')}</small>`;
     if (el.innerHTML !== ny) { el.innerHTML = ny; el.className = 'w-verdi' + lengde(t, p.sym); }
-    const taus = S.taus[p.address] ? T(`Stille siden ${TK.klokka(S.taus[p.address])}`, `Silent since ${TK.klokka(S.taus[p.address])}`) : '', u = w.querySelector('.w-enhet'), hvor = taus || (utenKode(p.beskrivelse) ? p.name || p.objid : p.enhet || p.address);
+    const taus = S.annen[p.address] ? T('Annen enhet svarer nå', 'Another device answers') : S.taus[p.address] ? T(`Stille siden ${TK.klokka(S.taus[p.address])}`, `Silent since ${TK.klokka(S.taus[p.address])}`) : '', u = w.querySelector('.w-enhet'), hvor = taus || (utenKode(p.beskrivelse) ? p.name || p.objid : p.enhet || p.address);
     if (u.textContent !== hvor) u.textContent = hvor;
     w.classList.toggle('gammel', !!gammel || !!taus);
   });
@@ -779,13 +779,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) proe
 window.addEventListener('online', () => proevNaa());
 
 /* Hvem som har sluttet å svare, og siden når. Om dem som er åpne på PC-en vet den det, og om de andre får den merke det når den spør. */
-S.taus = {};
-const tausOrd = (a) => (!S.taus[a] ? '' : T(`Har ikke svart siden ${TK.klokka(S.taus[a])}`, `Has not answered since ${TK.klokka(S.taus[a])}`));
+S.taus = {}; S.annen = {}; S.friskt = {};
+/* Verdien slik den ble lest i siste runde. Undefined når den ikke svarte da: det som står, er i så fall fra før. */
+const ferskt = (p) => (S.taus[p.address] || S.annen[p.address] || (S.tid && Date.now() - S.tid > 12000) ? undefined : (S.friskt[p.address] || {})[p.objid]);
+const tausOrd = (a) => (S.annen[a] ? T('En annen enhet svarer på adressen nå', 'Another device answers at this address now') : !S.taus[a] ? '' : T(`Har ikke svart siden ${TK.klokka(S.taus[a])}`, `Has not answered since ${TK.klokka(S.taus[a])}`));
 function visTaus() {
   const sett = (el, t) => { if (el) { if (el.textContent !== t) el.textContent = t; el.hidden = !t; } }, her = S.enhet ? tausOrd(S.enhet.address) : '';
   sett($('enhTaus'), her && `${her}. ${T('Det som står her, er fra før det.', 'What stands here is from before that.')}`);
   sett($('arkTaus'), S.apent ? tausOrd(S.apent.address) : '');
-  if ($('arkVerdi') && S.apent) $('arkVerdi').classList.toggle('gammel', !!S.taus[S.apent.address]);
+  if ($('arkVerdi') && S.apent) $('arkVerdi').classList.toggle('gammel', !!(S.taus[S.apent.address] || S.annen[S.apent.address]));
 }
 
 /* Radene som er på skjermen akkurat nå. Resten av lista leses når du ruller til den. */
@@ -833,7 +835,8 @@ async function pollEn() {
       for (const [a, t] of Object.entries(r.tekster || {})) { S.tekster = {...S.tekster, [a]: {...(S.tekster || {})[a], ...t}}; if (S.enhet && S.enhet.address === a) for (const p of S.punkter) if (t[p.objid]) p.levende = t[p.objid]; }
       // Only the rows on the screen are asked for, so what is known of the others is kept.
       for (const [a, ny] of Object.entries(r.grunner || {})) { const g = (S.grunner = S.grunner || {})[a] = (S.grunner[a] || {}); for (const o of Object.keys(r.values[a] || {})) { if (ny[o]) g[o] = ny[o]; else delete g[o]; } }
-      S.tid = Date.now();
+      S.tid = Date.now(); S.friskt = r.values || {};
+      for (const a of adr) { if ((r.annen || []).includes(a)) S.annen[a] = true; else delete S.annen[a]; }
       for (const a of adr) { const t = (r.taus || {})[a]; if (t) S.taus[a] = t * 1000 + Date.now() - r.ts * 1000; else delete S.taus[a]; }
       if (S.tab === 'verdier') oppdaterVerdier();
       oppdaterRader();
@@ -1375,7 +1378,7 @@ function oppdaterArkVerdi() {
   const seg = document.querySelector('#arkInn .seg [data-b]'); if (seg && !document.querySelector(`#arkInn [data-b="${naa}"][aria-pressed="true"]`)) { document.querySelectorAll('#arkInn [data-b]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.b === naa))); segTommel(seg.parentElement); }
   arkAlarm();
   visTaus();
-  tegSpor(naa);
+  tegSpor(ferskt(p));
 }
 /* Står punktet i alarm nå, etter verdien som nettopp ble lest? Siden når kommer fra PC-en, som har fulgt med. */
 function arkAlarm() {
@@ -1418,6 +1421,8 @@ function tegSpor(v) {
   const nokkel = pinNokkel(p);
   if (spor.nokkel !== nokkel) spor = {nokkel, punkter: []};
   const naa = Date.now(), sist = spor.punkter[spor.punkter.length - 1];
+  // Har ingen lest den på en stund, vet ingen hva den gjorde imens: kurven begynner på nytt
+  if (sist && naa - sist[0] > 30000) spor.punkter = [];
   if (!sist || naa - sist[0] > 1500) spor.punkter.push([naa, v]);
   if (spor.punkter.length > 150) spor.punkter.shift();
   if (spor.punkter.length < 3) return;
@@ -1541,10 +1546,10 @@ function likhet(p, q) {
 }
 
 async function skrivVerdi(p, v) {
-  const naa = (S.vals[p.address] || {})[p.objid];
+  const naa = ferskt(p), lest = naa !== undefined && naa !== null;
   const vtxt = typeof v === 'string' ? fmt(v) : p.tilstander && p.tilstander[v - 1] && !erAnalog(p.type) ? p.tilstander[v - 1] : tallTekst(v), fast = !!S.fastNaa;
   if (!await bekreft('', T('Skriv', 'Write'), {tittel: T('Skriver til anlegget', 'Writing to the plant'), under: (p.name || p.objid) + ', ' + p.address,
-    naa: fmt(naa) + (p.sym ? ' ' + p.sym : ''), ny: vtxt + (p.sym ? ' ' + p.sym : ''),
+    naa: lest ? fmt(naa, p) + (p.sym ? ' ' + p.sym : '') : T('Ikke lest nå', 'Not read now'), ny: vtxt + (p.sym ? ' ' + p.sym : ''),
     chips: fast ? [T('Blir stående', 'Stays')] : [T('Prioritet 8', 'Priority 8'), T('Slippes automatisk etter ' + S.maks + ' min', 'Released automatically after ' + S.maks + ' min')],
     advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')})) return;
   const r = await api('/api/write', fast ? {address: p.address, instans: p.instans, objid: p.objid, value: v, varig: true} : {address: p.address, instans: p.instans, objid: p.objid, value: v, priority: 8, auto_release_min: S.maks});
@@ -1580,7 +1585,7 @@ async function provSvar(p) {
       const h = await api('/api/test/svar-historikk?padrag=' + encodeURIComponent(S.test.p.objid) + '&address=' + encodeURIComponent(S.test.p.address)
         + '&maaling=' + encodeURIComponent(S.test.maaling)).catch(() => null);
       if (S.test !== denne) return;
-      if (h && h.tester) S.test.forrige = h.tester.find(x => x.id !== r.id && x.resultat && x.resultat.dom !== 'ingen') || null;
+      if (h && h.tester) S.test.forrige = h.tester.find(x => x.id !== r.id && x.resultat && !['ingen', 'ulest'].includes(x.resultat.dom)) || null;
     }
     tegTest();
   }, 1000);
@@ -1588,7 +1593,7 @@ async function provSvar(p) {
 
 // Før og etter: samme tall fra forrige test ved siden av dette, med forskjellen.
 function forEtter(f, n) {
-  if (!f || !f.resultat || !n || n.dom === 'ingen') return '';
+  if (!f || !f.resultat || !n || ['ingen', 'ulest'].includes(n.dom)) return '';
   const rad = (navn, a, b, enhet) => {
     const d = (a != null && b != null) ? Math.round((b - a) * 100) / 100 : null;
     const pil = d === null ? '–' : d === 0 ? '=' : d > 0 ? '▲ +' + d : '▼ ' + d;
@@ -1616,14 +1621,15 @@ function graf(serie, trinnT) {
 
 function domTekst(r, pause) {
   if (!r) return '';
+  if (r.dom === 'ulest') return T('Testen sier ingenting: målingen svarte ikke mens pådraget ble endret. Se om enheten svarer, og prøv igjen.', 'The test says nothing: the measurement did not answer while the output was changed. See if the device answers, and try again.');
   if (r.dom === 'ingen') return T('Ingen tydelig respons. Måleverdien endret seg ikke mer enn støyen, så enten er pådraget ikke koblet til denne målingen, eller utstyret går ikke. Anlegget sier ingenting. Det gjør det ofte.', 'No clear response. The measurement did not move more than the noise, so either the output is not connected to this measurement or the equipment is not running. The plant says nothing. It often does.');
   const rett = r.retning === 'opp' ? T('stiger', 'rises') : T('synker', 'falls');
   const lin = r.lineaer === true ? T(' Svaret er jevnt (like mye per trinn).', ' The response is even (the same per step).') : r.lineaer === false ? T(' Svaret er ujevnt: trinnene gir ulik effekt.', ' The response is uneven: the steps give different effects.') : '';
-  const uten = r.uten_svar && r.uten_svar.length ? T(' ' + r.uten_svar.length + ' trinn ga ingen respons.', ' ' + r.uten_svar.length + ' step(s) gave no response.') : '';
+  const uten = r.uten_svar && r.uten_svar.length ? T(' ' + r.uten_svar.length + ' trinn ga ingen respons.', ' ' + r.uten_svar.length + ' step(s) gave no response.') : '', ulest = (r.ulest || []).length ? T(` På ${r.ulest.length} trinn svarte ikke målingen, og de er ikke med.`, ` On ${r.ulest.length} step(s) the measurement did not answer, and they are left out.`) : '';
   const pr = r.per_10 != null ? Math.abs(r.per_10).toFixed(2) : '?';
   return T(`Måleverdien ${rett} omtrent ${pr} per 10 % pådrag. Dødtid ${r.dode_s != null ? r.dode_s + ' s' : '?'}, 63 % av endringen etter ${r.t63_s != null ? r.t63_s + ' s' : '?'}.`,
     `The measurement ${rett} about ${pr} per 10 % of output. Dead time ${r.dode_s != null ? r.dode_s + ' s' : '?'}, 63 % of the change after ${r.t63_s != null ? r.t63_s + ' s' : '?'}.`)
-    + lin + uten + (r.dom === 'ok' ? T(' Dette kan du skrive i protokollen uten å rødme.', ' You can put this in the protocol without blushing.') : '') + (r.dom === 'treg' ? T(' Svaret er tregt i forhold til pausen, så resultatet kan være avkortet. Prøv lengre pause. Ikke alt har det like travelt som du.', ' The response is slow compared to the pause, so the result may be cut short. Try a longer pause. Not everything is in as much of a hurry as you.') : '');
+    + lin + uten + ulest + (r.dom === 'ok' && !ulest ? T(' Dette kan du skrive i protokollen uten å rødme.', ' You can put this in the protocol without blushing.') : '') + (r.dom === 'treg' ? T(' Svaret er tregt i forhold til pausen, så resultatet kan være avkortet. Prøv lengre pause. Ikke alt har det like travelt som du.', ' The response is slow compared to the pause, so the result may be cut short. Try a longer pause. Not everything is in as much of a hurry as you.') : '');
 }
 
 function tegTest() {
@@ -1646,11 +1652,11 @@ function tegTest() {
     <div class="fase">${esc(fase)}</div>
     ${d.feil ? `<div class="feil">${esc(d.feil)}</div>` : ''}
     ${d.steg.length ? `<div class="liste"><div class="test-rad hode"><span>${T('Trinn', 'Step')}</span><span>${T('Endring', 'Change')}</span><span>${T('Dødtid', 'Dead')}</span><span>63 %</span></div>${d.steg.map(s => `<div class="test-rad"><span>${s.til} %</span>
-      <span>${s.reagerte ? (s.endring > 0 ? '+' : '') + s.endring : T('ingen', 'none')}</span><span>${s.dode_s != null ? s.dode_s + ' s' : '–'}</span><span>${s.t63_s != null ? s.t63_s + ' s' : '–'}</span></div>`).join('')}</div>` : ''}
+      <span>${s.reagerte ? (s.endring > 0 ? '+' : '') + s.endring : s.antall < 3 ? T('ikke lest', 'not read') : T('ingen', 'none')}</span><span>${s.dode_s != null ? s.dode_s + ' s' : '–'}</span><span>${s.t63_s != null ? s.t63_s + ' s' : '–'}</span></div>`).join('')}</div>` : ''}
     ${ferdig && d.resultat ? `<div class="liste"><div class="dom">${esc(domTekst(d.resultat, t.pause))}</div></div>` : ''}
     ${ferdig ? forEtter(t.forrige, d.resultat) : ''}
     ${S.borte && !ferdig ? `<div class="liste-fot">${T('Mistet kontakten. Testen går videre på PC-en og slipper pådraget selv når den er ferdig.', 'Lost contact. The test carries on on the PC and releases the output by itself when done.')}</div>` : ''}
-    ${ferdig ? `<div class="liste-fot" style="margin-top:-10px">${d.sluppet ? T('Pådraget er sluppet tilbake til anlegget.', 'The output has been released back to the plant.') : T('Pådraget ble ikke bekreftet sluppet. Sjekk fanen Overstyrt.', 'The release was not confirmed. Check the Overridden tab.')}</div>` : ''}
+    ${ferdig ? `<div class="liste-fot" style="margin-top:-10px">${d.skrevet === false ? T('Ingenting ble skrevet til anlegget.', 'Nothing was written to the plant.') : d.sluppet ? T('Pådraget er sluppet tilbake til anlegget.', 'The output has been released back to the plant.') : T('Pådraget ble ikke bekreftet sluppet. Sjekk fanen Overstyrt.', 'The release was not confirmed. Check the Overridden tab.')}</div>` : ''}
     ${ferdig ? `<button class="knapp-stor" id="tLukk2">${T('Ferdig', 'Done')}</button>` : `<button class="knapp-stor fare" id="tAvbryt2">${T('Avbryt og slipp', 'Cancel and release')}</button>`}</div>`;
   $('arkInn').scrollTop = rull;
   const avbryt = () => api('/api/test/svar/' + t.id + '/avbryt', {});

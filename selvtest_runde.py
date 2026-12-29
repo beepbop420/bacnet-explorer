@@ -163,6 +163,14 @@ const f = new Function('T', src.slice(a, b) + '; return grunnlagOrd;')((no) => n
 console.log(JSON.stringify([f(r, d, {a: {readAt: nu}, b: {readAt: nu - 60000}}, () => false, nu, kl), f(r, d, {a: {readAt: nu, heleAt: nu - 3600000}, b: {readAt: nu}}, (ip) => ip !== 'a', nu, kl), f({lest: 0, totalt: 3}, d, {}, () => true, nu, kl)]));
 """)
     sjekk("forslag: grunnlaget sier hvor gamle verdiene er, og hvem som har sluttet å svare", g == ["Bygger på 2 av 3 enheter som er lest.", "Bygger på 2 av 3 enheter som er lest. De eldste verdiene er fra kl60. 1 av dem svarer ikke nå.", "Bygger på 0 av 3 enheter som er lest."], str(g))
+    k = _node(r"""
+const src = require('fs').readFileSync('nabe_mobil.html', 'utf8'), a = src.indexOf('const ferskt = '), b = src.indexOf('\nconst tausOrd'), c = src.indexOf("let spor = {nokkel"), d = src.indexOf('/* 21,5 og 21.5');
+let nu = 1e6; const el = {innerHTML: ''}, S = {taus: {}, annen: {}, friskt: {a: {o: 20}}, tid: nu, apent: {address: 'a', objid: 'o'}}, TK = {tolkPunkt: () => ({})}, Date = {now: () => nu};
+const f = new Function('S', '$', 'pinNokkel', 'T', 'fmt', 'esc', 'TK', 'Date', src.slice(a, b) + src.slice(c, d) + '; return {ferskt, tegSpor, antall: () => spor.punkter.length};')(S, () => el, () => 'k', (n) => n, String, String, TK, Date);
+const ut = [], runde = (n) => { for (let i = 0; i < n; i++) { nu += 2000; S.tid = nu; f.tegSpor(f.ferskt(S.apent)); } ut.push(f.antall()); };
+runde(4); S.friskt = {}; runde(4); S.friskt = {a: {o: 20}}; S.taus = {a: 1}; runde(4); S.taus = {}; S.annen = {a: true}; runde(8); S.annen = {}; runde(2); console.log(JSON.stringify(ut));
+""")
+    sjekk("telefonen: kurven får bare verdier som er lest, og begynner på nytt etter et hull", k == [4, 4, 4, 4, 2], str(k))
     sjekk("alle hjemme om natta: sies ikke av det som ble lest om dagen", h == [1, 1, 0], str(h))
     sjekk("punktlogg: et punkt som ikke er lest på nytt, telles ikke som et besøk til", r == [3, 1], str(r))
     ut = subprocess.run([sys.executable, "-c", """

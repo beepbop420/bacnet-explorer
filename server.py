@@ -1147,7 +1147,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
         if d > 0:
             await asyncio.sleep(d)
 
-    skrevet = False
+    skrevet = st["skrevet"] = False
     try:
         st["fase"] = "hvile"
         st["padrag_for"] = await les(b.address, b.padrag)
@@ -1161,6 +1161,9 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
             if st["avbryt"]:
                 raise asyncio.CancelledError()
             await vent_til(t_neste)
+        if len(baseline) < min(3, b.baseline_s):
+            # Nobody could see what the output does, so it is left alone
+            raise RuntimeError(t("Målingen svarte ikke, så testen ble ikke kjørt. Ingenting er skrevet.", "The measurement did not answer, so the test was not run. Nothing has been written."))
         sd = nsv.stoy(baseline)
         st["stoy"] = round(sd, 4)
         siste_v = baseline[-3:] if baseline else []
@@ -1172,7 +1175,7 @@ async def _svar_kjor(sid: str, b: SvarBody) -> None:
             st["trinn_i"] = i
             r = await write(WriteBody(address=b.address, objid=b.padrag, value=trinn, priority=b.prioritet,
                                       auto_release_min=samlet_min, instans=b.instans))
-            skrevet = True
+            skrevet = st["skrevet"] = True
             if r.get("status") != "done":
                 raise RuntimeError(r.get("error") or t("Skrivingen ble avvist.", "The write was refused."))
             t0 = time.time()
@@ -1243,7 +1246,7 @@ def _svar_lagre(st: Dict[str, Any], b: SvarBody) -> None:
         "id": st["id"], "t": int(st["start"]), "status": st["status"], "address": b.address, "padrag": b.padrag,
         "maaling": b.maaling, "maaling_address": b.maaling_address or b.address, "trinn": b.trinn, "pause_s": b.pause_s,
         "enhet_navn": _kort(b.enhet_navn), "padrag_navn": _kort(b.padrag_navn), "maaling_navn": _kort(b.maaling_navn),
-        "via": _kort(b.via, 24), "stoy": st.get("stoy"), "resultat": st.get("resultat"), "sluppet": bool(st.get("sluppet")),
+        "via": _kort(b.via, 24), "stoy": st.get("stoy"), "resultat": st.get("resultat"), "sluppet": bool(st.get("sluppet")), "skrevet": bool(st.get("skrevet")),
         "steg": [{k: s.get(k) for k in ("til", "endring", "reagerte", "dode_s", "t63_s")} for s in st["steg"]],
     }
     liste = (_svar_les() + [rad])[-60:]

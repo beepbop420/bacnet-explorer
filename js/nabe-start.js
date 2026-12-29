@@ -221,6 +221,8 @@ const NYTT = {
     ['«Siden sist»: et punkt som ikke svarte, er ikke lenger en endring, og en overstyring er ikke fjernet fordi status ikke ble lest', '“Since last visit”: a point that did not answer is no longer a change, and an override is not gone because its status was not read'],
     ['«Siden sist» sier også hvor mange enheter og punkter som ikke er med', '“Since last visit” also says how many devices and points are left out'],
     ['Forslag til service sier hvor gamle verdiene er, og hvor mange som ikke svarer nå', 'Service suggestions say how old the values are, and how many devices do not answer now'],
+    ['Prøv og se svar: svarer ikke målingen, stopper testen før noe skrives. Før fikk utstyret skylda', 'Try and see the response: if the measurement does not answer, the test stops before anything is written. The equipment used to get the blame'],
+    ['Telefonen sier fra når en annen enhet har overtatt adressen, og kurven viser bare det som er lest', 'The phone says when another device has taken over the address, and the curve only shows what has been read'],
   ],
   '2.82': [
     ['Har noen andre endret tidsprogrammet mens du hadde det oppe, spør NABE før det skrives over', 'If somebody else changed the schedule while you had it open, NABE asks before writing over it'],

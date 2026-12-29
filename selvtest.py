@@ -2841,6 +2841,9 @@ def mobil_fil():
     sjekk("svar: forsterkning per 10 % og jevnt svar", abs(r2["per_10"] - 2.5 * 0.9) < 0.6 and r2["lineaer"] is True and r2["retning"] == "opp", str(r2))
     flat = nsv.analyser_steg(20.0, [(float(t), 20.0 + (0.004 if t % 2 else -0.004)) for t in range(30)], 0, 100, 0.005)
     sjekk("svar: støy er ikke respons", not flat["reagerte"] and nsv.oppsummer([flat], 30)["dom"] == "ingen", str(flat))
+    stum = nsv.analyser_steg(20.0, [(float(t), None) for t in range(30)], 0, 100, 0.005)
+    rs, rb = nsv.oppsummer([stum], 30), nsv.oppsummer([s1, stum], 30)
+    sjekk("svar: en måling som ikke svarte, er ikke utstyr uten respons", rs["dom"] == "ulest" and rs["uten_svar"] == [] and rb["ulest"] == [1] and rb["uten_svar"] == [] and rb["dom"] in ("ok", "treg"), f"{rs} {rb}")
 
     # Bruker enhet 127.0.0.3 som resten av testen allerede har skrevet til. Kjøres sist, så den ikke forstyrrer andre.
     addr = "127.0.0.3"
@@ -2911,6 +2914,16 @@ def mobil_fil():
             time.sleep(1)
         sjekk("svar: testen går til ende med to trinn, dom og måleserie", d.get("status") == "ferdig" and len(d.get("steg", [])) == 2 and len(d.get("serie", [])) >= 10 and d["resultat"]["dom"] in ("ingen", "ok", "treg"), str(d)[:300])
         sjekk("svar: pådraget slippes til slutt", d.get("sluppet") is True and kall("/api/writelog")["entries"][0].get("action") == "release", str(d.get("feil")))
+        foer_ = len(kall("/api/writelog")["entries"])
+        c, u = g("/api/test/svar", {"address": addr, "padrag": PAD, "maaling": "analog-input,987654", "trinn": [0, 100], "pause_s": 5, "prioritet": 2})
+        for _ in range(60):
+            if not u.get("id"):
+                break
+            d = g("/api/test/svar/" + u["id"])[1].get("test", {})
+            if d.get("fase") == "ferdig":
+                break
+            time.sleep(.5)
+        sjekk("svar: svarer ikke målingen, skrives ingenting", u.get("status") == "started" and d.get("status") == "feil" and d.get("skrevet") is False and len(kall("/api/writelog")["entries"]) == foer_, f"{u} {str(d)[:200]}")
         c, a = g("/api/test/svar", {"address": addr, "padrag": "binary-value,1", "maaling": "analog-input,0"})
         sjekk("svar: bare analoge pådrag", a.get("status") == "error")
         with urllib.request.urlopen(urllib.request.Request(G + "/m/lev-logo.js", headers={"Accept-Encoding": "gzip"}), timeout=30) as rr:
