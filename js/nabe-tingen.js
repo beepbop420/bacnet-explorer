@@ -620,5 +620,8 @@
     return n && n < 16 ? T(`Satt til ${som(x.v)}, men prioritet ${n} holder punktet på ${som(x.tatt.v)}`, `Set to ${som(x.v)}, but priority ${n} holds the point at ${som(x.tatt.v)}`)
       : T(`Satt til ${som(x.v)}, men programmet i enheten skrev ${som(x.tatt.v)} etter ${sek} sekunder. Skal verdien stå, må den settes på en sterkere prioritet`, `Set to ${som(x.v)}, but the program in the device wrote ${som(x.tatt.v)} after ${sek} seconds. For the value to stay it must be set at a stronger priority`);
   }
-  window.nabeTing = {utenVerdi, objektHtml, sagtObjekt, dorTil, voktSatt, enheten, skrev, avstand, faktaTekst, knapper, maalHtml, kurveHtml, strengPlass, fold, aapen, foer, bytt, etterpaa, oppdater, modell, faktaHtml, linjer, verdiVed, serier: SERIER, hent: hentSerier};
+  window.nabeTing = {
+    // The thing by itself, as it stands on a line: what it is, and how far on it is, in percent
+    rent, tegn: (art, andel) => symbol({art, ror: null, k: {art, pkt: andel === null ? {} : {paadrag: {value: andel, unit_symbol: '%', type: 'analog-output', status: []}}}, vtype: 'rotor'}),
+    utenVerdi, objektHtml, sagtObjekt, dorTil, voktSatt, enheten, skrev, avstand, faktaTekst, knapper, maalHtml, kurveHtml, strengPlass, fold, aapen, foer, bytt, etterpaa, oppdater, modell, faktaHtml, linjer, verdiVed, serier: SERIER, hent: hentSerier};
 })();

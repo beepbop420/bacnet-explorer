@@ -512,7 +512,7 @@ class Innebygd:
                 return False
             ny = dict(d.get("hvem") or {})
             for k, v in list(hvem.items())[:600]:
-                if not re.fullmatch(r"\d{1,3}\.\d{1,2}", str(k)):
+                if not re.fullmatch(r"\d{1,3}\.\d{1,2}[io]?", str(k)):
                     continue
                 if v is None:
                     ny.pop(k, None)
@@ -542,7 +542,8 @@ class Innebygd:
             self._laget[nk] = (d.get("lest"), punkter(d, en))
         ut, hvem = [dict(p) for p in self._laget[nk][1]], d.get("hvem") or {}
         for p in ut if hvem else ():
-            h = p["type"] != "bool" and p.get("klemme") and hvem.get("{}.{}".format(*p["klemme"]))
+            # a contact is told apart by which way it goes: a terminal can have both an input and an output with the same number
+            h = p.get("klemme") and hvem.get("{}.{}".format(*p["klemme"]) + ("" if p["type"] != "bool" else "o" if p.get("ut") else "i"))
             if h:
                 p["til"], p["description"] = h, f'{h["n"]}{" " + h["b"] if h["b"] else ""}, {p["description"].split(", ", 1)[-1]}'
         return ut

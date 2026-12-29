@@ -8027,6 +8027,10 @@ body.uten-bevegelse .ns-tegner path,body.uten-bevegelse .ns-tegner circle{animat
 .kl-funn{display:flex;align-items:baseline;gap:10px;padding:9px 15px;border:0;border-radius:var(--vf-r2);background:var(--tg-maskin);box-shadow:0 0 0 1px var(--tg-kant);color:inherit;font:400 var(--s3)/1.3 var(--sans);animation:tg-vis 260ms ease both} .kl-funn b{font:600 var(--s4)/1.3 var(--sans)} .kl-funn:is(:hover,:focus-visible){background:var(--tg-felt)}
 .kl-kanal{transition:opacity var(--vf-t3),background var(--vf-t2)} .kl-rekke.har-funn .kl-kanal:not(.rort){opacity:.42} .kl-kanal.rort{background:var(--tg-felt);box-shadow:inset 0 0 0 2px var(--tg-tekst);border-radius:6px}
 .kl-slik{margin-top:14px;max-width:72ch;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)} .kl-slik summary{color:var(--fg)} .kl-slik p{margin:10px 0 0}
+/* What is at the other end of the wire. It stands to the right on its channel, and the channel grows to make room for it. */
+.kl-folger{margin-top:8px;max-width:72ch;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)}
+.kl-kanal.med-ting{grid-template-columns:18px minmax(0,1fr) 44px} .kl-kanal svg.kl-ting{grid-column:3;grid-row:1/span 3;width:44px;height:46px;margin-right:-4px;fill:revert;stroke:revert;stroke-width:revert;stroke-linecap:revert;transition:none}
+.kl-kanal.navn{min-height:54px} .kl-kanal.navn>span{white-space:normal;max-width:148px} .kl-kanal.nyss .kl-ting,.kl-kanal.nyss>span{animation:kl-funnet 620ms cubic-bezier(.3,1.35,.5,1) both} @keyframes kl-funnet{from{opacity:0;transform:translateX(-14px)}}
 
 /* =====================================================================================================================
    THE LINE OF TIME: the plant as it was (js/nabe-tid.js). It lies on the desk under the sheet, and NABE walks along it.

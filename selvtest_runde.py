@@ -246,8 +246,27 @@ console.log(JSON.stringify([kjor(() => {}), kjor((v, i) => { if (i > 5) v.b += M
     sjekk("klemmer: «Finn ledningen» peker på den som rører seg, og tier om støy og en som ikke svarte", r == ["", "b", "d", "a", ""], str(r))
 
 
+def _koblet(sjekk) -> None:
+    """What is on a terminal is found by what moves together, and nothing is said of what could be chance."""
+    src = (HER / "js" / "nabe-klemmer.js").read_text(encoding="utf-8")
+    regel = re.search(r"^  const PENE = .*?^  function avgjorFolge\(.*?^  }\n", src, re.M | re.S).group(0)
+    r = _node("const erTall = (v) => typeof v === 'number' && Number.isFinite(v);\n" + regel + """
+const A = (b) => (b ? 'active' : 'inactive'), D = (o, slag) => ({o, slag, ende: 10}), C = (o, tagg, slag) => ({a: 'a', o, tagg, slag, rang: 0}), gaar = (i) => i > 5 && i < 14, sig = (i) => 2 + 5 * Math.sin(i / 2) ** 2;
+const prov = (kan, ut, f) => avgjorFolge(Array.from({length: 30}, (_, i) => { const [k, c] = f(i); return {k, c: {a: c}}; }), kan, ut).map((t) => `${t.k.o}=${t.c.o}`).sort().join(' ');
+console.log(JSON.stringify([
+  prov([D('ut', 'do'), D('inn', 'di')], [C('start', 'JV40', ['do']), C('drift', 'JV40', ['di'])], (i) => [{ut: A(gaar(i)), inn: A(gaar(i - 1))}, {start: A(gaar(i)), drift: A(gaar(i - 1))}]),
+  prov([D('inn', 'di')], [C('frost', 'QT40', ['di'])], (i) => [{inn: A(!gaar(i))}, {frost: A(gaar(i))}]),
+  prov([D('v', 'ai'), D('u', 'ao')], [C('pa', 'RP40', ['ai']), C('sb', 'SB40', ['ao'])], (i) => [{v: sig(i), u: sig(i + 2)}, {pa: sig(i) * 50, sb: 100 - sig(i + 2) * 10}]),
+  prov([D('a', 'do'), D('b', 'do')], [C('s1', 'JV40', ['do']), C('s2', 'JV50', ['do'])], (i) => [{a: A(gaar(i)), b: A(gaar(i))}, {s1: A(gaar(i)), s2: A(gaar(i))}]),
+  prov([D('a', 'do')], [C('s1', 'JV40', ['do'])], (i) => [{a: A(i > 9)}, {s1: A(i > 9)}]),
+  prov([D('v', 'ai')], [C('x', 'X', ['ai'])], (i) => [{v: sig(i)}, {x: sig(i) * 13.7}])]))""")
+    sjekk("klemmer: det som rører seg sammen hører sammen, og to som gjør det samme får ikke navn", r == ["inn=drift ut=start", "inn=frost", "u=sb v=pa", "", "", ""], str(r))
+    import nabe_kobler as nk
+    sjekk("klemmer: en inngang og en utgang med samme nummer holdes fra hverandre", 'r"\\d{1,3}\\.\\d{1,2}[io]?"' in Path(nk.__file__).read_text(encoding="utf-8"))
+
+
 def kjor(sjekk) -> None:
-    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning):
+    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

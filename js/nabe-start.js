@@ -219,6 +219,7 @@ const FAKTA = [
 const NYTT = {
   '2.77': [
     ['Gata er ett trykk unna fra anlegget. Der står alle anleggene du har vært på, side om side', 'The street is one press away from the plant. All the plants you have been to stand there, side by side'],
+    ['Klemmene finner selv hva som er koblet til. Når en vifte starter eller en ventil regulerer, står den tegnet på klemma si', 'The terminals find out by themselves what is connected. When a fan starts or a valve regulates, it is drawn on its terminal'],
     ['Finn ledningen på en Beckhoff-kobler. Hold på føleren eller slå bryteren, og NABE løfter fram kanalen som rører seg. Bare lesing. Klemmelista kan kopieres til Excel', 'Find the wire on a Beckhoff coupler. Hold the sensor or flip the switch, and NABE lifts the channel that moves. Read only. The list of terminals can be copied to Excel'],
     ['NABE sier fra når VPN-en trolig ikke er på. Han skanner av seg selv når veien er der, og hjelpen for kabel ligger rett ved siden av', 'NABE says when the VPN is probably not on. He scans by himself when the way is there, and the help for a cable is right beside it'],
     ['Lim inn adressen slik den er. Med nettmaske, som nettadresse, med mellomrom eller «til». NABE rydder den', 'Paste the address as it is. With a mask, as a web address, with spaces or “to”. NABE tidies it'],
