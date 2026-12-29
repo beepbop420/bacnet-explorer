@@ -156,7 +156,7 @@
       for (const r of L.rader) {
         const e = finnEnhet(r.enhet, devices);
         for (const d of e.d ? [e.d] : e.flere || (e.alle ? devices : [])) {
-          const lest = S.cacheMeta[d.address] && S.cacheMeta[d.address].readAt;
+          const m = S.cacheMeta[d.address], lest = m && (m.heleAt || m.readAt);
           if (!S.cache[d.address] || (lest && Date.now() - lest > 600000)) trenger.set(d.address, d);
         }
       }

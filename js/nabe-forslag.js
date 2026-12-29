@@ -41,10 +41,11 @@
   }
   /* Every motion sensor of a device says that somebody is there, at an hour when nobody should be. Half of them are contacts that are
      closed while nothing moves, and a point that reads one the wrong way round keeps the light and the air on for ever. */
-  function alleHjemme(devices, cache, t) {
+  // `naar` tells when a point was read: who was there at two in the afternoon says nothing about ten at night.
+  function alleHjemme(devices, cache, t, naar = () => +t) {
     if (!window.nabeSkjema || !tomtHus(t)) return [];
     return devices.map((d) => {
-      const l = [...new Set(window.nabeSkjema.systemeneI(cache[d.address] || [], d.object_name).flatMap((s) => [...s.romData.values()].flatMap((r) => r.beveg || [])))].filter((p) => !p.unread && window.nabeTolk.folkVed(p) !== null);
+      const l = [...new Set(window.nabeSkjema.systemeneI(cache[d.address] || [], d.object_name).flatMap((s) => [...s.romData.values()].flatMap((r) => r.beveg || [])))].filter((p) => !p.unread && window.nabeTolk.folkVed(p) !== null && Math.abs(+t - naar(d.address, p)) < 20 * 60000);
       return {ip: d.address, l};
     }).filter((x) => x.l.length >= 4 && x.l.every((p) => window.nabeTolk.folkVed(p)));
   }
@@ -405,6 +406,7 @@
       frist(window.nabeDrift ? window.nabeDrift.kontroller() : null, 7000)]);
     return {hvor, sykluser: (v && v.sykluser) || [], virkning: (v && v.virkning) || [], overAlder: (al && al.punkter) || {}, overBesok: (al && al.besok) || 0};
   }
+  const lestNaar = (ip, p) => { const m = S.cacheMeta[ip] || {}; return Math.max(p._t || 0, m.heleAt || m.readAt || 0); };
   function data(ekstra = {}) {
     if (ekstra.hvor !== undefined && ekstra.hvor !== asNokkel()) ekstra = {};             // what was counted in the plant that was open before
     const sykluser = ekstra.sykluser || [], virkning = ekstra.virkning || [];
@@ -443,7 +445,7 @@
     const N = window.nabeNett;
     const rutere = Array.isArray(S.rutere) ? S.rutere : [];
     const alarmvei = window.nabeAlarmvei ? window.nabeAlarmvei.poster(S.devices, window.nabeLaer ? window.nabeLaer.skjult : null) : [];
-    return {alarmvei, flagget: window.nabeFlagg ? window.nabeFlagg.vanlige() : [], ulikEnhet: ulikEnhet(S.devices, S.cache), alleHjemme: alleHjemme(S.devices, S.cache, new Date()), vinduVarme: vinduVarme(S.devices, S.cache), overAlder: ekstra.overAlder || {}, overBesok: ekstra.overBesok || 0, devices: S.devices, cache: S.cache, failed: PRE.failed, varsler, avvik, urimelig, flate, sykluser, virkning, virkningTips, egne, driftstid, dode,
+    return {alarmvei, flagget: window.nabeFlagg ? window.nabeFlagg.vanlige() : [], ulikEnhet: ulikEnhet(S.devices, S.cache), alleHjemme: alleHjemme(S.devices, S.cache, iFortid() ? new Date(window.nabeTid.t * 1000) : new Date(), iFortid() ? undefined : lestNaar), vinduVarme: vinduVarme(S.devices, S.cache), overAlder: ekstra.overAlder || {}, overBesok: ekstra.overBesok || 0, devices: S.devices, cache: S.cache, failed: PRE.failed, varsler, avvik, urimelig, flate, sykluser, virkning, virkningTips, egne, driftstid, dode,
       regelfeil: R ? R.feil : [],
       storm: window.nabeStorm ? {aktiv: window.nabeStorm.siste().aktiv || [], ferdige: window.nabeStorm.ferdige()} : {aktiv: [], ferdige: []},
       tips: sykluser.length ? [] : tips.slice(0, 30),

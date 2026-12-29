@@ -352,7 +352,7 @@
   }
   /* When it was read, if that is not now: a report printed after lunch with the numbers from this morning says so. */
   function lestNaar() {
-    const t = S.devices.map((d) => (S.cache[d.address] && (S.cacheMeta[d.address] || {}).readAt) || 0).filter(Boolean); if (!t.length) return '';
+    const t = S.devices.map((d) => { const m = S.cacheMeta[d.address] || {}; return (S.cache[d.address] && (m.heleAt || m.readAt)) || 0; }).filter(Boolean); if (!t.length) return '';
     const [a, b] = minMaks(t); if (Date.now() - a < 15 * 60000) return '';
     const fra = naar(a / 1000), til = naar(b / 1000); return b - a < 5 * 60000 || fra === til ? T(`Lest ${fra}`, `Read ${fra}`) : T(`Lest fra ${fra} til ${til}`, `Read from ${fra} to ${til}`);
   }

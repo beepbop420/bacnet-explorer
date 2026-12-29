@@ -7461,9 +7461,19 @@ def _syk_binar(v: List[Any]) -> Optional[List[Optional[float]]]:
     return ut if any(x is not None for x in ut) else None
 
 
+VAKT_HULL = max(45.0, 4 * VAKT_SEK)       # seconds without a reading before the last value no longer stands for the point
+
+
+def _vakt_leses(p: Dict[str, Any]) -> bool:
+    """Whether the point is being read now. What is said of a plant as it is, is not said from what a device showed before it went quiet."""
+    return bool(p["t"]) and time.time() - p["t"][-1] <= max(120.0, 2 * VAKT_HULL)
+
+
 def _vakt_sykluser() -> List[Dict[str, Any]]:
     ut: List[Dict[str, Any]] = []
     for p in VAKT["punkter"].values():
+        if not _vakt_leses(p):
+            continue
         b = _syk_binar(list(p["v"]))
         if b is None:
             continue
@@ -7614,7 +7624,8 @@ def _vakt_vurder(x: List[float], dt: float, enhet: str) -> Dict[str, Any]:
 
 
 def _vakt_bygg(minutter: int):
-    """The recorded numeric points as even series (forward filled) for the analysis."""
+    """The recorded numeric points as even series for the analysis: each value stands until the next, but not over a stretch where nothing
+    was read. A device that fell out with its valve at 100 % was said to have an actuator with no effect, for both stood still ever after."""
     nu = time.time()
     fra = nu - max(1, min(VAKT_MIN, minutter)) * 60
     serier: Dict[str, List[Optional[float]]] = {}
@@ -7637,7 +7648,7 @@ def _vakt_bygg(minutter: int):
             while j < len(t) and t[j] <= tt:
                 siste = v[j]
                 j += 1
-            ut.append(siste)
+            ut.append(siste if j and tt - t[j - 1] <= VAKT_HULL else None)
         serier[navn] = ut
         kilde[navn] = (p["address"], p["objid"])
     return serier, nu, kilde
@@ -7671,12 +7682,13 @@ def _vakt_analyse() -> None:
     except Exception:
         _feil("_vakt_analyse")
         return
+    leses = {(p["navn"] or p["objid"]) + (f" ({p['enhet']})" if p["enhet"] else "") for p in VAKT["punkter"].values() if _vakt_leses(p)}
     par = {p["maling"] for p in res.get("par", []) if p["dom"] in ("sloyfe", "ulik")} | \
           {p["padrag"] for p in res.get("par", []) if p["dom"] in ("sloyfe", "ulik")}
     VAKT["varsler"] = [
         {"navn": r["navn"], "enhet": r["enhet"], "periode_s": r["periode_s"], "amplitude": r["amplitude"],
          "score": r["score"], "siden_t": r.get("siden_t"), "par": r["navn"] in par}
-        for r in res.get("serier", []) if r["dom"] == "pendler"]
+        for r in res.get("serier", []) if r["dom"] == "pendler" and r["navn"].split(" @")[0] in leses]
 
 
 async def _vakt_lokke() -> None:

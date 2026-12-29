@@ -404,7 +404,7 @@ setInterval(() => {
   document.body.append(lag);
 
   const alder = (ip) => {
-    const t = S.cacheMeta[ip] && S.cacheMeta[ip].readAt;
+    const m0 = S.cacheMeta[ip], t = m0 && (m0.heleAt || m0.readAt);
     if (!t) return '';
     const m = Math.round((Date.now() - t) / 60000);
     return m < 1 ? T('nå', 'now') : T(`${m} min siden`, `${m} min ago`);

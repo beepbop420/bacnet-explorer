@@ -150,6 +150,14 @@ const D = ny('k'), dag = 864e5, t0 = Date.UTC(2026, 5, 1, 10), p = (n) => ({type
 for (const k of [0, 1, 2]) registrer(D, {address: 'a'}, [p(1), p(2)], t0 + k * dag, (q) => (q.objid === 'ai,1' ? t0 + k * dag : t0));
 console.log(JSON.stringify([D.pkt['a|ai,1'][1], D.pkt['a|ai,2'][1]]));
 """)
+    h = _node(r"""
+const src = require('fs').readFileSync('js/nabe-forslag.js', 'utf8'), a = src.indexOf('  function tomtHus'), b = src.indexOf('  /* data: {devices, cache');
+const pts = [1, 2, 3, 4].map((n) => ({objid: 'bi,' + n, value: 'active'}));
+const window = {nabeSkjema: {systemeneI: () => [{romData: new Map([['1', {beveg: pts}]])}]}, nabeTolk: {folkVed: (p) => p.value === 'active'}};
+const f = new Function('window', src.slice(a, b) + '; return alleHjemme;')(window), natt = new Date(2026, 5, 3, 22, 30), d = [{address: 'a'}];
+console.log(JSON.stringify([f(d, {a: pts}, natt).length, f(d, {a: pts}, natt, () => +natt - 60000).length, f(d, {a: pts}, natt, () => +natt - 8 * 3600e3).length]));
+""")
+    sjekk("alle hjemme om natta: sies ikke av det som ble lest om dagen", h == [1, 1, 0], str(h))
     sjekk("punktlogg: et punkt som ikke er lest på nytt, telles ikke som et besøk til", r == [3, 1], str(r))
     ut = subprocess.run([sys.executable, "-c", """
 import json, os, sys, tempfile, time
@@ -161,6 +169,23 @@ s.VAKT_FIL.write_text(json.dumps({'t': n, 'punkter': [q('1', 'active', n - 60), 
 s.VAKT['punkter'] = {}; s._vakt_last()
 print(json.dumps([[bool(p['paa_siden']) for p in s.VAKT['punkter'].values()], s.VAKT['hendelse_nr'] > 1.7e9]))
 """], capture_output=True, text=True, encoding="utf-8", timeout=60, env={**os.environ, "PYTHONUTF8": "1"})
+    ut2 = subprocess.run([sys.executable, "-c", """
+import json, os, tempfile, time
+os.environ['NABE_DATA'] = tempfile.mkdtemp()
+import server as s
+def kjor(slutt):
+    n = time.time() - slutt; s.VAKT['punkter'] = {}
+    for navn, v in (('360.001-RT401', 17.0), ('360.001-SB401', 100.0)):
+        p = s._vakt_ny('a', navn, navn, '%' if 'SB' in navn else '°C')
+        for i in range(300):
+            p['t'].append(n - (299 - i) * 10); p['v'].append(v)
+        s.VAKT['punkter'][navn] = p
+    return len(s._vakt_virkning())
+print(json.dumps([kjor(0), kjor(1200)]))
+s.VAKT['punkter'] = {}
+"""], capture_output=True, text=True, encoding="utf-8", timeout=60, env={**os.environ, "PYTHONUTF8": "1"})
+    l2 = (ut2.stdout.strip().splitlines() or [""])[-1]
+    sjekk("pådrag uten effekt: sies ikke om en enhet som har sluttet å svare", l2 == "[1, 0]", l2 + ut2.stderr[-300:])
     linje = (ut.stdout.strip().splitlines() or [""])[-1]
     sjekk("grenser: «på for lenge» telles videre over en kort omstart, og varslene får nye numre", linje == "[[true, false, false], true]", (linje + ut.stderr[-300:]))
 

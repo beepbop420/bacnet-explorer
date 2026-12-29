@@ -107,10 +107,19 @@
     const ko = devs.filter((d) => !urLest(d));
     const arbeid = async () => { for (let d = ko.shift(); d; d = ko.shift()) { try { await urLes(d); } catch { /* the next one */ } } };
     await Promise.all([arbeid(), arbeid(), arbeid()]);
+    // What a schedule said when it was read this morning is not what it says now: asked once more, or a unit that runs tonight is not found
+    const uvisst = new Set(), gamle = {};
+    for (const d of devs) { const c = S.urCache[d.address]; if (c && c.klar && !c.feil && (c.schedules || []).length && Date.now() - c.tid > 120000) gamle[d.address] = c.schedules.map((s) => s.objid); }
+    if (Object.keys(gamle).length) {
+      let v = {}; try { const r = await api('/api/poll', {targets: gamle, cov: false}); if (r.status === 'done') v = r.values || {}; } catch { /* not known, and counted as that */ }
+      for (const [ip, l] of Object.entries(gamle)) {
+        let n = 0; for (const s of (S.urCache[ip] && S.urCache[ip].schedules) || []) { const x = (v[ip] || {})[s.objid]; if (x !== null && x !== undefined) { s.value = x; n++; } }
+        if (n < l.length) uvisst.add(ip);
+      }
+    }
     const drf = (ip) => ((S.identity || {})[ip] || {})['clock-drift'];
     let liste = kandidater(devs, S.cache, S.urCache, Date.now(), drf);
     // What decides is read again, so it is not the value from ten minutes ago that is said
-    const uvisst = new Set();
     if (liste.length) {
       const mal = {}, svart = new Set(), spurt = liste;
       for (const k of liste) (mal[k.ip] = mal[k.ip] || []).push(k.programObjid, k.objid);

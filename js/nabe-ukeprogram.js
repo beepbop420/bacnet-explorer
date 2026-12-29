@@ -897,7 +897,8 @@ async function openSchedules(velgObjid, velgAdr, tvang) {
   }
   urSynkModus();
   $('schTabs').innerHTML = `<div class="gs-empty" style="padding:10px"><span class="spin"></span> ${T('Leser skjema…', 'Reading schedules…')}</div>`;
-  for (const [a, c] of Object.entries(S.urCache)) if (c.feil) delete S.urCache[a];      // the ones that did not answer last time are asked again
+  // The ones that did not answer last time are asked again, and so are those read a while ago: the list says what is on now, and somebody may have changed the times
+  for (const [a, c] of Object.entries(S.urCache)) if (c.feil || c.klar && Date.now() - c.tid > 5 * 60000) delete S.urCache[a];
   const f = $('schFilter');
   if (f) { f.value = ''; S.urFilter = ''; f.oninput = () => tegnUrListe(f.value); }
   const forst = [velgAdr && S.devices.find(d => d.address === velgAdr), S.activeDev].find(d => d && erBacnet(d)) || urEnheter(false)[0];
