@@ -145,7 +145,8 @@
     // Alarms are a count on the device and no state of their own: a controller that only has alarms is otherwise fine,
     // and the alarms are a small mark beside it. Fault, override and silence are the states that colour a device.
     d._alm = c ? c['in-alarm'] || 0 : 0;
-    return BORTE_NAA.has(d.address) ? 'stille' : c && c['fault'] ? 'feil' : c && (c['overridden'] || c['out-of-service']) ? 'over' : 'ok';
+    const KO = KT.tid === null && window.nabeKontakt;                 // gone since the scan is gone as well
+    return BORTE_NAA.has(d.address) || (KO && KO.borte(d.address)) ? 'stille' : c && c['fault'] ? 'feil' : c && (c['overridden'] || c['out-of-service']) ? 'over' : 'ok';
   }
   const GLYF = {
     ok: '<path d="M2.4 6.4 5 9l4.6-5.2" class="hake"/>',
@@ -168,11 +169,12 @@
     const omr = stedKey(st.key);
     st.dev = st.lastet ? (S.devices || []).filter(d => omr.includes(d._range) && !erTvilling(d)) : [];           // a machine that answers on two buses is one machine, with one window
     st.per = Object.fromEntries(PROT.map((p) => [p, []]));
-    st.tell = {ok: 0, alarm: 0, feil: 0, over: 0, stille: 0};
+    st.tell = {ok: 0, alarm: 0, feil: 0, over: 0, stille: 0}; st.ulest = 0;
     for (const d of st.dev) {
       const s = tilstand(d);
       d._tp = s;
       st.tell[s]++;
+      if (s === 'ok' && !(d.address in S.cache)) st.ulest++;            // nothing wrong is known of it, and nothing else either
       if (d._alm) st.tell.alarm++;
       st.per[protAv(d)].push(d);
     }
@@ -273,11 +275,11 @@
   }
   // Asked how it is going, he says it.
   function siHvordan() {
-    if (typeof nabeSnakk !== 'function') return; const KO = window.nabeKontakt, l = KO ? KO.tilstand.samlet : [], ust = KO ? Object.keys(KO.tilstand.enheter).filter((a) => ['ustabil', 'treg'].includes(KO.stand(a))) : [], n = S.devices.length;
+    if (typeof nabeSnakk !== 'function') return; const KO = window.nabeKontakt, l = KO ? KO.tilstand.samlet : [], ust = KO ? Object.keys(KO.tilstand.enheter).filter((a) => ['ustabil', 'treg'].includes(KO.stand(a))) : [], n = S.devices.length, hjemme = KO ? S.devices.filter((d) => KO.stand(d.address) === 'ok').length : 0;
     nabeKlasse(l.length || ust.length ? 'nervos' : 'kos', 1500);
     nabeSnakk(!n ? T('Ingen hjemme ennå. Skann et anlegg, så tenner jeg lyset.', 'Nobody home yet. Scan a plant and I will turn the light on.')
       : l.length ? `${KO.problem(l[0]).kort}. ${KO.problem(l[0]).raad}` : ust.length ? T(`${KO.navnAv(ust[0])} ${KO.linje(ust[0])}.`, `${KO.navnAv(ust[0])} ${KO.linje(ust[0])}.`)
-        : n === 1 ? T('Den ene er hjemme.', 'The one is home.') : T(`Alle ${n} er hjemme. Slik liker jeg det.`, `All ${n} are home. That is how I like it.`));
+        : hjemme < n ? T(`${hjemme} av ${n} har svart så langt. Resten banker jeg på hos om litt.`, `${hjemme} of ${n} have answered so far. I will knock on the rest in a moment.`) : n === 1 ? T('Den ene er hjemme.', 'The one is home.') : T(`Alle ${n} er hjemme. Slik liker jeg det.`, `All ${n} are home. That is how I like it.`));
   }
   const husFor = (omr) => (KT.data.hus.find((h) => stedKey(h.key).includes(omr)) || {}).key;
 
@@ -338,10 +340,11 @@
     const alle = {ok: 0, alarm: 0, feil: 0, over: 0, stille: 0}, lastede = ut.filter(x => x.lastet);
     for (const st of lastede) for (const k in alle) alle[k] += st.tell[k] || 0;
     const sum = lastede.reduce((a, x) => a + x.dev.length, 0), verst = (t) => (t.feil ? 'feil' : t.alarm ? 'alarm' : t.over ? 'over' : t.stille ? 'stille' : 'ok');
+    const ulest = lastede.reduce((a, x) => a + x.ulest, 0);
     const paa = (n, en, flere) => (n === 1 ? en : flere.replace('#', n)), hoved = sum ? verst(alle) : '';
     const tekst = {feil: paa(alle.feil, T('Feil på 1 enhet', 'A fault on 1 device'), T('Feil på # enheter', 'Faults on # devices')), alarm: paa(alle.alarm, T('Alarm på 1 enhet', 'An alarm on 1 device'), T('Alarm på # enheter', 'Alarms on # devices')),
       over: paa(alle.over, T('Overstyrt på 1 enhet', 'Overridden on 1 device'), T('Overstyrt på # enheter', 'Overridden on # devices')), stille: paa(alle.stille, T('1 enhet er stille', '1 device is quiet'), T('# enheter er stille', '# devices are quiet')),
-      ok: T('Alt i orden', 'All fine'), '': T('Ingen anlegg åpne', 'No sites open')};
+      ok: ulest >= sum ? T('Ikke lest ennå', 'Not read yet') : ulest ? T(`Alt i orden på de ${sum - ulest} som er lest`, `All fine on the ${sum - ulest} that have been read`) : T('Alt i orden', 'All fine'), '': T('Ingen anlegg åpne', 'No sites open')};
     const chips = (t) => ['feil', 'alarm', 'over', 'stille'].filter(k => t[k]).map(k => `<span class="tp-merke s-${k}">${glyf(k)}${t[k]}<em>${esc(STAT_TXT()[k])}</em></span>`).join('');
     /* The devices themselves, where they are few enough to be read down: who it is, how fast it answers and how it stands. The worst first. */
     const KO = window.nabeKontakt, medEnheter = sum <= 80, borte = (d) => !!KO && ['borte', 'ustabil', 'treg'].includes(KO.stand(d.address));
@@ -357,7 +360,7 @@
       const navn = st.navn || stedKey(st.key).join(', '), omr = stedKey(st.key).join(', '), pr = PROT.filter(q => st.per[q].length).map(q => `<span>${PROT_NAVN[q]} ${st.per[q].length}</span>`).join('');
       return `<button type="button" class="tp-srad${KT.valgt === 's:' + st.key ? ' valgt' : ''}" data-tp="hus" data-key="${esc(st.key)}"><span class="tp-lys">${glyf(verst(st.tell))}</span>
         <span class="tp-tekst"><b>${esc(navn)}</b><small>${st.dev.length} ${ent(st.dev.length)}${omr === navn ? '' : `, ${esc(omr)}`}</small></span>
-        <span class="tp-sprot">${pr}</span><span class="tp-sstat">${chips(st.tell) || `<span class="tp-merke s-ok">${esc(STAT_TXT().ok)}</span>`}</span></button>${medEnheter ? enhRader(st.dev) : ''}`;
+        <span class="tp-sprot">${pr}</span><span class="tp-sstat">${chips(st.tell) || `<span class="tp-merke s-ok">${esc(st.ulest ? T(`${st.ulest} ikke lest`, `${st.ulest} not read`) : STAT_TXT().ok)}</span>`}</span></button>${medEnheter ? enhRader(st.dev) : ''}`;
     }).join('');
     const r = ruterData(), rr = [...r.rutere.map((x) => [x.ruter, x.ruter, `${x.nett.length} ${x.nett.length === 1 ? T('nett', 'network') : T('nett', 'networks')}, ${x.total} ${ent(x.total)}`, x.niva]),
       ...r.utenRuter.map((n) => ['n:' + n.nett, T(`Nett ${n.nett}`, `Network ${n.nett}`), `${n.antall} ${ent(n.antall)}, ${T('ruter ikke funnet', 'router not found')}`, n.niva])];

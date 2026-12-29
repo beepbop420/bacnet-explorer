@@ -6202,7 +6202,9 @@ def _pend_analyser(serier: Dict[str, List[Optional[float]]], dt: float, vurder=N
     rader = [{"navn": n, "enhet": enhet[n], **r} for n, r in res.items()]
     rader.sort(key=lambda r: -r["score"])
     rekke = {"sloyfe": 0, "ulik": 1, "forstyrrelse": 2, "padrag": 3}
-    return {"status": "done", "intervall": dt, "serier": rader,
+    # How slow a swing could be and still be seen: three turns have to fit in what was recorded.
+    n = max((len(v) for v in serier.values()), default=0)
+    return {"status": "done", "intervall": dt, "serier": rader, "varighet_s": round(n * dt), "for_faa": [navn for navn in serier if navn not in rene],
             "par": sorted(par, key=lambda p: rekke.get(p["dom"], 4))}
 
 

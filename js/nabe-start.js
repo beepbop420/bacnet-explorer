@@ -223,7 +223,7 @@ const NYTT = {
     ['Punktkontroll og igangkjøring godkjenner bare det som svarer nå. Før kunne en verdi fra tidligere på dagen få OK', 'The point check and commissioning only approve what answers now. A value from earlier in the day could get an OK'],
     ['Igangkjøring: det du har krysset av, følger raden sin når protokollen får nye rader, og blandes ikke mellom to anlegg', 'Commissioning: what you ticked off stays with its row when the protocol gets new rows, and is not mixed between two plants'],
     ['Lister til og fra Excel: «-RT401» blir ikke til 0, og æ, ø og å kommer riktig inn', 'Lists to and from Excel: “-RT401” does not become 0, and special letters come in right'],
-    ['Små verdier vises med tallet sitt i stedet for 0, og KNX har riktig størrelse på prosent, tid og vannmengde', 'Small values are shown with their number instead of 0, and KNX has the right size for percentages, times and flows'],
+    ['«Alt i orden», «Alle svarer» og «Alarmveier ok» sies bare når alt er lest. Ellers står det hvor mye som er lest', '“All fine”, “All answer” and “Alarm routes ok” are only said when everything has been read. Otherwise it says how much has been'],
   ],
   '2.81': [
     ['En skriving NABE har gitt opp, sendes ikke på nytt. Før kunne verdien lande etter at det sto at punktet var som før', 'A write NABE has given up is not sent again. The value could land after it said the point was as before'],

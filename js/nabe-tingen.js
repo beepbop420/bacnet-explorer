@@ -200,7 +200,7 @@
     const ror = (a, b) => ({ror: 'vann', f: [farge(a), farge(b === undefined ? a : b)]});
     const ut = vann ? [...ledd1('tur', ror(tur)), ...ledd1('mengde', {...ror(tur, ret === null ? tur : ret), art: 'energimaaler'}), ...ledd1('retur', ror(ret))] : [];
     for (const s of rader.keys()) if (!ut.some((x) => x.id === 'mbus:' + s)) ut.push(...ledd1(s));
-    const tegn = alle.filter((q) => q.mbus.slag === 'status'), sier = tegn.filter((q) => q.value === 'active'); if (tegn.length) ut.push({id: 'mbus:status', navn: T('Målerens egen melding', 'What the meter reports'), kode: '', p: sier[0] || tegn[0], ror: null, art: '', vist: sier.length ? sier.map((q) => q.name).join(', ') : T('Alt i orden', 'All in order'), egne: tegn.map((q) => ({p: q, n: q.name}))});
+    const tegn = alle.filter((q) => q.mbus.slag === 'status'), sier = tegn.filter((q) => q.value === 'active'); if (tegn.length) ut.push({id: 'mbus:status', navn: T('Målerens egen melding', 'What the meter reports'), kode: '', p: sier[0] || tegn[0], ror: null, art: '', vist: sier.length ? sier.map((q) => q.name).join(', ') : tegn.some((q) => q.value === null || q.value === undefined || q.value === '') ? T('Ikke lest', 'Not read') : T('Alt i orden', 'All in order'), egne: tegn.map((q) => ({p: q, n: q.name}))});
     if (!ut.some((x) => inneholder(x, p.objid))) ut.unshift({id: p.objid, navn: p.name || p.objid, kode: '', p, ror: null, uten: true});
     const n = /^(.*\S)\s+(\S*\d\S*)$/.exec(p.description || (S.activeDev && S.activeDev.object_name) || '');
     return {nk: 'mbus|' + adr(), slag: 'maaler', tittel: n ? n[1] : p.description || T('Måleren', 'The meter'), under: n ? n[2] : '', fart: gaar > 0 ? .45 : 0, ledd: ut};

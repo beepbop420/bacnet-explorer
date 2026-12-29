@@ -40,6 +40,7 @@ PAR: List[Tuple[str, str]] = [
     ("Tok for lang tid. Godkjenningen kan ha blitt stående bak et annet vindu.", "It took too long. The approval may have ended up behind another window."),
     # enheter og logger
     ("Loggen er tom", "The log is empty"),
+    ("Loggen svarte ikke", "The log did not answer"),
     ("Fikk ingen poster fra loggen", "Got no records from the log"),
     ("Enheten oppga ingen device-instans", "The device gave no device instance"),
     ("Fant ikke enheten: {}", "Did not find the device: {}"),

@@ -1192,6 +1192,9 @@ def pendling():
           str({k: s.get(k, {}).get("score") for k in ("Rolig (°C)", "Rampe (°C)", "Bare støy (°C)")}))
     sjekk("pendling: RT og SB som svinger sammen blir en sløyfe som pendler",
           [p["dom"] for p in r.get("par", [])] == ["sloyfe"], str(r.get("par")))
+    k = kall("/api/pendling", {"serier": {**ren, "Kort (°C)": [21.0] * 8}, "intervall": 2})
+    sjekk("pendling: svaret sier hvor lenge det ble målt, og hvilke punkter som hadde for få målinger",
+          k.get("varighet_s") == 180 and k.get("for_faa") == ["Kort (°C)"], str({x: k.get(x) for x in ("varighet_s", "for_faa")}))
     sjekk("pendling: stien til opptak kan ikke peke utenfor mappa",
           kall("/api/pendling", {"fil": str(HER / "server.py")}).get("status") == "error")
 

@@ -1551,6 +1551,8 @@ async def read_alarmvei(app, addr: Address, klasser: Sequence[str], innmeldinger
                                         "nummer": None if nr is None or is_error(nr) else serialize(nr)})
     if kilder:
         data = await read_objects_bulk(app, addr, list(kilder), props=props, use_caps=False)
+        # Every object has a name. One that gave none did not answer, and that is not a point without an alarm.
+        out["uleste"] = sum(1 for o in kilder if (n := (data.get(o) or {}).get("object-name")) is None or is_error(n))
         for oid, v in data.items():
             nr = v.get("notification-class")
             if nr is None or is_error(nr):
@@ -1781,6 +1783,9 @@ async def read_trend_log(app, addr: Address, objid: str,
         except COMM_ERRORS:
             info[key] = None
 
+    if info.get("record_count") is None:                 # nothing was said, and that is not a log with nothing in it
+        info["error"] = "Loggen svarte ikke"
+        return info
     antall = info.get("record_count") or 0
     try:
         antall = int(antall)
@@ -1810,6 +1815,7 @@ async def read_trend_log(app, addr: Address, objid: str,
             except COMM_ERRORS:
                 await asyncio.sleep(0.4)
         if not svar:
+            info["delvis"] = svar is None                # it stopped answering on the way: what came is a part of what was asked for
             break
         nye = list(svar)
         if not nye:

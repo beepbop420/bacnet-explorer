@@ -876,7 +876,7 @@ async function lastAlarmer() {
   if (S.tab === 'enheter' && !S.enhet && !S.sok && $('enhetListe') && enhSignatur() !== S.enhSig) tegEnhetListe(false);
   if (S.apent) arkAlarm();
 }
-const alSignatur = () => JSON.stringify([S.al.alarmer.map(a => [alNk(a), a.siden, a.ganger]), S.al.borte.map(b => [alNk(b), b.til]), S.al.enheter.map(e => [e.address, e.svar === 'borte'])]);
+const alSignatur = () => JSON.stringify([S.al.alarmer.map(a => [alNk(a), a.siden, a.ganger]), S.al.borte.map(b => [alNk(b), b.til]), S.al.enheter.map(e => [e.address, e.svar === 'borte', !!e.lest])]);
 
 /* Hvilket anlegg det er, og at det faktisk blir lest nå. Når det ikke blir det, står det hvor gammelt det er. */
 function alUnder() {
@@ -910,8 +910,11 @@ function tegAlarmer(ny, kom = new Set()) {
   const siFra = !stille.length ? '' : `<div class="merknad">${esc(stille.length === 1 ? T(`${stille[0].navn} har ikke svart${stille[0].svar_siden ? ` siden ${TK.klokka(lokalTid(stille[0].svar_siden))}` : ''}. Det som står om den, er fra før det.`, `${stille[0].navn} has not answered${stille[0].svar_siden ? ` since ${TK.klokka(lokalTid(stille[0].svar_siden))}` : ''}. What stands about it is from before that.`)
     : T(`${stille.length} enheter svarer ikke: ${stille.slice(0, 3).map(e => e.navn).join(', ')}${stille.length > 3 ? T(' og flere', ' and more') : ''}. Det som står om dem, er fra før de ble stille.`, `${stille.length} devices do not answer: ${stille.slice(0, 3).map(e => e.navn).join(', ')}${stille.length > 3 ? ' and more' : ''}. What stands about them is from before they went quiet.`))}</div>`;
   const over = A.borte.slice(0, 12), rolig = !A.alarmer.length;
+  // Nothing in alarm is said of what has been read. Of a device nobody has read yet, or that went quiet before, it is not known.
+  const lest = A.enheter.filter(e => e.lest).length, ulest = A.enheter.length - lest;
+  const ingen = !lest ? T('Ingen er lest ennå', 'None have been read yet') : ulest ? T(`Ingenting i alarm på de ${lest} som er lest`, `Nothing in alarm on the ${lest} that have been read`) : T('Ingenting i alarm', 'Nothing in alarm');
   m.innerHTML = tittel + `<div class="stor-under" id="alUnder"></div>${siFra}${A.alarmer.length + over.length && A.alarmer.length + over.length < 7 ? GATE(true) : ''}`
-    + (rolig && !over.length ? tom(T('Ingenting i alarm', 'Nothing in alarm'), T('Jeg sier fra hvis det ombestemmer seg.', 'I will say so if it changes its mind.')) : rolig ? `<p class="rolig">${T('Ingenting i alarm nå.', 'Nothing in alarm now.')}</p>` : '')
+    + (rolig && !over.length ? tom(ingen, ulest ? T(`${ulest} av ${A.enheter.length} enheter gjenstår. Jeg sier fra når jeg vet mer.`, `${ulest} of ${A.enheter.length} devices remain. I will say so when I know more.`) : T('Jeg sier fra hvis det ombestemmer seg.', 'I will say so if it changes its mind.')) : rolig ? `<p class="rolig">${ulest ? ingen : T('Ingenting i alarm nå', 'Nothing in alarm now')}.</p>` : '')
     + del(T('Nye', 'New'), nye.map(a => rad(a, alHvor(a) + (a.ganger > 1 ? T(`, ${a.ganger}. gang`, `, ${a.ganger} times`) : ''), tid(a))))
     + del(nye.length ? T('Fra før', 'From before') : T('Sto der da anlegget ble åpnet', 'There when the plant was opened'), sto.map(a => rad(a, alHvor(a), a.kom ? TK.klokka(a.kom * 1000) : '')))
     + del(T('Gått over', 'Cleared'), over.map(b => rad(b, (b.siden ? T(`sto i ${varte(b.til - b.siden)}, `, `stood for ${varte(b.til - b.siden)}, `) : '') + alHvor(b), TK.klokka(lokalTid(b.til)), ' over')));

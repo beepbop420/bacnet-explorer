@@ -92,7 +92,7 @@
       const ok = document.createElement('span');
       ok.className = 'tf ctx-ingen';
       ok.innerHTML = `<small>${esc(T('Tilstand', 'State'))}</small><b>${esc(T('Ingen avvik', 'No deviations'))}</b>`;
-      ok.title = T('Ingen alarm, feil eller overstyringer, og klokka stemmer.', 'No alarms, faults or overrides, and the clock is right.');
+      ok.title = clockDrift(d.address) === null ? T('Ingen alarm, feil eller overstyringer. Klokka er ikke lest.', 'No alarms, faults or overrides. The clock has not been read.') : T('Ingen alarm, feil eller overstyringer, og klokka stemmer.', 'No alarms, faults or overrides, and the clock is right.');
       under.appendChild(ok);
     }
     kontakten();

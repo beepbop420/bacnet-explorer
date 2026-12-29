@@ -26,7 +26,7 @@
     const kl = new Map(klasser.map((k) => [klasseNr(k), k]));
     const kilder = Object.entries(r.kilder || {}).map(([objid, v]) => ({objid, navn: v.navn || objid, nummer: Number(v.nummer), paa: v.paa, innm: false}));
     for (const i of r.innmeldinger || []) if (i.nummer != null) kilder.push({objid: i.objid, navn: i.navn || i.objid, nummer: Number(i.nummer), paa: null, innm: true});
-    const tom = new Map(), mangler = new Map(), av = [], ukjent = [];
+    const tom = new Map(), mangler = new Map(), av = [], ukjent = []; let ulest = r.punkter_lest === false ? 1 : r.uleste || 0;
     const bruker = new Map();
     for (const s of kilder) {
       (bruker.get(s.nummer) || bruker.set(s.nummer, []).get(s.nummer)).push(s);
@@ -34,7 +34,7 @@
       if (!s.innm && Array.isArray(s.paa) && !s.paa.length) { av.push(s); continue; }
       const k = kl.get(s.nummer);
       if (!k) { (mangler.get(s.nummer) || mangler.set(s.nummer, []).get(s.nummer)).push(s); continue; }
-      if (!Array.isArray(k.mottakere)) continue;                         // not read: not the same as empty
+      if (!Array.isArray(k.mottakere)) { ulest++; continue; }                         // not read: not the same as empty
       const levende = k.mottakere.filter(lytter);
       if (!levende.length) {
         const t = tom.get(s.nummer) || tom.set(s.nummer, {klasse: k, kilder: [], arsak: k.mottakere.length ? 'overganger' : 'tom'}).get(s.nummer);
@@ -49,8 +49,8 @@
         if (id != null && instanser && !instanser.has(id) && lst.length) ukjent.push({klasse: nr, enhet: id});
       }
     }
-    const ingen = !klasser.length && !kilder.length && (r.antall_objekter || 0) >= 10 && r.punkter_lest !== false;
-    return {tom, mangler, av, ukjent, ingen, kilder: kilder.length, klasser: klasser.length};
+    const ingen = !klasser.length && !kilder.length && (r.antall_objekter || 0) >= 10 && r.punkter_lest !== false && !r.uleste;
+    return {tom, mangler, av, ukjent, ingen, ulest, kilder: kilder.length, klasser: klasser.length};
   }
 
   /* The suggestions, for the list. skjul(id, ip, objid) says what the technician has set aside. */
@@ -118,6 +118,16 @@
     return ut;
   }
 
+  /* What can be said in one line of all the devices. «Ok» is for a plant where every alarm there is, was read and has somebody to go to:
+     a plant without alarms, or where the answer never came, is not that. */
+  function dom(svar) {
+    const s = {dod: 0, ulest: 0, ingen: 0, av: 0, kilder: 0};
+    for (const r of svar) {
+      const a = analyserEnhet(r, null), n = (m) => [...m.values()].reduce((x, y) => x + (y.kilder || y).length, 0);
+      s.dod += n(a.tom) + n(a.mangler); s.av += a.av.length; s.kilder += a.kilder; if (a.ulest) s.ulest++; if (a.ingen) s.ingen++;
+    }
+    return {...s, slag: s.dod ? 'dod' : s.ulest ? 'ulest' : !s.kilder ? 'uten' : s.ingen ? 'ingen' : s.av ? 'av' : 'ok'};
+  }
   const nokkelNaa = () => (typeof asNokkel === 'function' ? asNokkel() : '');
   /* Asks the BACnet devices that have been read, two at a time. Done again only for the ones not asked this visit, and after
      a while for the ones that did not answer. */
@@ -171,12 +181,19 @@
     if (!kjorer && bac.length && !sett) { chip.hidden = true; return; }
     chip.hidden = false;
     chip.classList.toggle('dod', dod > 0);
+    const D = dom(bac.map((d) => CACHE.get(nokkelFor(d.address))).filter((c) => c && c.status === 'done'));
     if (kjorer) { chip.textContent = T(`Alarmveier ${ferdig}/${totalt}`, `Alarm routes ${ferdig}/${totalt}`); chip.title = T('NABE leser hvor alarmene går, en enhet av gangen', 'NABE is reading where the alarms go, one device at a time'); return; }
     if (!dod && sett < bac.length) { chip.textContent = T(`Alarmveier ${sett}/${bac.length}`, `Alarm routes ${sett}/${bac.length}`); chip.title = T('NABE har lest hvor alarmene går på disse enhetene, og tar resten straks', 'NABE has read where the alarms go on these devices, and takes the rest in a moment'); return; }
     chip.textContent = dod ? T(`Alarmveier, ${dod} uten vei`, `Alarm routes, ${dod} with no way out`)
-      : feilet ? T(`Alarmveier, ${feilet} svarte ikke`, `Alarm routes, ${feilet} did not answer`) : T('Alarmveier ok', 'Alarm routes ok');
+      : feilet ? T(`Alarmveier, ${feilet} svarte ikke`, `Alarm routes, ${feilet} did not answer`) : D.slag === 'ulest' ? T(`Alarmveier, ${D.ulest} delvis lest`, `Alarm routes, ${D.ulest} partly read`)
+      : D.slag === 'uten' ? T('Ingen alarmoppsett', 'No alarm setup') : D.slag === 'ingen' ? T(`Alarmveier, ${D.ingen} uten oppsett`, `Alarm routes, ${D.ingen} without setup`)
+      : D.slag === 'av' ? T(`Alarmveier, ${D.av} slått av`, `Alarm routes, ${D.av} switched off`) : T('Alarmveier ok', 'Alarm routes ok');
     chip.title = dod ? T('Alarmer som blir reist, men ikke sendt til noen. Åpner forslagene.', 'Alarms that are raised but sent to no one. Opens the suggestions.')
       : feilet ? T(`Sjekket på ${totalt - feilet} av ${totalt} enheter. Der er alt i orden, resten svarte ikke.`, `Checked on ${totalt - feilet} of ${totalt} devices. Those are fine, the rest did not answer.`)
+      : D.slag === 'ulest' ? T('Noen punkter eller mottakere lot seg ikke lese, så det kan ikke sies om alarmene der kommer fram.', 'Some points or recipients could not be read, so it cannot be said whether the alarms there arrive.')
+      : D.slag === 'uten' ? T('Ingen av enhetene melder alarm selv. Er alarmene laget i driftssentralen, er det greit.', 'None of the devices report alarms themselves. If the alarms are made in the supervisor, that is fine.')
+      : D.slag === 'ingen' ? T('Disse enhetene melder ingen alarmer selv. For de andre har alle alarmer en mottaker.', 'These devices report no alarms themselves. For the others every alarm has a recipient.')
+      : D.slag === 'av' ? T('Punkter med varselklasse der alarmen er slått av. De andre alarmene har en mottaker.', 'Points with a notification class where the alarm is switched off. The other alarms have a recipient.')
       : T('Alle alarmkilder melder til en klasse med mottaker', 'Every alarm source reports to a class with a recipient');
   }
   lyttere.push(tegnChip);
@@ -194,7 +211,7 @@
     const c = CACHE.get(nokkelFor(ip)); if (!c || c.feil || c.status !== 'done' || c.punkter_lest === false) return null;
     const k = (c.kilder || {})[objid]; return !!k && !(Array.isArray(k.paa) && !k.paa.length);
   }
-  window.nabeAlarmvei = {melder, svart: () => [...CACHE.values()].filter((c) => c.status === 'done').length, analyserEnhet, poster, kontroller, fremdrift, grunnlag, pa: (f) => { lyttere.push(f); },
+  window.nabeAlarmvei = {melder, dom, svart: () => [...CACHE.values()].filter((c) => c.status === 'done').length, analyserEnhet, poster, kontroller, fremdrift, grunnlag, pa: (f) => { lyttere.push(f); },
     tilbakestill: () => { CACHE.clear(); kjorer = null; ferdig = totalt = feilet = 0; tegnChip(); }, settInn: (ip, svar) => { CACHE.set(nokkelFor(ip), svar); tegnChip(); }};
   if (typeof etter === 'function') etter('anSammenlign', () => { setTimeout(() => { kontroller(); }, 4000); });
   setInterval(() => { if (!document.hidden && totalt && (feilet || ferdig < totalt)) kontroller(); }, 60000);

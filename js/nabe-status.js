@@ -47,7 +47,7 @@
     const gammel = dag >= 1 ? T(` (talt for ${dag} d siden)`, ` (counted ${dag} d ago)`) : '';
     if (!apne) {
       return {klasse: 'ro', tittel: T('Ingenting å følge opp ved siste telling', 'Nothing to follow up at the last count') + gammel,
-        html: `${st.utfort ? T('Alt utført', 'All done') : T('Rolig', 'Calm')}`};
+        html: `${st.utfort ? T('Alt utført', 'All done') : T('Rolig', 'Calm')}${st.totalt > st.lest ? T(`, ${st.lest} av ${st.totalt} lest`, `, ${st.lest} of ${st.totalt} read`) : ''}`};
     }
     const deler = [`<b>${apne}</b> ${apne === 1 ? T('åpent', 'open') : T('åpne', 'open')}`];
     if (st.p1) deler.push(T(`${st.p1} å se på først`, `${st.p1} to look at first`));

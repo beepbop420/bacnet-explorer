@@ -8087,7 +8087,9 @@ function tlInnhold(d) {
   }
   const naar = (r) => new Date(String(r.ts).replace(' ', 'T')), kl = (t) => t.toLocaleTimeString(lokal, {hour: '2-digit', minute: '2-digit'});
   const dag = (t) => { const n = new Date(), i = new Date(n - 864e5); return t.toDateString() === n.toDateString() ? T('i dag', 'today') : t.toDateString() === i.toDateString() ? T('i går', 'yesterday') : t.toLocaleDateString(lokal, {weekday: 'long', day: 'numeric', month: 'long'}); };
-  const nums = recs.map(r => Number(r.value)).filter(v => Number.isFinite(v)), avPa = erAvPa(nums);
+  // A line without a value says that the log was stopped or the power gone, and is not a reading of 0.
+  const tallI = (v) => (v === null || v === undefined || v === '' ? NaN : Number(v));
+  const nums = recs.map(r => tallI(r.value)).filter(v => Number.isFinite(v)), avPa = erAvPa(nums);
   // One number of decimals down the whole list, or the column wavers: what the readings have, and never more than two.
   const des = Math.min(/^(°C|K)$/.test(d.unit || '') ? 1 : 2, Math.max(0, ...nums.slice(-60).map((n) => (String(Math.round(n * 100) / 100).split('.')[1] || '').length)));
   const ord = (v) => { if (v === null || v === undefined || v === '') return '–'; const n = Number(v); if (!Number.isFinite(n)) return String(v);
@@ -8096,7 +8098,7 @@ function tlInnhold(d) {
   if (nums.length >= 2) {
     const w = 300, h = 84, [min, max] = minMaks(nums), flat = max === min, span = max - min, f = kurveFarger({unit: d.unit}, max, min);
     const line = kurvePunkter(nums.map((v, i) => [(i / (nums.length - 1)) * w, flat ? h / 2 : h - 4 - ((v - min) / span) * (h - 10)]), avPa);
-    S.tlPunkter = recs.filter(r => Number.isFinite(Number(r.value)));
+    S.tlPunkter = recs.filter(r => Number.isFinite(tallI(r.value)));
     const t0 = naar(S.tlPunkter[0]), t1 = naar(S.tlPunkter[S.tlPunkter.length - 1]);
     graf = `<svg class="trend tl-graf" data-kilde="logg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${kurveDefs('tlg', f, 5, h - 3)}
         <polygon points="0,${h} ${line} ${w},${h}" fill="url(#tlgf)"/>
@@ -8115,7 +8117,7 @@ function tlInnhold(d) {
     return `${hode}<tr><td class="tl-t">${esc(isFinite(t) ? kl(t) : String(r.ts))}</td><td class="tl-v">${esc(ord(r.value))}${!avPa && d.unit ? ` <small>${esc(d.unit)}</small>` : ''}</td></tr>`;
   }).join('');
   return `<div class="tl-note">${d.kilde ? `${T('Følger', 'Follows')} <button type="button" class="tl-kilde" data-o="${esc(d.kilde.objid)}">${esc(d.kilde.navn)}</button>${d.kilde.tekst ? `, ${esc(d.kilde.tekst)}` : ''}. ` : ''}${T(`${recs.length} avlesninger`, `${recs.length} readings`)}${d.total_records > recs.length ? T(` av ${d.total_records}`, ` of ${d.total_records}`) : ''}.</div>
-    ${graf}
+    ${d.delvis ? `<div class="tl-note">${T('Enheten sluttet å svare underveis, så bare en del av loggen er med.', 'The device stopped answering on the way, so only a part of the log is here.')}</div>` : ''}${graf}
     <div class="tl-foot"><button class="btn" id="tlNy">${T('Les på nytt', 'Read again')}</button>
       ${window.nabeKurver ? `<button class="btn" id="tlStor">${T('Se i Kurver', 'Open in Curves')}</button>` : ''}
       <button class="btn" id="tlCsv">${T('Lagre som CSV', 'Save as CSV')}</button></div>

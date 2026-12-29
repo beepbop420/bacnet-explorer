@@ -71,7 +71,8 @@
     const tab = funnet.length ? `<table class="sp-tab"><thead><tr><th>${T('Punkt', 'Point')}</th><th class="t">${T('Poeng', 'Score')}</th><th class="t">${T('Periode', 'Period')}</th><th class="t">${T('Amplitude', 'Amplitude')}</th></tr></thead><tbody>${
       funnet.map(x => `<tr><td>${esc(utenEnhet(x.navn))}${x.dom === 'mulig' ? ` <span class="sp-meta">${T('mulig', 'possible')}</span>` : ''}${x.siden_t ? ` <span class="sp-meta">${T('siden', 'since')} ${klokke(x.siden_t)}</span>` : ''}</td><td class="t">${x.score}</td>
         <td class="t">${esc(periodeTekst(x.periode_s))}</td><td class="t">${esc(medKomma(x.amplitude))} ${esc(x.enhet)}</td></tr>`).join('')}</tbody></table>`
-      : `<p class="op-tekst">${T('Ingen pendling funnet i dette opptaket.', 'No hunting found in this recording.')}</p>`;
+      : `<p class="op-tekst">${!r.serier.length ? T('Opptaket er for kort til å si om noe pendler. Det trengs minst 16 målinger av hvert punkt.', 'The recording is too short to say whether anything is hunting. It takes at least 16 readings of each point.')
+        : T('Ingen pendling funnet i dette opptaket.', 'No hunting found in this recording.') + (r.varighet_s ? ' ' + T(`Det varer i ${periodeTekst(r.varighet_s)}, så noe som svinger saktere enn hvert ${periodeTekst(r.varighet_s / 3)} synes ikke.`, `It lasts ${periodeTekst(r.varighet_s)}, so anything swinging slower than every ${periodeTekst(r.varighet_s / 3)} does not show.`) : '')}</p>`;
     return `${par}${syk}${virk}${tab}<div class="op-knapper"><button type="button" class="btn" data-op="tilbake">${T('Tilbake', 'Back')}</button></div>`;
   }
   const tid = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} t ${Math.floor(s % 3600 / 60)} min` : `${Math.floor(s / 60)} min`);

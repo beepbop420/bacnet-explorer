@@ -33,12 +33,18 @@
   // What the point is, in the plant's own words. Empty where it only has a tag.
   const ordene = (p) => { const n = window.nabeSkjema ? window.nabeSkjema.alarmNavn(p) : ''; return n && n !== p.name ? n : ''; };
 
+  /* Which device the history belongs to. The first one seen on an address has the address to itself; another one that answers there later
+     has a history of its own, or what somebody called known on the old one would hide an alarm on the new. */
+  const eier = (a, d) => { const ip = d.address, id = d.device_instance ?? null, e = a.enh[ip]; return !e || id === null || (e.id ?? null) === null || e.id === id ? ip : ip + '#' + id; };
+  const eierPaa = (a, ip) => { const d = (S.devices || []).find((x) => x.address === ip); return d ? eier(a, d) : ip; };
+
   /* One device read at `nu`: which of its points are in alarm or fault now. Returns how many were new. */
   function registrerEnhet(a, d, punkter, nu) {
-    const dag = dagAv(nu), ip = d.address;
+    const dag = dagAv(nu), ip = d.address, ek = eier(a, d);
     // The first time a device is looked at, what is in alarm has been so for a while: that is where we start from, not news.
-    const grunnlag = !a.enh[ip];
-    const e = (a.enh[ip] = a.enh[ip] || {navn: navnPaaEnhet(d) || ip, dager: []});
+    const grunnlag = !a.enh[ek];
+    const e = (a.enh[ek] = a.enh[ek] || {navn: navnPaaEnhet(d) || ip, dager: []});
+    if (d.device_instance != null) e.id = d.device_instance;
     e.navn = navnPaaEnhet(d) || e.navn || ip;
     legg(e.dager, dag);
     // Alarm points without a flag were not counted before 2.70. The ones that stand the first time they are, have stood a while too.
@@ -47,11 +53,11 @@
     for (const p of punkter || []) {
       const flagg = flaggene(p), ord = (p.status || []).includes('in-alarm');
       const iAlarm = flagg.includes('in-alarm'), feil = flagg.includes('fault');
-      const k = ip + '|' + p.objid;
+      const k = ek + '|' + p.objid;
       const x = a.pkt[k];
       if (!iAlarm && !feil) { if (x && x.naa) x.naa = false; continue; }
       if (!x) {
-        a.pkt[k] = {navn: p.name || p.objid, ord: ordene(p), enhet: e.navn, ip, objid: p.objid, n: 1, dager: [dag], forste: nu, sist: nu, naa: true, type: iAlarm ? 'alarm' : 'feil', kjent: false, grunnlag: grunnlag || (uteSignal && iAlarm && !ord)};
+        a.pkt[k] = {navn: p.name || p.objid, ord: ordene(p), enhet: e.navn, ip, ek, objid: p.objid, n: 1, dager: [dag], forste: nu, sist: nu, naa: true, type: iAlarm ? 'alarm' : 'feil', kjent: false, grunnlag: grunnlag || (uteSignal && iAlarm && !ord)};
         if (!a.pkt[k].grunnlag) nye++;
         continue;
       }
@@ -99,22 +105,29 @@
   setInterval(skann, 15000);
   setTimeout(skann, 4000);
 
-  const dagerObs = (a, p) => (a.enh[p.ip] ? a.enh[p.ip].dager : []);
+  const dagerObs = (a, p) => { const e = a.enh[p.ek || p.ip]; return e ? e.dager : []; };
+  /* In alarm now is only said of what has been read now: the device is read in this window, still answers, and the point still says so. */
+  function staarNaa(p, kart) {
+    if (!p.naa || (window.nabeKontakt && window.nabeKontakt.borte(p.ip)) || BORTE_NAA.has(p.ip)) return false;
+    if (!kart.has(p.ip)) kart.set(p.ip, new Map((S.cache[p.ip] || []).map((q) => [q.objid, q])));
+    const q = kart.get(p.ip).get(p.objid); return !!q && flaggene(q).some((f) => f === 'in-alarm' || f === 'fault');
+  }
   function liste(nu = Date.now()) {
     const nokkel = typeof asNokkel === 'function' ? asNokkel() : '';
     const a = nokkel && LAGER.anlegg[nokkel];
     if (!a) return [];
-    return Object.values(a.pkt).map((p) => ({...p, ...klassifiser(p, dagerObs(a, p), nu)}));
+    const kart = new Map(), her = new Map(), min = (p) => { if (!her.has(p.ip)) her.set(p.ip, eierPaa(a, p.ip)); return her.get(p.ip) === (p.ek || p.ip); };
+    return Object.values(a.pkt).filter(min).map((p) => ({...p, sto: p.naa, naa: staarNaa(p, kart), ...klassifiser(p, dagerObs(a, p), nu)}));
   }
   const kronisk = (ip, objid) => {
     const nokkel = typeof asNokkel === 'function' ? asNokkel() : '';
     const a = nokkel && LAGER.anlegg[nokkel];
-    const p = a && a.pkt[ip + '|' + objid];
+    const p = a && a.pkt[eierPaa(a, ip) + '|' + objid];
     return !!(p && klassifiser(p, dagerObs(a, p)).kronisk);
   };
   function sett(ip, objid, felt, verdi) {
     const nokkel = typeof asNokkel === 'function' ? asNokkel() : '';
-    const p = nokkel && LAGER.anlegg[nokkel] && LAGER.anlegg[nokkel].pkt[ip + '|' + objid];
+    const a = nokkel && LAGER.anlegg[nokkel], p = a && a.pkt[eierPaa(a, ip) + '|' + objid];
     if (p) { p[felt] = verdi; lagre(); }
   }
 
@@ -140,7 +153,7 @@
   }
   function raadHtml(p) {
     const n = LAGER.anlegg[typeof asNokkel === 'function' ? asNokkel() : ''], obs = n ? dagerObs(n, p) : [];
-    const ord = [p.naa ? `<b class="naa">${p.type === 'feil' ? T('Feil nå', 'Faulty now') : T('I alarm nå', 'In alarm now')}</b>` : '', p.kronisk ? T('Roper ofte', 'Shouts often') : p.ny ? T('Ny', 'New') : ''].filter(Boolean).join(', ');
+    const ord = [p.naa ? `<b class="naa">${p.type === 'feil' ? T('Feil nå', 'Faulty now') : T('I alarm nå', 'In alarm now')}</b>` : p.sto ? T('Sto da den ble lest', 'Stood when it was read') : '', p.kronisk ? T('Roper ofte', 'Shouts often') : p.ny ? T('Ny', 'New') : ''].filter(Boolean).join(', ');
     return `<div class="ah-rad" data-ip="${esc(p.ip)}" data-o="${esc(p.objid)}" tabindex="0" role="button"><div class="ah-navn"><b title="${esc(p.navn)}">${esc(p.ord || p.navn)}</b><span>${esc(p.enhet)}, ${T('sett ' + p.n + (p.n === 1 ? ' gang' : ' ganger'), 'seen ' + p.n + (p.n === 1 ? ' time' : ' times'))}, ${esc(T('sist ', 'last ') + kl(p.sist))}</span></div>
       <span class="ah-ord">${ord}</span>${vinduer(p, obs)}
       <button type="button" class="btn ah-kjent" data-kjent="${p.kjent ? '0' : '1'}" title="${p.kjent ? '' : T('Skjul den herfra: den er kjent', 'Hide it from here: it is known')}">${p.kjent ? T('Angre', 'Undo') : T('Kjent', 'Known')}</button></div>`;
@@ -181,7 +194,7 @@
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !lag.hidden) { lag.hidden = true; e.stopPropagation(); } }, true);
 
   window.aapneAlarmhist = () => { skann(); tegn(); lag.hidden = false; };
-  window.nabeAlarmhist = {registrerEnhet, klassifiser, liste, kronisk, anlegg, dagAv, KRONISK_DAGER,
+  window.nabeAlarmhist = {registrerEnhet, eier, klassifiser, liste, kronisk, anlegg, dagAv, KRONISK_DAGER,
     eksport: () => (typeof asNokkel === 'function' && LAGER.anlegg[asNokkel()]) || null, tilbakestill: () => { LAGER = {v: 1, anlegg: {}}; SETT.clear(); }};
   if ($('alarmhistBtn')) $('alarmhistBtn').onclick = () => { closeMenus(); window.aapneAlarmhist(); };
 })();

@@ -377,7 +377,7 @@
         <div class="rap-hode"><h1>${esc(asNavn() || asNokkel())}</h1>
           <div>${esc([dato, asNavn() === asNokkel() ? '' : asNokkel()].filter(Boolean).join(', '))}</div>
           <div>${T(`${r.t.lest} av ${r.t.total} enheter lest, ${r.t.punkter} punkter`, `${r.t.lest} of ${r.t.total} devices read, ${r.t.punkter} points`)}</div>${lestNaar() ? `<div>${esc(lestNaar())}</div>` : ''}</div>
-        ${deler.length ? '' : `<p>${T('Ingen alarmer, ingen feil, ingen overstyringer. Skriv det ut og heng det på veggen.', 'No alarms, no faults, no overrides. Print it and hang it on the wall.')}</p>`}
+        ${deler.length ? '' : r.t.lest < r.t.total || !r.t.alleStatus ? `<p>${T('Ingenting å melde om det som er lest. Resten er ikke lest, og kan ikke sies noe om.', 'Nothing to report on what has been read. The rest has not been read, and nothing can be said of it.')}</p>` : `<p>${T('Ingen alarmer, ingen feil, ingen overstyringer. Skriv det ut og heng det på veggen.', 'No alarms, no faults, no overrides. Print it and hang it on the wall.')}</p>`}
         ${deler.map(([tittel, rader]) => `<h2>${esc(tittel)} <small>${rader.length}</small></h2>
           <table class="rap-tab"><tbody>${rader.slice(0, 60).map(x => `<tr><td>${esc(x[0] || '')}</td><td>${esc(x[1] || '')}</td><td>${esc(x[2] || '')}</td></tr>`).join('')}</tbody></table>
           ${rader.length > 60 ? `<div class="bs-mer">+ ${rader.length - 60}</div>` : ''}`).join('')}

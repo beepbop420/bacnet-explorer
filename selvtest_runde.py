@@ -116,6 +116,61 @@ const N = c.window.nabeSat, ut = {}, st = () => N.liste().rader.map((r) => [r.re
     sjekk("punktkontroll: en grense som ikke er et tall, blir ikke borte", r.get("liste") == [[None, 24.5, "min: ca 20"], [None, None, ""]], str(r.get("liste")))
 
 
+def _alarmveier(sjekk) -> None:
+    """«Ok» is only said when every alarm was read and has somebody to go to."""
+    r = _node(r"""
+const vm = require('vm'), el = () => new Proxy({}, {get: (o, k) => (k in o ? o[k] : () => el()), set: (o, k, v) => { o[k] = v; return true; }});
+const c = {window: {}, T: (a) => a, S: {devices: []}, perAdr: (m) => m, setInterval() {}, setTimeout() {}, etter() {}, asNokkel: () => 'k', document: {createElement: el, getElementById: () => null}};
+vm.createContext(c); vm.runInContext(require('fs').readFileSync('js/nabe-alarmvei.js', 'utf8'), c); const D = (...l) => c.window.nabeAlarmvei.dom(l).slag;
+const M = [{enhet: 'device,1', overganger: ['to-offnormal']}], e = (nr, mott, paa, x = {}) => ({status: 'done', punkter_lest: true, antall_objekter: 30, klasser: [{objid: 'notification-class,5', nummer: 5, mottakere: mott}], innmeldinger: [], kilder: {'analog-input,1': {navn: 'A', nummer: nr, paa}}, ...x}), P = ['to-offnormal'];
+const tom = {status: 'done', punkter_lest: true, antall_objekter: 30, klasser: [], innmeldinger: [], kilder: {}};
+console.log(JSON.stringify([D(e(5, M, P)), D(e(5, [], P)), D(e(9, M, P)), D(e(5, null, P)), D(e(5, M, P, {uleste: 3})), D(tom), D(tom, e(5, M, P)), D(e(5, M, [])), c.window.nabeAlarmvei.analyserEnhet({...tom, uleste: 4}, null).ingen]));
+""")
+    sjekk("alarmveier: ok sies bare når alle alarmer er lest og har en mottaker", r == ["ok", "dod", "dod", "ulest", "ulest", "uten", "ingen", "av", False], str(r))
+
+
+def _trendlogg(sjekk) -> None:
+    """A log that did not answer is not an empty log, and one that stopped half way is not the whole of it."""
+    import asyncio
+    import bacnet_core as bc
+
+    class App:
+        def __init__(self, antall, slutt=0):
+            self.antall, self.slutt = antall, slutt
+
+        async def read_property(self, addr, objid, prop):
+            if prop == "record-count" and self.antall is not None:
+                return self.antall
+            raise asyncio.TimeoutError()
+
+        async def read_range(self, addr, objid, prop, range_params):
+            if range_params[1] > self.slutt:
+                raise asyncio.TimeoutError()
+            return [type("R", (), {"timestamp": "2026-01-01 thu 00:00:00.00", "logDatum": None})() for _ in range(range_params[4])]
+
+    def les(*a):
+        r = asyncio.run(bc.read_trend_log(App(*a), None, "trend-log,1", limit=100))
+        return r.get("error"), r.get("delvis"), len(r["records"])
+    ut = [les(None), les(0), les(100, 50), les(100, 100)]
+    sjekk("trendlogg: ikke svart er ikke tom, og en halv logg sier fra", ut == [("Loggen svarte ikke", None, 0), ("Loggen er tom", None, 0), (None, True, 50), (None, None, 100)], str(ut))
+
+
+def _alarmhistorie(sjekk) -> None:
+    """«In alarm now» is said of what is read now, and a new device on an old address starts with a history of its own."""
+    r = _node(r"""
+const vm = require('vm'), el = () => new Proxy({}, {get: (o, k) => (k in o ? o[k] : () => el()), set: (o, k, v) => { o[k] = v; return true; }}), borte = new Set();
+const pk = (n, f) => ({objid: 'ai,' + n, name: 'P' + n, status: f}), E = (i) => ({address: 'a', device_instance: i, object_name: 'E' + i});
+const lager = {v: 1, anlegg: {k: {enh: {a: {id: 1, navn: 'E1', dager: ['2026-01-01']}}, sist: 1, pkt: {'a|ai,1': {navn: 'P1', enhet: 'E1', ip: 'a', objid: 'ai,1', n: 3, dager: ['2026-01-01'], forste: 1, sist: 1, naa: true, type: 'alarm', kjent: true}}}}};
+const c = {window: {}, localStorage: {getItem: () => JSON.stringify(lager), setItem() {}}, clearTimeout() {}, setTimeout() {}, setInterval() {}, document: {createElement: el, addEventListener() {}, body: {append() {}}}, $: () => null, T: (a) => a, SPRAAK: 'no',
+  S: {devices: [E(1)], cache: {}, cacheMeta: {}}, BORTE_NAA: borte, asNokkel: () => 'k', iFortid: () => false, erTvilling: () => false, navnPaaEnhet: (d) => d.object_name || d, flaggene: (p) => p.status};
+vm.createContext(c); vm.runInContext(require('fs').readFileSync('js/nabe-alarmhist.js', 'utf8'), c); const H = c.window.nabeAlarmhist, L = () => H.liste().map((p) => [p.enhet, p.naa, p.kjent]), ut = [L()];
+c.S.cache.a = [pk(1, ['in-alarm'])]; ut.push(L()); borte.add('a'); ut.push(L()); borte.clear(); c.S.cache.a = [pk(1, [])]; ut.push(L());
+c.S.devices = [E(2)]; ut.push(L()); H.registrerEnhet(H.eksport(), E(2), [pk(1, ['in-alarm'])], 5e9); c.S.cache.a = [pk(1, ['in-alarm'])]; ut.push(L()); c.S.devices = [E(1)]; ut.push(L().length); console.log(JSON.stringify(ut));
+""")
+    sjekk("alarmhistorie: «nå» gjelder bare det som er lest nå, og «kjent» følger enheten og ikke adressen",
+          r == [[["E1", False, True]], [["E1", True, True]], [["E1", False, True]], [["E1", False, True]], [], [["E2", True, False]], 1], str(r))
+
+
 def _historie(sjekk) -> None:
     import nabe_historie as nh
     h, t0 = nh.Historie(), 1_800_000_000.0
@@ -549,7 +604,7 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
 
 
 def kjor(sjekk) -> None:
-    for f in (_filer, _protokoll, _punktkontroll, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
+    for f in (_filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

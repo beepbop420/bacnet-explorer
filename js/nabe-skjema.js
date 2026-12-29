@@ -1143,8 +1143,10 @@
       }).join('')}</tbody></table>`;
     };
     const tegning = wrap.querySelector('.sk-lerret');
+    // The time on the sheet is when it was printed. Values older than that say so.
+    const da = (S.cacheMeta[SK.ip] || {}).readAt, lestFoer = da && Date.now() - da > 15 * 60000 ? T('verdiene lest ', 'values read ') + new Date(da).toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'medium', timeStyle: 'short'}) : '';
     return `<header><h1>${esc(valgt)}</h1>
-        <p>${esc(enhNavn(d) || SK.ip)}, ${esc(SK.ip)}, ${esc(new Date().toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'long', timeStyle: 'short'}))}</p></header>
+        <p>${esc(enhNavn(d) || SK.ip)}, ${esc(SK.ip)}, ${esc(new Date().toLocaleString(T('nb-NO', 'en-GB'), {dateStyle: 'long', timeStyle: 'short'}))}${lestFoer ? `, ${esc(lestFoer)}` : ''}</p></header>
       ${tegning ? tegning.outerHTML : ''}
       <h2>${T('Merknader fra anlegget', 'Flagged in the plant')}</h2>${feil.length ? tab(feil) : `<p>${T('Ingen alarmer, feil eller overstyringer på punktene i dette systemet.', 'No alarms, faults or overrides on the points in this system.')}</p>`}
       <h2>${T('Notater', 'Notes')}</h2><div class="ark-linjer"><i></i><i></i><i></i></div>

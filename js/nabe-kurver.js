@@ -10,7 +10,7 @@
   const STREK = ['', '9 4', '2 3', '12 4 2 4', '5 5', '1 5'];
   const MAKS = SAMMEN_FARGER.length;
   const PERIODER = [['6', 6], ['24', 24], ['168', 168], ['alt', 0]];
-  const KU = {kilder: new Map(), valgt: [], data: perAdr(new Map()), feil: new Map(), periode: 24, sok: '', leter: ''};
+  const KU = {kilder: new Map(), valgt: [], data: perAdr(new Map()), feil: new Map(), merk: new Map(), periode: 24, sok: '', leter: ''};
   const LIVE = perAdr(new Map());   // "ip|objid" -> [[time, value]] for watched points, kept while Live runs
   const FANT = perAdr(new Map());   // ip -> {tid, liste} of the trend logs found on a device
 
@@ -79,13 +79,17 @@
 
   async function hent(k) {
     if (k.type === 'live') return;
-    KU.feil.delete(k.nk);
+    KU.feil.delete(k.nk); KU.merk.delete(k.nk);
     try {
       const r = await api('/api/object/trendlog', {address: k.ip, objid: k.logg, limit: 1000});
       if (r.status !== 'done') throw new Error(r.error || T('Loggen kunne ikke leses', 'The log could not be read'));
-      const l = (r.records || []).map((p) => [new Date(String(p.ts).replace(' ', 'T')).getTime(), tallAv(p.value)])
+      // The log is stamped with the clock of the device. Beside another device, or the live curve, a clock that is wrong would put the two apart.
+      const drift = clockDrift(k.ip), feil = drift !== null && Math.abs(drift) >= CLOCK_WARN ? drift : 0;
+      const l = (r.records || []).map((p) => [new Date(String(p.ts).replace(' ', 'T')).getTime() - feil * 1000, tallAv(p.value)])
         .filter(([t, v]) => Number.isFinite(t) && v !== null && Number.isFinite(v)).sort((a, b) => a[0] - b[0]);
-      if (!l.length) throw new Error(T('Loggen er tom', 'The log is empty'));
+      if (!l.length) throw new Error(r.error || T('Loggen er tom', 'The log is empty'));
+      const merk = [feil ? T(`klokka i enheten er ${driftText(feil)}, og kurven er flyttet etter det`, `the clock in the device is ${driftText(feil)}, and the curve is moved by that`) : '', r.delvis ? T('enheten sluttet å svare underveis, så bare en del av loggen er med', 'the device stopped answering on the way, so only a part of the log is here') : ''].filter(Boolean);
+      if (merk.length) KU.merk.set(k.nk, merk.join('. '));
       KU.data.set(k.nk, l);
     } catch (e) { KU.feil.set(k.nk, e.message); }
     if (aapen()) { tegnListe(); tegnGraf(); }
@@ -288,7 +292,8 @@
     const el = $('ksGraf'), u = utsnitt();
     $('ksCsv').disabled = !u;
     $('ksNy').disabled = !KU.valgt.length;
-    const feil = KU.valgt.filter((id) => KU.feil.has(id)).map((id) => `<div class="ks-feil">${esc(KU.kilder.get(id).navn)}: ${esc(KU.feil.get(id))}</div>`).join('');
+    const sagt = KU.valgt.flatMap((id) => [KU.feil, KU.merk].filter((m) => m.has(id)).map((m) => [id, m.get(id)]));
+    const feil = sagt.map(([id, ord]) => `<div class="ks-feil">${esc(KU.kilder.get(id).navn)}: ${esc(ord)}</div>`).join('');
     if (!u) {
       tegnet = null; forrige.clear();
       el.innerHTML = `<div class="ks-tom">${KU.valgt.length && !feil ? `<span class="spin"></span> ${T('Leser loggene…', 'Reading the logs…')}`
