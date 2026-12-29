@@ -58,6 +58,7 @@ async function visForslag() {
   if (!ip) { FORSLAG = {ip: null, data: null}; tegnForslag(); return; }
   try {
     const d = await (await fetch('/api/forslag?ip=' + encodeURIComponent(ip))).json();
+    if (ip !== String($('localAddr')?.value || S.localAddr || '').split('/')[0]) return;      // another adapter was chosen meanwhile
     FORSLAG = {ip, data: d && d.status === 'done' ? d : null};
   } catch { FORSLAG = {ip, data: null}; }
   tegnForslag();

@@ -297,9 +297,11 @@ function meldBackend(nede, detalj) {
    the answers, so what is not caught is told here, once. While NABE itself is gone the banner says it. */
 function apiFeil(tekst) { const e = new Error(tekst); e.fraApi = true; return e; }
 window.addEventListener('unhandledrejection', (e) => {
-  if (!e.reason || !e.reason.fraApi) return;
+  // The same for a plain fetch nobody waited for: no contact, or an answer that was no answer.
+  const r = e.reason, nett = r instanceof TypeError && /fetch|network/i.test(r.message), rart = r instanceof SyntaxError && /JSON/i.test(r.message);
+  if (!r || !(r.fraApi || nett || rart)) return;
   e.preventDefault();
-  const m = e.reason.message, naa = Date.now();
+  const m = r.fraApi ? r.message : nett ? T('Ingen kontakt med NABE på denne PC-en.', 'No contact with NABE on this PC.') : T('NABE svarte noe som ikke lar seg lese.', 'NABE answered something that cannot be read.'), naa = Date.now();
   if (BACKEND_NEDE || (apiFeil.sist === m && naa - apiFeil.t < 8000)) return;
   apiFeil.sist = m; apiFeil.t = naa; toast(m, true);
 });
@@ -330,6 +332,25 @@ async function api(path, body) {
     throw apiFeil(T('Uventet svar fra serveren (ikke JSON)', 'Unexpected answer from the server (not JSON)'));
   }
 }
+
+/* For what is told as done afterwards. The server can answer nicely that it could not: then nothing after this runs, and the reason is
+   told by the one who tells of failed calls. Whoever wants to say something of their own about it uses api() and looks at the status. */
+async function apiOk(path, body) {
+  const r = await api(path, body);
+  if (r && r.status === 'error') throw apiFeil(r.error || T('NABE fikk det ikke til.', 'NABE could not do it.'));
+  return r;
+}
+/* The same with GET for what is only fetched, and with the answer of the server as it is, also when it is an error. */
+async function apiSvar(path, body) {
+  let res;
+  try { res = await fetch(path, body === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); }
+  catch { throw apiFeil(T('Ingen kontakt med NABE på denne PC-en.', 'No contact with NABE on this PC.')); }
+  const j = await res.json().catch(() => null);
+  if (!j || (!res.ok && !j.status)) return {status: 'error', error: (j && (j.error || (typeof j.detail === 'string' && j.detail))) || T(`Serveren svarte ${res.status}`, `The server answered ${res.status}`)};
+  return j;
+}
+/* Is this still the point, on this device, that is open? Every device has an analog-value 1, so the number alone does not tell. */
+const staarPaa = (adr, objid) => !!S.activeDev && S.activeDev.address === adr && (objid === undefined || S.selected === objid);
 
 /* The page's idea of being connected can go stale without anything failing:
    the backend restarts - autostart, a crash, a service restart - and comes
@@ -628,6 +649,8 @@ function visTall(v, des) {
   const s = des === undefined ? Number(v.toFixed(n)).toString() : v.toFixed(n);
   return (SPRAAK === 'en' ? s : s.replace('.', ',')).replace(/^-(?=0([.,]0*)?$)/, '').replace(/^-/, '\u2212');
 }
+/* A number as it came, only with the decimal sign of the language. */
+const medKomma = (v) => (SPRAAK === 'en' ? String(v) : String(v).replace('.', ','));
 /* Long numbers in groups of three, the way they stand in the drawing. The gap is only drawn: what is marked and copied is the number itself. */
 /* The time on the wall, in files and in their names. toISOString is UTC: what was saved at half past midnight got yesterday's date, and the times inside
    were an hour off, two in summer. */
@@ -853,7 +876,7 @@ async function connectTo(cidr, {quiet = false, restart = false} = {}) {
     if (S.connected && restart) { await api('/api/stop'); stopPolling(); }
     const d = await api('/api/start', {local_address: cidr || null});
     if (d.status === 'error') {
-      if (!quiet) toast(d.error || 'Tilkobling feilet', true);
+      if (!quiet) toast(d.error || T('Tilkobling feilet', 'Could not connect'), true);
     } else {
       savePrefs({iface: d.local_address});
     }
@@ -1673,7 +1696,7 @@ function renderSiteWarnings() {
         sp.textContent = lever ? T('svarer på ping', 'answers ping') : T('stille', 'silent');
         sp.classList.toggle('wr-ok', lever);
         sp.classList.toggle('wr-nei', !lever);
-        if (lever) toast(ip + ' svarer på ping, prøv «Sweep, grundig»');
+        if (lever) toast(T(ip + ' svarer på ping, prøv «Sweep, grundig»', ip + ' answers ping, try “Sweep, thorough”'));
       } catch (e) {
         sp.textContent = /404|not found/i.test(e.message || '')
           ? T('krever omstart', 'needs a restart') : T('feilet', 'failed');
@@ -1749,7 +1772,7 @@ function presenceTag(d) {
   const p = presence(d);
   if (!p || p.svar === p.av) return '';
   const tittel = T(`Svarte på ${p.svar} av de siste ${p.av} søkene`, `Answered ${p.svar} of the last ${p.av} searches`)
-    + (d._lastSeen ? `, sist sett ${new Date(d._lastSeen).toLocaleTimeString('no')}` : '');
+    + (d._lastSeen ? `, ${T('sist sett', 'last seen')} ${new Date(d._lastSeen).toLocaleTimeString('no')}` : '');
   return `<em class="dev-seen${p.naa ? '' : ' borte'}" title="${esc(tittel)}">${p.svar}/${p.av}</em>`;
 }
 
@@ -2201,9 +2224,9 @@ async function lagreAnleggsnavn(label, navn) {
     await husk([label], S.devices.filter(d => d._range === label));
     nokkel = minneNokkel(label);
   }
-  if (!nokkel) return;
-  const d = await api('/api/sites/name', {key: nokkel, name: navn});
-  if (d.status === 'done') { MINNE[nokkel] = d.site; if (typeof fyllOmradeliste === 'function') fyllOmradeliste(); }
+  if (!nokkel) { toast(T('Kunne ikke lagre navnet', 'Could not save the name'), true); return; }
+  const d = await apiOk('/api/sites/name', {key: nokkel, name: navn});
+  MINNE[nokkel] = d.site; if (typeof fyllOmradeliste === 'function') fyllOmradeliste();
 }
 /* Rename in place: the name turns into a field, Enter keeps it, Esc leaves it. */
 function navngiNett(label, head) {
@@ -2225,7 +2248,7 @@ function navngiNett(label, head) {
     if (ferdig) return;
     ferdig = true;
     const navn = inp.value.trim();
-    try { if (behold && navn !== naa) await lagreAnleggsnavn(label, navn); } catch { /* the name is a convenience */ }
+    try { if (behold && navn !== naa) await lagreAnleggsnavn(label, navn); } catch (f) { toast(f.message || T('Kunne ikke lagre navnet', 'Could not save the name'), true); }
     S._redigerNavn = false;
     S._renderUtsatt = false;
     renderDevices();
@@ -2500,7 +2523,7 @@ setInterval(() => { if (!document.hidden) markFreshness(); }, 15000);
 
 async function cancelJob() {
   if (!S.job) return;
-  await api('/api/job/' + S.job + '/cancel');
+  await apiOk('/api/job/' + S.job + '/cancel');
   toast(T('Lasting avbrutt', 'Loading cancelled'));
 }
 
@@ -2787,14 +2810,19 @@ async function selectDevice(ip, opts = {}) {
   const reservert = PRE.jobs.has(ip);
   const adoptJob = PRE.jobs.get(ip) || null;
   if (reservert) { PRE.jobs.delete(ip); PRE.fra.delete(ip); }
+  // The points of the one that was open go at once. Left there, whatever is chosen or read next would ask this device for the points of that one.
+  // The panel too: the form in it would have written to the same number on this device.
+  const annen = !S.activeDev || S.activeDev.address !== ip;
+  if (annen) { S.points = []; S.pointIndex = new Map(); S.sel.clear(); }
   S.activeDev = dev;   // set before any await, so prefetchTick sees it
+  if (annen) { S.selected = null; S.detail = null; renderInspector(); }
 
   // A thorough sweep runs for minutes. If it is still going when the user
   // picks a device, both fight over the same BACnet socket and the load
   // crawls or times out - which looked like "the points never appear".
   // Clicking a device says the scan has served its purpose.
   if (S.scanJob) {
-    status('Stopper skannet…');
+    status(T('Stopper skannet…', 'Stopping the scan…'));
     // The click is answered at once: which device it was, and what it is waiting for.
     renderDevices(); renderCtx();
     loadingView(ip, 0, 0, 'stopper', null, null);
@@ -2818,7 +2846,7 @@ async function selectDevice(ip, opts = {}) {
        number: the two bars are separate jobs, and the second one starting at
        75 % would read as the first having stalled. */
     kortFramdrift(ip, total ? (done / total) * 100 : 0, !total, phase);
-    if (handedOver) { status(`Leser beskrivelser… ${done}/${total}`); return; }
+    if (handedOver) { status(T(`Leser beskrivelser… ${done}/${total}`, `Reading descriptions… ${done}/${total}`)); return; }
     if (identity && Object.keys(identity).length) S.identity[ip] = identity;
     const fantes = !!$('loadbox');               // his own or that of the one before: either way it is a loading page, and changes at once
     // Svarer enheten innen et øyeblikk, kommer det aldri noen lastevisning å se på.
@@ -2920,7 +2948,7 @@ async function selectDevice(ip, opts = {}) {
     if (d && d.cancelled) {
       /* Avbrytelsen kan komme fordi DU trykket paa en annen enhet. Da skal
          ikke denne kjoringa legge en feilrute over den som lastes naa. */
-      if (gjelder()) { feilVisning(ip, 'Lasting avbrutt', 'Ingenting er lest fra enheten.'); status(''); }
+      if (gjelder()) { feilVisning(ip, T('Lasting avbrutt', 'Loading cancelled'), 'Ingenting er lest fra enheten.'); status(''); }
       return;
     }
     if (!d || d.status !== 'done') {
@@ -3050,7 +3078,8 @@ function renderSelBar() {
    bottleneck anyway, the write log then reads in the order things happened,
    and a failure part-way names exactly which points were already released. */
 async function releaseSelected() {
-  const rows = selectedVisible().filter(p => p.writable);
+  // Which device this is about is settled once. Another may be opened while the releases go out, and it has the same object numbers.
+  const adr = S.activeDev && S.activeDev.address, rows = adr ? selectedVisible().filter(p => p.writable) : [];
   if (!rows.length) { toast(T('Ingen skrivbare punkter valgt', 'No writable points selected'), true); return; }
   if (S.readOnly) { toast(T('Lesemodus er på: skriving er blokkert', 'Read-only is on: writing is blocked'), true); return; }
   const pri = parseInt($('selPri').value, 10);
@@ -3058,7 +3087,7 @@ async function releaseSelected() {
   const vis = rows.slice(0, 8).map(p => ' , ' + (p.name || p.objid)).join(NL)
             + (rows.length > 8 ? NL + T(`  … og ${rows.length - 8} til`, `  … and ${rows.length - 8} more`) : '');
   const msg = T(`Frigi prioritet ${pri} på ${rows.length} punkter`, `Release priority ${pri} on ${rows.length} points`) + NL + NL
-            + S.activeDev.address + NL + vis + NL + NL
+            + adr + NL + vis + NL + NL
             + T('Punktene faller tilbake til anleggets egen styring.', 'The points fall back to the plant’s own control.') + NL
             + T('Dette endrer et anlegg i drift. Fortsette?', 'This changes a plant in operation. Continue?');
   if (!await nabeBekreft(msg, {hold: true, art: 'frigi'})) return;
@@ -3069,12 +3098,12 @@ async function releaseSelected() {
   try {
     for (let i = 0; i < rows.length; i++) {
       const p = rows[i];
-      status(`Frigir ${i + 1} av ${rows.length}…`);
+      status(T(`Frigir ${i + 1} av ${rows.length}…`, `Releasing ${i + 1} of ${rows.length}…`));
       try {
-        const r = await api('/api/write', {address: S.activeDev.address, objid: p.objid,
+        const r = await api('/api/write', {address: adr, objid: p.objid,
                                            value: null, priority: pri, release: true});
         if (r.status === 'done') ok++;
-        else feil.push((p.name || p.objid) + ': ' + (r.error || 'feilet'));
+        else feil.push((p.name || p.objid) + ': ' + (r.error || T('feilet', 'failed')));
       } catch (e) {
         feil.push((p.name || p.objid) + ': ' + e.message);
       }
@@ -3083,14 +3112,15 @@ async function releaseSelected() {
     btn.disabled = false;
   }
   // Samme signal som en enkeltskriving: regulatoren fikk noe.
-  if (ok && S.activeDev && !bevegelseAv()) {
+  if (ok && !bevegelseAv()) {
     slaaPaaNytt(document.querySelector(
-      `.dev[data-ip="${CSS.escape(S.activeDev.address)}"]`), 'mottok', 1040);
+      `.dev[data-ip="${CSS.escape(adr)}"]`), 'mottok', 1040);
   }
   status(T(`${ok} av ${rows.length} frigitt på prioritet ${pri}`, `${ok} of ${rows.length} released at priority ${pri}`));
   toast(feil.length ? T(`${ok} frigitt, ${feil.length} feilet, se skriveloggen`, `${ok} released, ${feil.length} failed, see the write log`)
                     : T(`${ok} punkter frigitt på prioritet ${pri}`, `${ok} points released at priority ${pri}`), feil.length > 0);
-  await refreshMany(rows.map(p => p.objid));
+  if (typeof hentMine === 'function') hentMine();
+  if (S.activeDev && S.activeDev.address === adr) await refreshMany(rows.map(p => p.objid));
 }
 
 /* A channel on a bus coupler that has no number says why, and that goes with the value: when it is back, there is nothing to say any more. */
@@ -3102,12 +3132,12 @@ function taGrunn(p, grunner, ip) {
 }
 async function refreshMany(objids) {
   if (!S.activeDev || !objids.length) return;
-  const d = await api('/api/poll', {targets: {[S.activeDev.address]: objids}});
-  const v = d.values && d.values[S.activeDev.address];
-  if (!v) return;
+  const adr = S.activeDev.address, d = await api('/api/poll', {targets: {[adr]: objids}});
+  const v = d.values && d.values[adr];
+  if (!v || !S.activeDev || S.activeDev.address !== adr) return;
   for (const [objid, val] of Object.entries(v)) {
     const p = S.pointIndex.get(objid);
-    if (p) { p.value = val; p._t = Date.now(); taGrunn(p, d.grunner, S.activeDev.address); }
+    if (p) { p.value = val; p._t = Date.now(); taGrunn(p, d.grunner, adr); }
   }
   renderPoints(); renderInspector();
 }
@@ -3608,7 +3638,7 @@ async function lagreNotat(dev, tekst) {
   const key = noteKey(dev);
   if (!key) return;
   const d = await api('/api/notes', {key, text: tekst});
-  if (d.status !== 'done') { toast(d.error || 'Kunne ikke lagre notatet', true); return false; }
+  if (d.status !== 'done') { toast(d.error || T('Kunne ikke lagre notatet', 'Could not save the note'), true); return false; }
   S.notes = d.notes || {};
   S.noteSync = d.sync || null;
   renderDevices();
@@ -3621,10 +3651,10 @@ async function lagreNotat(dev, tekst) {
 function noteSyncTekst() {
   if (!S.noteUpstream) return '';
   const s = S.noteSync || {};
-  if (s.state === 'ok') return 'delt med fellesserveren';
-  if (s.state === 'ikke delt') return 'lagret her, men ikke delt, fellesserveren svarte ikke';
-  if (s.state === 'frakoblet') return 'lagret her, fellesserveren er ikke tilgjengelig';
-  return 'lagret her';
+  if (s.state === 'ok') return T('delt med fellesserveren', 'shared with the common server');
+  if (s.state === 'ikke delt') return T('lagret her, men ikke delt, fellesserveren svarte ikke', 'saved here, but not shared, the common server did not answer');
+  if (s.state === 'frakoblet') return T('lagret her, fellesserveren er ikke tilgjengelig', 'saved here, the common server is not available');
+  return T('lagret her', 'saved here');
 }
 
 /* ------------------------------------------------------------ dialog focus */
@@ -3782,7 +3812,7 @@ async function taImot(navn, fil, etterpaa) {
     if (lagreBilde(navn, uri)) {
       brukTema();
       if (etterpaa) etterpaa();
-      toast(`Bilde lagt inn (${kb} kB)`);
+      toast(T(`Bilde lagt inn (${kb} kB)`, `Picture added (${kb} kB)`));
     }
   } catch (e) {
     toast('Kunne ikke lese bildet: ' + e.message, true);
@@ -3814,9 +3844,9 @@ function velgBilde(navn, etterpaa) {
 
 function lesbarhetRad(p) {
   const k = lesbarhet(p);
-  const tall = k.toFixed(1).replace('.', ',');
+  const tall = medKomma(k.toFixed(1));
   if (k >= 4.5) {
-    return `<div class="tema-hjelp">Tekst mot bakgrunn: <b>${tall}:1</b> \u2014 lesbar</div>`;
+    return `<div class="tema-hjelp">${T('Tekst mot bakgrunn:', 'Text against the background:')} <b>${tall}:1</b>, ${T('lesbar', 'readable')}</div>`;
   }
   return `<div class="tema-advarsel">
     Tekst mot bakgrunn: <b>${tall}:1</b>. Under 4,5:1 blir punktlista tung å lese.
@@ -4702,8 +4732,8 @@ let MINNE = {};
 async function hentMinne() {
   try {
     const d = await (await fetch('/api/sites')).json();
-    MINNE = d.sites || {};
-  } catch { MINNE = {}; }
+    if (d.sites) MINNE = d.sites;
+  } catch { /* what was known stays known */ }
   fyllOmradeliste();
 }
 
@@ -5053,7 +5083,7 @@ function tegnTema() {
       savePrefs({tema});
       brukTema();
       tegnTema();
-      toast('Oppsett: ' + b.dataset.forvalg);
+      toast(T('Oppsett: ', 'Setup: ') + b.dataset.forvalg);
     };
   });
 
@@ -6343,14 +6373,16 @@ function startInlineSkriv(td, p) {
 }
 /* The point's own page knows what holds it. It is waited for, so that a point without priorities is not promised that it will be let go of. */
 async function detaljene(p) {
+  const adr = S.activeDev && S.activeDev.address; if (!adr) return false;
   if (S.selected !== p.objid) selectPoint(p.objid);
-  for (let i = 0; i < 60 && S.selected === p.objid && !S.detail && !S.detailError; i++) await new Promise((r) => setTimeout(r, 50));
-  return S.selected === p.objid;
+  for (let i = 0; i < 60 && staarPaa(adr, p.objid) && !S.detail && !S.detailError; i++) await new Promise((r) => setTimeout(r, 50));
+  return staarPaa(adr, p.objid);
 }
 async function skrivFraRaden(p, raa) {
+  const adr = S.activeDev && S.activeDev.address;
   if (!await detaljene(p)) return;
   const uten = utenPri(S.detail);
-  skrivPunkt(p, uten ? {raa, varig: true} : {raa, pri: 8, autoMin: 15, velg: true});
+  skrivPunkt(p, uten ? {raa, varig: true, paa: adr} : {raa, pri: 8, autoMin: 15, velg: true, paa: adr});
 }
 /* Is it to be forced for a while, or set and left? What a point is run by is forced for a while, always. For a setpoint NABE does as you did the last time. */
 const skrivesFast = (p) => !/-output$/.test(p.type) && loadPrefs().skrivFast === true;
@@ -6587,8 +6619,8 @@ function renderPoints() {
   const sbTot = $('sbShownTot');
   if (sbTot) {
     const skjult = S.points.length - all.length;
-    sbTot.textContent = skjult > 0 ? ` av ${S.points.length}` : '';
-    sbTot.title = skjult > 0 ? `${skjult} punkter er filtrert bort` : '';
+    sbTot.textContent = skjult > 0 ? T(` av ${S.points.length}`, ` of ${S.points.length}`) : '';
+    sbTot.title = skjult > 0 ? T(`${skjult} punkter er filtrert bort`, `${skjult} points are filtered out`) : '';
   }
   renderSelBar();
   if (!all.length) {
@@ -7322,6 +7354,7 @@ function nyesteVerdi(objid, v) {
   p.value = v; p._t = Date.now(); updateValueCells([objid], true);
 }
 async function selectPoint(objid) {
+  if (!S.pointIndex.size) return;                      // the device is still being read, and nothing is there to choose
   if (S.selected !== objid) {
     S.tlData = null;
     S.tlHentet = null;
@@ -7332,13 +7365,15 @@ async function selectPoint(objid) {
   if (window.nabeSkjema) window.nabeSkjema.merk();
   renderInspector();
   if (!S.activeDev || iFortid()) return;
+  // Moved on means another point, or the same number on another device: every device has an analog-value 1.
+  const adr = S.activeDev.address, videre = () => !staarPaa(adr, objid);
   try {
-    const d = await api('/api/object/detail', {address: S.activeDev.address, objid});
-    if (S.selected !== objid) return;              // user moved on already
+    const d = await api('/api/object/detail', {address: adr, objid});
+    if (videre()) return;
     if (d.status === 'done') taDetalj(objid, d);
-    else S.detailError = d.error || 'Enheten svarte ikke på egenskapsforespørselen.';
+    else S.detailError = d.error || T('Enheten svarte ikke på spørsmålet om egenskapene.', 'The device did not answer when asked for the properties.');
   } catch (e) {
-    if (S.selected !== objid) return;
+    if (videre()) return;
     S.detailError = e.message;
   }
   // Always re-render: without this a failed read leaves "laster…" on screen
@@ -7358,7 +7393,7 @@ async function friskDetalj(objid) {
   if (!S.activeDev || S.selected !== objid || iFortid() || !erBacnet(S.activeDev)) return;
   const ip = S.activeDev.address; S.detailNaar = Date.now(); let d;
   try { d = await api('/api/object/detail', {address: ip, objid}); } catch { return; }
-  if (d.status !== 'done' || S.selected !== objid || !S.activeDev || S.activeDev.address !== ip) return;
+  if (d.status !== 'done' || !staarPaa(ip, objid)) return;
   taDetalj(objid, d); renderInspector();
 }
 
@@ -7697,7 +7732,7 @@ function alleBlock(p, d) {
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-alle]');
-  if (!b || !S.activeDev) return;
+  if (!b || !S.activeDev || S.selected !== b.dataset.alle) return;
   const oid = b.dataset.alle, key = `${S.activeDev.address}|${oid}`;
   S.alle = S.alle || {};
   S.alle[key] = {laster: true};
@@ -7729,6 +7764,7 @@ function radAttr(k, v) {
 }
 function startRediger(dd) {
   const prop = dd.dataset.prop, raw = JSON.parse(dd.dataset.raw), gammel = dd.innerHTML, type = typeof raw;
+  const p = S.pointIndex.get(S.selected), adr = S.activeDev && S.activeDev.address, oid = S.selected;      // what the field was opened for
   const felt = type === 'boolean'
     ? `<select class="red-felt field"><option value="true"${raw ? ' selected' : ''}>true</option><option value="false"${raw ? '' : ' selected'}>false</option></select>`
     : `<input class="red-felt field" type="text"${type === 'number' ? ' inputmode="decimal"' : ''} value="${esc(raw === null ? '' : type === 'number' ? (SPRAAK === 'en' ? String(raw) : String(raw).replace('.', ',')) : String(raw))}">`;
@@ -7747,8 +7783,7 @@ function startRediger(dd) {
       if (isNaN(ny)) { toast(T('Det er ikke et tall', 'That is not a number'), true); f.classList.remove('rist'); void f.offsetWidth; f.classList.add('rist'); f.focus(); return; }
     } else { ny = tekst; if (raw === null && !isNaN(lesTall(tekst))) ny = lesTall(tekst); }
     if (ny === raw) { avbryt(); return; }
-    const p = S.pointIndex.get(S.selected), adr = S.activeDev && S.activeDev.address, oid = S.selected;
-    if (!p || !adr) { avbryt(); return; }
+    if (!p || !staarPaa(adr, oid)) { avbryt(); return; }
     const NL = String.fromCharCode(10), naa = raw === null ? '–' : String(raw);
     const msg = T('Endre egenskapen ', 'Change the property ') + prop + NL + NL + (p.name || p.objid) + NL + adr + NL + NL + T('Nå: ', 'Now: ') + naa + NL + T('Ny: ', 'New: ') + ny
       + NL + NL + T('Dette endrer et anlegg i drift. Fortsette?', 'This changes a plant in operation. Continue?');
@@ -7762,7 +7797,7 @@ function startRediger(dd) {
       const e = String(r.error || '');
       const grunn = /write-access-denied/.test(e) ? T('Enheten tillater ikke at denne egenskapen endres', 'The device does not allow this property to be changed')
         : /value-out-of-range|out-of-range/.test(e) ? T('Verdien er utenfor det enheten tar imot', 'The value is outside what the device accepts')
-        : /invalid-data-type|datatype/.test(e) ? T('Enheten forventer en annen verdityper', 'The device expects another kind of value')
+        : /invalid-data-type|datatype/.test(e) ? T('Enheten forventer en annen verditype', 'The device expects another kind of value')
         : /unknown-property/.test(e) ? T('Enheten har ikke denne egenskapen', 'The device does not have this property')
         : (e || T('Enheten tok ikke imot endringen', 'The device did not accept the change'));
       toast(prop + ': ' + grunn, true); avbryt(); return;
@@ -7771,7 +7806,7 @@ function startRediger(dd) {
     // Les tilbake det enheten faktisk har nå, så skjermen viser fasit og ikke det vi sendte.
     try {
       const d2 = await api('/api/object/detail', {address: adr, objid: oid});
-      if (d2.status === 'done' && S.selected === oid) {
+      if (d2.status === 'done' && staarPaa(adr, oid)) {
         taDetalj(oid, d2);
         if (typeof d2.properties['object-name'] === 'string') p.name = d2.properties['object-name'];
         if (typeof d2.properties.description === 'string' && !d2.levende) p.description = d2.properties.description;
@@ -7782,7 +7817,7 @@ function startRediger(dd) {
         if (r2.status === 'done') S.alle[`${adr}|${oid}`] = r2;
       }
     } catch (err) { /* skjermen beholder det som ble skrevet */ }
-    if (S.selected === oid) {
+    if (staarPaa(adr, oid)) {
       renderInspector();
       if (prop === 'object-name' || prop === 'description') renderPoints();
       const ny_dd = document.querySelector(`#inspector dd[data-prop="${CSS.escape(prop)}"]`);
@@ -7928,7 +7963,7 @@ async function hentTrendlogg(p) {
   d.objid = p.objid;
   d.unit = p.unit_symbol || d.unit_kilde;
   // Another point may have been chosen while the log was read; and the inspector may have been drawn again.
-  if (S.selected !== p.objid) return;
+  if (!staarPaa(adr, p.objid)) return;
   S.tlData = d;
   const na = $('tlBody');
   if (!na) return;
@@ -8151,7 +8186,7 @@ async function refreshReadOnly() {
   try {
     const d = await (await fetch('/api/readonly')).json();
     S.readOnly = !!d.enabled;
-  } catch { S.readOnly = false; }
+  } catch { /* no answer is not a yes: it stays as it was */ }
   syncMenuStates();
   if (S.selected) renderInspector();
 }
@@ -8167,14 +8202,15 @@ function roNotice() {
    click outside close it, like every other dialog here. */
 // What stands in the write log is what was sent. This is the same as the point itself would say it.
 const loggVerdi = (p, v) => (v === null || v === undefined ? null : /^binary/.test(p.type) ? (/^(1|active|true)$/i.test(String(v)) ? 'active' : 'inactive') : typeof v === 'number' ? v : lesTall(v));
+/* Before and after, in the words of the point: for the log, for the visit report and for whoever asks. */
+const skrevetOrd = (e, v) => { if (v === null || v === undefined) return '–'; const p = (S.cache[e.address] || []).find((x) => x.objid === e.objid), n = typeof v === 'number' ? v : lesTall(v); return p ? verdiOrd({...p, value: /^binary/.test(p.type) ? (/^(1|active|true)$/i.test(String(v)) ? 'active' : 'inactive') : Number.isFinite(n) ? n : v, unread: false}) : typeof v === 'number' ? visTall(v) : String(v); };
 async function showWriteLog() {
-  const d = await (await fetch('/api/writelog')).json();
+  const d = await apiSvar('/api/writelog'); if (d.status !== 'done') { toast(d.error || T('Fikk ikke lest loggen', 'Could not read the log'), true); return; }
   const rader = (d.entries || []).slice().sort((x, y) => y.ts - x.ts);
   if (!rader.length) { toast(T('Ingen skrivinger logget', 'No writes logged')); return; }
   const lokal = SPRAAK === 'en' ? 'en-GB' : 'nb-NO';
   const navn = (ip) => enhNavn(S.devices.find(x => x.address === ip));
   const pkt = (ip, oid) => (S.cache[ip] || []).find(x => x.objid === oid), punkt = (ip, oid) => (pkt(ip, oid) || {}).name || '';
-  const vist = (e, v) => { if (v === null || v === undefined) return '–'; const p = pkt(e.address, e.objid), n = typeof v === 'number' ? v : lesTall(v); return p ? verdiOrd({...p, value: /^binary/.test(p.type) ? (/^(1|active|true)$/i.test(String(v)) ? 'active' : 'inactive') : Number.isFinite(n) ? n : v, unread: false}) : typeof v === 'number' ? visTall(v) : String(v); };
   const dager = new Map();
   for (const e of rader) {
     const dag0 = new Date(e.ts * 1000).toLocaleDateString(lokal, {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}), dag = dag0.charAt(0).toUpperCase() + dag0.slice(1);
@@ -8191,7 +8227,7 @@ async function showWriteLog() {
       <span class="wl-hva ${e.action === 'write' ? 'skriv' : 'frigi'}">${esc(hva(e))}</span>
       <span class="wl-pkt" title="${esc(adrVis(e.objid))}">${esc(pn || adrVis(e.objid))}<small>${esc(navn(e.address) || adrVis(e.address))}</small></span>
       <span class="wl-pri">pri ${esc(String(e.priority ?? '–'))}</span>
-      <span class="wl-ver">${e.action === 'write' ? `${esc(vist(e, e.before))} <i>→</i> <b>${esc(vist(e, e.value))}</b>` : ''}</span>
+      <span class="wl-ver">${e.action === 'write' ? `${esc(skrevetOrd(e, e.before))} <i>→</i> <b>${esc(skrevetOrd(e, e.value))}</b>` : ''}</span>
       <span class="wl-st" title="${esc(e.error || '')}">${ok ? '' : esc(T('feilet', 'failed'))}</span>
     </div>`;
   };
@@ -8288,8 +8324,10 @@ function holderUenig(p, d) {
 
 /* The one way to write, whoever asks for it: the form in the panel or the row in the table. What it says now, what it will say and for how long stand in the
    question, and afterwards everything about the point is read again. */
-async function skrivPunkt(p, {raa = '', pri = null, autoMin = null, release = false, felt = null, varig = false, velg = false} = {}) {
+async function skrivPunkt(p, {raa = '', pri = null, autoMin = null, release = false, felt = null, varig = false, velg = false, paa = null} = {}) {
   const adr = S.activeDev && S.activeDev.address; if (!adr) return;
+  // The form was made for a point on one device. With another one open by now, the same number is another thing.
+  if (paa && paa !== adr) { toast(T('En annen enhet er åpnet. Ingenting er skrevet.', 'Another device was opened. Nothing was written.'), true); return; }
   if (release || pri === null || varig) autoMin = null;
   let value = null, nyTxt = raa;
   if (!release) {
@@ -8332,8 +8370,9 @@ async function skrivPunkt(p, {raa = '', pri = null, autoMin = null, release = fa
     : r.auto_release_min ? T(`Skrevet. Slippes ${window.nabeTolk.klokka(Date.now() + r.auto_release_min * 60000)}`, `Written. Released ${window.nabeTolk.klokka(Date.now() + r.auto_release_min * 60000)}`) : T('Skrevet', 'Written'));
   if (!S.activeDev || S.activeDev.address !== adr) return;
   skriveEffekt(p.objid);
-  await refreshOne(p.objid); friskDetalj(p.objid); window.nabeTing.skrev(p);
-  if (varig) window.nabeTing.voktSatt(p, value);
+  if (varig) window.nabeTing.voktSatt(p, value, adr);
+  await refreshOne(p.objid); if (!staarPaa(adr)) return;
+  friskDetalj(p.objid); window.nabeTing.skrev(p);
 }
 const hvemHolder = (p, d, pri) => { const pa = priTabell(d); if (pa) for (let n = 1; n < pri; n++) if (priHar(pa, n)) return T(`Prioritet ${n} holder punktet på ${priOrd(p, d, pa[n - 1])}, så dette virker ikke før den er sluppet`, `Priority ${n} holds the point at ${priOrd(p, d, pa[n - 1])}, so this has no effect until that is released`); return ''; };
 
@@ -8344,7 +8383,7 @@ function wireWriteForm(p, d) {
   const standard = () => { if (to && to._for !== to.dataset.fast) { pri.value = erFast() ? '16' : '8'; to._for = to.dataset.fast; } }; standard();
   const valgt = () => (pri && pri.value !== '' ? parseInt(pri.value, 10) : null);
   // The lowest priority is what a plain write is, and a device that has never heard of priorities understands it too.
-  const send = (release) => skrivPunkt(p, {raa: String(felt.value ?? '').trim(), pri: release && slipp.dataset.pri ? +slipp.dataset.pri : !release && erFast() && valgt() === 16 ? null : valgt(), autoMin: (auto && parseFloat(auto.value)) || null, release, felt, varig: !release && erFast()});
+  const paa = S.activeDev && S.activeDev.address, send = (release) => skrivPunkt(p, {paa, raa: String(felt.value ?? '').trim(), pri: release && slipp.dataset.pri ? +slipp.dataset.pri : !release && erFast() && valgt() === 16 ? null : valgt(), autoMin: (auto && parseFloat(auto.value)) || null, release, felt, varig: !release && erFast()});
   knapp.onclick = () => send(false);
   if (slipp) slipp.onclick = () => send(true);
   /* The button is quiet until there is something to write, and then says exactly what it will do: the value and the priority, read once more on
@@ -8375,9 +8414,9 @@ function wireWriteForm(p, d) {
 
 async function refreshOne(objid) {
   if (!S.activeDev) return;
-  const d = await api('/api/poll', {targets: {[S.activeDev.address]: [objid]}});
-  const v = d.values && d.values[S.activeDev.address];
-  if (v && objid in v) {
+  const adr = S.activeDev.address, d = await api('/api/poll', {targets: {[adr]: [objid]}});
+  const v = d.values && d.values[adr];
+  if (v && objid in v && S.activeDev && S.activeDev.address === adr) {
     const p = S.pointIndex.get(objid);
     if (p) {
       p.value = v[objid]; p._t = Date.now(); renderPoints(); renderInspector();
@@ -9346,7 +9385,7 @@ $('schBtn').onclick = () => openSchedules();
 $('edeFile').onchange = (e) => onEdeFile(e);
 $('wlogBtn').onclick = showWriteLog;
 $('roBtn').onclick = async () => {
-  const d = await api('/api/readonly', {enabled: !S.readOnly});
+  const d = await apiOk('/api/readonly', {enabled: !S.readOnly});
   S.readOnly = !!d.enabled;
   toast(S.readOnly ? T('Lesemodus på: skriving blokkert', 'Read-only on: writing blocked') : T('Lesemodus av', 'Read-only off'));
   refreshReadOnly();
@@ -9554,7 +9593,7 @@ $('rangeInput').addEventListener('change', e => {
   if (modus && [...$('modeSel').options].some(o => o.value === modus) && $('modeSel').value !== modus) {
     $('modeSel').value = modus;
     savePrefs({mode: modus});
-    toast(`Bruker ${$('modeSel').selectedOptions[0].textContent} som sist på dette anlegget`);
+    toast(T(`Bruker ${$('modeSel').selectedOptions[0].textContent} som sist på dette anlegget`, `Using ${$('modeSel').selectedOptions[0].textContent} as last time at this plant`));
   }
 });
 $('modeSel').addEventListener('change', e => savePrefs({mode: e.target.value}));

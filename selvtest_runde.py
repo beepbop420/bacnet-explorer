@@ -2,9 +2,12 @@
 rooms found on a floor plan, and pictures fitted to the plant. Every name here is made up."""
 import hashlib
 import json
+import os
 import re
 import struct
 import subprocess
+import sys
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -284,6 +287,48 @@ console.log(JSON.stringify([ta, L.folge.length, L.folge.some((r) => 'q1' in r.k 
     sjekk("klemmer: en inngang og en utgang med samme nummer holdes fra hverandre", 'r"\\d{1,3}\\.\\d{1,2}[io]?"' in Path(nk.__file__).read_text(encoding="utf-8"))
 
 
+def _avriming(sjekk) -> None:
+    """A heat pump that takes the ice off itself says so in its mode while the status goes on saying that it runs."""
+    src = (HER / "js" / "nabe-maskin.js").read_text(encoding="utf-8")
+    biter = [re.search(m, src, re.M).group(0) for m in (r"^  const MASKINTRINN = .*$", r"^    const rimer = .*$", r"^    M\.trinn = .*$", r"^    const trinnet = .*$")]
+    varmer = re.search(r"const varmer = (/.*?/)\.test\(ord\) \? true", src).group(1)
+    r = _node("""const tk = () => ({slaa: (l, t) => (l.find(([re]) => re.test(t)) || [])[1]}), sier = (p) => (p ? p.t : ''), tall = () => null, kretser = [], M = {}; let hode;
+""" + "\n".join(biter) + """
+const pr = (status, modus) => { hode = {pkt: {status: {t: status}, modus: modus === null ? undefined : {t: modus}}}; return M.trinn(); };
+console.log(JSON.stringify([pr('running', 'heat'), pr('running', 'defrost'), pr('running', 'avriming'), pr('off', 'defrost'), pr('running', null), """ + varmer + """.test('defrost')]))""")
+    sjekk("maskin: avriming i modusen vinner over «går» i statusen, og bare da", r == ["gaar", "rimer", "rimer", "av", "gaar", True], str(r))
+
+
+def _skrevet(sjekk) -> None:
+    """What was written is told in the point's own words everywhere, and numbers follow the language."""
+    app = (HER / "app.js").read_text(encoding="utf-8")
+    biter = [re.search(m, app, re.M).group(0) for m in (r"^const skrevetOrd = .*$", r"^const medKomma = .*$")]
+    r = _node("""let SPRAAK = 'nb'; const S = {cache: {a: [{objid: 'binary-value,1', type: 'binary-value'}, {objid: 'analog-value,1', type: 'analog-value'}]}};
+const lesTall = (v) => parseFloat(String(v).replace(',', '.')), verdiOrd = (p) => p.type + ':' + p.value;
+""" + "\n".join(biter) + """
+const o = (objid, v) => skrevetOrd({address: 'a', objid}, v), ut = [o('binary-value,1', '1'), o('binary-value,1', 'inactive'), o('analog-value,1', '21.5'), o('analog-value,1', null), medKomma(21.5)];
+SPRAAK = 'en'; ut.push(medKomma(21.5)); console.log(JSON.stringify(ut))""")
+    sjekk("skrevet: loggen, rapporten og spørrefeltet sier verdien med punktets egne ord", r == ["binary-value:active", "binary-value:inactive", "analog-value:21.5", "\u2013", "21,5", "21.5"], str(r))
+    raa = [f for f in ("nabe-besok.js", "nabe-spor.js") if re.search(r"String\(e\.value\)|\$\{e\.value\}", (HER / "js" / f).read_text(encoding="utf-8"))]
+    vakt = (HER / "js" / "nabe-felt.js").read_text(encoding="utf-8")
+    app_ = (HER / "app.js").read_text(encoding="utf-8")
+    los = re.search(r"^async function releaseSelected\(.*?^}$", app_, re.M | re.S).group(0)
+    r = _node("""const T = (n) => n, $ = () => ({value: '8', disabled: false}), nabeBekreft = async () => true, status = () => {}, toast = () => {}, bevegelseAv = () => true, frisk = [], refreshMany = async (o) => frisk.push(o);
+const S = {activeDev: {address: 'A'}, readOnly: false}, sendt = [], rader = [1, 2, 3].map((n) => ({objid: 'analog-value,' + n, writable: true})), selectedVisible = () => rader;
+const api = async (sti, b) => { sendt.push(b.address); S.activeDev = {address: 'B'}; return {status: 'done'}; };
+""" + los + """
+releaseSelected().then(() => console.log(JSON.stringify([sendt, frisk.length])))""")
+    sjekk("frigi: bytter du enhet mens det frigis, går resten fortsatt til den du valgte dem på", r == [["A", "A", "A"], 0], str(r))
+    tlf = (HER / "nabe_mobil.html").read_text(encoding="utf-8")
+    biter = [re.search(m, tlf, re.M | re.S).group(0) for m in (r"^const IKKE_SLUPPET = [^\n]*$", r"^async function slipp\(.*?^}$")]
+    r = _node("""const T = (n) => n, sagt = [], toast = (t) => sagt.push(t); let svar; const api = async () => { if (!svar) throw new Error('401'); return svar; };
+""" + "\n".join(biter) + """
+(async () => { const ut = []; for (svar of [{status: 'error', error: 'nei'}, null, {status: 'usikkert', error: 'kanskje'}, {status: 'done'}]) ut.push([await slipp('a', 'o', 8, true), IKKE_SLUPPET.get('a|o|8') || '']); console.log(JSON.stringify([ut, sagt.length])); })()""")
+    sjekk("telefon: et punkt som ikke slapp, regnes ikke som sluppet, og grunnen blir stående til det slipper",
+          r == [[[False, "nei"], [False, "Telefonen må logge inn på nytt."], [False, "kanskje"], [True, ""]], 0] and "if (!await slipp(" in tlf, str(r))
+    sjekk("skrevet: ingen av dem viser den rå verdien, heller ikke vinduet når du går", not raa and "String(o.value)" not in vakt and "feilet.set(nokkel(o)" in vakt, str(raa))
+
+
 def _vinduer(sjekk) -> None:
     """Two windows with a plant each: neither makes the other one's forgotten, and a closed one is let go of."""
     import nabe_folg
@@ -302,8 +347,101 @@ def _vinduer(sjekk) -> None:
     sjekk("vinduer: det siste vinduet slippes ikke, for telefonen kan se på alarmene uten det", not alene and v.alle("folg") == ["127.0.1.2", "127.0.1.3"], str(v.alle("folg")))
 
 
+_LAAST = r"""
+import ctypes, json, os, sys, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1]); os.chdir(sys.argv[1])
+import server as s, nabe_modbus as nm, lokalnett as ln, nabe_mobil as mob
+D, ut = Path(os.environ["NABE_DATA"]), {}
+k = ctypes.windll.kernel32; k.CreateFileW.restype = ctypes.c_void_p; k.CloseHandle.argtypes = [ctypes.c_void_p]
+sov, time.sleep = time.sleep, lambda t: sov(min(t, .01))
+def laast(fil, f):
+    h = k.CreateFileW(str(fil), 0x80000000, 0, None, 3, 0, None)          # nobody else may open it
+    try: return f()
+    except OSError as e: return type(e).__name__
+    finally: k.CloseHandle(h)
+def fil(navn, d):
+    p = Path(navn); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(d), encoding="utf-8"); return p
+les = lambda p: json.loads(Path(p).read_text(encoding="utf-8"))
+p = fil(s.RELEASE_FILE, {"a": {"due_ts": 1}}); s._load_pending()
+laast(p, lambda: s._pending_add("b", {"due_ts": 2})); s._pending_add("c", {"due_ts": 3}); ut["slippes"] = sorted(les(p))
+p = fil(s.SITES_FILE, {"10.1.2.0/24": {"navn": "Gammelt", "ranges": ["10.1.2.0/24"]}}); s.SITES.clear(); laast(p, s._load_sites)
+s.SITES["10.1.3.0/24"] = {"navn": "Nytt", "ranges": ["10.1.3.0/24"]}; ut["laast"] = laast(p, s._save_sites); ut["lagret"] = s._save_sites(); ut["anlegg"] = sorted(les(p))
+p = fil(s.NOTES_FILE, {"x": {"text": "gammel"}}); s.NOTES.clear(); laast(p, s._load_notes); s.NOTES["y"] = {"text": "ny"}; s._save_notes(); ut["notater"] = sorted(les(p))
+kart = nm.MapStore(D / "m"); p = fil(kart.assign_file, {"mb:1": "a"}); ut["kart"] = laast(p, lambda: kart.assign("mb:2", "b")); kart.assign("mb:3", "c"); ut["tilordnet"] = sorted(les(p))
+p = fil(s._besok_fil("k"), [{"t": 1}, {"t": 2}]); ut["besok"] = laast(p, lambda: s.lagre_besok(s.BesokBody(key="k", data={"enheter": {}}))); ut["besokene"] = len(les(p))
+p = fil(D / "lokal.json", {"satt": {"Ethernet": {"ip": "10.1.2.9"}}}); ut["kort"] = laast(p, lambda: ln.les(p)); ut["satt"] = list(ln.les(p)["satt"])
+mob.PAR_FIL = fil(D / "par.json", {"enheter": [{"navn": "T"}]}); ut["par"] = laast(mob.PAR_FIL, mob.par_les)
+p = D / "skadet.json"; p.write_text("{halv", encoding="utf-8"); ut["skadet"] = [nm.les_hel(p, {}), p.exists(), (D / "skadet.json.skadet").exists()]
+print("SVAR" + json.dumps(ut)); sys.stdout.flush(); os._exit(0)
+"""
+
+
+def _laast(sjekk) -> None:
+    """A file somebody else holds for a moment is not an empty file. Taken for one, what was in it is gone at the next save."""
+    if os.name != "nt":
+        return
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as mappe:
+        f = Path(mappe) / "laast.py"
+        f.write_text(_LAAST, encoding="utf-8")
+        r = subprocess.run([sys.executable, str(f), str(HER)], capture_output=True, text=True, encoding="utf-8", timeout=90,
+                           env={**os.environ, "NABE_DATA": mappe, "PYTHONUTF8": "1"})
+    m = re.search(r"^SVAR(.*)$", r.stdout, re.M)
+    u = json.loads(m.group(1)) if m else {}
+    sjekk("låst fil: punktene som skal slippes glemmes ikke om fila er opptatt når et nytt kommer til", u.get("slippes") == ["a", "b", "c"], str(u or r.stderr[-400:]))
+    sjekk("låst fil: anleggsminnet og notatene som ikke lot seg lese ved start, skrives ikke over",
+          u.get("laast") is False and u.get("lagret") is True and u.get("anlegg") == ["10.1.2.0/24", "10.1.3.0/24"] and u.get("notater") == ["x", "y"], str(u))
+    sjekk("låst fil: registerkart, besøk, nettkort og telefoner sier fra i stedet for å tro at det er tomt",
+          u.get("kart") == u.get("besok") == u.get("kort") == u.get("par") == "FilOpptatt" and u.get("tilordnet") == ["mb:1", "mb:3"] and u.get("besokene") == 2 and u.get("satt") == ["Ethernet"], str(u))
+    sjekk("låst fil: en ødelagt fil legges til side og slettes ikke", u.get("skadet") == [{}, False, True], str(u.get("skadet")))
+
+
+# Looked at one by one: the answer belongs to the whole window, or the window it is put into is thrown away when something else is opened.
+_SETT = {"app.js $('roBtn').onclick", "app.js ?", "app.js lagreAnleggsnavn", "app.js lagreTagging", "app.js sp.onclick", "js/nabe-arbeidsliste.js ?", "js/nabe-bakover.js send",
+         "js/nabe-besok.js window.aapneRapport", "js/nabe-covinc.js skriv", "js/nabe-del.js ?", "js/nabe-igang.js aapne", "js/nabe-kontakt.js folg",
+         "js/nabe-kopier.js kjor", "js/nabe-mobil.js endre", "js/nabe-mobil.js klikk", "js/nabe-moderne.js ?", "js/nabe-moderne.js hentBakgrunn",
+         "js/nabe-moderne.js takt", "js/nabe-punktlogg.js lagre", "js/nabe-start.js velg", "js/nabu-laas.js bogLaasOpp", "js/nabu-laas.js laasBytt",
+         "nabe_del.html hent", "nabe_mobil.html gaa", "nabe_mobil.html pollEn"}
+_USETT = {"app.js connectTo", "app.js selectDevice", "js/nabe-bakover.js window.aapneBakover", "js/nabe-modbus.js avbrytUtforsk",
+         "js/nabe-modbus.js stoppSkann"}
+# What they wait for never throws: it answers with an error instead, and the button is let go of then.
+_KNAPP = {"app.js runScan", "js/nabe-felt.js lag.querySelector('#lvFrigi').onclick", "js/nabe-lokal.js lokalSett", "js/nabe-nyhetsbrev.js ?", "js/nabe-register.js ?",
+          "js/nabe-ukeprogram.js lagreUke", "js/nabu-laas.js bogLaasOpp", "nabe_mobil.html m.onclick"}
+# Files that are only read, or that are nobody's work: the shape of the window, the port, what is in a package, a simulator, a visit being looked at.
+_RETT_LESING = {"nabe_app.py geo_fil", "nabe_knx.py f", "nabe_modbus.py f", "nabe_modbus.py fil", "nabe_nyhetsbrev.py Path(mappe) / FIL",
+         "nabe_oppdater.py sigfil", "nabe_sim.py fil", "nabe_sim.py styrfil", "nabo_bog.py f", "server.py KI_VALG", "server.py PORT_FIL",
+         "server.py f", "server.py fil", "server.py klar", "server.py meta"}
+
+
+def _kode(sjekk) -> None:
+    r = subprocess.run(["node", "--expose-internals", "kodesjekk.js"], cwd=HER, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    try:
+        u = json.loads(r.stdout)
+    except ValueError:
+        sjekk("kode: sidene lar seg lese som struktur", False, (r.stderr or r.stdout)[-400:])
+        return
+    sjekk("kode: hvert kall fra sidene finnes på serveren, med samme metode", u["kall"] > 250 and not u["ruter"], str(u["ruter"]))
+    sjekk("kode: ingen knapp blir stående død når kallet feiler", u["funksjoner"] > 300 and not set(u["knapp"]) - _KNAPP, str(sorted(set(u["knapp"]) - _KNAPP)))
+    ny = sorted(set(u["usett"]) - _USETT)
+    sjekk("kode: ingen lagring uten at svaret blir sett på", not ny, f"se på dem, og bruk apiOk: {ny}")
+    ny = sorted(set(u["sent"]) - _SETT)
+    sjekk("kode: et sent svar legges ikke inn i noe annet enn det som ble spurt om", not ny, f"spør med staarPaa eller lignende etter svaret: {ny}")
+    rett = sorted({f"{f.name} {m.group(1)}" for f in HER.glob("*.py") if not f.name.startswith("selvtest")
+                   for m in re.finditer(r"json\.loads\(\(?([\w.() /]+?)\)?\.read_text", f.read_text(encoding="utf-8"))} - _RETT_LESING)
+    sjekk("kode: egne filer leses med les_hel, så en opptatt fil ikke blir en tom", not rett, str(rett))
+    app_, tlf, vindu = ((HER / f).read_text(encoding="utf-8") for f in ("app.js", "nabe_mobil.html", "nabe_app.py"))
+    skriv = re.search(r"^async function skrivPunkt\(.*?^}$", app_, re.M | re.S).group(0)
+    svar = _node("""const T = (n) => n, sagt = [], toast = (x) => sagt.push(x), sendt = [], api = async (s, b) => { sendt.push(b); return {status: 'done'}; };
+const S = {activeDev: {address: 'B'}, readOnly: false, pointIndex: new Map()};
+""" + skriv + """
+skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21', pri: 8, paa: 'A'}).then(() => console.log(JSON.stringify([sendt.length, sagt.length])))""")
+    sjekk("skriv: skjemaet for et punkt på én enhet skriver aldri til en annen som er åpnet i mellomtiden", svar == [0, 1] and app_.count("paa: adr") >= 2, str(svar))
+    sjekk("overstyrt: ingen får høre at alt er sluppet når spørsmålet ikke fikk svar",
+          "if (!Array.isArray(r.overstyrt)) return;" in tlf and "S.mineLest" in tlf and "S.mine[+" not in tlf and 'mine = [{"naabar": True}]' in vindu)
+
+
 def kjor(sjekk) -> None:
-    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _vinduer):
+    for f in (_historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

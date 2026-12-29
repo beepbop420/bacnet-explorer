@@ -515,15 +515,11 @@ def kjor_skript(skript: str, data_dir: Path, timeout: int = 120) -> Dict[str, An
 # ------------------------------------------------------------------- minnet
 
 def les(fil: Path) -> Dict[str, Any]:
-    try:
-        d = json.loads(fil.read_text(encoding="utf-8"))
-        if isinstance(d, dict):
-            d.setdefault("husket", {})
-            d.setdefault("satt", {})
-            return d
-    except Exception:
-        pass
-    return {"v": 1, "husket": {}, "satt": {}}
+    from nabe_modbus import les_hel                    # which address NABE put on a card is in here: a busy file is not one with nothing in it
+    d = les_hel(fil, {}) or {"v": 1}
+    d.setdefault("husket", {})
+    d.setdefault("satt", {})
+    return d
 
 
 def skriv(fil: Path, d: Dict[str, Any]) -> None:

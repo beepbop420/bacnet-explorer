@@ -7,12 +7,15 @@
    Kept fresh so the priority list can say who holds a slot, and so closing
    the tool can say what is still commanded. */
 let MINE = new Map();          // "ip|objid|pri" -> {value, ts}
+let MINE_LEST = false;         // did the last question get an answer? An empty list nobody has read is not a promise
 
 async function hentMine(fersk = false) {
   try {
     const d = await (await fetch('/api/mine' + (fersk ? '?fersk=1' : ''), {cache: 'no-store'})).json();
-    MINE = new Map((d.overstyrt || []).map(o => [`${o.address}|${o.objid}|${o.priority}`, o]));
-  } catch {}
+    if (!Array.isArray(d.overstyrt)) throw new Error('mine');
+    MINE = new Map(d.overstyrt.map(o => [`${o.address}|${o.objid}|${o.priority}`, o]));
+    MINE_LEST = true;
+  } catch { MINE_LEST = false; }
   return MINE;
 }
 hentMine();
@@ -37,6 +40,7 @@ async function visLukkVakt() {
   // left waits for the next visit - NABE says so on start when it is in
   // reach again - so it does not stop you at the door.
   const kan = liste.filter(o => o.naabar !== false);
+  if (!kan.length && !MINE_LEST && !await nabeBekreft(T('NABE fikk ikke sjekket om noe står overstyrt.\n\nLukke likevel?', 'NABE could not check whether anything is overridden.\n\nClose anyway?'))) return;
   if (!kan.length) { window.pywebview?.api?.lukk(); return; }
   document.getElementById('lukkvakt')?.remove();
   const lag = document.createElement('div');
@@ -45,19 +49,22 @@ async function visLukkVakt() {
   lag.setAttribute('role', 'alertdialog');
   lag.setAttribute('aria-modal', 'true');
   const lokal = SPRAAK === 'en' ? 'en-GB' : 'nb-NO';
-  // The point and the controller by name where they are known, the ids as
-  // the small print - the list is read in a hurry, on the way out.
-  const navn = (o) => ((S.cache[o.address] || []).find(p => p.objid === o.objid) || {}).name || o.objid;
+  // The point, the device and the value in the words they have elsewhere: the list is read in a hurry, on the way out. The server
+  // knows the names from the last reading, also of a device that is not open now.
+  const punkt = (o) => (S.cache[o.address] || []).find(p => p.objid === o.objid) || o;
   const enhet = (o) => navnPaaEnhet(o.address);
-  const nokkel = (o) => `${o.address}|${o.objid}|${o.priority}`;
-  const rad = (o) => `
+  const nokkel = (o) => `${o.address}|${o.objid}|${o.priority}`, feilet = new Map();
+  const verdi = (o) => verdiOrd({...punkt(o), objid: o.objid, type: o.objid.split(',')[0], value: o.value, unread: false});
+  const naar = (o) => (o.ts ? new Date(o.ts * 1000).toLocaleString(lokal, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '');
+  const rad = (o) => {
+    const p = punkt(o), f = feilet.get(nokkel(o));
+    return `
       <div class="lv-rad${o.naabar === false ? ' utenfor' : ''}" data-k="${esc(nokkel(o))}">
-        <span class="lv-pkt">${esc(navn(o))}<small>${esc(enhet(o))}, ${esc(o.objid)}${o.naabar === false ? `, <b>${T('ikke innen rekkevidde nå', 'not in reach now')}</b>` : ''}</small></span>
-        <span class="lv-pri">pri ${esc(String(o.priority))}</span>
-        <span class="lv-ver">${esc(String(o.value))}</span>
-        <span class="lv-tid">${o.ts ? esc(new Date(o.ts * 1000).toLocaleString(lokal, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})) : ''}</span>
+        <span class="lv-pkt"><b>${esc(p.name || p.description || o.objid)}</b><small>${esc([enhet(o), `${T('prioritet', 'priority')} ${o.priority}`, naar(o)].filter(Boolean).join(', '))}${o.naabar === false ? `, ${T('ikke innen rekkevidde nå', 'not in reach now')}` : ''}</small>${f ? `<small class="lv-feil">${esc(T('Ble ikke frigitt. ', 'Was not released. ') + f)}</small>` : ''}</span>
+        <span class="lv-ver">${esc(verdi(o))}</span>
         <button type="button" class="lv-glem" data-glem="${esc(nokkel(o))}" title="${esc(T('Verdien blir stående, og NABE slutter å minne deg på den', 'The value stays, and NABE stops reminding you of it'))}">${T('La stå', 'Leave it')}</button>
       </div>`;
+  };
   const tegn = () => {
     const alle = [...MINE.values()], naa = alle.filter(o => o.naabar !== false);
     lag.innerHTML = `<div class="lv-kort">
@@ -71,7 +78,7 @@ async function visLukkVakt() {
       </div>
     </div>
     <div class="lv-liste">${naa.map(rad).join('')}${alle.length > naa.length ? `
-      <div class="lv-under">${T('Utenfor rekkevidde nå - NABE minner deg på dem neste gang du er der', 'Out of reach now - NABE reminds you of them next time you are there')}</div>
+      <div class="lv-under">${T('Utenfor rekkevidde nå. NABE minner deg på dem neste gang du er der', 'Out of reach now. NABE reminds you of them next time you are there')}</div>
       ${alle.filter(o => o.naabar === false).map(rad).join('')}` : ''}</div>
     <div class="lv-knapper">
       <button class="btn" id="lvAvbryt">${T('Avbryt', 'Cancel')}</button>
@@ -92,20 +99,21 @@ async function visLukkVakt() {
     lag.querySelectorAll('[data-glem]').forEach(b => b.onclick = async () => {
       const o = MINE.get(b.dataset.glem);
       if (!o) return;
-      await api('/api/mine/glem', {address: o.address, objid: o.objid, priority: o.priority});
+      await apiOk('/api/mine/glem', {address: o.address, objid: o.objid, priority: o.priority});
       await hentMine();
       if (![...MINE.values()].some(x => x.naabar !== false)) { lukkLag(); window.pywebview?.api?.lukk(); return; }
       tegn();
     });
     lag.querySelector('#lvFrigi').onclick = async () => {
       lag.querySelector('#lvFrigi').disabled = true;
-      const naa = [...MINE.values()].filter(o => o.naabar !== false);
-      let ok = 0;
-      for (const o of naa) {
+      const naa = [...MINE.values()].filter(o => o.naabar !== false), knapp = lag.querySelector('#lvFrigi');
+      let ok = 0; feilet.clear();
+      for (const [i, o] of naa.entries()) {
+        if (naa.length > 1) knapp.textContent = T(`Frigir ${i + 1} av ${naa.length}`, `Releasing ${i + 1} of ${naa.length}`);
         try {
           const r = await api('/api/write', {address: o.address, objid: o.objid, priority: o.priority, release: true});
-          if (r.status === 'done') ok++;
-        } catch {}
+          if (r.status === 'done') ok++; else feilet.set(nokkel(o), r.error || T('Enheten sa nei.', 'The device said no.'));
+        } catch { feilet.set(nokkel(o), T('NABE fikk ikke svar.', 'NABE got no answer.')); }
       }
       toast(T(`${ok} av ${naa.length} frigitt`, `${ok} of ${naa.length} released`), ok < naa.length);
       if (ok === naa.length) setTimeout(() => window.pywebview?.api?.lukk(), 700);

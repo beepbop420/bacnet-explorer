@@ -76,7 +76,7 @@
     if (med.includes('forslag') && typeof window.forslagTekst === 'function') { try { kropp.forslag = await window.forslagTekst(); } catch { kropp.forslag = ''; } }
     if (med.includes('rutere')) kropp.rutere = {rutere: S.rutere || [], belastning: window.nabeNett ? window.nabeNett.ruterBelastning(S.rutere || [], S.devices || []) : null};
     if (med.includes('alarmer') && window.nabeAlarmhist) kropp.alarmer = window.nabeAlarmhist.eksport();
-    const r = await api('/api/stotte', kropp);
+    const r = await api('/api/stotte', kropp).catch((x) => ({status: 'error', error: x.message}));
     if (r.status !== 'done') { toast(r.error || T('Fikk ikke laget fila', 'Could not make the file'), true); knapp.disabled = false; return; }
     tegn(r);
   }

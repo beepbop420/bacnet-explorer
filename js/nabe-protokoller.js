@@ -15,11 +15,7 @@
 'use strict';
 
 (function protokoller() {
-  const api2 = async (sti, kropp) => {
-    const r = await fetch(sti, kropp === undefined ? {cache: 'no-store'}
-      : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kropp)});
-    return r.json();
-  };
+  const api2 = apiSvar;
   const PROT = Object.entries(PROT_NAVN), SIDE = Object.keys(PROT_NAVN).filter((p) => p !== 'bacnet');
   const nokkel = (p) => 'prot' + p[0].toUpperCase() + p.slice(1);
   const paa = (p) => {
@@ -474,7 +470,7 @@
       egne.push({sep: true}, {head: st.kjorer
         ? T(`Leser nå: ${st.spurt} av ${st.total}, ${String(st.rate || 0).replace('.', ',')} i sekundet${st.tunneler > 1 ? ', 2 tunneler' : ''}${st.bremset ? ', bremset av trafikk' : ''}`, `Reading now: ${st.spurt} of ${st.total}, ${st.rate || 0} a second${st.tunneler > 1 ? ', 2 tunnels' : ''}${st.bremset ? ', slowed by traffic' : ''}`)
         : T(`Leser ikke nå. ${st.verdier || 0} adresser har en verdi`, `Not reading now. ${st.verdier || 0} addresses have a value`)});
-      egne.push(...tempo.map(([n, t]) => rad((naa === n ? '✓ ' : '') + t + T(`, ${n} i sekundet`, `, ${n} a second`), async () => { await api('/api/knx/tempo', {address: d.address, per_sekund: n}); toast(T(`Lesetempo: ${t.toLowerCase()}, ${n} i sekundet. Farten bremses også av seg selv når bussen er travel`, `Pace: ${t.toLowerCase()}, ${n} a second. It also slows by itself when the bus is busy`)); })));
+      egne.push(...tempo.map(([n, t]) => rad((naa === n ? '✓ ' : '') + t + T(`, ${n} i sekundet`, `, ${n} a second`), async () => { await apiOk('/api/knx/tempo', {address: d.address, per_sekund: n}); toast(T(`Lesetempo: ${t.toLowerCase()}, ${n} i sekundet. Farten bremses også av seg selv når bussen er travel`, `Pace: ${t.toLowerCase()}, ${n} a second. It also slows by itself when the bus is busy`)); })));
     }
     // Who made it: the guesses, each one a click away, and the way back to automatic. What is chosen is remembered.
     const lev = [];

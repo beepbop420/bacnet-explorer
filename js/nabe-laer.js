@@ -48,18 +48,29 @@
   const ord = (navn) => [...new Set(String(navn || '').replace(/([a-zæøå])([A-ZÆØÅ])/g, '$1 $2').toLowerCase().split(/[^a-z0-9æøå]+/)
     .filter((w) => w.length >= 3 && !/\d/.test(w)))];
 
+  // Not read is not the same as empty: what was written over an unread list would be the end of it. null = not read.
+  async function hent(k) {
+    const r = await apiSvar('/api/laering?nokkel=' + encodeURIComponent(k)).catch(() => ({status: 'error'})), d = r.data;
+    return r.status !== 'done' ? null : d && d.v === 1 && d.nokkel === k && d.poster && typeof d.poster === 'object' ? {...ny(k), ...d} : ny(k);
+  }
+  // What was learnt while the file was out of reach goes on top of it, in the very list it was learnt in
+  function flett(den, d) { den.poster = {...d.poster, ...den.poster}; den.monster = [...d.monster, ...den.monster]; den.avslatt = [...new Set([...d.avslatt, ...den.avslatt])]; delete den._ulest; }
   async function last() {
     const k = planNokkel();
     if (!k) { D = null; nokkel = ''; return; }
     if (D && k === nokkel) return;
-    let d = null;
-    try { d = (await (await fetch('/api/laering?nokkel=' + encodeURIComponent(k), {cache: 'no-store'})).json()).data; } catch { /* a clean slate is better than none */ }
-    D = d && d.v === 1 && d.nokkel === k && d.poster && typeof d.poster === 'object' ? {...ny(k), ...d} : ny(k);
+    const d = await hent(k);
+    if (planNokkel() !== k) return;                    // another plant was opened meanwhile, and asks for its own
+    if (!D || D.nokkel !== k) D = {...ny(k), _ulest: true};
+    if (!d) { nokkel = ''; return; }                   // asked for again the next time
+    if (D._ulest) flett(D, d);
     nokkel = k;
   }
   async function lagre() {
-    if (!D) return true;
-    try { const r = await api('/api/laering', {nokkel: D.nokkel, data: D}); return r.status === 'done'; } catch { return false; }
+    const den = D;
+    if (!den) return true;
+    if (den._ulest) { const d = await hent(den.nokkel); if (!d) return false; if (den._ulest) flett(den, d); }
+    try { const r = await api('/api/laering', {nokkel: den.nokkel, data: den}); return r.status === 'done'; } catch { return false; }
   }
 
   /* Is this point set aside for this kind of suggestion? Called for the few points a suggestion would list, not for every point. */
@@ -81,7 +92,7 @@
   /* rader: [{ip, objid, pts: [{o, n}]}] from one suggestion. A row with points sets aside those points, a row without one sets aside the device. */
   async function laerPunkter(id, rader, grunn) {
     if (!LAERBAR.has(id)) return false;
-    if (!D) D = ny(planNokkel());
+    if (!D || D.nokkel !== planNokkel()) { D = ny(planNokkel()); D._ulest = true; }      // holds at once, and is laid on top of the file by lagre
     const nu = Date.now();
     for (const r of rader) {
       const pts = r.pts && r.pts.length ? r.pts : [{o: r.objid || '', n: ''}];

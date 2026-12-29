@@ -217,6 +217,14 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.78': [
+    ['Søket ser om svar går tapt på veien, og spør da flere ganger. En god linje er like rask som før', 'The search sees when answers are lost on the way, and then asks more times. A good link is as fast as before'],
+    ['Når du går, står hele navnet og verdien på det du har overstyrt. Slapp ikke et punkt, står det hvorfor', 'When you leave, the whole name and the value of what you have overridden are shown. If a point did not let go, it says why'],
+    ['«Slipp alt» på telefonen teller det som faktisk slapp. Resten blir stående på lista med grunnen', '“Release all” on the phone counts what really let go. The rest stays on the list with the reason'],
+    ['Skriver eller frigir du mens en annen enhet åpnes, treffer det aldri feil enhet', 'If you write or release while another device is being opened, it never reaches the wrong one'],
+    ['NABE sier fra når noe ikke ble lagret. En opptatt fil på PC-en koster deg ikke lenger anlegg, notater eller besøk', 'NABE says so when something was not saved. A busy file on the PC no longer costs you plants, notes or visits'],
+    ['Rapporten sier «åpent» og «stengt», og en varmepumpe som avrimer, sier det', 'The report says “open” and “closed”, and a heat pump that is defrosting says so'],
+  ],
   '2.77': [
     ['Gata er ett trykk unna fra anlegget. Der står alle anleggene du har vært på, side om side', 'The street is one press away from the plant. All the plants you have been to stand there, side by side'],
     ['Klemmene finner selv hva som er koblet til. Når en vifte starter eller en ventil regulerer, står den tegnet på klemma si', 'The terminals find out by themselves what is connected. When a fan starts or a valve regulates, it is drawn on its terminal'],
@@ -1382,12 +1390,11 @@ async function visStartskjerm(igjen = false) {
       if (navngi) {
         const navn = await nabeSpor(T('Hva heter dette anlegget?', 'What is this site called?'), (MINNE[k] || {}).navn || '');
         if (navn === null) return;
-        const d = await api('/api/sites/name', {key: k, name: navn});
-        if (d.status === 'done') MINNE[k] = d.site;
+        MINNE[k] = (await apiOk('/api/sites/name', {key: k, name: navn})).site;
       } else {
         if (!await nabeBekreft(T(`Glemme ${k}? Enhetene og navnet NABE husker for det, forsvinner.`, `Forget ${k}? The devices and name NABE remembers for it go.`))) return;
-        const d = await api('/api/sites/delete', {key: k});
-        if (d.status === 'done') { delete MINNE[k]; valg.set.delete(k); }
+        await apiOk('/api/sites/delete', {key: k});
+        delete MINNE[k]; valg.set.delete(k);
       }
       if (typeof fyllOmradeliste === 'function') fyllOmradeliste();
       hentSteder(); tegn(); visGate(); oppdaterValg();

@@ -430,11 +430,7 @@ class Innebygd:
     def alle(self) -> Dict[str, Dict[str, Any]]:
         with self.laas:
             if self._alle is None:
-                try:
-                    d = json.loads(self.fil.read_text(encoding="utf-8"))
-                    self._alle = {k: v for k, v in d.items() if isinstance(v, dict) and len(v.get("lengder") or ()) == 4} if isinstance(d, dict) else {}
-                except (OSError, ValueError):
-                    self._alle = {}
+                self._alle = {k: v for k, v in nm.les_hel(self.fil, {}).items() if isinstance(v, dict) and len(v.get("lengder") or ()) == 4}
             return self._alle
 
     @staticmethod

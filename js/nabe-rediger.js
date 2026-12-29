@@ -13,11 +13,11 @@
   lag.hidden = true;
   document.body.append(lag);
 
-  const api2 = async (sti, kropp) => (await fetch(sti, kropp === undefined ? {cache: 'no-store'}
-    : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kropp)})).json();
+  const api2 = apiSvar;
   const felt = (id, navn, verdi, hjelp = '') => `<label class="rd-rad"><span>${navn}</span><input class="field" id="${id}" value="${esc(String(verdi ?? ''))}" spellcheck="false">${hjelp ? `<small>${hjelp}</small>` : ''}</label>`;
 
   let foer = null;                    // what stood in the fields when they were opened
+  let hva = null;                     // the point the form was opened for: what is saved is that one, whatever is chosen behind it by now
   async function aapne() {
     const p = S.pointIndex.get(S.selected), dev = S.activeDev;
     if (!p || !dev) return;
@@ -26,6 +26,8 @@
     const navnlos = !!window.nabeRegister && (window.nabeRegister.raa(p) || window.nabeRegister.raaKnx(p));
     let d = {};
     try { d = ((await api2('/api/object/detail', {address: dev.address, objid: p.objid})).properties) || {}; } catch { /* the form opens with what the point has */ }
+    if (!staarPaa(dev.address, p.objid)) return;
+    hva = {dev, p};
     const typer = ['u16', 's16', 'u32', 's32', 'f32', 'u64', 'bool'].map(x => `<option${x === d['data-type'] ? ' selected' : ''}>${x}</option>`).join('');
     const ordrer = ['ABCD', 'CDAB', 'BADC', 'DCBA'].map(x => `<option${x === d['word-order'] ? ' selected' : ''}>${x}</option>`).join('');
     lag.innerHTML = `<div class="gs-modal dlg-modal rd-modal"><div class="gs-head"><span class="gd-tittel">${T('Rediger punkt', 'Edit point')}</span>
@@ -50,22 +52,22 @@
   }
 
   async function lagre() {
-    const dev = S.activeDev, p = S.pointIndex.get(S.selected);
-    if (!dev || !p) return;
+    if (!hva) return;
+    const {dev, p} = hva;
     const knx = dev.protocol === 'knx';
     const num = (id) => parseFloat(String($(id).value).replace(',', '.'));
     const felter = knx ? {name: $('rdNavn').value, description: $('rdBeskr').value, dpt: $('rdDpt').value}
       : {name: $('rdNavn').value, description: $('rdBeskr').value, unit: $('rdEnhet').value, scale: num('rdSkala'), offset: num('rdOffset'), ...($('rdType') ? {type: $('rdType').value, order: $('rdOrden').value} : {})};
     // Only what was changed is kept: a description that was left alone goes on following the language of the page.
     if (!knx && foer) for (const [k, v] of Object.entries(foer)) if (felter[k] === v) delete felter[k];
-    const r = await api2(knx ? '/api/knx/punkt' : '/api/modbus/punkt', {address: dev.address, objid: p.objid, felter});
+    const r = await api2(knx ? '/api/knx/punkt' : '/api/modbus/punkt', {address: dev.address, objid: p.objid, felter}).catch((x) => ({status: 'error', error: x.message}));
     if (r.status !== 'done') { $('rdMelding').textContent = r.error || T('Fikk ikke lagret', 'Could not save'); return; }
     lag.hidden = true;
     // What was read before had another scale, and is nothing to compare with.
     if (window.nabeOrientering) window.nabeOrientering.maal.delete(`${dev.address}|${p.objid}`);
     toast(r.delt > 1 ? T(`Lagret. Listen brukes av ${r.delt} enheter, så endringen gjelder alle.`, `Saved. The list is used by ${r.delt} devices, so the change applies to all of them.`) : T('Lagret.', 'Saved.'));
     delete S.cache[dev.address];
-    selectDevice(dev.address, {force: true});
+    if (staarPaa(dev.address)) selectDevice(dev.address, {force: true});
   }
 
   lag.addEventListener('click', (e) => {

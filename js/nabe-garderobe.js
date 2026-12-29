@@ -581,14 +581,16 @@ window.aapneGarderobe = aapneGarderobe;
   const REKORD = 'nabe_tunnel_rekord';
   const rekord = () => { try { return Number(localStorage.getItem(REKORD)) || 0; } catch { return 0; } };
   const naa = () => JSON.stringify({teller: teller(), garderobe: loadPrefs().garderobe || null, tunnel: rekord()});
-  let sist = '';
+  let sist = '', lest = false;
   const lagre = () => {
     const s = naa();
-    if (s === sist) return;
+    if (s === sist || !lest) return;           // the copy on disk may be the higher of the two: it is not saved over before it is read
     sist = s;
     fetch('/api/fremgang', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: s, keepalive: true}).catch(() => {});
   };
-  fetch('/api/fremgang').then(r => r.json()).then(({fremgang: f}) => {
+  fetch('/api/fremgang').then(r => r.json()).then(({status: st, fremgang: f}) => {
+    if (st !== 'done') return;
+    lest = true;
     if (!f || !Object.keys(f).length) return;
     const t = teller(), ft = f.teller || {};
     let endret = false;

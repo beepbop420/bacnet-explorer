@@ -84,8 +84,9 @@
     for (const x of RES.punkter) (DODE.get(x.ip) || DODE.set(x.ip, new Map()).get(x.ip)).set(x.objid, x);
   }
   async function last(k) {
-    let d = null;
-    try { d = (await (await fetch('/api/punktlogg?nokkel=' + encodeURIComponent(k), {cache: 'no-store'})).json()).data; } catch { /* a fresh picture is better than none */ }
+    // Not read is not the same as empty: a fresh picture saved over an unread one would be the end of what NABE has seen here
+    const r = await apiSvar('/api/punktlogg?nokkel=' + encodeURIComponent(k)).catch(() => ({status: 'error'})), d = r.data;
+    if (r.status !== 'done') { D = null; nokkel = ''; bygDode(); return; }
     D = d && d.v === 1 && d.nokkel === k ? d : ny(k);
     nokkel = k;
     SETT.clear(); SIST.clear();
@@ -95,13 +96,13 @@
     if (!D || !skitten) return;
     skitten = false;
     sistLagret = Date.now();
-    try { await api('/api/punktlogg', {nokkel: D.nokkel, data: D}); } catch { skitten = true; }
+    try { await apiOk('/api/punktlogg', {nokkel: D.nokkel, data: D}); } catch { skitten = true; }
   }
   async function tikk() {
     if (typeof S === 'undefined' || !S.devices || !S.devices.length || iFortid()) return;
     const k = planNokkel();
     if (!k) return;
-    if (k !== nokkel || !D) { if (D && skitten) await lagre(); await last(k); }
+    if (k !== nokkel || !D) { if (D && skitten) await lagre(); await last(k); if (!D || planNokkel() !== k) return; }
     const nu = Date.now();
     let endret = 0;
     for (const d of S.devices) {

@@ -11,7 +11,8 @@
 
 (function arbeidsliste() {
   const MAKS_NOKLER = 500, DAG = 864e5, SKRIVE_MS = 800;
-  let D = null, nokkel = '', timer = 0;
+  let D = null, nokkel = '', sagt = false;
+  const TIMERE = new Map();                            // one per plant, so that a choice here does not cancel the saving of the one before
   const ny = (k) => ({v: 1, nokkel: k, poster: {}});
   const planNokkel = () => (typeof asNokkel === 'function' ? asNokkel() : '');
   const radNokkel = (r) => (r.ip ? `${r.ip}|${r.objid || ''}|${r.navn || ''}` : String(r.navn || ''));
@@ -19,22 +20,36 @@
   const antallI = (p) => { const n = parseInt(String(p.tittel || ''), 10); return Number.isFinite(n) ? n : null; };
   const noekler = (p) => [...new Set((p.rader || []).map(radNokkel))].sort();
 
+  // Not read is not the same as empty: what was written over an unread list would be the end of it. null = not read.
+  async function hent(k) {
+    const r = await apiSvar('/api/arbeidsliste?nokkel=' + encodeURIComponent(k)).catch(() => ({status: 'error'})), d = r.data;
+    return r.status !== 'done' ? null : d && d.v === 1 && d.nokkel === k && d.poster && typeof d.poster === 'object' ? d : ny(k);
+  }
+  // What was chosen while the list was out of reach goes on top of it, in the very list it was chosen in
+  function flett(den, d) { den.poster = {...d.poster, ...den.poster}; delete den._ulest; }
   async function last() {
     const k = planNokkel();
     if (!k) { D = null; nokkel = ''; return; }
     if (D && k === nokkel) return;
-    let d = null;
-    try { d = (await (await fetch('/api/arbeidsliste?nokkel=' + encodeURIComponent(k), {cache: 'no-store'})).json()).data; } catch { /* a clean list is better than none */ }
-    D = d && d.v === 1 && d.nokkel === k && d.poster && typeof d.poster === 'object' ? d : ny(k);
+    const d = await hent(k);
+    if (planNokkel() !== k) return;                    // another plant was opened meanwhile, and asks for its own
+    if (!D || D.nokkel !== k) D = {...ny(k), _ulest: true};
+    if (!d) { nokkel = ''; return; }                   // asked for again the next time
+    if (D._ulest) flett(D, d);
     nokkel = k;
   }
-  function lagreSnart() {
-    clearTimeout(timer);
-    timer = setTimeout(async () => {
-      if (!D) return;
-      try { await api('/api/arbeidsliste', {nokkel: D.nokkel, data: D}); } catch { /* the choice still holds in this window */ }
+  function lagreSnart(den = D, om = SKRIVE_MS) {
+    if (!den) return;
+    clearTimeout(TIMERE.get(den.nokkel));
+    TIMERE.set(den.nokkel, setTimeout(async () => {
+      if (den._ulest) { const d = await hent(den.nokkel); if (!d) { lagreSnart(den, 5000); return; } if (den._ulest) flett(den, d); }
+      try { await apiOk('/api/arbeidsliste', {nokkel: den.nokkel, data: den}); sagt = false; }
+      catch {
+        if (!sagt) toast(T('Arbeidslista ble ikke lagret. Valgene gjelder i dette vinduet, og NABE prøver igjen.', 'The work list was not saved. The choices hold in this window, and NABE tries again.'), true);
+        sagt = true; lagreSnart(den, 20000);
+      }
       if (window.nabeStatus) window.nabeStatus.send();
-    }, SKRIVE_MS);
+    }, om));
   }
 
   /* Splits the suggestions into those to show and those put aside. A put-aside one with something new in it is shown again. */
@@ -56,7 +71,7 @@
   }
 
   function marker(p, state, dager) {
-    if (!D) D = ny(planNokkel());
+    if (!D || D.nokkel !== planNokkel()) { D = ny(planNokkel()); D._ulest = true; }
     const nu = Date.now();
     D.poster[p.id] = {s: state, til: state === 'utsatt' ? nu + (dager || 7) * DAG : 0, k: noekler(p).slice(0, MAKS_NOKLER), n: (p.rader || []).length, c: antallI(p), t: nu};
     lagreSnart();

@@ -9,7 +9,7 @@
 (function annet() {
   const A = {rader: new Map(), jobb: null, runde: 0};
   const vent = (ms) => new Promise((r) => setTimeout(r, ms));
-  const api2 = async (sti, kropp) => (await fetch(sti, kropp === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kropp)})).json();
+  const api2 = apiSvar;
   const vert = (d) => (erBacnet(d) ? String(d.address).split(':')[0] : d.ip);
 
   // What it says it is, in the words of the one who reads it.

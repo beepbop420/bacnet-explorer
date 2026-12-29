@@ -375,7 +375,7 @@
         const el = e.target.closest('[data-ig]');
         if (!el) return;
         const op = el.dataset.ig;
-        if (op === 'enhet') { e.stopPropagation(); el.disabled = true; await selectDevice(el.dataset.ip); tegn(); return; }
+        if (op === 'enhet') { e.stopPropagation(); el.disabled = true; try { await selectDevice(el.dataset.ip); } finally { tegn(); } return; }
         if (op === 'les') {
           const io = les($('igTekst').value);
           if (!io.length) { toast(T('Fant ingen rader i lista', 'Found no rows in the list'), true); return; }

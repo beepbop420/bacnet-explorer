@@ -50,13 +50,14 @@
         toast(e instanceof SyntaxError ? T('Dette er ikke en anleggsfil', 'This is not a site file') : (e.message || String(e)), 'err');
       }
     };
-    const d = await (await fetch('/api/sites', {cache: 'no-store'})).json();
+    const d = await apiSvar('/api/sites').catch((x) => ({status: 'error', error: x.message}));
+    if (d.status === 'error') { $('afListe').innerHTML = `<div class="ur-note">${esc(d.error)}</div>`; return; }
     const steder = Object.entries(d.sites || {}).sort((a, b) => (b[1].sist || 0) - (a[1].sist || 0));
     $('afListe').innerHTML = steder.length ? steder.map(([k, s]) => `<div class="af-rad"><span><b>${esc(s.navn || k)}</b><small>${(s.enheter || []).length} ${T('regulatorer', 'controllers')}${s.navn ? ', ' + esc(k) : ''}</small></span>
         <button type="button" class="btn" data-k="${esc(k)}">${T('Lagre fil', 'Save file')}</button></div>`).join('')
       : `<div class="ur-note">${T('Ingen anlegg husket ennå.', 'No sites remembered yet.')}</div>`;
     $('afListe').querySelectorAll('[data-k]').forEach(b => b.onclick = async () => {
-      const r = await (await fetch('/api/anlegg/fil?key=' + encodeURIComponent(b.dataset.k), {cache: 'no-store'})).json();
+      const r = await apiSvar('/api/anlegg/fil?key=' + encodeURIComponent(b.dataset.k));
       if (r.status !== 'done') return toast(r.error, 'err');
       downloadText(JSON.stringify(r.data, null, 1), `NABE-${filnavn(r.data.site.navn || r.data.key)}.json`);
     });

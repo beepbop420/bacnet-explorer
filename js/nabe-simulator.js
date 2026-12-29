@@ -39,7 +39,7 @@
   const dato = (t) => t ? new Date(t * 1000).toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'no', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : '';
 
   async function hent() {
-    try { sim = await (await fetch('/api/sim', {cache: 'no-store'})).json(); } catch { sim = {kjorer: false, filer: []}; }
+    try { sim = await (await fetch('/api/sim', {cache: 'no-store'})).json(); } catch { /* no answer is not a stop: it stays as it was */ }
     S.sim = sim;
     try { kort = ((await (await fetch('/api/interfaces', {cache: 'no-store'})).json()).interfaces || []).filter(k => !String(k.ip).startsWith('127.')); } catch { kort = []; }
     chip.hidden = !sim.kjorer;
@@ -227,13 +227,13 @@
       if (!await nabeBekreft(T(`Simulatoren går allerede med ${sim.navn}. Stoppe den og starte ${navn[0]}?`, `The simulator is already running ${sim.navn}. Stop it and start ${navn[0]}?`))) return;
       await stopp();
     }
-    for (const f of (sim.filer || []).filter(f => navn.includes(f.navn))) await api('/api/sim/slett', {fil: f.fil});
+    for (const f of (sim.filer || []).filter(f => navn.includes(f.navn))) await apiOk('/api/sim/slett', {fil: f.fil});
     if (await start({navn: navn[0], enheter, pendling: false})) skann();
   }
 
   async function stopp() {
     const omr = sim.omrade, ri = $('rangeInput');
-    await api('/api/sim/stopp', {});
+    await apiOk('/api/sim/stopp', {});
     // The range was the simulator's, and there is nobody there now.
     if (omr && ri.value.trim() === omr) { ri.value = ''; savePrefs({range: ''}); ri.dispatchEvent(new Event('input', {bubbles: true})); }
     // What was found there goes with it.

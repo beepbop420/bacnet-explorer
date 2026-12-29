@@ -425,7 +425,7 @@
     return ta;
   }
   async function lagre(adr, hvem) {
-    const r = await api('/api/modbus/kobler/hvem', {address: adr, hvem}); if (r.status !== 'done') return false;
+    const r = await api('/api/modbus/kobler/hvem', {address: adr, hvem}).catch((x) => ({status: 'error', error: x.message})); if (r.status !== 'done') { toast(r.error || T('Fikk ikke lagret', 'Could not save'), true); return false; }
     const inn = (l) => { for (const p of l || []) { const q = r.punkter[p.objid]; if (!q) continue; if (q.til) p.til = q.til; else delete p.til; p.description = q.description; for (const k of ['_hay', '_ord', '_biter']) delete p[k]; } };
     inn(S.cache[adr]); if (S.activeDev && S.activeDev.address === adr && S.points !== S.cache[adr]) inn(S.points); if (S.cache[adr] && S.points !== S.cache[adr]) S.cache[adr] = [...S.cache[adr]];
     await window.nabeMbHjelp.hentKart(); if (S.activeDev && S.activeDev.address === adr) { renderPoints(); renderInspector(); } renderDevices(); return true;
@@ -481,10 +481,11 @@
     return lagre(adr, {[plass(p)]: null});
   }
   document.addEventListener('click', async (e) => {
-    const b = e.target.closest && e.target.closest('[data-kl-nei],[data-kl-ja]'), d = S.activeDev, p = b && d && S.pointIndex.get(S.selected); if (!p || !p.klemme) return; b.disabled = true;
+    const b = e.target.closest && e.target.closest('[data-kl-nei],[data-kl-ja]'), d = S.activeDev, p = b && d && S.pointIndex.get(S.selected); if (!p || !p.klemme) return; b.disabled = true; try {
     if ('klNei' in b.dataset) { if (p.til && await siNei(d.address, p)) toast(T('Navnet er tatt bort, og kommer ikke tilbake på den kanalen.', 'The name is taken away, and will not come back on that channel.')); return; }
     const L = LETER.get(d.address), c = ((L && L.delt.get(p.objid)) || [])[+b.dataset.klJa]; if (!c) return;
     if (await lagre(d.address, {[plass(p)]: {a: c.a, o: c.p.objid, n: navnPaa(c.x, c.p), b: ordPaa(c.x, c.p)}})) L.nyss.set(p.objid, Date.now());
+    } finally { b.disabled = false; }
   });
   function valget(p, adr) {
     const L = p.klemme && !p.til && LETER.get(adr), l = (L && L.delt && L.delt.get(p.objid)) || []; if (l.length < 2) return '';

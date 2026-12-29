@@ -19,11 +19,7 @@
   document.body.append(lag);
 
   const gatewayer = () => S.devices.filter(d => d.protocol === 'knx');
-  const api2 = async (sti, kropp) => {
-    const r = await fetch(sti, kropp === undefined ? {cache: 'no-store'}
-      : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kropp)});
-    return r.json();
-  };
+  const api2 = apiSvar;
   const base64 = (buf) => {
     const b = new Uint8Array(buf); let s = '';
     for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
@@ -201,7 +197,8 @@
     if (mon.hidden) { clearInterval(monTimer); monTimer = 0; return; }
     if (monPause) return;
     try {
-      const d = await api2('/api/knx/monitor?address=' + encodeURIComponent(monAdr) + '&etter=' + monSeq);
+      const adr = monAdr, fra = monSeq, d = await api2('/api/knx/monitor?address=' + encodeURIComponent(adr) + '&etter=' + fra);
+      if (adr !== monAdr || fra !== monSeq) return;     // another gateway, or a round that was already told
       if (d.status === 'error') { $('kxMonMelding').textContent = d.error; return; }
       $('kxMonMelding').textContent = '';
       monSeq = d.seq; monRader = monRader.concat(d.rader).slice(-3000);
@@ -245,7 +242,7 @@
     else if (k === 'aapne') { lukk(); selectDevice(b.dataset.adr); }
     else if (k === 'slett') {
       if (!await nabeBekreft(T('Slette ETS-lista? Gatewayer som bruker den viser det som høres på bussen.', 'Delete the ETS list? Gateways that use it show what is heard on the bus.'), {ok: T('Slett', 'Delete')})) return;
-      await api2('/api/knx/slett', {liste: b.dataset.id});
+      await apiOk('/api/knx/slett', {liste: b.dataset.id});
       await hentLister(); tegn();
     }
   });
@@ -266,7 +263,7 @@
       const d = await importer(i.files[0]);
       if (!d || d.status !== 'done') return;
       // One ETS project covers the whole plant, so the file goes to every gateway, and the one that was open reads again at once
-      await api2('/api/knx/tilordne', {address: '*', liste: d.id});
+      await apiOk('/api/knx/tilordne', {address: '*', liste: d.id});
       await hentLister();
       for (const k of S.devices) if (k.protocol === 'knx') delete S.cache[k.address];
       if (S.activeDev && S.activeDev.protocol === 'knx') selectDevice(S.activeDev.address, {force: true});

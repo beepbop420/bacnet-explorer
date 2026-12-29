@@ -739,7 +739,7 @@ function bogRapportVis(sjekk, lagret) {
   lag.innerHTML = `<div class="gs-modal bog-rapport"><div class="gs-head"><span class="gd-tittel">${T('Rapport fra NABU', 'Report from NABU')}</span>
       <button type="button" class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
     <div class="bog-rapport-kropp">
-      <p class="bog-rapport-inn">${lagret.length ? T(`${lagret.length === 1 ? 'Én fil ligger' : `${lagret.length} filer ligger`} i ${esc(mappeNavn())}: ${bogRamse(lagret)}.`, `${lagret.length === 1 ? 'One file is' : `${lagret.length} files are`} in ${esc(mappeNavn())}: ${bogRamse(lagret)}.`) : T('Ingenting ble laget.', 'Nothing was made.')}
+      <p class="bog-rapport-inn">${lagret.length ? T(`${lagret.length === 1 ? 'Én fil ligger' : `${lagret.length} filer ligger`} i ${esc(lagret.ned ? T('Nedlastinger', 'Downloads') : mappeNavn())}: ${bogRamse(lagret)}.`, `${lagret.length === 1 ? 'One file is' : `${lagret.length} files are`} in ${esc(lagret.ned ? T('Nedlastinger', 'Downloads') : mappeNavn())}: ${bogRamse(lagret)}.`) : T('Ingenting ble laget.', 'Nothing was made.')}
         ${antMaa ? T(`${antMaa} ting må rettes før du limer inn.`, `${antMaa === 1 ? '1 thing has' : `${antMaa} things have`} to be put right before you paste.`) : grupper.some(([n]) => n === 'bor') ? T('Ingenting må rettes, men les det som bør sees på.', 'Nothing has to be put right, but read what should be looked at.') : ''}</p>
       ${grupper.map(([n, l]) => `<section class="bog-rapport-gr bog-rapport-${n}"><h3>${T(...BOG_NIVA[n])} <i>${l.length}</i></h3>
         <${n === 'steg' ? 'ol' : 'ul'}>${l.map(x => `<li><b>${esc(T(x.tittel, x.tittelEn || x.tittel))}</b><span>${esc(T(x.tekst, x.tekstEn || x.tekst))}</span></li>`).join('')}</${n === 'steg' ? 'ol' : 'ul'}></section>`).join('')}
@@ -769,25 +769,25 @@ async function bogLag(bare) {
     if (d.data) {
       const bin = atob(d.data); const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      await naboLagre(ren(`${[anlegg, 'bog', stempel()].filter(Boolean).join(' ')}.bog`), bytes, 'application/octet-stream');
+      lagret.ned = !(await naboLagre(ren(`${[anlegg, 'bog', stempel()].filter(Boolean).join(' ')}.bog`), bytes, 'application/octet-stream')) || lagret.ned;
       lagret.push(T('bog-fila med punktene', 'the bog file with the points'));
     }
     if (d.hjem && !(bare && bare.bareBog)) {
-      await naboLagre(ren(`${[anlegg, 'Hjem', stempel()].filter(Boolean).join(' ')}.bog`), Uint8Array.from(atob(d.hjem), c => c.charCodeAt(0)), 'application/octet-stream');
+      lagret.ned = !(await naboLagre(ren(`${[anlegg, 'Hjem', stempel()].filter(Boolean).join(' ')}.bog`), Uint8Array.from(atob(d.hjem), c => c.charCodeAt(0)), 'application/octet-stream')) || lagret.ned;
       lagret.push('Hjem');
     }
     if (d.klasser) {                   // the points ask for them, so they go with the points
-      await naboLagre(ren(`${[anlegg, 'Alarmklasser', stempel()].filter(Boolean).join(' ')}.bog`), Uint8Array.from(atob(d.klasser), c => c.charCodeAt(0)), 'application/octet-stream');
+      lagret.ned = !(await naboLagre(ren(`${[anlegg, 'Alarmklasser', stempel()].filter(Boolean).join(' ')}.bog`), Uint8Array.from(atob(d.klasser), c => c.charCodeAt(0)), 'application/octet-stream')) || lagret.ned;
       lagret.push('Alarmklasser');
     }
     if (d.bilderZip && !(bare && bare.bareBog)) {
       // The pictures keep their folders: a page that includes another asks for it by path.
       const bin = atob(d.bilderZip); const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      await naboLagre(ren(`${[anlegg, 'px-mappe', stempel()].filter(Boolean).join(' ')}.zip`), bytes, 'application/zip');
+      lagret.ned = !(await naboLagre(ren(`${[anlegg, 'px-mappe', stempel()].filter(Boolean).join(' ')}.zip`), bytes, 'application/zip')) || lagret.ned;
       const sider = bare && bare.bare ? bare.bare.sider.length : Object.keys(BOG.svar.bilder || {}).length;
       lagret.push(T(`en zip med ${sider} ${sider === 1 ? 'bilde' : 'bilder'} og delene de bruker`, `a zip with ${sider} ${sider === 1 ? 'page' : 'pages'} and the parts they use`)); lagret.zip = !!d.px['Custom/Rapport.txt'];
-    } else if (!(bare && bare.bareBog)) for (const [navn, tekst] of Object.entries(d.px || {})) { await naboLagre(ren(navn), tekst, 'text/xml'); lagret.push(ren(navn)); }
+    } else if (!(bare && bare.bareBog)) for (const [navn, tekst] of Object.entries(d.px || {})) { lagret.ned = !(await naboLagre(ren(navn), tekst, 'text/xml')) || lagret.ned; lagret.push(ren(navn)); }
     BOG.svar = Object.assign({}, BOG.svar, {rapport: d.rapport || BOG.svar.rapport});
     BOG.sjekk = (d.sjekk || []).filter(x => x.niva !== 'steg' || !(bare && bare.bareBog) || !['bilder', 'hjem'].includes(x.fil));
     bogRapportVis(BOG.sjekk, lagret);

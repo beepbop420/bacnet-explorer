@@ -34,6 +34,8 @@
   }
 
   /* What goes over: only what the screen already shows. */
+  // A pinned state is told in the words of the device. The colleague who gets the file has nowhere to look up what «active» is.
+  const festetVerdi = (w) => { const p = ((S.cache || {})[w.ip] || []).find((q) => q.objid === w.objid), v = w.value ?? (p && p.value); return !p || typeof v === 'number' && !p.state_text ? {verdi: fmtVal(v).t, e: w.unit || ''} : {verdi: verdiOrd({...p, value: v, unread: false, unit_symbol: ''}), e: ''}; };
   function bilde() {
     const sk = window.nabeSkjema;
     const kort = sk ? sk.oversiktKort() : [];
@@ -57,7 +59,7 @@
       navn: plantNavn(),
       kort: kort.map((k) => ({type: k.s.type, id: k.s.id || k.navn, navn: k.s.id ? k.navn : '', tall: k.tall, alarm: k.alarm, haand: k.haand, enhet: k.enhet})),
       alarmer, aktiv,
-      fest: (S.watch || []).slice(0, 40).map((w) => ({navn: w.name, enhet: navnPaa(w.ip), verdi: fmtVal(w.value).t, e: w.unit || ''})),
+      fest: (S.watch || []).slice(0, 40).map((w) => ({navn: w.name, enhet: navnPaa(w.ip), ...festetVerdi(w)})),
     };
   }
 
@@ -91,7 +93,7 @@
     try { side = await (await fetch('/api/del/side', {cache: 'no-store'})).text(); } catch { /* handled below */ }
     if (!side || !side.includes('__SNAP__') && !side.includes('<script>')) { toast(T('Fikk ikke hentet siden', 'Could not fetch the page')); return; }
     const n = new Date();
-    const tid = n.toLocaleDateString('nb-NO', {day: 'numeric', month: 'short'}) + ' kl. ' + n.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit', hour12: false});
+    const tid = n.toLocaleDateString(T('nb-NO', 'en-GB'), {day: 'numeric', month: 'short'}) + T(' kl. ', ', ') + n.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit', hour12: false});
     const b = bilde();
     const data = JSON.stringify({snap: b, navn: b.navn, tid}).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, ' ');
     // Skriften legges inn i fila: der den åpnes, er det ingen NABE å hente den fra.
@@ -151,7 +153,7 @@
       if (r.status === 'error') { toast(r.error); return; }
       status = r; startLokalt(); tegn();
     } else if (h === 'stopp') {
-      await api('/api/del/stopp', {});
+      await apiOk('/api/del/stopp', {});
       stopLokalt(); await hent(); tegn();
     } else if (h === 'kopier') {
       const u = (status.lenker || [])[+b.dataset.i];

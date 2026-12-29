@@ -70,12 +70,12 @@ async function hentTvungne() {
               && (p.status || []).some(s => s === 'overridden' || s === 'out-of-service'))
     .slice(0, 400);
   if (!kandidater.length) return;
-  let d;
+  const adr = S.activeDev.address; let d;
   try {
     d = await api('/api/points/forced',
-                  {address: S.activeDev.address, objids: kandidater.map(p => p.objid)});
+                  {address: adr, objids: kandidater.map(p => p.objid)});
   } catch { return; }
-  if (d.status !== 'done') return;
+  if (d.status !== 'done' || !staarPaa(adr)) return;
   let holdt = 0, lokalt = 0;
   Object.entries(d.forced || {}).forEach(([oid, f]) => {
     const p = S.pointIndex.get(oid);
@@ -708,7 +708,7 @@ function ukeSignatur(sch) {
 }
 
 async function lagreUke() {
-  const sch = S.ukeKladd;
+  const sch = S.ukeKladd, adr = (S.urDev || S.activeDev).address;
 
   /* Refuse to send an unchanged schedule. The button is disabled until
      something is edited, but the function can still be reached another way -
@@ -720,7 +720,7 @@ async function lagreUke() {
   if (S.ukeOrig && ukeSignatur(sch) === ukeSignatur(S.ukeOrig)) {
     S.ukeRort = false;
     tegnUke();
-    toast('Ukeprogrammet er uendret: ingenting å skrive');
+    toast(T('Ukeprogrammet er uendret: ingenting å skrive', 'The schedule is unchanged: nothing to write'));
     return;
   }
 
@@ -732,7 +732,7 @@ async function lagreUke() {
 
   const linjer = dager.map((d, i) => `  ${schedDag(i)}: ` +
     (d.length ? d.map(e => `${e.time}=${e.value === null ? 'null' : e.value}`).join('  ')
-              : '(ingen)')).join('\n');
+              : T('(ingen)', '(none)'))).join('\n');
   if (!await nabeBekreft(T(`Skrive ukeprogrammet til ${sch.name || sch.objid}?\n\n`
              + `Dette endrer når anlegget går, fra nå av.\n\n${linjer}\n\n`
              + `${antall} skift totalt.`, `Write the schedule to ${sch.name || sch.objid}?\n\n`
@@ -740,24 +740,24 @@ async function lagreUke() {
              + `${antall} changes in all.`), {hold: true})) return;
 
   const b = $('ukeLagre');
-  if (b) { b.disabled = true; b.textContent = 'Skriver…'; }
+  if (b) { b.disabled = true; b.textContent = T('Skriver…', 'Writing…'); }
   let d;
   try {
     d = await api('/api/schedule/write',
-                  {address: (S.urDev || S.activeDev).address, objid: sch.objid, dager});
+                  {address: adr, objid: sch.objid, dager});
   } catch (e) {
     d = {status: 'error', error: e.message};
   }
   if (d.status !== 'done') {
-    toast(d.error || 'Skrivingen feilet', true);
-    if (b) { b.disabled = false; b.textContent = 'Lagre til kontroller'; }
+    toast(d.error || T('Skrivingen feilet', 'The write failed'), true);
+    if (b) { b.disabled = false; b.textContent = T('Lagre til kontroller', 'Save to the controller'); }
     return;
   }
   toast(T(`Ukeprogrammet er skrevet (${d.skift} skift, ${d.verdi_type})`, `The schedule is written (${d.skift} changes, ${d.verdi_type})`));
-  S.ukeOrig = JSON.parse(JSON.stringify(S.ukeKladd));
+  S.ukeOrig = JSON.parse(JSON.stringify(sch));
   S.ukeRort = false;
   // Read it back: what the controller stored is the truth, not what we sent.
-  await openSchedules(sch.objid, (S.urDev || S.activeDev).address, true);
+  await openSchedules(sch.objid, adr, true);
 }
 
 /* The list, not a tab strip: a controller with thirty schedules has to be
@@ -871,6 +871,7 @@ async function openSchedules(velgObjid, velgAdr, tvang) {
   if (typeof velgObjid !== 'string') velgObjid = null;
   if (!S.devices.length) { toast(T('Skann et anlegg først', 'Scan a plant first')); return; }
   $('schOverlay').hidden = false;
+  const runde = openSchedules.runde = (openSchedules.runde || 0) + 1, gammel = () => runde !== openSchedules.runde;      // opened anew while the first one was still reading
   S.urModus = loadPrefs().urModus === 'en' && S.activeDev ? 'en' : 'alle';
   // Two choices above the list, made once.
   if (!$('schModus')) {
@@ -895,6 +896,7 @@ async function openSchedules(velgObjid, velgAdr, tvang) {
   if (f) { f.value = ''; S.urFilter = ''; f.oninput = () => tegnUrListe(f.value); }
   const forst = [velgAdr && S.devices.find(d => d.address === velgAdr), S.activeDev].find(d => d && erBacnet(d)) || urEnheter(false)[0];
   if (forst) await urLes(forst, tvang);
+  if (gammel()) return;
   S.trendLogs = (S.urCache[(S.activeDev || forst || {}).address] || {}).trend || [];
   S.urValgtNokkel = '';
   tegnUrListe();
@@ -906,7 +908,7 @@ async function openSchedules(velgObjid, velgAdr, tvang) {
   else $('schBody').innerHTML = `<div class="gs-empty">${esc(forst && (S.urCache[forst.address] || {}).feil ? T('Enheten svarte ikke. Resten leses fortsatt.', 'The device did not answer. The rest is still being read.')
     : T('Denne enheten har ingen ukeprogram. Resten leses fortsatt.', 'This device has no weekly schedules. The rest is still being read.'))}</div>`;
   await urLesAlle(urEnheter(S.urModus === 'en'), () => { if (!$('schOverlay').hidden) tegnUrListe(); });
-  if (!$('schOverlay').hidden) {
+  if (!$('schOverlay').hidden && !gammel()) {
     tegnUrListe();
     if (!S.schedules.length) {
       const e = urEnheter(S.urModus === 'en'), n = e.filter(d => (S.urCache[d.address] || {}).feil).length;

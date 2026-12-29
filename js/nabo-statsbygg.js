@@ -261,7 +261,7 @@ function sbLagreListe() {
   const r = naboResultat(), o = naboInnst(), t = tagInnstillinger();
   if (!r.rader.length) return;
   const navn = `${(t.anleggsnavn || t.prefiks || 'Anlegg').trim().replace(/[\\/:*?"<>|\s]+/g, '_')}_merkeliste.csv`;
-  naboLagre(navn, '﻿' + sbListe(r, o.sbLaast), 'text/csv;charset=utf-8');
+  naboLagre(navn, '﻿' + sbListe(r, o.sbLaast), 'text/csv;charset=utf-8').then((ok) => ok && toast(T(`${navn} lagret i ${mappeNavn()}`, `${navn} saved in ${mappeNavn()}`)));
 }
 
 if (typeof module !== 'undefined') module.exports = {sbLes, sbBeskrivelse, sbFraTag, sbPunkt, sbFysisk, sbTilSti, sbNaboer, sbValg, sbListe, SB_MERKE};

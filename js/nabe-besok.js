@@ -201,7 +201,7 @@
     if (sl) {
       const m = BES.merker.find(x => x.id === sl.dataset.merkeSlett);
       if (!m || !await nabeBekreft(T(`Slette merket «${m.navn}»? Det kan ikke angres.`, `Delete the mark "${m.navn}"? It cannot be undone.`))) return;
-      await api('/api/merke/slett', {key: asNokkel(), id: m.id}).catch(() => ({}));
+      await apiOk('/api/merke/slett', {key: asNokkel(), id: m.id});
       if (BES.kilde === m.navn) { BES.kilde = ''; }
       await hentMerker(); tegn();
       return;
@@ -295,7 +295,7 @@
     }
     // What is still standing by your hand comes first: it is the last thing to look at before you leave.
     deler.push([T('Står fortsatt overstyrt av deg', 'Still overridden by you'), MINE.map((o) => [navnFor(o.address), punktFor(o.address, o.objid), `${T('prioritet', 'priority')} ${o.priority}, ${T('siden', 'since')} ${hmKort(o.ts)}`])]);
-    deler.push([T('Skrevet i denne økta', 'Written in this session'), SKREVET.map((e) => [navnFor(e.address), punktFor(e.address, e.objid), `${e.action === 'write' ? `${e.before ?? '–'} → ${e.value}${e.varig ? T(', satt fast', ', set for good') : ''}` : e.action === 'forget' ? T('latt stå', 'left as it is') : T('frigitt', 'released')}, ${hmKort(e.ts)}`])]);
+    deler.push([T('Skrevet i denne økta', 'Written in this session'), SKREVET.map((e) => [navnFor(e.address), punktFor(e.address, e.objid), `${e.action === 'write' ? `${skrevetOrd(e, e.before)} → ${skrevetOrd(e, e.value)}${e.varig ? T(', satt fast', ', set for good') : ''}` : e.action === 'forget' ? T('latt stå', 'left as it is') : T('frigitt', 'released')}, ${hmKort(e.ts)}`])]);
     let fo = {synlige: [], skjulte: []};
     try { fo = typeof window.forslagNaa === 'function' ? window.forslagNaa() : fo; } catch { /* the sheet stands without it */ }
     deler.push([T('Forslag til service', 'Service suggestions'), fo.synlige.map((p) => [p.tittel, /^\d/.test(p.tittel) ? '' : String(p.rader.length || ''), hvor(p.rader)])]);

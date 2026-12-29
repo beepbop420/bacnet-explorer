@@ -601,8 +601,8 @@
      first minute, and what it finds is said once, with who it was. */
   const SATT = new Map();
   const nesten = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) <= Math.max(.011, Math.abs(b) * 1e-4) : String(a) === String(b));
-  async function voktSatt(p, v) {
-    const a = adr(), nk = `${a}|${p.objid}`, min = {v: /^binary-(in|out|val)/.test(p.type) ? (/^(1|active|true)$/i.test(v) ? 'active' : 'inactive') : v, t: Date.now()}; SATT.set(nk, min);
+  async function voktSatt(p, v, a) {
+    const nk = `${a}|${p.objid}`, min = {v: /^binary-(in|out|val)/.test(p.type) ? (/^(1|active|true)$/i.test(v) ? 'active' : 'inactive') : v, t: Date.now()}; SATT.set(nk, min);
     for (const ms of [2500, 6000, 15000, 35000]) {
       await new Promise((r) => setTimeout(r, ms)); if (SATT.get(nk) !== min || iFortid()) return;
       let d; try { d = await api('/api/poll', {targets: {[a]: [p.objid]}}); } catch { continue; }

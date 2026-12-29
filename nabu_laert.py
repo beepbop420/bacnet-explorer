@@ -35,18 +35,16 @@ def _sti() -> Path:
 
 @functools.lru_cache(maxsize=2)
 def _last(sti: str, tid: float) -> dict:
-    try:
-        d = json.loads(Path(sti).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) and isinstance(d.get("produkter"), list) else {"produkter": [], "kilder": []}
-    except (OSError, ValueError):
-        return {"produkter": [], "kilder": []}
+    from nabe_modbus import les_hel
+    d = les_hel(Path(sti), {})                          # busy is an error and is not kept: the next one to be learned would have been the only one
+    return d if isinstance(d.get("produkter"), list) else {"produkter": [], "kilder": []}
 
 
 def alt() -> dict:
     p = _sti()
     try:
         return _last(str(p), p.stat().st_mtime)
-    except OSError:
+    except FileNotFoundError:
         return {"produkter": [], "kilder": []}
 
 

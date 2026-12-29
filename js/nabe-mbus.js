@@ -38,7 +38,7 @@
       </div></div>`;
   }
   const sett = (m) => { melding = m; const e = $('muMelding'); if (e) e.textContent = m; };
-  const api2 = async (sti, kropp) => (await fetch(sti, kropp === undefined ? {cache: 'no-store'} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kropp)})).json();
+  const api2 = apiSvar;
 
   async function skann() {
     if (opptatt) return;

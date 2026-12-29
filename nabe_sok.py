@@ -196,13 +196,14 @@ def sok(lokal: str, adresser: Sequence[str], *, runder: int = 3, maks: int = 9, 
     """Ask every address who it is. `meld` is told how it goes, at most twenty times a second.
 
     At least `runder` rounds over the silent ones, and then as long as new ones keep turning up, to `maks`: a good link is
-    done after the third, a tunnel that loses every other question is given the time it needs.
+    done after the third, a tunnel that loses every other question is given the time it needs. Whether answers are being lost
+    is seen from those already found: they were asked before they answered, or had to be asked again for their name.
 
     Returns {"funnet": {address: device}, "avviste": [addresses that answer but will not say who they are], "bbmd": {address: [the others]},
     "sendt": how many frames went out, "tider": {address: milliseconds to the first answer}}.
     """
     rekke = rekkefolge(adresser, kjente)
-    T: Dict[str, Dict[str, Any]] = {a: {"inst": None, "nei": False, "svar": 0.0, "sendt": 0.0, "inv": 0, "ute": {}, "vil": {}, "d": None} for a in rekke}
+    T: Dict[str, Dict[str, Any]] = {a: {"inst": None, "nei": False, "svar": 0.0, "sendt": 0.0, "runder": 0, "inv": 0, "ute": {}, "vil": {}, "d": None} for a in rekke}
     paa_ip = {_delt(a)[0]: a for a in rekke}
     funnet: Dict[str, Dict[str, Any]] = {}
     bbmd: Dict[str, List[str]] = {}
@@ -220,6 +221,13 @@ def sok(lokal: str, adresser: Sequence[str], *, runder: int = 3, maks: int = 9, 
             meld(status)
 
     antall = [0]
+    tap = [0, 0, 0]                      # questions a device that is there did not answer, those it did, and how many devices came late
+
+    def mister() -> bool:
+        if maks <= runder or len(rekke) > 1024:
+            return False                 # a quick look, or a range where every round costs many seconds
+        return (tap[0] >= 3 and tap[0] > .15 * (tap[0] + tap[1])) or (tap[2] > 0 and tap[2] >= .1 * len(funnet))
+
     tider: Dict[str, float] = {}
 
     def send(a: str, d: bytes) -> None:
@@ -235,11 +243,14 @@ def sok(lokal: str, adresser: Sequence[str], *, runder: int = 3, maks: int = 9, 
         x["ute"][x["inv"]] = (egenskap, naa())
         send(a, spor(x["inv"], instans, egenskap))
 
-    def kjent(a: str, instans: int, lev_id: Optional[int] = None) -> None:
+    def kjent(a: str, instans: int, lev_id: Optional[int] = None, andre: bool = False) -> None:
         """It has said who it is. Now for its name and who made it."""
         x = T[a]
         if x["inst"] is None:
             x["inst"], x["svar"] = instans, naa()
+            # Some answer only the Who-Is of the second round, and that is not late. One that answers the same question the second time is:
+            # a slow one would have answered the first, and the number on the answer says which one it was.
+            tap[2] += x["runder"] > 2 or andre
             x["d"] = {"device_instance": instans, "address": a, "object_name": None, "vendor_name": None}
             funnet[a] = x["d"]
             x["vil"] = {NAVN: 0, LEVERANDOR: 0, **({} if lev_id is not None else {LEV_ID: 0}), "bdt": 0}
@@ -285,6 +296,7 @@ def sok(lokal: str, adresser: Sequence[str], *, runder: int = 3, maks: int = 9, 
                     continue
                 egenskap, da = sporsmal
                 rtt.append(naa() - da)
+                tap[1] += 1
                 tider.setdefault(a, (naa() - da) * 1000)
                 if m["slag"] == "nei":
                     if egenskap == HVEM and x["inst"] is None:
@@ -296,7 +308,7 @@ def sok(lokal: str, adresser: Sequence[str], *, runder: int = 3, maks: int = 9, 
                 elif egenskap == HVEM:
                     v = m["verdi"]
                     if isinstance(v, tuple) and v[0] == 8:
-                        kjent(a, v[1])
+                        kjent(a, v[1], andre=m["inv"] > 1)
                 elif x["d"] is not None and m["verdi"] not in (None, "", b""):
                     x["d"][{NAVN: "object_name", LEVERANDOR: "vendor_name", LEV_ID: "vendor_id"}[egenskap]] = m["verdi"]
                     x["vil"].pop(egenskap, None)
@@ -324,6 +336,7 @@ def sok(lokal: str, adresser: Sequence[str], *, runder: int = 3, maks: int = 9, 
                     x["vil"][hva] = n + 1
                     x[("s", hva)] = t
                     if n:
+                        tap[0] += hva != "bdt"       # most devices say nothing to that one
                         hast.append((a, hva))
 
     def ventetid() -> float:
@@ -346,6 +359,7 @@ def sok(lokal: str, adresser: Sequence[str], *, runder: int = 3, maks: int = 9, 
                         status["done"] += 1
                     if x["inst"] is None:
                         x["sendt"] = t
+                        x["runder"] += 1
                         if not x["nei"]:
                             spor_om(a, JOKER, HVEM)
                         if x["nei"] or status["runde"] % 2 == 1:
@@ -366,11 +380,11 @@ def sok(lokal: str, adresser: Sequence[str], *, runder: int = 3, maks: int = 9, 
     try:
         stille = list(rekke)
         r = tomme = 0
-        while r < maks + (3 if taalmodig else 0):
+        while r < maks + (3 if taalmodig or mister() else 0):
             stille = [a for a in stille if T[a]["inst"] is None]
             if stopp.is_set() or not stille:
                 break
-            if r >= runder and tomme >= 2 and not (taalmodig and tomme < 5):
+            if r >= runder and tomme >= 2 and not (taalmodig and tomme < 5) and not (mister() and tomme < 6):
                 break
             for_ = len(funnet)
             status.update(runde=r, done=0, total=len(stille), fase="sok" if r == 0 else "stille")

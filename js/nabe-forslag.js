@@ -12,7 +12,7 @@
   const navnPaa = (d) => (d ? navnPaaEnhet(d) : '');
   const vertAdr = utenPrefiks;
   const utenEnhet = (n) => String(n).replace(/ \([^)]*\)$/, '');
-  const minTid = (s) => (s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1).replace('.', ',')} t`);
+  const minTid = (s) => (s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${medKomma((s / 3600).toFixed(1))} ${T('t', 'h')}`);
 
   /* A sensor that reads one kind of thing and is to have another: 152 % where the target is 150 Pa. A pressure in kPa beside one in Pa is
      the same kind, and nobody's business. */
@@ -245,7 +245,7 @@
       hvorfor: T('Hyppig av og på sliter motor og kontaktor lenge før noe alarmerer. Seks starter i timen er der mange produsenter setter grensen for en kompressor.', 'Frequent on and off wears out a motor and contactor long before anything alarms. Six starts an hour is where many makers draw the line for a compressor.'),
       sjekk: [T('Se på reguleringen: for smalt dødbånd, for kort minste gangtid eller en føler som svinger gir ofte dette.', 'Look at the control: too narrow a dead band, too short a minimum run time or a sensor that swings often gives this.'),
               T('Er det bare noen få minutter mellom starter, mangler det trolig en minste av-tid.', 'If there are only a few minutes between starts, a minimum off time is probably missing.')],
-      rader: syk.map((x) => rad(x.address, `${String(x.navn).replace(/ \([^)]*\)$/, '')}, ${String(x.per_time).replace('.', ',')} ${T('i timen', 'an hour')}`, x.objid, [{o: x.objid, n: x.navn}]))});
+      rader: syk.map((x) => rad(x.address, `${String(x.navn).replace(/ \([^)]*\)$/, '')}, ${medKomma(x.per_time)} ${T('i timen', 'an hour')}`, x.objid, [{o: x.objid, n: x.navn}]))});
     const tips = (data.tips || []).filter((x) => !L('syk-tips', x.ip, x.objid, x.navn));
     legg({id: 'syk-tips', prio: 3,
       tittel: T(`${tips.length} ${tips.length === 1 ? 'punkt' : 'punkter'} kan sjekkes for hyppige starter`, `${tips.length} ${tips.length === 1 ? 'point' : 'points'} can be checked for frequent starts`),
@@ -290,7 +290,7 @@
       sjekk: [T('Ventil: kjenn om røret blir varmt, og se at motoren faktisk beveger seg.', 'Valve: feel whether the pipe gets warm, and see that the actuator really moves.'),
               T('Sjekk pumpe og tilførsel (temperatur og trykk) før du går til føleren.', 'Check the pump and the supply (temperature and pressure) before going to the sensor.'),
               T('Sitter føleren i et rom pådraget ikke virker på?', 'Does the sensor sit in a room the output does not act on?')],
-      rader: vk.map((x) => rad(x.address || '', `${utenEnhet(x.maling)} ${String(x.verdi).replace('.', ',')}${x.settpunkt != null ? ' ' + T('mot', 'against') + ' ' + String(x.settpunkt).replace('.', ',') : ''}, ${T('pådrag fullt i', 'output full for')} ${minTid(x.siden_s)}`, x.objid, [{o: x.objid, n: utenEnhet(x.maling)}]))});
+      rader: vk.map((x) => rad(x.address || '', `${utenEnhet(x.maling)} ${medKomma(x.verdi)}${x.settpunkt != null ? ' ' + T('mot', 'against') + ' ' + medKomma(x.settpunkt) : ''}, ${T('pådrag fullt i', 'output full for')} ${minTid(x.siden_s)}`, x.objid, [{o: x.objid, n: utenEnhet(x.maling)}]))});
     const vt = (data.virkningTips || []).filter((x) => !L('virkning-tips', x.ip, x.objid, x.navn));
     legg({id: 'virkning-tips', prio: 3,
       tittel: T(`${vt.length} romregulatorer kan sjekkes for pådrag uten effekt`, `${vt.length} room controllers can be checked for an actuator with no effect`),
@@ -333,7 +333,7 @@
     // Sensors that show the same on every visit, and devices that do not update at all
     const dd0 = data.dode || {punkter: [], enheter: [], analoge: 0, besok: 0};
     const dd = {...dd0, punkter: dd0.punkter.filter((x) => !L('dode', x.ip, x.objid, x.navn)), enheter: dd0.enheter.filter((e) => !L('dode-enhet', e.ip, ''))};
-    const tallTekst = (x) => `${String(Number(Number(x.v).toPrecision(6))).replace('.', ',')}${x.symbol ? ' ' + x.symbol : ''}`.trim();
+    const tallTekst = (x) => `${medKomma(Number(Number(x.v).toPrecision(6)))}${x.symbol ? ' ' + x.symbol : ''}`.trim();
     const dato = (d) => new Date(d + 'T12:00:00').toLocaleDateString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO', {day: 'numeric', month: 'short'});
     legg({id: 'dode', prio: 3,
       tittel: T(`${dd.punkter.length} ${dd.punkter.length === 1 ? 'føler har' : 'følere har'} aldri endret seg mellom besøkene`, `${dd.punkter.length} ${dd.punkter.length === 1 ? 'sensor has' : 'sensors have'} never changed between visits`),

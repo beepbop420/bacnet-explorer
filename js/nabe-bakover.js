@@ -33,7 +33,7 @@
   document.querySelector('.statusbar')?.append(chip);
 
   const kl = (t) => new Date(t * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'no', {hour: '2-digit', minute: '2-digit'});
-  const per = (s) => s < 120 ? `${Math.round(s)} s` : `${(s / 60).toFixed(1).replace('.', ',')} min`;
+  const per = (s) => s < 120 ? `${Math.round(s)} s` : `${medKomma((s / 60).toFixed(1))} min`;
   const tall = (v) => typeof v === 'number' ? fmtVal(Math.round(v * 100) / 100).t : (v === 'active' ? T('på', 'on') : v === 'inactive' ? T('av', 'off') : '–');
   const numerisk = (v) => typeof v === 'number' ? v : v === 'active' ? 1 : v === 'inactive' ? 0 : null;
   const utenEnhet = (n) => String(n).replace(/ \([^)]*\)$/, '');
@@ -73,7 +73,7 @@
     if (s === sendt) return;
     sendt = s;
     try {
-      await api('/api/vakt/sett', {punkter: S.watch.map(w => ({address: w.ip, objid: w.objid, navn: w.name, enhet: w.unit || '',
+      await apiOk('/api/vakt/sett', {punkter: S.watch.map(w => ({address: w.ip, objid: w.objid, navn: w.name, enhet: w.unit || '',
         lav: lim(gr(w).lav), hoy: lim(gr(w).hoy), paa: lim(gr(w).paa), stille: lim(gr(w).stille), fart: lim(gr(w).fart)}))});
     } catch { sendt = null; }
   }
@@ -158,7 +158,7 @@
     const vars = varsler.find(x => utenEnhet(x.navn) === utenEnhet(s.navn) || x.navn === s.navn), syk = sykluser.find(x => x.address === s.address && x.objid === s.objid);
     const virk = virkning.find(x => (x.address === s.address && x.objid === s.objid) || utenEnhet(x.padrag) === utenEnhet(s.navn));
     return [vars && `<em>${T('Pendler', 'Hunting')}${vars.siden_t ? ' ' + T('siden ', 'since ') + kl(vars.siden_t) : ''}, ${T('periode', 'period')} ${esc(per(vars.periode_s))}</em>`,
-      syk && `<em title="${esc(sykTekst(syk))}">${T('Starter', 'Starts')} ${esc(String(syk.per_time).replace('.', ','))} ${T('ganger i timen', 'times an hour')}</em>`, virk && `<em title="${esc(virkTekst(virk))}">${T('Uten effekt', 'No effect')}</em>`].filter(Boolean).join('');
+      syk && `<em title="${esc(sykTekst(syk))}">${T('Starter', 'Starts')} ${esc(medKomma(syk.per_time))} ${T('ganger i timen', 'times an hour')}</em>`, virk && `<em title="${esc(virkTekst(virk))}">${T('Uten effekt', 'No effect')}</em>`].filter(Boolean).join('');
   }
   function radHtml(s) {
     const p = punktFor(s);
@@ -217,8 +217,11 @@
   }
 
   async function hent() {
-    try { data = await api('/api/vakt/serier', {minutter}); } catch { data = null; }
-    if (data && data.status !== 'done') data = null;
+    const spurt = minutter, r = await apiSvar('/api/vakt/serier', {minutter}).catch((x) => ({status: 'error', error: x.message}));
+    if (spurt !== minutter) return;                    // another span was chosen meanwhile
+    data = r.status === 'done' ? r : null;
+    // The curves of another span must not stand under this one
+    if (!data) { const l = $('bkListe'); if (l) { l.innerHTML = `<p class="op-tekst">${esc(r.error || T('Fikk ikke lest kurvene.', 'Could not read the curves.'))}</p>`; lag.querySelector('.bak-knapper').hidden = lag.querySelector('.bak-fot').hidden = true; } return; }
     // The axis starts where the recording does when that is later than the range
     // asked for, so a few minutes of data fill the chart instead of crowding its edge.
     if (data) {

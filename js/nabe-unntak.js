@@ -266,7 +266,8 @@
     else if (k === 'kopier') { window.nabeKopier.aapne(s, l.d); return; }
     else if (k === 'hellig' || k === 'k-hellig') {
       const aar = +(b.dataset.aar || new Date().getFullYear());
-      const r = await api('/api/schedule/helligdager?aar=' + aar).catch(() => ({dager: []}));
+      const r = await apiSvar('/api/schedule/helligdager?aar=' + aar);
+      if (r.status !== 'done' || !(r.dager || []).length) { toast(r.error || T('Fikk ikke hentet helligdagene.', 'Could not get the holidays.'), true); return; }
       const liste = k === 'hellig' ? l.unntak : l.kal[kal];
       const finnes = new Set(liste.filter((x) => x.type === 'dato').map((x) => x.dato));
       const nye = (r.dager || []).filter((x) => !finnes.has(x.dato));

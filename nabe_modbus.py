@@ -1435,6 +1435,33 @@ def skriv_hel(fil: Path, tekst: str) -> None:
             time.sleep(.05 * (forsok + 1))
 
 
+class FilOpptatt(OSError):
+    """The file is there and cannot be read now. Not the same as empty."""
+
+
+def les_hel(fil: Path, tomt: Any) -> Any:
+    """What a file of NABE's own holds. Not there: `tomt`. Held by somebody else, also after a second of asking: FilOpptatt, for what is taken
+    for empty is saved over a moment later. Damaged: put aside beside itself, so what can be saved out of it still exists."""
+    fil = Path(fil)
+    for forsok in range(6):
+        try:
+            d = json.loads(fil.read_text(encoding="utf-8"))
+            return d if isinstance(d, type(tomt)) else tomt
+        except FileNotFoundError:
+            return tomt
+        except ValueError:
+            try:
+                os.replace(fil, fil.with_name(fil.name + ".skadet"))
+            except OSError as e:
+                raise FilOpptatt(str(e)) from e
+            return tomt
+        except OSError as e:
+            if forsok == 5:
+                raise FilOpptatt(f"{fil.name}: {e}") from e
+            time.sleep(.05 * (forsok + 1))
+    return tomt
+
+
 def en_om_gangen(f):
     """Read, changed and written by one at a time: two devices given a map at once left only the last of them."""
     @functools.wraps(f)
@@ -1478,10 +1505,7 @@ class MapStore:
 
     # --- what the technician changed by hand, kept apart from the map so a new export does not wipe it
     def _egne(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
-        try:
-            return json.loads((self.maps.parent / "egne.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return les_hel(self.maps.parent / "egne.json", {})
 
     @en_om_gangen
     def _noter_egen(self, mid: str, objid: str, changes: Dict[str, Any]) -> None:
@@ -1563,9 +1587,11 @@ class MapStore:
             return {"name": self.innebygd.navn(map_id, en), "points": pts, "meta": {}}
         f = self.maps / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', map_id)}.json"
         try:
-            d = json.loads(f.read_text(encoding="utf-8"))
+            d = les_hel(f, {})
+            if not d:
+                return None
             return {"name": d.get("name") or map_id, "points": [normalise_point(p) for p in d.get("points", [])], "meta": d.get("meta") or {}}
-        except (OSError, ValueError, MapError):
+        except (ValueError, MapError):
             return None
 
     # --- known device types: which map was used for a vendor and model, so the next one of that kind gets it
@@ -1574,10 +1600,7 @@ class MapStore:
         return f"{str(vendor or '').strip().lower()}|{str(model or '').strip().lower()}"
 
     def _profiler(self) -> Dict[str, str]:
-        try:
-            return json.loads(self.profil_fil.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return les_hel(self.profil_fil, {})
 
     @en_om_gangen
     def learn(self, vendor: str, model: str, map_id: Optional[str]) -> None:
@@ -1619,10 +1642,7 @@ class MapStore:
         return mid, sum(1 for v in self.assignments().values() if v == mid)
 
     def assignments(self) -> Dict[str, str]:
-        try:
-            return json.loads(self.assign_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return les_hel(self.assign_file, {})
 
     @en_om_gangen
     def assign(self, address: str, map_id: Optional[str]) -> None:
@@ -1636,20 +1656,14 @@ class MapStore:
 
     def avvist(self, address: str) -> bool:
         """Has somebody said that this device is to show its raw registers? Then it is not recognised as anything the next time either."""
-        try:
-            return address in json.loads((self.folder / "uten_kart.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
+        return address in les_hel(self.folder / "uten_kart.json", [])
 
     @en_om_gangen
     def avvis(self, address: str, ja: bool) -> None:
         if ja == self.avvist(address):
             return
         self._ensure()
-        try:
-            l = json.loads((self.folder / "uten_kart.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            l = []
+        l = les_hel(self.folder / "uten_kart.json", [])
         skriv_hel(self.folder / "uten_kart.json", json.dumps(sorted((set(l) | {address}) if ja else (set(l) - {address}))))
 
     def points_for(self, address: str) -> Tuple[List[Dict[str, Any]], bool]:

@@ -27,11 +27,7 @@
     + '0;input;u16;Tilstand;1;;Tilstand;;\r\n';
 
   const modbusEnheter = () => S.devices.filter(d => d.protocol === 'modbus');
-  const api2 = async (sti, kropp) => {
-    const r = await fetch(sti, kropp === undefined ? {cache: 'no-store'}
-      : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kropp)});
-    return r.json();
-  };
+  const api2 = apiSvar;
 
   async function hentPorter() {
     try { porter = await api2('/api/modbus/serial/porter'); if (porter && porter.pyserial === false) sett(T('Seriell krever pyserial, som mangler i denne utgaven.', 'Serial needs pyserial, which is missing in this edition.')); } catch { porter = {porter: []}; }
@@ -320,7 +316,7 @@
     else if (k === 'aapne') { lukk(); selectDevice(b.dataset.adr); }
     else if (k === 'slett') {
       if (!await nabeBekreft(T('Slette registerkartet? Enheter som bruker det viser rå registre igjen.', 'Delete the register map? Devices that use it show raw registers again.'), {ok: T('Slett', 'Delete')})) return;
-      await api2('/api/modbus/slett', {kart: b.dataset.id});
+      await apiOk('/api/modbus/slett', {kart: b.dataset.id});
       await hentKart(); tegn();
     }
   });
@@ -342,7 +338,7 @@
       const dev = S.devices.find(x => x.address === adr) || {};
       const d = await importer(i.files[0]);
       if (!d || d.status !== 'done') return;
-      await api2('/api/modbus/tilordne', {address: adr, kart: d.id, vendor: dev.vendor_name || '', model: dev.model_name || ''});
+      await apiOk('/api/modbus/tilordne', {address: adr, kart: d.id, vendor: dev.vendor_name || '', model: dev.model_name || ''});
       await hentKart();
       delete S.cache[adr];
       if (S.activeDev && S.activeDev.address === adr) selectDevice(adr, {force: true});
@@ -417,7 +413,7 @@
   }
   async function bruk(adr, id) {
     const dev = S.devices.find(x => x.address === adr) || {};
-    await api2('/api/modbus/tilordne', {address: adr, kart: id, vendor: dev.vendor_name || dev.web_vendor || '', model: dev.model_name || ''});
+    await apiOk('/api/modbus/tilordne', {address: adr, kart: id, vendor: dev.vendor_name || dev.web_vendor || '', model: dev.model_name || ''});
     await hentKart();
     delete S.cache[adr];
     if (S.activeDev && S.activeDev.address === adr) selectDevice(adr, {force: true});

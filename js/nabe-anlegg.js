@@ -448,7 +448,7 @@ function anKort(d, p) {
 /* ------------------------------------------------- copying, comparing */
 function anTekst(t) {
   const n = new Date();
-  const linjer = [`${asNavn()}, ${n.toLocaleDateString('nb-NO')} ${n.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'})}`];
+  const linjer = [`${asNavn()}, ${n.toLocaleDateString(T('nb-NO', 'en-GB'))} ${n.toLocaleTimeString('nb-NO', {hour: '2-digit', minute: '2-digit'})}`];
   linjer.push(t.ferdig
     ? T(`${t.total} ${t.total === 1 ? 'enhet' : 'enheter'}, ${t.lest} lest${t.feilet ? `, ${t.feilet} svarte ikke` : ''}, ${t.punkter} punkter`,
         `${t.total} ${t.total === 1 ? 'device' : 'devices'}, ${t.lest} read${t.feilet ? `, ${t.feilet} did not answer` : ''}, ${t.punkter} points`)
@@ -491,7 +491,7 @@ async function anKopier(knapp) {
 function anLagret() { return loadPrefs().anleggStatus || {}; }
 
 function anSistTekst(f) {
-  const dato = new Date(f.t).toLocaleDateString('nb-NO', {day: 'numeric', month: 'short'});
+  const dato = new Date(f.t).toLocaleDateString(T('nb-NO', 'en-GB'), {day: 'numeric', month: 'short'});
   const n = f.tall['overridden'] || 0, a = (f.tall['in-alarm'] || 0) + (f.tall['fault'] || 0);
   if (!n && !a) return T(`sist ${dato}: ingen`, `last ${dato}: none`);
   return T(`sist ${dato}: ${[n && `${n} overstyrt`, a && `${a} alarm/feil`].filter(Boolean).join(', ')}`,

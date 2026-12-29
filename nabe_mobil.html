@@ -135,6 +135,7 @@ button.celle:active{background:var(--hev)}
 .lev-logo{font:500 12px/1 var(--sans);color:var(--fg3);white-space:nowrap}
 .cv{margin-left:auto;color:var(--fg);font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:16px;padding-left:8px;max-width:46%;overflow:hidden;text-overflow:ellipsis}
 .ct2 b{font-weight:500;color:var(--fg)}
+.ct2.ikke-sluppet{white-space:normal;color:var(--fg);font-weight:500}
 /* What a machine says of its fault is a sentence. It gets a line of its own under the name, and is never cut. */
 .celle.lang{display:grid;grid-template-columns:26px minmax(0,1fr) auto;column-gap:12px;row-gap:3px;padding-top:10px;padding-bottom:11px}
 .celle.lang .ik{grid-row:1/3} .celle.lang .cv{grid-column:2;grid-row:2;max-width:none;margin:0;padding:0;white-space:normal;text-wrap:pretty} .celle.lang .chev{grid-column:3;grid-row:1/3}
@@ -725,7 +726,7 @@ function tegVerdier() {
   }
   m.innerHTML = `<h1 class="stor-tittel">${TITLER().verdier}</h1>${S.pins.length < 7 ? GATE(true) : ''}<div class="widgets ny" id="widgets">${S.pins.map(widget).join('')}</div>
     <div class="liste-fot" style="margin-top:-8px;text-align:center">${T('Hold inne på en av dem for flere valg.', 'Press and hold one of them for more options.')}</div>`;
-  m.onclick = e => { const b = e.target.closest('[data-k]'); if (b) apneArk(S.pins[+b.dataset.k]); };
+  m.onclick = e => { const b = e.target.closest('[data-k]'); const x = b && S.pins[+b.dataset.k]; if (x) apneArk(x); };
 }
 
 // Verdiene byttes på stedet. Tegnes widgetene på nytt hvert andre sekund, kan et trykk gå tapt midt i bevegelsen.
@@ -919,6 +920,7 @@ function tegAlarmer(ny, kom = new Set()) {
 /* ------------------------------------------------------------------ enheter */
 async function lastEnheter() {
   const r = await api('/api/sites');
+  if (!r.sites) throw new Error(r.error || 'sites');                 // not read is not an empty plant: the list stays as it was
   const ut = [];
   const sett = new Set();
   for (const [n, s] of Object.entries(r.sites || {})) {
@@ -1043,7 +1045,9 @@ async function apneEnhet(d, sok = '') {
   animer('fram');
   let jobb = null, avbrutt = false;
   S.avbryt = () => { avbrutt = true; if (jobb) api('/api/job/' + jobb + '/cancel', {}).catch(() => {}); tilbake(); };
-  const r = await api('/api/device/points', {address: d.address, device_instance: d.instans});
+  // The phone comes and goes on the network. Then the list says so, instead of reading for ever.
+  const spor = async (...a) => { try { return await api(...a); } catch { return {status: 'borte'}; } };
+  const r = await spor('/api/device/points', {address: d.address, device_instance: d.instans});
   if (r.status !== 'started') return tilbake(r.error || T('Klarte ikke lese punkter', 'Could not read points'));
   jobb = r.job_id;
   // Ofte er lista der nesten med en gang: spør tidlig først, og sjeldnere jo lenger det tar.
@@ -1054,8 +1058,9 @@ async function apneEnhet(d, sok = '') {
       return tilbake(T('Enheten svarer ikke. Sjekk at PC-en når anlegget, telefonen er bare tilskuer.', 'The device is not answering. Check that the PC reaches the plant, the phone is just a spectator.'));
     }
     await new Promise(res => setTimeout(res, pause)); pause = Math.min(S.punkter.length ? 1200 : 700, pause * 1.7);
-    if (avbrutt || S.enhet !== d) return;
-    const j = await api('/api/job/' + jobb), pkt = (j.result || {}).points || [];
+    if (avbrutt || S.enhet !== d) { if (S.leser === d) S.leser = null; return; }
+    const j = await spor('/api/job/' + jobb), pkt = (j.result || {}).points || [];
+    if (j.status === 'borte') continue;                  // the time limit above decides when to give up
     TK.fabrikkAv(pkt);
     if (j.status === 'done') {
       S.punkter = pkt;
@@ -1203,14 +1208,18 @@ const lagPunkt = (p, d) => ({address: d.address, enhet: d.navn, instans: d.insta
   _rom: p._rom, _fab: p._fab, sagt: p.sagt, fnavn: p.fnavn, alarmkode: p.alarmkode, tekst0: p.tekst0, sym: sym(p), skrivbar: !!p.writable && !TK.statuspunkt(p), tilstander: p.state_text || null, status: p.status, klemme: p.klemme, varsel: p.varsel, reliability: p.reliability, mistet: p.mistet, levende: p.levende, verdi: p.value, enhetPunkter: S.enhet && d.address === S.enhet.address ? S.punkter : []});
 
 /* ---------------------------------------------------------------- overstyrt */
+// What would not let go, and what the device said. It stands on its row until it has let go.
+const IKKE_SLUPPET = new Map(), slippNk = o => `${o.address}|${o.objid}|${o.priority}`;
+const mineSig = () => JSON.stringify(S.mine.map(o => [o.address, o.objid, o.priority, o.value, o.slippes, IKKE_SLUPPET.get(slippNk(o))]));
 async function lastMine() {
   try {
     const r = await api('/api/mine');
-    S.mine = r.overstyrt || [];
+    if (!Array.isArray(r.overstyrt)) return;         // not read is not «nothing is overridden»
+    S.mine = r.overstyrt; S.mineLest = true;
   } catch { return; }
   const a = $('ant');
   if (a) { a.hidden = !S.mine.length; a.textContent = S.mine.length; }
-  const sig = JSON.stringify(S.mine.map(o => [o.address, o.objid, o.priority, o.value, o.slippes]));
+  const sig = mineSig();
   if (S.tab === 'mine' && sig !== S.mineSig) tegMine();
   S.mineSig = sig;
 }
@@ -1218,7 +1227,8 @@ async function lastMine() {
 function tegMine() {
   const m = $('innhold');
   navTilstand(TITLER().mine, null);
-  S.mineSig = JSON.stringify(S.mine.map(o => [o.address, o.objid, o.priority, o.value, o.slippes]));
+  S.mineSig = mineSig();
+  if (!S.mine.length && !S.mineLest) { m.innerHTML = `<h1 class="stor-tittel">${TITLER().mine}</h1>` + tom(T('Ikke lest ennå', 'Not read yet'), T('NABE på PC-en har ikke svart på hva som er overstyrt. Prøver igjen.', 'NABE on the PC has not answered what is overridden. Trying again.')); m.onclick = null; return; }
   if (!S.mine.length) {
     m.innerHTML = `<h1 class="stor-tittel">${TITLER().mine}</h1>` + tom(T('Ingenting er overstyrt', 'Nothing is overridden'),
       T('Her skal det være tomt før du drar. Det er det. Gå gjerne.', 'This should be empty before you leave. It is. You may go.'));
@@ -1226,23 +1236,31 @@ function tegMine() {
     return;
   }
   m.innerHTML = `<h1 class="stor-tittel">${TITLER().mine}</h1><div class="seksjon" style="margin-top:12px">${T('Står i manuell fra NABE på PC-en', 'In manual from NABE on the PC')}</div>
-    <div class="liste ny hel">${S.mine.map((o, i) => sveipRad(`data-i="${i}"`, `<div class="celle med-ikon"><span class="ik">${HAAND}</span>
+    <div class="liste ny hel">${S.mine.map((o) => sveipRad(`data-nk="${esc(slippNk(o))}"`, `<div class="celle med-ikon"><span class="ik">${HAAND}</span>
       <span class="ct"><span class="ct1">${esc(navnFor(o))}</span><span class="ct2">${esc([utenKode(o.description), o.enhet || adrTekst(o.address)].filter(Boolean).join(', '))}</span>
-      <span class="ct2">${esc([`${T('satt til', 'set to')} ${fmt(o.value, o)}${o.unit_symbol ? ' ' + o.unit_symbol : ''}`, `prio ${o.priority}`, o.slippes ? `${T('slippes', 'released')} ${TK.klokka(o.slippes * 1000)}` : T('slippes ikke av seg selv', 'not released by itself')].join(', '))}</span></span>
-      <button class="mini" data-slipp="${i}">${T('Slipp', 'Release')}</button></div>`, [['slipp', T('Slipp', 'Release'), 'slipp']])).join('')}</div>
+      <span class="ct2">${esc([`${T('satt til', 'set to')} ${fmt(o.value, o)}${o.unit_symbol ? ' ' + o.unit_symbol : ''}`, `prio ${o.priority}`, o.slippes ? `${T('slippes', 'released')} ${TK.klokka(o.slippes * 1000)}` : T('slippes ikke av seg selv', 'not released by itself')].join(', '))}</span>${IKKE_SLUPPET.has(slippNk(o)) ? `<span class="ct2 ikke-sluppet">${esc(T('Slapp ikke. ', 'Did not let go. ') + IKKE_SLUPPET.get(slippNk(o)))}</span>` : ''}</span>
+      <button class="mini" data-slipp="${esc(slippNk(o))}">${T('Slipp', 'Release')}</button></div>`, [['slipp', T('Slipp', 'Release'), 'slipp']])).join('')}</div>
     <div class="liste-fot" style="margin-top:-12px">${T('Sveip en rad til venstre for å slippe den', 'Swipe a row to the left to release it')}</div>
     <button class="knapp-stor" id="slippAlt">${T('Slipp alt (' + S.mine.length + ')', 'Release all (' + S.mine.length + ')')}</button>`;
   stagger(m.querySelector('.liste'));
   m.onclick = async e => {
     const b = e.target.closest('[data-slipp]');
-    if (b) { const o = S.mine[+b.dataset.slipp]; await slipp(o.address, o.objid, o.priority); lastMine(); return; }
+    // Looked up by what it is and not by where in the list it stood: the list is renewed while a finger is on its way
+    if (b) { const o = S.mine.find(x => slippNk(x) === b.dataset.slipp); if (!o) return; await slipp(o.address, o.objid, o.priority); lastMine(); return; }
     if (e.target.id === 'slippAlt') {
       const liste = [...S.mine];   // fanget nå: listen kan fornyes mens du leser bekreftelsen
       if (!await bekreft('', T('Slipp alt', 'Release all'), {tittel: T('Slipper ' + liste.length + ' overstyringer', 'Releasing ' + liste.length + ' overrides'),
         broed: T('Anlegget går tilbake til sin egen styring på alle punktene.', 'The plant goes back to its own control on all the points.')})) return;
-      for (const o of liste) await slipp(o.address, o.objid, o.priority);
-      toast(T('Alt sluppet. Anlegget er sitt eget igjen.', 'All released. The plant is its own again.'));
-      lastMine();
+      const knapp = e.target, igjen = [];
+      knapp.disabled = true;
+      for (const [i, o] of liste.entries()) {
+        knapp.textContent = T(`Slipper ${i + 1} av ${liste.length}`, `Releasing ${i + 1} of ${liste.length}`);
+        if (!await slipp(o.address, o.objid, o.priority, true)) igjen.push(o);
+      }
+      toast(!igjen.length ? T('Alt sluppet. Anlegget er sitt eget igjen.', 'All released. The plant is its own again.')
+        : T(`${liste.length - igjen.length} av ${liste.length} sluppet. Resten står fortsatt.`, `${liste.length - igjen.length} of ${liste.length} released. The rest still stand.`));
+      await lastMine();
+      if (S.tab === 'mine') tegMine();
     }
   };
 }
@@ -1252,16 +1270,21 @@ function navnFor(o) {
   return o.name || (p && p.name) || o.objid.replace(',', ' ');
 }
 
-async function slipp(address, objid, priority) {
-  const r = await api('/api/write', {address, objid, release: true, priority: priority || 8});
-  toast(r.status === 'done' ? T('Sluppet', 'Released') : (r.error || T('Feilet', 'Failed')));
-  return r;
+async function slipp(address, objid, priority, stille) {
+  const nk = slippNk({address, objid, priority: priority || 8});
+  let r;
+  try { r = await api('/api/write', {address, objid, release: true, priority: priority || 8}); }
+  catch { r = {error: T('Telefonen må logge inn på nytt.', 'The phone must sign in again.')}; }
+  const ok = r.status === 'done';
+  if (ok) IKKE_SLUPPET.delete(nk); else IKKE_SLUPPET.set(nk, r.error || T('Enheten sa nei.', 'The device said no.'));
+  if (!stille) toast(ok ? T('Sluppet', 'Released') : IKKE_SLUPPET.get(nk));
+  return ok;
 }
 
 // Det sveip og langt trykk kan gjøre.
 async function utfoerHand(rot, id) {
   if (id === 'slipp') {
-    const o = S.mine[+rot.dataset.i];
+    const o = S.mine.find(x => slippNk(x) === rot.dataset.nk);
     if (o) { await slipp(o.address, o.objid, o.priority); lastMine(); }
   } else if (id === 'fest' || id === 'losne') {
     const a = rot.dataset.al && (S.al.alarmer.find(x => alNk(x) === rot.dataset.al) || S.al.borte.find(x => alNk(x) === rot.dataset.al)), p = S.rader.get(rot.dataset.o);
@@ -1539,9 +1562,10 @@ async function provSvar(p) {
   if (r.status !== 'started') return toast(r.error || T('Kunne ikke starte', 'Could not start'));
   S.test = {id: r.id, maaling: maal, maaling_address: p.address, kjorer: true, p, pause, trinn, navnMaal: m.name || maal};
   tegTest();
+  const denne = S.test;
   S.test.lop = setInterval(async () => {
     const j = await api('/api/test/svar/' + r.id).catch(() => null);
-    if (!j || j.status !== 'done') return;
+    if (!j || j.status !== 'done' || S.test !== denne) return;      // the sheet was closed, or another test began
     S.test.d = j.test;
     if (j.test.status !== 'kjorer' && j.test.fase === 'ferdig') {
       S.test.kjorer = false; clearInterval(S.test.lop); lastMine(); oppdaterVaken();
@@ -1549,7 +1573,8 @@ async function provSvar(p) {
       // Forrige test på samme pådrag og måling, så resultatet kan sammenlignes før og etter en justering.
       const h = await api('/api/test/svar-historikk?padrag=' + encodeURIComponent(S.test.p.objid) + '&address=' + encodeURIComponent(S.test.p.address)
         + '&maaling=' + encodeURIComponent(S.test.maaling)).catch(() => null);
-      if (S.test && h && h.tester) S.test.forrige = h.tester.find(x => x.id !== r.id && x.resultat && x.resultat.dom !== 'ingen') || null;
+      if (S.test !== denne) return;
+      if (h && h.tester) S.test.forrige = h.tester.find(x => x.id !== r.id && x.resultat && x.resultat.dom !== 'ingen') || null;
     }
     tegTest();
   }, 1000);
@@ -1824,7 +1849,7 @@ function gester() {
 async function status() {
   try {
     const r = await api('/api/readonly');
-    S.readonly = !!r.enabled;
+    if (typeof r.enabled === 'boolean') S.readonly = r.enabled;      // no answer is not a yes to write
     const m = await hentMedFrist('/m/me', {}, 10000).then(x => x.json()).catch(() => ({}));
     if (m.ok) {
       S.skriv = !!m.skriv; S.fast = !!m.varig; S.maks = m.maks_min || 10;

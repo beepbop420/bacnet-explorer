@@ -867,16 +867,17 @@ function lagIni() {
     const c = tekst.charCodeAt(i);
     bytes[i] = c < 256 ? c : 63;
   }
-  naboLagre('NABO-oppsett.ini', bytes, 'text/plain');
-  toast(T(`NABO-oppsett.ini lagret i ${mappeNavn()}`, `NABO-oppsett.ini saved in ${mappeNavn()}`));
+  naboLagre('NABO-oppsett.ini', bytes, 'text/plain').then((ok) => ok && toast(T(`NABO-oppsett.ini lagret i ${mappeNavn()}`, `NABO-oppsett.ini saved in ${mappeNavn()}`)));
 }
 
 /* -------------------------------------------------------- where files go
    One queue for every file NABO writes, so several files land in order and
    a download never overtakes a save. */
 let LAGRE_KO = Promise.resolve();
+/* True when the file lies where it was meant to. Not so when it had to be downloaded instead, which lagreEn has told by then: nobody
+   says «saved in the folder» on top of that. */
 function naboLagre(navn, data, type) {
-  LAGRE_KO = LAGRE_KO.then(() => lagreEn(navn, data, type)).catch(() => {});
+  LAGRE_KO = LAGRE_KO.then(() => lagreEn(navn, data, type)).catch((e) => { toast(T(`Fikk ikke lagret ${navn}: ${e.message}`, `Could not save ${navn}: ${e.message}`), true); return false; });
   return LAGRE_KO;
 }
 async function lagreEn(navn, data, type) {
@@ -888,7 +889,7 @@ async function lagreEn(navn, data, type) {
   if (!mappe) {
     lastNedBytes(data, navn, type);
     await new Promise(r => setTimeout(r, 350));   // the browser drops downloads fired together
-    return;
+    return true;
   }
   const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
   let bin = '';
@@ -898,10 +899,12 @@ async function lagreEn(navn, data, type) {
     if (d.status !== 'done') throw new Error(d.error || '?');
     NABO.sistLagret = d.sti;
     visLagret();
+    return true;
   } catch (e) {
     toast(T(`Fikk ikke lagret i mappa (${e.message}). Lastet ned i stedet.`,
             `Could not save in the folder (${e.message}). Downloaded instead.`), true);
     lastNedBytes(data, navn, type);
+    return false;
   }
 }
 function mappeNavn() {
@@ -1053,11 +1056,14 @@ function eksporterVariabel(bare) {
   const grupper = NABO.perEnhet
     ? [...new Set(r.rader.map(x => x.enhetNavn))].map(e => [e, r.rader.filter(x => x.enhetNavn === e)])
     : [['', r.rader]];
-  grupper.forEach(([e, rader]) => {
+  const filer = grupper.map(([e, rader]) => {
     const dev = e ? (e.includes('.') ? e.split('.').slice(1).join('.') : e) : '';
     const navn = ren([r.t.prefiks, 'Variabel', r.anlegg, tid, dev, bare ? 'endringer' : ''].filter(Boolean).join(' ') + '.csv');
-    naboLagre(navn, '\uFEFF' + rader.map(utLinje).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
+    return naboLagre(navn, '\uFEFF' + rader.map(utLinje).join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
   });
+  // What is told, and what is remembered as sent, waits for the file to be there
+  Promise.all(filer).then((alle) => {
+  if (alle.some((ok) => !ok)) return;
   if (typeof naboHuskFil === 'function') naboHuskFil();
   toast(T(`Variabel-fil laget: ${r.rader.length} punkter fra ${new Set(r.rader.map(x => x.kilde)).size} enheter`
           + (feil ? `, ${feil} med feil` : '') + ` → ${mappeNavn()}` + (utenfor ? `. ${utenfor} ${utenfor === 1 ? 'teller, regulator eller heltall' : 'tellere, regulatorer og heltall'} er ikke med, den fila har ikke plass til dem` : ''),
@@ -1066,6 +1072,7 @@ function eksporterVariabel(bare) {
   naboFigur('vink');
   const hus = $('naboHus');
   if (hus) { hus.classList.add('puff'); setTimeout(() => hus.classList.remove('puff'), 1600); }
+  });
   const t = new Date().getHours();
   if (t >= 22 || t < 5) {
     // Working late: the lights are on next door.
@@ -1101,7 +1108,7 @@ function eksporterEde() {
   };
   // Statsbygg: the file says what the controller should say, mark in Object Name.
   const navnet = (k, p) => { const x = sb && !o.sbLaast && rader.get(naboKey(k, p)); return x && x.merke ? x.merke : p.name; };
-  let i = 0;
+  let i = 0; const lagt = [];
   for (const k of kilder) {
     const st = buildStateTexts(k.punkter);
     const navn = enhetsfelt(k, t).split('.').slice(1).join('.');
@@ -1129,10 +1136,10 @@ function eksporterEde() {
       st.tabell.forEach((x, j) => sl.push([j + 1, ...x.map(f)].join(';')));
       filer.push([sl.join('\r\n') + '\r\n', `${basis}_StateTexts.csv`]);
     }
-    for (const [tekst, fn] of filer) { naboLagre(fn, tekst, 'text/csv;charset=utf-8'); i++; }
+    for (const [tekst, fn] of filer) { lagt.push(naboLagre(fn, tekst, 'text/csv;charset=utf-8')); i++; }
   }
-  toast(T(`EDE for ${kilder.length} ${kilder.length === 1 ? 'enhet' : 'enheter'} → ${mappeNavn()}`,
-          `EDE for ${kilder.length} ${kilder.length === 1 ? 'device' : 'devices'} → ${mappeNavn()}`));
+  Promise.all(lagt).then((alle) => alle.every(Boolean) && toast(T(`EDE for ${kilder.length} ${kilder.length === 1 ? 'enhet' : 'enheter'} → ${mappeNavn()}`,
+          `EDE for ${kilder.length} ${kilder.length === 1 ? 'device' : 'devices'} → ${mappeNavn()}`)));
 }
 
 /* ------------------------------------------------------------ the view */

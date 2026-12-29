@@ -363,9 +363,15 @@ def main():
         try:
             import urllib.request
             with urllib.request.urlopen(base + "/api/mine", timeout=1) as r:
-                mine = json.loads(r.read()).get("overstyrt", [])
+                mine = json.loads(r.read())["overstyrt"]
+            Api.usikker = 0.0
         except Exception:
-            mine = []
+            # No answer is not «nothing is overridden». The page asks once more and says so; pressed again soon after, the window
+            # closes whatever the state is, so that it can never be stuck.
+            if time.monotonic() - getattr(Api, "usikker", 0.0) < 20 and getattr(Api, "usikker", 0.0):
+                return True
+            Api.usikker = time.monotonic()
+            mine = [{"naabar": True}]
         # Only what can be released from here stops the window: a point on a
         # network you have left waits for the next visit, where NABE reminds
         # you on start.

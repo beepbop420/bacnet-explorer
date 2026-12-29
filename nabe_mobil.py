@@ -454,19 +454,11 @@ def navn_fra_ua(ua: str) -> str:
 def par_les() -> Dict[str, Any]:
     # Windows can refuse the file for an instant (a writer swapping it, a virus scanner). Giving up at once would
     # hand back an empty list, and the next write would then forget every paired phone.
-    for _ in range(10):
-        try:
-            d = json.loads(PAR_FIL.read_text(encoding="utf-8")) if PAR_FIL else {}
-            if isinstance(d, dict):
-                d.setdefault("enheter", [])
-                d.setdefault("lan", False)
-                return d
-            break
-        except PermissionError:
-            time.sleep(0.05)
-        except Exception:
-            break
-    return {"v": 1, "enheter": [], "lan": False}
+    from nabe_modbus import les_hel
+    d = (les_hel(PAR_FIL, {}) if PAR_FIL else {}) or {"v": 1}
+    d.setdefault("enheter", [])
+    d.setdefault("lan", False)
+    return d
 
 
 def par_skriv(d: Dict[str, Any]) -> None:

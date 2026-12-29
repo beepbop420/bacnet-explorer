@@ -228,7 +228,7 @@
     if (/betyr|hva er|what is|what does|mean|forklar|explain|hvordan|how|forskjell|difference/.test(s) && kilder.length) return kilde();
     if (/overstyr|override|manuell|manual/.test(s)) {
       let mine = [], usjekket = false;
-      try { mine = (await (await fetch('/api/mine')).json()).overstyrt || []; } catch { usjekket = true; }
+      try { mine = (await (await fetch('/api/mine')).json()).overstyrt; if (!Array.isArray(mine)) throw new Error('mine'); } catch { usjekket = true; }
       return flagg('overridden', 'overstyrte', 'overridden')
         + (usjekket ? `<p>${T('Jeg fikk ikke sjekket hvilke du har satt selv.', 'I could not check which ones you set yourself.')}</p>` : mine.length ? `<p>${T(`${mine.length} av dem har du satt selv, og de må frigis før du går.`, `${mine.length} of them you set yourself, and they need releasing before you leave.`)}</p>` : '');
     }
@@ -242,7 +242,7 @@
     if (/skrev|skrevet|skrivelogg|write log|wrote/.test(s)) {
       const l = ((await (await fetch('/api/writelog')).json()).entries || []).slice(0, 5);
       if (!l.length) return `<p>${T('Ingenting skrevet ennå.', 'Nothing written yet.')}</p>`;
-      return `<p>${T('Det siste du skrev:', 'The last you wrote:')}</p><div class="sp-liste">${l.map(e => `<div class="sp-rad"><b>${esc(e.objid || '')}</b><span>${esc(String(e.address || ''))}, ${esc(String(e.value))}${e.priority ? `, pri ${esc(String(e.priority))}` : ''}</span></div>`).join('')}</div>`;
+      return `<p>${T('Det siste du skrev:', 'The last you wrote:')}</p><div class="sp-liste">${l.map(e => `<div class="sp-rad"><b>${esc(((S.cache[e.address] || []).find((p) => p.objid === e.objid) || {}).name || adrVis(e.objid || ''))}</b><span>${esc([navnPaaEnhet(e.address), e.action === 'write' ? skrevetOrd(e, e.value) : e.action === 'forget' ? T('latt stå', 'left as it is') : T('frigitt', 'released'), e.status === 'done' ? '' : T('feilet', 'failed')].filter(Boolean).join(', '))}</span></div>`).join('')}</div>`;
     }
     if (/opptak|record/.test(s)) { lukk(); aapneOpptak(); return ''; }
     if (/svarer ikke|ikke svar|not respond|no answer|nede\b/.test(s))
@@ -340,7 +340,7 @@
   const KI_TEKST = {motor: ['henter motor', 'fetching engine'], modell: ['laster ned', 'downloading'], sjekk: ['sjekker fila', 'checking the file'], test: ['måler farten', 'measuring speed']};
   let kiVakt = 0;
   async function kiVis() {
-    const s = await (await fetch('/api/ki')).json().catch(() => ({}));
+    const s = await apiSvar('/api/ki').catch(() => ({}));
     const el = $('kiState');
     clearTimeout(kiVakt);
     if (s.tilstand === 'laster') kiVakt = setTimeout(kiVis, 2000);
@@ -358,9 +358,9 @@
       const tekst = s.tilstand === 'treg'
         ? T(`Denne PC-en klarer bare ${s.tok_s} tokens i sekundet, så NABE lar KI-en stå av. Fjerne den og få igjen 5 GB?`, `This PC only manages ${s.tok_s} tokens a second, so NABE leaves the AI off. Remove it and get 5 GB back?`)
         : T(`Lokal KI er på (${s.tok_s} tokens i sekundet). Fjerne den og få igjen 5 GB?`, `The local AI is on (${s.tok_s} tokens a second). Remove it and get 5 GB back?`);
-      if (await nabeBekreft(tekst)) { await api('/api/ki/fjern', {}); kiVis(); }
+      if (await nabeBekreft(tekst)) { await apiOk('/api/ki/fjern', {}); kiVis(); }
     } else if (await nabeBekreft(T('Laste ned lokal KI? Det er 5 GB, og alt kjører på denne PC-en. Svarene er forslag og vises med kilden sin.', 'Download the local AI? It is 5 GB, and all of it runs on this PC. Answers are suggestions and shown with their source.'))) {
-      await api('/api/ki/installer', {});
+      await apiOk('/api/ki/installer', {});
       setTimeout(kiVis, 400);
     }
   };

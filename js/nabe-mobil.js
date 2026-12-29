@@ -212,6 +212,7 @@
     tegn();
     const r = await post('/api/mobil/sjekk');
     MB.sjekk = r.status === 'done' ? r : null;
+    if (!MB.sjekk) toast(r.error || T('Fikk ikke testet oppsettet', 'Could not check the setup'), true);
     MB.sjekker = false;
     if (lag0()) lag0().dataset.n = '';
     tegn();
@@ -395,7 +396,7 @@
         r = null;
       }
       else if (k === 'logg-tom') {
-        if (await nabeBekreft(T('Tømme loggen over hva telefonen har gjort? Det kan ikke angres.', 'Clear the log of what the phone has done? This cannot be undone.'))) { await post('/api/mobil/logg/tom'); MB.loggFull = null; MB.loggAapen = false; }
+        if (await nabeBekreft(T('Tømme loggen over hva telefonen har gjort? Det kan ikke angres.', 'Clear the log of what the phone has done? This cannot be undone.'))) { await apiOk('/api/mobil/logg/tom', {}); MB.loggFull = null; MB.loggAapen = false; }
         r = null;
       }
       else if (k === 'hotspot') r = await post('/api/mobil/hotspot');

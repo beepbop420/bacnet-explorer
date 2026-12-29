@@ -330,7 +330,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.77"
+VERSJON = "2.78"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -551,6 +551,14 @@ class ScanBody(BaseModel):
 
 class UgyldigOmraade(ValueError):
     """What was typed is not a range, or is more than can be asked one address at a time. The text is for whoever typed it."""
+
+
+@app.exception_handler(nm.FilOpptatt)
+async def _fil_opptatt(_: Request, e: nm.FilOpptatt):
+    """Nothing is saved over a file that could not be read."""
+    print(f"ADVARSEL: opptatt fil: {e}", file=sys.stderr)
+    return JSONResponse({"status": "error", "error": t("Fila er opptatt akkurat nå. Ingenting er lagret. Prøv igjen.",
+                                                       "The file is busy right now. Nothing was saved. Try again.")})
 
 
 @app.exception_handler(UgyldigOmraade)
@@ -1221,11 +1229,7 @@ def _kort(x: Any, n: int = 120) -> Optional[str]:
 
 
 def _svar_les() -> List[Dict[str, Any]]:
-    try:
-        d = json.loads(SVAR_HIST_FIL.read_text(encoding="utf-8"))
-        return d if isinstance(d, list) else []
-    except (OSError, ValueError):
-        return []
+    return nm.les_hel(SVAR_HIST_FIL, [])
 
 
 def _svar_lagre(st: Dict[str, Any], b: SvarBody) -> None:
@@ -3144,20 +3148,24 @@ RELEASE_MAX_WAIT = 6 * 3600
 
 
 def _load_pending() -> Dict[str, Any]:
-    if not RELEASE_FILE.exists():
-        return {}
-    try:
-        d = json.loads(RELEASE_FILE.read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, json.JSONDecodeError):
-        return {}
+    """What is to be released, and when. The file is the memory across a restart, and what is known here stands in for it while it cannot be
+    read or written: a point that is forgotten here is left in hand."""
+    if not _VENTER["ulagret"]:
+        try:
+            _VENTER["d"] = nm.les_hel(RELEASE_FILE, {})
+        except OSError as e:
+            print(f"ADVARSEL: kunne ikke lese ventende frigivelser: {e}")
+    return dict(_VENTER["d"])
+
+
+_VENTER: Dict[str, Any] = {"d": {}, "ulagret": False}
 
 
 def _save_pending(data: Dict[str, Any]) -> None:
+    _VENTER.update(d=dict(data), ulagret=True)
     try:
-        tmp = RELEASE_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, RELEASE_FILE)
+        nm.skriv_hel(RELEASE_FILE, json.dumps(data, ensure_ascii=False, indent=1))
+        _VENTER["ulagret"] = False
     except OSError as e:
         print(f"ADVARSEL: kunne ikke lagre ventende frigivelser: {e}")
 
@@ -5179,25 +5187,27 @@ def _skrivefeil(ranges: List[str], site: Dict[str, Any]) -> bool:
 
 
 def _load_sites() -> None:
-    if not SITES_FILE.exists():
-        return
-    try:
-        data = json.loads(SITES_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            SITES.update({k: s for k, s in data.items() if isinstance(s, dict) and not _skrivefeil(s.get("ranges") or k.split(" "), s)})
-    except (OSError, ValueError) as e:
+    try:                                     # damaged: put aside, not written over by the next one saved
+        data = nm.les_hel(SITES_FILE, {})
+    except OSError as e:
         print(f"ADVARSEL: kunne ikke lese anleggsminnet: {e}")
-        try:                                 # the next one saved would have been the only one left: the file is put aside, not written over
-            os.replace(SITES_FILE, SITES_FILE.with_suffix(".skadet.json"))
-        except OSError:
-            pass
+        _ULEST.add("sites")
+        return
+    _ULEST.discard("sites")
+    SITES.update({k: s for k, s in data.items() if k not in SITES and isinstance(s, dict) and not _skrivefeil(s.get("ranges") or k.split(" "), s)})
+
+
+# Files that were busy when NABE started. They are read again before anything is saved in their place.
+_ULEST: set = set()
 
 
 def _save_sites() -> bool:
-    tmp = SITES_FILE.with_suffix(".tmp")
+    if "sites" in _ULEST:
+        _load_sites()
+    if "sites" in _ULEST:
+        return False
     try:
-        tmp.write_text(json.dumps(SITES, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, SITES_FILE)
+        nm.skriv_hel(SITES_FILE, json.dumps(SITES, ensure_ascii=False, indent=1))
         return True
     except OSError as e:
         print(f"ADVARSEL: kunne ikke lagre anleggsminnet: {e}")
@@ -5223,10 +5233,8 @@ def _systemer_av(punkter: List[Dict[str, Any]]) -> List[str]:
 
 def _systemer_last() -> None:
     try:
-        d = json.loads(SYSTEMER_FIL.read_text(encoding="utf-8"))
-        if isinstance(d, dict):
-            SYSTEMER.update({str(k): [str(x) for x in v][:12] for k, v in d.items() if isinstance(v, list)})
-    except (OSError, ValueError):
+        SYSTEMER.update({str(k): [str(x) for x in v][:12] for k, v in nm.les_hel(SYSTEMER_FIL, {}).items() if isinstance(v, list)})
+    except OSError:
         pass
 
 
@@ -5349,7 +5357,8 @@ async def sites_tagging(body: TaggingBody):
                 "navn": "", "ranges": body.key.split(), "enheter": []}
         SITES[body.key] = site
     site["tagging"] = body.tagging
-    _save_sites()
+    if not _save_sites():
+        return {"status": "error", "error": t("Fikk ikke lagret. Prøv igjen.", "Could not save. Try again.")}
     return {"status": "done", "site": site}
 
 
@@ -5359,7 +5368,8 @@ async def sites_name(body: SiteNameBody):
     if not site:
         return {"status": "error", "error": t("Ukjent anlegg", "Unknown site")}
     site["navn"] = body.name.strip()[:80]
-    _save_sites()
+    if not _save_sites():
+        return {"status": "error", "error": t("Fikk ikke lagret. Prøv igjen.", "Could not save. Try again.")}
     return {"status": "done", "site": site}
 
 
@@ -5409,9 +5419,11 @@ class SiteKeyBody(BaseModel):
 
 @app.post("/api/sites/delete")
 async def sites_delete(body: SiteKeyBody):
-    if SITES.pop(body.key, None) is None:
+    if (bort := SITES.pop(body.key, None)) is None:
         return {"status": "error", "error": t("Ukjent anlegg", "Unknown site")}
-    _save_sites()
+    if not _save_sites():
+        SITES[body.key] = bort                 # still in the file, so it would have been back at the next start
+        return {"status": "error", "error": t("Fikk ikke lagret. Prøv igjen.", "Could not save. Try again.")}
     return {"status": "done"}
 
 
@@ -6065,11 +6077,7 @@ PROGRESS_FILE = DATA_DIR / "fremgang.json"
 
 @app.get("/api/fremgang")
 async def fremgang_les():
-    try:
-        data = json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        data = {}
-    return {"status": "done", "fremgang": data if isinstance(data, dict) else {}}
+    return {"status": "done", "fremgang": nm.les_hel(PROGRESS_FILE, {})}
 
 
 @app.post("/api/fremgang")
@@ -6091,21 +6099,24 @@ NOTES: Dict[str, Dict[str, Any]] = {}
 
 
 def _load_notes() -> None:
-    if not NOTES_FILE.exists():
-        return
     try:
-        data = json.loads(NOTES_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            NOTES.update(data)
-    except (OSError, json.JSONDecodeError) as e:
+        data = nm.les_hel(NOTES_FILE, {})
+    except OSError as e:
         print(f"ADVARSEL: kunne ikke lese notater: {e}")
+        _ULEST.add("notater")
+        return
+    _ULEST.discard("notater")
+    for k, v in data.items():
+        NOTES.setdefault(k, v)
 
 
 def _save_notes() -> bool:
-    tmp = NOTES_FILE.with_suffix(".tmp")
+    if "notater" in _ULEST:
+        _load_notes()
+    if "notater" in _ULEST:
+        return False
     try:
-        tmp.write_text(json.dumps(NOTES, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, NOTES_FILE)
+        nm.skriv_hel(NOTES_FILE, json.dumps(NOTES, ensure_ascii=False, indent=1))
         return True
     except OSError as e:
         print(f"ADVARSEL: kunne ikke lagre notater: {e}")
@@ -6134,21 +6145,20 @@ NOTES_FLUSH_SECONDS = 60
 
 
 def _load_queue() -> None:
-    if not NOTES_QUEUE_FILE.exists():
-        return
     try:
-        data = json.loads(NOTES_QUEUE_FILE.read_text(encoding="utf-8"))
-        if isinstance(data, list):
-            NOTES_QUEUE.update(str(k) for k in data)
-    except (OSError, json.JSONDecodeError):
-        pass
+        NOTES_QUEUE.update(str(k) for k in nm.les_hel(NOTES_QUEUE_FILE, []))
+        _ULEST.discard("ko")
+    except OSError:
+        _ULEST.add("ko")
 
 
 def _save_queue() -> None:
+    if "ko" in _ULEST:
+        _load_queue()
+    if "ko" in _ULEST:
+        return
     try:
-        tmp = NOTES_QUEUE_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(sorted(NOTES_QUEUE)), encoding="utf-8")
-        os.replace(tmp, NOTES_QUEUE_FILE)
+        nm.skriv_hel(NOTES_QUEUE_FILE, json.dumps(sorted(NOTES_QUEUE)))
     except OSError:
         pass
 
@@ -6393,13 +6403,7 @@ def lagre_besok(body: BesokBody):
     if not key or not isinstance(body.data.get("enheter"), dict):
         return {"status": "error", "error": t("Mangler anlegg eller enheter.", "Plant or devices missing.")}
     fil = _besok_fil(key)
-    try:
-        liste = json.loads(fil.read_text(encoding="utf-8"))
-        if not isinstance(liste, list):
-            liste = []
-    except Exception:
-        _feil("lagre_besok")
-        liste = []
+    liste = nm.les_hel(fil, [])              # busy: said as an error, and none of the earlier visits are saved over
     naa = time.time()
     forrige = next((b for b in reversed(liste) if naa - float(b.get("t") or 0) > 3600), None)
     ny = dict(body.data, t=naa, key=key)
@@ -6440,11 +6444,7 @@ def _merke_fil(key: str) -> Path:
 
 
 def _merker(key: str) -> list:
-    try:
-        liste = json.loads(_merke_fil(key).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    return [m for m in liste if isinstance(m, dict) and m.get("id")] if isinstance(liste, list) else []
+    return [m for m in nm.les_hel(_merke_fil(key), []) if isinstance(m, dict) and m.get("id")]
 
 
 _MERKE_LAS = threading.Lock()
@@ -6521,11 +6521,8 @@ def besok_overstyrt(key: str):
     """How long each point that is overridden in the last kept visit has been overridden, counted back through the
     visits NABE kept. BACnet does not say when an override was set; this is the earliest visit that saw it, so it is
     "at least this long"."""
-    try:
-        liste = json.loads(_besok_fil(key.strip()).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        liste = []
-    if not isinstance(liste, list) or not liste:
+    liste = nm.les_hel(_besok_fil(key.strip()), [])
+    if not liste:
         return {"status": "done", "punkter": {}, "besok": 0, "sist": None}
 
     def over(b, ip, objid):
@@ -7000,8 +6997,8 @@ def _vakt_lagre() -> None:
 def _vakt_last() -> None:
     """Pick up the last two hours from the file, so a restart does not start empty."""
     try:
-        d = json.loads(VAKT_FIL.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        d = nm.les_hel(VAKT_FIL, {})
+    except OSError:
         return
     grense = time.time() - VAKT_MIN * 60
     for q in (d.get("punkter") or [])[:VAKT_MAKS]:
@@ -8757,16 +8754,32 @@ def _arbeidsliste_fil(nokkel: str) -> Path:
     return ARBEIDSLISTE_DIR / (hashlib.sha1(nokkel.encode("utf-8")).hexdigest()[:20] + ".json")
 
 
+def _les_anleggsfil(*filer):
+    """The first of the files that can be read. None is there: empty. One is there and held by somebody else: that is an error and not
+    empty, for the page saves over what it believes is empty."""
+    laast = False
+    for fil in filer:
+        for forsok in range(3):
+            try:
+                return {"status": "done", "data": json.loads(fil.read_text(encoding="utf-8"))}
+            except (FileNotFoundError, ValueError):
+                break
+            except OSError:
+                if forsok == 2:
+                    laast = True
+                else:
+                    time.sleep(0.1)
+    if laast:
+        return {"status": "error", "error": t("Fila er opptatt akkurat nå.", "The file is busy right now.")}
+    return {"status": "done", "data": None}
+
+
 @app.get("/api/arbeidsliste")
 def arbeidsliste_les(nokkel: str):
     """Which service suggestions have been marked done or put aside, per plant. A file on this PC, nothing is sent to the plant."""
     if not nokkel or len(nokkel) > 2000:
         return {"status": "error", "error": t("Ugyldig anlegg", "Invalid plant")}
-    try:
-        data = json.loads(_arbeidsliste_fil(nokkel).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = None
-    return {"status": "done", "data": data}
+    return _les_anleggsfil(_arbeidsliste_fil(nokkel))
 
 
 @app.post("/api/arbeidsliste")
@@ -8809,14 +8822,7 @@ def _laering_fil(nokkel: str) -> Path:
 def laering_les(nokkel: str):
     if not nokkel or len(nokkel) > 2000:
         return {"status": "error", "error": t("Ugyldig anlegg", "Invalid plant")}
-    data = None
-    for fil in (_laering_fil(nokkel), _laering_fil(nokkel).with_suffix(".bak")):
-        try:
-            data = json.loads(fil.read_text(encoding="utf-8"))
-            break
-        except (OSError, ValueError):
-            continue
-    return {"status": "done", "data": data}
+    return _les_anleggsfil(_laering_fil(nokkel), _laering_fil(nokkel).with_suffix(".bak"))
 
 
 @app.post("/api/laering")
@@ -8850,11 +8856,7 @@ def laering_lagre(body: PunktloggBody):
 def punktlogg_les(nokkel: str):
     if not nokkel or len(nokkel) > 2000:
         return {"status": "error", "error": t("Ugyldig anlegg", "Invalid plant")}
-    try:
-        data = json.loads(_punktlogg_fil(nokkel).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = None
-    return {"status": "done", "data": data}
+    return _les_anleggsfil(_punktlogg_fil(nokkel))
 
 
 @app.post("/api/punktlogg")
@@ -9630,15 +9632,17 @@ MB_ENHETER_FIL = DATA_DIR / "modbus_enheter.json"
 
 def _mb_husket() -> Dict[str, List[int]]:
     try:
-        d = json.loads(MB_ENHETER_FIL.read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+        return nm.les_hel(MB_ENHETER_FIL, {})
+    except OSError:
         return {}
 
 
 def _mb_husk(nokkel: str, enheter: Iterable[int]) -> None:
     """Legger enhetene til dem som er kjent fra før. Ingen tas bort: en enhet kan bomme en hel runde og likevel finnes."""
-    alle = _mb_husket()
+    try:
+        alle = nm.les_hel(MB_ENHETER_FIL, {})
+    except OSError:
+        return
     nye = sorted({int(u) for u in alle.get(nokkel, [])} | {int(u) for u in enheter if 1 <= int(u) <= 247})
     if not nye or nye == alle.get(nokkel):
         return
@@ -9948,14 +9952,16 @@ _MU_TAUS: Dict[str, float] = {}
 
 def _mu_kjente() -> Dict[str, List[str]]:
     try:
-        d = json.loads(MU_KJENTE_FIL.read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+        return nm.les_hel(MU_KJENTE_FIL, {})
+    except OSError:
         return {}
 
 
 def _mu_husk(nokkel: str, adresser: Iterable[str]) -> None:
-    alle = _mu_kjente()
+    try:
+        alle = nm.les_hel(MU_KJENTE_FIL, {})
+    except OSError:
+        return
     nye = sorted(set(alle.get(nokkel, [])) | set(adresser), key=lambda a: (len(a) > 3, int(a)))
     if not nye or nye == alle.get(nokkel):
         return

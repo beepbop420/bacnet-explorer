@@ -115,7 +115,7 @@
     const k = e.target.closest('[data-tr]')?.dataset.tr;
     if (k === 'pause') { pause = !pause; oppdater(); }
     else if (k === 'tom') {
-      await fetch('/api/trafikk/tom', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+      await apiOk('/api/trafikk/tom', {});
       rader = []; oppsummering = {}; oppdater();
     } else if (k === 'csv' || k === 'json') eksport(k);
   });

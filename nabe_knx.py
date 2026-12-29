@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from xml.etree import ElementTree as ET
 
-from nabe_modbus import UNIT_NAMES, en_om_gangen, skriv_hel
+from nabe_modbus import UNIT_NAMES, en_om_gangen, les_hel, skriv_hel
 
 KNX_PORT = 3671
 SEARCH_REQ, SEARCH_RES, DESC_REQ, DESC_RES = 0x0201, 0x0202, 0x0203, 0x0204
@@ -683,10 +683,7 @@ class GroupStore:
 
     # --- what the technician changed by hand, kept apart from the list so a new export does not wipe it
     def _egne(self) -> Dict[str, Dict[str, Dict[str, Any]]]:
-        try:
-            return json.loads((self.folder / "egne.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return les_hel(self.folder / "egne.json", {})
 
     @en_om_gangen
     def _noter_egen(self, lid: str, ga: int, changes: Dict[str, Any]) -> None:
@@ -739,16 +736,10 @@ class GroupStore:
         return out
 
     def load(self, list_id: str) -> Optional[Dict[str, Any]]:
-        try:
-            return json.loads((self.lists / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', list_id)}.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
+        return les_hel(self.lists / f"{re.sub(r'[^A-Za-z0-9_.-]+', '_', list_id)}.json", {}) or None
 
     def assignments(self) -> Dict[str, str]:
-        try:
-            return json.loads(self.assign_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        return les_hel(self.assign_file, {})
 
     @en_om_gangen
     def assign(self, address: str, list_id: Optional[str]) -> None:

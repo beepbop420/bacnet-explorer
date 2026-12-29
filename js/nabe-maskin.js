@@ -47,7 +47,7 @@
     /* Does it make heat or cold? It says so itself when it has a mode. Else it is what it is to keep that tells: with water on both sides, the side the
        setpoint is nearest to. */
     const ord = sier(hode && hode.pkt.modus), sp = tall(hode && hode.pkt.maal) ?? tall(eneste && eneste.ut && eneste.ut.pkt.sp), v = (k) => tall(k && k.pkt.pv), naer = (x) => Math.abs(sp - (v(x.ut) ?? v(x.inn) ?? 1e6));
-    const varmer = /heat|varm/.test(ord) ? true : /cool|ice|kj[øo]l|kald/.test(ord) ? false : to ? (sp === null ? (v(varm.ut) ?? 0) > 30 : naer(varm) < naer(kald)) : sp !== null && (sp > 25 || sp < 20) ? sp > 25 : v(eneste.ut) !== null && v(eneste.inn) !== null && Math.abs(v(eneste.ut) - v(eneste.inn)) > .3 ? v(eneste.ut) > v(eneste.inn) : (v(eneste.ut) ?? v(eneste.inn)) > 25;
+    const varmer = /heat|varm|defrost|avrim/.test(ord) ? true : /cool|ice|kj[øo]l|kald/.test(ord) ? false : to ? (sp === null ? (v(varm.ut) ?? 0) > 30 : naer(varm) < naer(kald)) : sp !== null && (sp > 25 || sp < 20) ? sp > 25 : v(eneste.ut) !== null && v(eneste.inn) !== null && Math.abs(v(eneste.ut) - v(eneste.inn)) > .3 ? v(eneste.ut) > v(eneste.inn) : (v(eneste.ut) ?? v(eneste.inn)) > 25;
     const lever = to ? (varmer ? varm : kald) : eneste, kilde = to ? (varmer ? kald : varm) : null;
     for (const x of [kald, varm, den]) if (x !== lever && x !== kilde) [x.ut, x.inn, x.strom, x.mengde, ...x.pumper].forEach(bort);
     for (const k of alle) if (k.art === 'temp' && k.sted !== 'ute' && ![lever, kilde].some((x) => x && (x.ut === k || x.inn === k))) bort(k);
@@ -80,7 +80,10 @@
     }
 
     const M = {varmer, is: /ice/.test(ord), lever, kilde, kretser, hode, ute, sider: {kald: varmer ? kilde : lever, varm: varmer ? lever : kilde}};
-    M.trinn = () => tk().slaa(MASKINTRINN, sier(hode && hode.pkt.status)) || (kretser.some((x) => x.trinn() === 'gaar') || (tall(hode && hode.pkt.paadrag) || 0) > 0 ? 'gaar' : kretser.length || (hode && hode.pkt.paadrag) ? 'av' : null);
+    // Some say it in the mode, while the status goes on saying that it runs. It then takes heat out of the water, so «heating» would be the opposite of true.
+    const rimer = () => /defrost|avrim/.test(sier(hode && hode.pkt.modus));
+    M.trinn = () => { const t = trinnet(); return t === 'gaar' && rimer() ? 'rimer' : t; };
+    const trinnet = () => tk().slaa(MASKINTRINN, sier(hode && hode.pkt.status)) || (kretser.some((x) => x.trinn() === 'gaar') || (tall(hode && hode.pkt.paadrag) || 0) > 0 ? 'gaar' : kretser.length || (hode && hode.pkt.paadrag) ? 'av' : null);
     if (hode) { hode.kalt = ['Maskinen', 'The machine']; hode.gaar = () => { const t = M.trinn(); return t === null ? null : iGang(t); }; }
     /* The faults of a machine have a circuit in them. The bell stands on the circuit that has it, and is still told of over the drawing. */
     const erFeil = new Set((s.alle || []).filter((p) => { const f = tk().fabrikknavn(p); return f && f.rolle === 'alarm' && !f.art; }).map((p) => p.objid));
@@ -121,7 +124,7 @@
     if (k.art === 'kuldekrets' && r === 'tilstand') return kretsOrd(M.kretser.find((x) => x.k === k)); if (k.art === 'kompressor' && ['sier', 'drift'].includes(r)) return ja(['på', 'on'], k.gaar && k.gaar() ? ['av, men kretsen går', 'off, but the circuit runs'] : ['av', 'off']);
     if (k.art !== 'varmepumpe') return tk().verdi(p); const s = sier(p);
     if (['slattPaa', 'klar', 'holdt', 'start'].includes(r)) return ja(['ja', 'yes'], ['nei', 'no']); if (r === 'behov') return ja(['ber om mer', 'calls for more'], ['er fornøyd', 'is satisfied']);
-    if (r === 'status') return M.trinn() ? gjor(M).toLowerCase() : tk().verdi(p); if (r === 'modus') return /ice/.test(s) ? T('is', 'ice') : M.varmer ? T('varme', 'heating') : T('kjøling', 'cooling');
+    if (r === 'status') return M.trinn() ? gjor(M).toLowerCase() : tk().verdi(p); if (r === 'modus') return /defrost|avrim/.test(s) ? T('avriming', 'defrosting') : /ice/.test(s) ? T('is', 'ice') : M.varmer ? T('varme', 'heating') : T('kjøling', 'cooling');
     if (r === 'kilde') return /local|lokal/.test(s) ? T('på maskinen', 'at the machine') : /network|remote|nett|fjern/.test(s) ? T('fra SD-anlegget', 'by the BMS') : s ? tk().verdi(p) : T('sier ikke', 'does not say');   // 0 is the network on some of them and the machine on others
     return tk().verdi(p);
   }

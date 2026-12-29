@@ -32,11 +32,8 @@ def _fil() -> Path:
 
 
 def _les() -> dict:
-    try:
-        d = json.loads(_fil().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    from nabe_modbus import les_hel
+    return les_hel(_fil(), {})                          # busy is an error: read as empty, a code of one's own and the wrong tries would be forgotten
 
 
 def _skriv(d: dict) -> None:

@@ -118,9 +118,8 @@
       b.disabled = true;
       const {hele, ...husk} = valg;
       savePrefs({ede: husk});
-      const ok = await kjor((t) => { $('ekStatus').textContent = t; });
-      b.disabled = false;
-      $('ekStatus').textContent = '';
+      let ok = false;
+      try { ok = await kjor((t) => { $('ekStatus').textContent = t; }); } finally { b.disabled = false; $('ekStatus').textContent = ''; }
       if (ok) lag.hidden = true;
     };
   }

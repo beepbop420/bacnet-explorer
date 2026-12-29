@@ -72,7 +72,7 @@
     for (const x of endre) {
       try {
         const r = await api('/api/write', {address: dev.address, objid: x.objid, prop: 'cov-increment', value: tall(x.ny)});
-        if (r && r.status !== 'error') { ok++; x.svar = T('skrevet', 'written'); }
+        if (r && r.status === 'done') { ok++; x.svar = T('skrevet', 'written'); }
         else x.svar = (r && r.error) || T('avvist', 'rejected');
       } catch (e) { x.svar = e.message || String(e); }
       tegn();

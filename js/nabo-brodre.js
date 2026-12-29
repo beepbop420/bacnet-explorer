@@ -256,7 +256,7 @@ if (typeof naboLagre === 'function') {
     const kort = String(navn || 'VARIABEL').replace(/\.csv$/i, '').slice(0, 18).toUpperCase();
     brorKlasse('fort', 1400);
     brorSkriv(`save ${kort.toLowerCase()}.csv`, {fart: 30, holde: 600, tvang: true});
-    brorSkriv('✓ lagret', {holde: 1600, tvang: true});
+    Promise.resolve(r).then((ok) => brorSkriv(ok ? T('✓ lagret', '✓ saved') : 'exit 1', {holde: 1600, tvang: true}));
     return r;
   };
 }
