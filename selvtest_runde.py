@@ -273,6 +273,13 @@ console.log(JSON.stringify([kjor(10, besok), kjor(30, besok), kjor(40, (i) => [M
 const A = (b) => (b ? 'active' : 'inactive'), l = kortSpor(Array.from({length: 190}, (_, i) => ({k: {q1: A(i > 20 && i < 25), q2: A(0)}, c: {a: {s1: A(i > 20 && i < 25), puls: A(i % 2)}}, gang: 0})));
 console.log(JSON.stringify([l.length, l.map((r) => r.k.q1).filter((v, i, a) => i && v !== a[i - 1]).join(), 'q2' in l[0].k]))""")
     sjekk("klemmer: en puls i regulatoren skyver ikke ut den ene gangen vifta gikk", r[0] <= 120 and r[1] == "active,inactive" and r[2] is False, str(r))
+    glem = re.search(r"^  function glemKanal\(.*?^  }\n", src, re.M | re.S).group(0)
+    kontroll = re.search(r"^  function folgeKontroll\(.*?^  }\n", src, re.M | re.S).group(0)
+    r = _node("const bit = (v) => (v === 'active' ? true : v === 'inactive' ? false : null), retning = () => 'do', plass = (p) => p.objid;\n" + glem + kontroll + """
+const A = (b) => (b ? 'active' : 'inactive'), L = {folge: Array.from({length: 24}, (_, i) => { const k = {q1: A(i % 2), q2: A(i > 9)}; return {k, c: {kobler: k, a: {s1: A(i > 11), s2: A(i > 9)}}, gang: 0}; })};
+const ta = folgeKontroll(L, [{objid: 'q1', til: {a: 'a', o: 's1'}}, {objid: 'q2', til: {a: 'a', o: 's2'}}], 'kobler');
+console.log(JSON.stringify([ta, L.folge.length, L.folge.some((r) => 'q1' in r.k || 'q1' in r.c.kobler), L.folge.every((r) => 'q2' in r.k && 'q2' in r.c.kobler && 's1' in r.c.a)]))""")
+    sjekk("klemmer: et navn som viste seg galt, tar ikke med seg det de andre klemmene har lært", r == [{"q1": None}, 24, False, True], str(r))
     import nabe_kobler as nk
     sjekk("klemmer: en inngang og en utgang med samme nummer holdes fra hverandre", 'r"\\d{1,3}\\.\\d{1,2}[io]?"' in Path(nk.__file__).read_text(encoding="utf-8"))
 
@@ -288,9 +295,11 @@ def _vinduer(sjekk) -> None:
     v.sett("folg", "a", ["127.0.1.9"])
     ny = v.alle("folg")
     borte = v.hort("b", 200.0)
+    alene = v.hort("", 900.0)
     sjekk("vinduer: to vinduer med hvert sitt anlegg følges begge, og et som er lukket slippes",
           begge == ["127.0.1.1", "127.0.1.2", "127.0.1.2", "127.0.1.3"] and mitt == ["127.0.1.1", "127.0.1.2"] and not stille and ny[-1] == "127.0.1.9" and "127.0.1.1" not in ny
           and borte and v.alle("folg") == ["127.0.1.2", "127.0.1.3"] and v.mitt("folg", "a") is None, str((begge, ny, borte)))
+    sjekk("vinduer: det siste vinduet slippes ikke, for telefonen kan se på alarmene uten det", not alene and v.alle("folg") == ["127.0.1.2", "127.0.1.3"], str(v.alle("folg")))
 
 
 def kjor(sjekk) -> None:

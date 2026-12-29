@@ -375,7 +375,9 @@
     });
   }
   function lagreSpor(adr, pts, folge) {
-    const r = kortSpor(folge), alle = sporene(); if (r.length) alle[adr] = {t: Date.now(), sign: sum(tegnPaa(pts)), r}; else delete alle[adr];
+    // The browser has little room, and it is not only for this: in a plant where hundreds of points move, the oldest go first
+    const r = kortSpor(folge), alle = sporene(); while (r.length > 8 && JSON.stringify(r).length > 120000) r.splice(0, Math.ceil(r.length / 5));
+    if (r.length) alle[adr] = {t: Date.now(), sign: sum(tegnPaa(pts)), r}; else delete alle[adr];
     const l = Object.entries(alle).sort((a, b) => b[1].t - a[1].t).slice(0, 12); try { localStorage.setItem(SPOR, JSON.stringify(Object.fromEntries(l))); } catch { /* no room, and then it begins afresh the next time */ }
   }
   // Which way a wire goes, and what of a controller can be at the other end of it
@@ -401,11 +403,15 @@
     const n = new Map(); for (const b of l) n.set(b.c.a, (n.get(b.c.a) || 0) + 1); const best = [...n].sort((a, b) => b[1] - a[1]); return best[0] && best[0][1] >= 2 && (!best[1] || best[1][1] < best[0][1]) ? l.filter((b) => b.c.a === best[0][0]) : [];
   }
   /* Of those that move: when what one has been taken for has gone its own way for a while, it was something else. */
+  // Only the channel that was wrong starts over. What has been learnt of the others, over many visits, is still true.
+  function glemKanal(folge, o, adr) {
+    return folge.map((r) => { const k = {...r.k}; delete k[o]; const c = {...r.c}; if (c[adr]) c[adr] = k; return {...r, k, c}; });
+  }
   function folgeKontroll(L, pts, adr) {
     const ta = {};
     for (const p of pts) {
       if (!p.til || retning(p)[0] !== 'd') continue; const l = L.folge.slice(-24).flatMap((r) => { const a = (r.c[adr] || {})[p.objid], b = (r.c[p.til.a] || {})[p.til.o]; return bit(a) === null || bit(b) === null ? [] : [bit(a) === bit(b)]; });
-      const like = l.filter(Boolean).length; if (l.length >= 8 && Math.min(like, l.length - like) >= 4) { ta[plass(p)] = null; L.folge = []; }
+      const like = l.filter(Boolean).length; if (l.length >= 8 && Math.min(like, l.length - like) >= 4) { ta[plass(p)] = null; L.folge = glemKanal(L.folge, p.objid, adr); }
     }
     return ta;
   }

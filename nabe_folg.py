@@ -69,6 +69,8 @@ class Vinduer:
         """It is still here. True when somebody else is not, and what is followed must be told again."""
         self.sist[vindu] = naa
         borte = {v for v, t in self.sist.items() if naa - t > self.TAUS}
+        if not any(v not in borte for _, v in self.har):
+            return False                                 # the only one there was: the phone may still be out there, looking at its alarms
         for v in borte:
             del self.sist[v]
         n = len(self.har)

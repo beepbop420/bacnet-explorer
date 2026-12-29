@@ -304,25 +304,33 @@ function visSistePunkter() {
   const lag = document.createElement('div');
   lag.id = 'sisteLag';
   lag.className = 'startskjerm';
-  lag.innerHTML = `<div class="ss-kort enkel liste" style="text-align:left">
+  // One in a plant that is not open now is still told of, last, and says why it cannot be gone to
+  const aapen = (x) => S.devices.some((d) => d.address === x.ip); liste.sort((a, b) => aapen(b) - aapen(a));
+  const rad = (x, i) => {
+    const p = aapen(x) && (S.cache[x.ip] || []).find((q) => q.objid === x.objid), ord = p ? sagtOm(p) : '';
+    return `<button type="button" class="sp-siste${aapen(x) ? '' : ' borte'}" data-i="${i}"><span><b>${esc(p ? punktNavn(p) : x.navn)}</b><small>${esc([ord, x.enhet].filter(Boolean).join(', '))}</small></span><em>${p ? esc(verdiOrd(p)) : aapen(x) ? '' : T('ikke åpen nå', 'not open now')}</em></button>`;
+  };
+  lag.innerHTML = `<div class="ss-kort enkel liste" style="text-align:left" role="dialog" aria-label="${T('Siste punkter', 'Recent points')}">
     <div class="ss-tittel">${T('Siste punkter', 'Recent points')} <kbd style="margin-left:6px">Ctrl E</kbd></div>
-    <div class="ss-liste">${liste.length ? liste.map((x, i) => `
-      <button class="ss-rad" data-i="${i}"><span class="ss-rad-navn">${esc(x.navn)}</span>
-      <span class="ss-rad-meta">${esc(x.enhet)}, ${esc(x.objid)}</span></button>`).join('')
-      : `<div class="alarm-tom">${T('Ingen ennå. Klikk på noen punkter først.', 'None yet. Click a few points first.')}</div>`}</div></div>`;
+    <div class="ss-liste">${liste.length ? liste.map(rad).join('') : `<div class="alarm-tom">${T('Ingen ennå. Klikk på noen punkter først.', 'None yet. Click a few points first.')}</div>`}</div></div>`;
   document.body.appendChild(lag);
   const lukk = () => lag.remove();
   lag.addEventListener('click', e => { if (e.target === lag) lukk(); });
   document.addEventListener('keydown', function esc_(e) { if (e.key === 'Escape') { lukk(); document.removeEventListener('keydown', esc_); } });
-  lag.querySelectorAll('.ss-rad').forEach(b => b.onclick = async () => {
+  const knapper = [...lag.querySelectorAll('.sp-siste')];
+  // Straight back to the one before the one that is open
+  (knapper.find((b) => { const x = liste[+b.dataset.i]; return !(S.activeDev && x.ip === S.activeDev.address && x.objid === S.selected); }) || knapper[0])?.focus();
+  lag.addEventListener('keydown', (e) => { const n = {ArrowDown: 1, ArrowUp: -1}[e.key]; if (!n || !knapper.length) return; e.preventDefault(); knapper[(knapper.indexOf(document.activeElement) + n + knapper.length) % knapper.length].focus(); });
+  knapper.forEach(b => b.onclick = async () => {
     const x = liste[Number(b.dataset.i)];
     lukk();
+    if (!aapen(x)) { toast(T(`${x.enhet} er ikke åpen nå. Skann ${utenPrefiks(x.ip)} først.`, `${x.enhet} is not open now. Scan ${utenPrefiks(x.ip)} first.`)); return; }
     if (!S.activeDev || S.activeDev.address !== x.ip) {
-      document.querySelector(`#devList .dev[data-ip="${CSS.escape(x.ip)}"]`)?.click();
-      for (let i = 0; i < 80 && !(S.pointIndex && S.pointIndex.get(x.objid)); i++)
-        await new Promise(r => setTimeout(r, 150));
+      selectDevice(x.ip);
+      for (let i = 0; i < 80 && !(S.activeDev && S.activeDev.address === x.ip && S.pointIndex && S.pointIndex.get(x.objid)); i++) await new Promise(r => setTimeout(r, 150));
     }
-    if (typeof selectPoint === 'function') selectPoint(x.objid);
+    if (!(S.pointIndex && S.pointIndex.get(x.objid))) return;
+    selectPoint(x.objid);
     document.querySelector(`#pointsWrap tr[data-o="${CSS.escape(x.objid)}"]`)?.scrollIntoView({block: 'center'});
   });
 }
