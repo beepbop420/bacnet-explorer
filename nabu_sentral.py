@@ -24,6 +24,7 @@ controller with every kind but ventilation. Nothing is drawn that the templates 
 from __future__ import annotations
 
 import copy
+import functools
 import posixpath
 import re
 import xml.etree.ElementTree as ET
@@ -48,6 +49,35 @@ KURSORD = (("radiator", "Radiatorkurs"), ("gulvvarme", "Gulvvarmekurs"), ("takva
            ("snøsmelt", "Snøsmeltekurs"), ("gatevarme", "Gatevarmekurs"), ("bereder", "Berederkurs"), ("varmtvann", "Berederkurs"),
            ("tappevann", "Tappevannskurs"), ("konvektor", "Konvektorkurs"), ("aerotemper", "Aerotemperkurs"), ("luftport", "Luftportkurs"),
            ("varmebatteri", "Ventilasjonskurs"), ("fancoil", "Fancoilkurs"), ("kjølebaffel", "Kjølebaffelkurs"), ("kjølebatteri", "Ventilasjonskurs"))
+
+
+# the same said with a folder: RAD_SYD.SB_AO, Gulvvarme.JP401, Hovedstokk.SB
+KURSMAPPE = ((r"hovedstokk|hovedkurs|hovedpumper?", "Hovedstokk"), (r"rad(?:iator(?:er|kurs)?|kurs)?", "Radiatorkurs"), (r"gulv(?:varme|v)?(?:kurs)?", "Gulvvarmekurs"), (r"takvarme(?:kurs)?|str[åa]levarme", "Takvarmekurs"),
+             (r"vent(?:ilasjon|kurs|ilasjonskurs)?", "Ventilasjonskurs"), (r"sn[øo](?:smelt(?:e(?:anlegg)?)?)?", "Snøsmeltekurs"), (r"konvektor(?:er|kurs)?", "Konvektorkurs"), (r"aerotemper(?:e|kurs)?", "Aerotemperkurs"),
+             (r"fancoil(?:s|kurs)?", "Fancoilkurs"), (r"kj[øo]lebaff(?:el|ler)|bafler|baffel", "Kjølebaffelkurs"), (r"bereder(?:kurs)?", "Berederkurs"))
+_HVOR = {"nord": "nord", "syd": "syd", "sor": "sør", "sør": "sør", "soer": "sør", "ost": "øst", "øst": "øst", "oest": "øst", "vest": "vest"}
+
+
+@functools.lru_cache(maxsize=8192)
+def _kursord(x: str) -> str | None:
+    return next((n for m, n in KURSMAPPE if re.fullmatch(m, x, re.I)), None)
+
+
+def _navn_i_mapper(s: dict) -> str:
+    """Radiatorkurs syd from RAD_SYD.SB_AO: what a circuit is called in its tags, when its descriptions say no more than valve
+    and pump. Two folders with different names are two things, and then none of them is the name of the system."""
+    funnet: dict[str, set] = {}
+    for k in s["komp"].values():
+        d = [x for q in (*k.get("ledd", ()), k["navn"] or "") for x in re.split(r"[_. -]+", nm._dec(str(q))) if x]
+        for i, x in enumerate(d):
+            navn = _kursord(x)
+            if navn:
+                funnet.setdefault(navn, set()).add(" ".join(_HVOR[q.lower()] for q in d[i + 1:i + 2] if q.lower() in _HVOR))
+    if len(funnet) != 1:
+        return ""
+    navn, steder = next(iter(funnet.items()))
+    sted = next(iter(steder)) if len(steder) == 1 else ""
+    return f"{navn} {sted}".strip()
 
 
 # --------------------------------------------------------------------------- geometry of a canvas child
@@ -125,6 +155,11 @@ class _Sys:
                     flat = re.match(r"^([A-Za-z]{2,4}\d{2,4})_[A-Za-z]", d[0]) if len(d) == 1 else None     # JP401_S: a signal of JP401
                     kode = flat.group(1) if flat else d[0]
                     self.komp.setdefault(nm._dec(kode), f"{over}/{kode}")
+        # Hovedstokk/SB_AO, RAD/SYD_SB_AO: a valve with no number, in a folder named after what it serves. One of a kind, and it is the system's
+        for pre in ("SB", "JP"):
+            uten = {o[:m_.end()] for b, under in steder for o in under if (m_ := re.match(rf"{re.escape(b)}(?:/[^/]+)*?/(?:[^/]*_)?{pre}(?=[/_])", o))}
+            if len(uten) == 1 and not any(re.match(rf"{pre}\d", c, re.I) for c in self.komp):
+                self.komp[f"{pre}401"] = next(iter(uten))
         tekst = " ".join(str(p.get("beskr") or "") for k in s["komp"].values() for p in k["punkter"]).lower()
         self.tekst = tekst
         self.beskr: dict[str, str] = {}
@@ -139,7 +174,12 @@ class _Sys:
             self.plant.art = self.art                     # nabu_inc asks whether a lone point is on/off or a value
         self.alle_v = (spec.get("valg") or {}).get("sys") or {}
         self.v = self.alle_v.get(s["id"]) or {}      # what the user chose for this system
+        i_mapper = _navn_i_mapper(s)
+        if i_mapper and i_mapper.lower() not in tekst:
+            self.tekst = tekst = f"{tekst} {i_mapper.lower()}"
         self.auto_navn = _systemnavn(s, tekst)
+        if i_mapper.startswith(self.auto_navn + " "):                 # Radiatorkurs syd says more than Radiatorkurs
+            self.auto_navn = i_mapper
         self.navn = self.v.get("navn") or self.auto_navn
         self.rom = self._rom()
 
@@ -265,6 +305,8 @@ def _roller(medl: list[_Sys], sentral: bool = False) -> tuple[_Sys | None, _Sys 
     if not kandidater and not valgt("hoved"):
         kandidater = [x for x in rest if x.nr.endswith("0") and not x.rom] or [x for x in rest if not sentral and x.har("JP") and len(rest) > 1 and x is rest[0] and not _er_en_kurs(x)]
     hoved = valgt("hoved") or (max(kandidater, key=hoved_poeng) if kandidater else None)
+    if primar and hoved is None and not primar.v.get("rolle"):
+        primar, hoved = None, primar                 # the district heating comes in and nothing stands after it: that is the line the circuits hang on
     kurser = [x for x in medl if x is not hoved and x is not primar and (x.v.get("rolle") in ("kurs", "bereder") or x.er_kurs(hoved))]
     return primar, hoved, _sorter(kurser)
 
@@ -280,8 +322,20 @@ def _dekade(nr: str) -> str:
 
 
 def _utefoler(spec: dict, an: dict, enhet: str | None) -> str | None:
-    """The outdoor sensor: a temperature whose description says outdoor, of this controller or else of another one."""
-    return (enhet is not None and _utefoler_i(spec, an, enhet)) or _utefoler_i(spec, an, None) or _utefoler_navn(spec, an)
+    """The outdoor sensor: a temperature whose description says outdoor, of this controller or else of another one.
+    Every system asks, so the answer is kept with the analysis."""
+    husk = an.setdefault("_ute", {})
+    nokkel = (nx_sted(spec), enhet)
+    if nokkel not in husk:
+        if (felles := (nokkel[0], None)) not in husk:
+            husk[felles] = _utefoler_i(spec, an, None) or _utefoler_navn(spec, an)
+        husk[nokkel] = (enhet is not None and _utefoler_i(spec, an, enhet)) or husk[felles]
+    return husk[nokkel]
+
+
+def nx_sted(spec: dict) -> tuple[str, str]:
+    import nabu_px as nx
+    return nx._sted(spec)
 
 
 def _utefoler_navn(spec: dict, an: dict) -> str | None:
@@ -330,6 +384,8 @@ def plan(spec: dict, an: dict) -> list[dict]:
     import nabu_samlesys
     for s in an["systemer"]:
         typ_ = s["system"]
+        if s.get("maskin"):                     # a machine is a source on a line, never the line
+            continue
         if samlet and typ_ == "350":
             x = next(q for q in alle_sys(spec, an) if q.s is s)
             if x.base and nabu_samlesys.er_samlet(x):
@@ -963,6 +1019,10 @@ def _hoveddel(m: _Mal, b: _Binder, d: dict, koder: set[str]) -> tuple[list[ET.El
     sb = foer.rolle("SB401") if foer else None
     if sb:
         ut.append(_del("valve/inc_2_H_N.px", 110, m.yret - 20, 60, 90, foer, sb, b, m))
+    elif not foer and not egne and hoved and not d.get("fra_gata") and (sb := hoved.rolle("SB401")) and not any(o == sb or o.startswith(sb + "/") for _, o in inc if o):
+        # no exchanger: the valve mixes the return into the supply, before the sensor and the pump
+        ut.append(_linje(HUS["veksler"] + 30, m.ytur, HUS["veksler"] + 30, m.yret, _farger(d["typ"])[1]))
+        ut.append(_del("valve/inc_3_H_O.px", HUS["veksler"], m.ytur - 70, 60, 90, hoved, sb, b, m))
     pil = m.bilde_prefiks + "arrow/simple_{}_black.svg"
     for retn, y in (("right", m.ytur), ("left", m.yret)):
         ut.append(ET.Element("Picture", {"layout": f"25.0,{y - 10:.1f},20.0,20.0", "image": pil.format(retn), "scale": "fitRatio"}))

@@ -19,6 +19,7 @@ som kan kopieres, for PC-er der administrator er låst.
 Rene funksjoner (forslag, skript, validering) holdes adskilt fra det som
 rører nettet og Windows, slik at de kan testes uten kort og uten rettigheter.
 """
+import ctypes
 import ipaddress
 import json
 import os
@@ -30,7 +31,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 WHOIS = bytes.fromhex("810b000c0120ffff00ff1008")
 # Navn på kort som aldri er "kabelen": virtuelle kort og tunneler.
@@ -277,8 +278,67 @@ def er_admin() -> bool:
         return False
 
 
-def kort_liste() -> List[Dict[str, Any]]:
-    """Alle kort med adresser, også de som bare har 169.254.x.x."""
+# Det Windows sier om hvert kort (IP_ADAPTER_ADDRESSES), så langt ut i lista som vi trenger.
+class _Sockaddr(ctypes.Structure):                       # for seg, slik Windows har den: da blir luften etter lengden med
+    _fields_ = [("Peker", ctypes.c_void_p), ("Lengde", ctypes.c_int)]
+
+
+class _Adresse(ctypes.Structure):
+    pass
+
+
+_Adresse._fields_ = [("Length", ctypes.c_uint32), ("Flags", ctypes.c_uint32), ("Next", ctypes.POINTER(_Adresse)), ("Sockaddr", _Sockaddr), ("PrefixOrigin", ctypes.c_int), ("SuffixOrigin", ctypes.c_int), ("DadState", ctypes.c_int), ("ValidLifetime", ctypes.c_uint32),
+                     ("PreferredLifetime", ctypes.c_uint32), ("LeaseLifetime", ctypes.c_uint32), ("OnLinkPrefixLength", ctypes.c_ubyte)]
+
+
+class _Kort(ctypes.Structure):
+    pass
+
+
+_Kort._fields_ = [("Length", ctypes.c_uint32), ("IfIndex", ctypes.c_uint32), ("Next", ctypes.POINTER(_Kort)), ("AdapterName", ctypes.c_char_p), ("Unicast", ctypes.POINTER(_Adresse)),
+                  ("Anycast", ctypes.c_void_p), ("Multicast", ctypes.c_void_p), ("DnsServer", ctypes.c_void_p), ("DnsSuffix", ctypes.c_wchar_p), ("Description", ctypes.c_wchar_p),
+                  ("FriendlyName", ctypes.c_wchar_p), ("PhysicalAddress", ctypes.c_ubyte * 8), ("PhysicalAddressLength", ctypes.c_uint32), ("Flags", ctypes.c_uint32),
+                  ("Mtu", ctypes.c_uint32), ("IfType", ctypes.c_uint32), ("OperStatus", ctypes.c_int)]
+
+
+def _windows_kort() -> List[Tuple[str, bool, List[Tuple[str, int]]]]:
+    spor = ctypes.WinDLL("iphlpapi").GetAdaptersAddresses
+    spor.argtypes, spor.restype = [ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)], ctypes.c_uint32
+    plass = ctypes.c_uint32(32768)
+    for _ in range(5):
+        lager = ctypes.create_string_buffer(plass.value)
+        svar = spor(0, 0x2 | 0x4 | 0x8, None, lager, ctypes.byref(plass))      # uten anycast, multicast og DNS
+        if svar != 111:                                                        # 111: det trengs mer plass, og plass sier hvor mye
+            break
+    if svar == 232:                                                            # ingen kort i det hele tatt
+        return []
+    if svar:
+        raise OSError(svar, "GetAdaptersAddresses")
+    ut, k = [], ctypes.cast(lager, ctypes.POINTER(_Kort))
+    while k:
+        adr, a = [], k.contents.Unicast
+        while a:
+            sa = a.contents.Sockaddr.Peker
+            if ctypes.cast(sa, ctypes.POINTER(ctypes.c_uint16))[0] == socket.AF_INET:
+                adr.append((socket.inet_ntoa(ctypes.string_at(sa + 4, 4)), int(a.contents.OnLinkPrefixLength)))
+            a = a.contents.Next
+        ut.append((k.contents.FriendlyName, k.contents.OperStatus not in (2, 6, 7), adr))      # nede, finnes ikke, eller laget under er nede
+        k = k.contents.Next
+    if any(pre > 32 for _, _, adr in ut for _, pre in adr):                    # da er lista lest feil, og psutil får svare
+        raise ValueError(32)
+    return ut
+
+
+def kortene() -> List[Tuple[str, bool, List[Tuple[str, int]]]]:
+    """Hvert kort på PC-en: navnet, om det er oppe, og IPv4-adressene med prefiks.
+
+    Windows sier alt dette i ett kall. psutil bruker to, og det ene ber hver nettverksdriver om tellerne sine: med VPN og
+    mobilt bredbånd på PC-en tar det et halvt til to sekunder, og serveren sto stille så lenge hver gang noen lurte."""
+    if er_windows():
+        try:
+            return _windows_kort()
+        except Exception:
+            pass
     import psutil
     try:
         stats = psutil.net_if_stats()
@@ -288,14 +348,22 @@ def kort_liste() -> List[Dict[str, Any]]:
     for navn, addrs in psutil.net_if_addrs().items():
         adr = []
         for a in addrs:
-            if a.family != socket.AF_INET or a.address.startswith("127."):
+            if a.family != socket.AF_INET:
                 continue
             try:
                 pre = ipaddress.IPv4Network(f"0.0.0.0/{a.netmask}").prefixlen if a.netmask else 32
             except Exception:
                 pre = 32
-            adr.append({"ip": a.address, "prefix": pre})
-        opp = bool(stats[navn].isup) if navn in stats else True
+            adr.append((a.address, pre))
+        ut.append((navn, bool(stats[navn].isup) if navn in stats else True, adr))
+    return ut
+
+
+def kort_liste() -> List[Dict[str, Any]]:
+    """Alle kort med adresser, også de som bare har 169.254.x.x."""
+    ut = []
+    for navn, opp, adresser in kortene():
+        adr = [{"ip": ip, "prefix": pre} for ip, pre in adresser if not ip.startswith("127.")]
         if not adr and not opp:
             continue
         ut.append({

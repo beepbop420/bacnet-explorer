@@ -278,6 +278,11 @@ def _piler(x: str) -> list[str]:
     return ut
 
 
+def _opphav(x: str, filer: dict[str, str]) -> str:
+    """A picture fitted to the plant's names counts as the one of the module it was made of."""
+    return re.sub(r'\bord="file:\^[^"]*?/(Include/[^"/]+\.px)"', lambda m: f'ord="{q[1]}"' if (q := re.search(r"kopi av (module:\S+?\.px)\.", filer.get(m[1], ""))) else m[0], x)
+
+
 def _vanlige(sjekk) -> None:
     import nabu_kilder
     import nabu_px as nx
@@ -289,7 +294,7 @@ def _vanlige(sjekk) -> None:
             f = nx.forhand(vanlig(nr, energi))
             for n, b in f["bilder"].items():
                 if re.match(r"3[1257]0/", n):
-                    ror += [f"{nr} {energi} {n}: {q}" for q in [*(q for q in kontroll(_farger(b["px"])) if "oppå hverandre" not in q), *_piler(b["px"])]]
+                    ror += [f"{nr} {energi} {n}: {q}" for q in [*(q for q in kontroll(_farger(_opphav(b["px"], f["filer"]))) if "oppå hverandre" not in q), *_piler(b["px"])]]
             if energi == "samlet":
                 sider[nr] = f["bilder"]["320/Energisentral.px"]["px"]
                 noder[nr] = {k["nr"]: k for k in f["bilder"]["320/Energisentral.px"]["styring"]["koblinger"]}

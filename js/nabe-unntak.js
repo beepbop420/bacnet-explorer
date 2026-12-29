@@ -116,7 +116,7 @@
   const datoKort = (iso) => { const d = new Date(iso + 'T12:00'); return `${DAG()[(d.getDay() + 6) % 7].slice(0, 3)} ${d.getDate()}. ${MND()[d.getMonth()]}`; };
 
   function visDager(l) {
-    const d = l.d, s = ur(), lys = urSkala(s), n = deviceNow(), min = n.getHours() * 60 + n.getMinutes();
+    const d = l.d, s = ur(), lys = urSkala(s), n = deviceNow(s && s._adr), min = n.getHours() * 60 + n.getMinutes();
     return `<div class="ur-note">${T('Slik går uret med unntak og gyldighetsperiode regnet inn, lest fra enheten.', 'What the schedule does with exceptions and effective period taken into account, as read from the device.')}</div>`
       + d.forlop.map((x, i) => `<div class="ur-dag${x.unntak.length ? ' avvik' : ''}">
         <b>${i === 0 ? T('i dag', 'today') : datoKort(x.dato)}</b>
@@ -206,7 +206,7 @@
   }
 
   /* ---------------------------------------------------------- endringer */
-  const idag = () => new Date().toISOString().slice(0, 10);
+  const idag = () => dagNaa();
   function nyType(e, type, kalendere) {
     for (const k of ['dato', 'fra', 'til', 'uke', 'ukedag', 'maaned', 'kalender']) delete e[k];
     e.type = type;

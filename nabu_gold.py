@@ -280,7 +280,7 @@ def plasser(rader: list, system: str, nr: str, alle: bool = False) -> tuple[list
         treff = TABELL.get(k)
         if treff:
             _, sti, tekst = treff
-            if raa or _RAA.search(str(f[10]).strip()):
+            if raa or len(f) > 36 and f[36] or _RAA.search(str(f[10]).strip()):
                 f[10] = tekst
                 if k == ("0", "105") and _tall(f[6]) > 0:                 # only a wheel turns, and this one does
                     f[10] = "Pådrag roterende varmegjenvinner"

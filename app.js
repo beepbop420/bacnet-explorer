@@ -11,6 +11,8 @@ const ENTALL = {enheter: 'enhet', punkter: 'punkt', rader: 'rad', systemer: 'sys
   adresser: 'adresse', alarmer: 'alarm', bilder: 'bilde', dager: 'dag', deler: 'del', endringer: 'endring', filer: 'fil', forespørsler: 'forespørsel', følere: 'føler', ganger: 'gang', grensevarsler: 'grensevarsel',
   gruppeadresser: 'gruppeadresse', helligdager: 'helligdag', innganger: 'inngang', kalendere: 'kalender', kurver: 'kurve', leverandører: 'leverandør', linjer: 'linje', logger: 'logg', maskiner: 'maskin', objekter: 'objekt',
   områder: 'område', overstyringer: 'overstyring', registre: 'register', regler: 'regel', romregulatorer: 'romregulator', stormer: 'storm', tagger: 'tagg', telegrammer: 'telegram', varsler: 'varsel', ventiler: 'ventil', verdier: 'verdi',
+  trendlogger: 'trendlogg', alarmklasser: 'alarmklasse', programmer: 'program', mapper: 'mappe', alarmregler: 'alarmregel', hendelseslogger: 'hendelseslogg', flerlogger: 'flerlogg', grupper: 'gruppe', nettverksporter: 'nettverksport', kanaler: 'kanal',
+  'trend logs': 'trend log', 'notification classes': 'notification class', programs: 'program', 'structured views': 'structured view', 'event enrollments': 'event enrollment', 'event logs': 'event log', groups: 'group', averages: 'average', 'network ports': 'network port',
   adapters: 'adapter', addresses: 'address', calendars: 'calendar', characters: 'character', circuits: 'circuit', curves: 'curve', deviations: 'deviation', endings: 'ending', exceptions: 'exception', faults: 'fault', guesses: 'guess',
   histories: 'history', hits: 'hit', holidays: 'holiday', hours: 'hour', inputs: 'input', lines: 'line', minutes: 'minute', mistakes: 'mistake', names: 'name', notifications: 'notification', objects: 'object', overrides: 'override',
   parts: 'part', pictures: 'picture', ranges: 'range', registers: 'register', replies: 'reply', requests: 'request', rules: 'rule', seconds: 'second', sensors: 'sensor', suggestions: 'suggestion', tags: 'tag', telegrams: 'telegram',
@@ -38,6 +40,8 @@ window.T = T;
 // Demovideoen ligger ved utgivelsen den ble laget til, ikke i pakken. Språket velges i klikket, så et bytte etter at lenken er tegnet teller.
 // Somebody with no plant within reach has one on this PC (nabe-oving.js).
 document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-oving]'); if (a && window.nabeOving) { if (typeof closeMenus === 'function') closeMenus(); window.nabeOving.start(); } });
+// The plant stands as it was some time ago (nabe-tid.js). Then nothing is read, written or kept: what is on the screen is not what is.
+const iFortid = () => !!window.nabeTid && window.nabeTid.t !== null;
 // The modules add to the core functions (scan, the device list, a poll) by
 // name, so each one wraps whatever is there by then. Buttons call the global
 // by name too (() => runScan()), so they always get the newest wrapping.
@@ -59,7 +63,7 @@ function etter(navn, fn) {
 function morfInn(el, html) {
   const mal = document.createElement('template');
   mal.innerHTML = html;
-  const hopp = (x) => x.nodeType === 1 && (x.matches('.insp-val,.trend-wrap') );
+  const hopp = (x) => x.nodeType === 1 && (x.matches('.insp-val'));
   (function morf(a, b) {
     const bk = b.childNodes;
     for (let i = 0; i < bk.length; i++) {
@@ -123,7 +127,6 @@ const S = {
   watch: [],                // [{ip, objid, name, unit, hist:[]}]
   snapshot: null,           // {"ip|objid": value}
   snapAt: null,
-  selHist: [],              // live history for the inspected point
   bbmder: new Map(),        // address -> the other BBMDs it repeats broadcasts to, from the last scan
   readOnly: false,
   sel: new Set(),           // "ip|objid" picked for bulk actions
@@ -145,7 +148,6 @@ const S = {
   projectSnaps: [],         // snapshot history of the open project
 };
 const MAX_HIST = 40;
-const SEL_HIST = 90;
 
 /* Leverandørene (VENDORS, vendorOf, levLogo) ligger i js/nabe-lev.js, som mobilsiden bruker også. */
 
@@ -155,6 +157,9 @@ const VERDITYPER = new Set([
   'analog-input','analog-output','analog-value',
   'binary-input','binary-output','binary-value',
   'multi-state-input','multi-state-output','multi-state-value',
+  'accumulator','pulse-converter','loop','integer-value','positive-integer-value','large-analog-value','lighting-output','timer','staging','command',
+  'characterstring-value','date-value','time-value','datetime-value','date-pattern-value','time-pattern-value','datetime-pattern-value','bitstring-value',
+  'octetstring-value','binary-lighting-output','life-safety-point','life-safety-zone','access-door','load-control','channel',
   'schedule',
 ]);
 
@@ -297,6 +302,7 @@ window.addEventListener('unhandledrejection', (e) => {
 const I_ANLEGGET = /\/write$|\/device\/clock$|\/test\/svar$/;            // done in the plant: never a second time by itself
 const EN_GANG = /\/api\/(lokal\/|mobil\/|del\/st|nyhetsbrev|oppdater|ki\/|lagre|vis-fil|velg-mappe|apne-mappe|webside|stotte|opptak\/|sim\/|regler\/|reconnect|port$|start$|stop$|scan$|\w+\/(scan|serial|utforsk|les-alle|routing)|nabo\/bog\/lag$)/;
 async function api(path, body) {
+  if (I_ANLEGGET.test(path) && iFortid()) throw apiFeil(T('Fortiden kan ses, ikke endres. Gå tilbake til nå først.', 'The past can be seen, not changed. Go back to now first.'));
   const send = () => fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
   const borte = () => { meldBackend(true); return apiFeil(T('Ingen kontakt med NABE på denne PC-en, kjører start.bat?', 'No contact with NABE on this PC, is start.bat running?')); };
   let res;
@@ -410,13 +416,14 @@ function dlgKortHtml(k) {
     return `<div class="dlg-diff"><div><span class="dlg-merke">${T('Nå', 'Now')}</span><b>${esc(k.naa)}${enhet}</b></div>
       <span class="dlg-pil" aria-hidden="true">→</span>
       <div class="dlg-ny"><span class="dlg-merke">${T('Ny', 'New')}</span><b>${esc(k.ny)}${enhet}</b></div></div>
-      <div class="dlg-chips">${prio}${chip(k.auto ? T('Slippes automatisk etter ' + k.auto + ' min', 'Released automatically after ' + k.auto + ' min') : (k.prio === null || k.prio === undefined) ? T('Vanlig endring', 'Plain change') : T('Blir stående til du frigir den', 'Stays until you release it'))}</div>`;
+      ${k.maater ? `<div class="seg dlg-maate" role="group" aria-label="${T('Hvor lenge', 'For how long')}">${k.maater.map((m, i) => `<button type="button" data-maate="${i}" aria-pressed="${i === k.valgt}">${esc(m.navn)}</button>`).join('')}</div>` : ''}
+      <div class="dlg-chips">${k.maater ? esc(k.maater[k.valgt].tekst) : k.varig ? esc(k.varig) : prio}${k.maater || k.varig ? '' : chip(k.auto ? T('Slippes automatisk etter ' + k.auto + ' min', 'Released automatically after ' + k.auto + ' min') : (k.prio === null || k.prio === undefined) ? T('Vanlig endring', 'Plain change') : T('Blir stående til du frigir den', 'Stays until you release it'))}${k.virker ? chip(k.virker) : ''}</div>`;
   }
   if (k.art === 'frigi') {
     return `<div class="dlg-diff"><div><span class="dlg-merke">${T('Nå', 'Now')}</span><b>${esc(k.naa)}${enhet}</b></div>
       <span class="dlg-pil" aria-hidden="true">→</span>
-      <div class="dlg-ny"><span class="dlg-merke">${T('Etterpå', 'Afterwards')}</span><b class="dlg-tekstverdi">${T('Anleggets eget', 'The plant’s own')}</b></div></div>
-      <div class="dlg-chips">${prio}</div>`;
+      <div class="dlg-ny"><span class="dlg-merke">${T('Etterpå', 'Afterwards')}</span>${k.etter ? `<b>${esc(k.etter.v)}</b>` : `<b class="dlg-tekstverdi">${T('Anleggets eget', 'The plant’s own')}</b>`}</div></div>
+      <div class="dlg-chips">${k.etter ? chip(k.etter.hvem) : prio}</div>`;
   }
   return '';
 }
@@ -493,16 +500,25 @@ function nabeDialog(tekst, o = {}) {
       if (e.key === 'Tab') return;
       e.stopPropagation();
       if (e.key === 'Escape') { e.preventDefault(); ferdig(false); }
+      else if (kort && kort.maater && /^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); if (holdTid === null) velgMaate(e.key === 'ArrowRight' ? 1 : 0); }
       else if (e.key === 'Enter' || (hold && e.key === ' ')) {
         e.preventDefault();
-        if (e.target.dataset?.d === 'nei') ferdig(false);
+        if (e.target.dataset?.maate) velgMaate(+e.target.dataset.maate);
+        else if (e.target.dataset?.d === 'nei') ferdig(false);
         else if (!hold) ferdig(true);
         // En tast som allerede lå nede da dialogen kom opp, teller ikke.
         else if (!e.repeat) begynn();
       }
     };
     document.addEventListener('keydown', tast, true);
+    // For how long: chosen in the question itself, where the answer to it is what decides.
+    const velgMaate = (i) => {
+      if (!kort || !kort.maater || !kort.maater[i]) return; kort.valgt = i;
+      for (const b of lag.querySelectorAll('[data-maate]')) b.setAttribute('aria-pressed', String(+b.dataset.maate === i));
+      lag.querySelector('.dlg-chips').textContent = kort.maater[i].tekst; lag.querySelector('.dlg-tittel').textContent = kort.maater[i].tittel;
+    };
     lag.addEventListener('click', (e) => {
+      const m = e.target.closest('[data-maate]'); if (m) { velgMaate(+m.dataset.maate); return; }
       const b = e.target.closest('[data-d]');
       if (b) { if (!hold || b.dataset.d !== 'ja') ferdig(b.dataset.d === 'ja'); }
       else if (e.target === lag) ferdig(false);
@@ -563,6 +579,12 @@ function aapneValg(anker, valg, naa, velg) {
 /* vei: one way back, {ord, gjor}, offered for as long as the message stands. Ctrl+Z takes it too. */
 let TOAST_VEI = null;
 const tilbakeVei = () => { const v = TOAST_VEI; if (!v) return false; TOAST_VEI = null; clearTimeout(toastTimer); document.querySelector('.toast')?.remove(); v.gjor(); return true; };
+// A button that opens a file is a label, and a label hears neither Enter nor the space bar by itself.
+window.addEventListener('keydown', (e) => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || !(e.target instanceof HTMLLabelElement)) return;
+  const fil = e.target.querySelector('input[type="file"]'); if (!fil) return;
+  e.preventDefault(); e.stopPropagation(); if (!e.repeat) fil.click();
+}, true);
 document.addEventListener('keydown', (e) => { if (TOAST_VEI && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { e.preventDefault(); tilbakeVei(); } });
 function toast(msg, isErr, vei) {
   let el = document.querySelector('.toast');
@@ -602,6 +624,15 @@ function visTall(v, des) {
   const s = des === undefined ? Number(v.toFixed(n)).toString() : v.toFixed(n);
   return (SPRAAK === 'en' ? s : s.replace('.', ',')).replace(/^-(?=0([.,]0*)?$)/, '').replace(/^-/, '\u2212');
 }
+/* Long numbers in groups of three, the way they stand in the drawing. The gap is only drawn: what is marked and copied is the number itself. */
+/* The time on the wall, in files and in their names. toISOString is UTC: what was saved at half past midnight got yesterday's date, and the times inside
+   were an hour off, two in summer. */
+const veggtid = (d = new Date()) => new Date(+d - new Date(d).getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
+const dagNaa = (d) => veggtid(d).slice(0, 10);
+// A number in a file for Excel. With a full stop in it a Norwegian Excel reads 21.5 as the 21st of May.
+const filTall = (v) => (typeof v !== 'number' || !isFinite(v) ? String(v ?? '') : SPRAAK === 'en' ? String(Number(v.toFixed(6))) : String(Number(v.toFixed(6))).replace('.', ','));
+const filCelle = (x) => `"${String(x ?? '').replace(/"/g, '""')}"`;
+const tusen = (s) => s.replace(/^([−-]?)(\d{5,})(?!\d)/, (m, f, d) => f + d.replace(/\B(?=(\d{3})+$)/g, '<i class="tus"></i>'));
 // A value as it is said, not as it is stored: a temperature always with one decimal, so that 21,0 stands beside 22,5.
 const tallMed = (v, u) => (typeof v === 'number' && isFinite(v) && /^(°C|°F|K)$/.test(u || '') ? visTall(v, 1) : fmtVal(typeof v === 'number' ? Math.round(v * 100) / 100 : v).t);
 /* Det minste og det største i en serie. Math.min(...serie) legger hele serien på stabelen, og en trendlogg på et par hundre tusen
@@ -628,14 +659,14 @@ function fmtVal(v) {
 /* The words of BACnet are kept for BACnet. A coil, a group address and a flag in a telegram are on or off, yes or no. */
 function verdiTekst(p) {
   if (p && (p.modbus || p.knx || p.mbus) && (p.value === 'active' || p.value === 'inactive')) return p.mbus ? (p.value === 'active' ? T('ja', 'yes') : T('nei', 'no')) : (p.value === 'active' ? T('på', 'on') : T('av', 'off'));
-  return fmtVal(p.value).t;
+  return p && p.value && typeof p.value === 'object' ? '–' : fmtVal(p.value).t;                       // a group's value is a list of others
 }
 /* One family of small line icons for the tools of the table and the side pane: the ink of the text around them, 24 grid. */
 const STREK = {
   kopi: '<rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.500 8.500V6A2.500 2.500 0 0 0 13 3.500H6A2.500 2.500 0 0 0 3.500 6v7A2.500 2.500 0 0 0 6 15.500h2.500"/>',
   penn: '<path d="M4 20l1.200-4.400L16.600 4.200a2.100 2.100 0 0 1 3 3L8.200 18.700z"/>',
   stor: '<path d="M14 4h6v6M10 20H4v-6M20 4l-6.500 6.500M4 20l6.500-6.500"/>',
-  stjerne: '<path d="M12 3.800l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z"/>',
+  stjerne: '<g transform="rotate(40 12 12)"><path d="M9.600 4.600h4.800M10.400 4.600l-.5 5.600-2.600 3.200h9.400l-2.600-3.200-.5-5.600M12 13.400v6.200"/></g>',
   frigi: '<rect x="4.500" y="10.500" width="15" height="10" rx="2.500"/><path d="M8 10.500V7.500a4 4 0 0 1 7.700-1.500"/>',
   lukk: '<path d="M6.500 6.500l11 11M17.500 6.500l-11 11"/>',
   paanytt: '<path d="M19.500 12a7.500 7.500 0 1 1-2.300-5.400M17.500 3v4h-4"/>',
@@ -661,21 +692,27 @@ const STREK = {
 const strek = (n) => `<svg class="strek" viewBox="0 0 24 24" aria-hidden="true">${STREK[n]}</svg>`;
 /* What stands in the value column. A state is read as the device names it, with its number quiet beside it: the number is what is
    written back, and what tells which way round the contact is. A measured value comes first, and what is said about it after. */
+const ORDTYPE = /^(date|time|characterstring|bitstring|octetstring|life-safety|access-door|binary-lighting|load-control)/;
 function verdiCelle(p) {
   if (p.unread) return p.venter ? '…' : '?';
   const bin = p.value === 'active' ? 1 : p.value === 'inactive' ? 0 : null;
   const tilst = stateTextFor(p) || (bin !== null && !(p.modbus || p.knx || p.mbus) ? (bin ? T('på', 'on') : T('av', 'off')) : '');
+  if (tilst && (ORDTYPE.test(p.type) || window.nabeTolk.statuspunkt(p))) return `<span class="st-txt">${esc(tilst)}</span>`;
   if (tilst) return `<span class="st-tall">${bin ?? esc(String(p.value))}</span><span class="st-txt">${esc(tilst)}</span>`;
+  const tom = window.nabeTolk.kanalOrd(p); if (tom) return `<span class="st-mer kl-tom">${esc(tom)}</span>`;
   const mer = schedTekst(p) || tvungetTekst(p);
-  return esc(verdiTekst(p)) + (mer ? `<span class="st-mer">${esc(mer)}</span>` : '');
+  return (typeof p.value === 'number' ? tusen(esc(verdiTekst(p))) : esc(verdiTekst(p))) + (mer ? `<span class="st-mer">${esc(mer)}</span>` : '');
 }
 /* The same in one piece of text, for the lists outside the table. */
 function verdiOrd(p) {
   if (p.unread) return '?';
-  const bin = p.value === 'active' ? 1 : p.value === 'inactive' ? 0 : null;
+  const bin = p.value === 'active' ? 1 : p.value === 'inactive' ? 0 : null, tom = window.nabeTolk.kanalOrd(p); if (tom) return tom;
   return stateTextFor(p) || (bin !== null && !(p.modbus || p.knx || p.mbus) ? (bin ? T('på', 'on') : T('av', 'off')) : verdiTekst(p) + (p.unit_symbol ? ' ' + p.unit_symbol : ''));
 }
-const shortType = t => (t || '').split('-').map(p => p[0]).join('').toUpperCase();
+/* The first letters, but where two of them would be called the same: a text and a counter are not both CV. */
+const TYPE_KODE = {'accumulator': 'ACC', 'averaging': 'AVG', 'loop': 'LP', 'timer': 'TMR', 'bitstring-value': 'BSV', 'characterstring-value': 'CSV', 'octetstring-value': 'OSV', 'datetime-value': 'DTV',
+  'datetime-pattern-value': 'DTPV', 'channel': 'CH', 'staging': 'STG', 'command': 'CMD', 'calendar': 'CAL', 'file': 'FIL', 'program': 'PRG', 'device': 'DEV'};
+const shortType = t => TYPE_KODE[t] || (t || '').split('-').map(p => p[0]).join('').toUpperCase();
 const wkey = (ip, objid) => ip + '|' + objid;
 
 /* Ranges you have actually scanned become suggestions next time — engineers
@@ -977,7 +1014,7 @@ function clearDiscovery() {
   VALG_GEN++; if (S.job) { api('/api/job/' + S.job + '/cancel').catch(() => {}); S.job = null; }
   S.devices = []; S.activeDev = null; S.points = [];
   S.selected = null; S.detail = null; S.pointIndex = new Map();
-  S.selHist = []; S.snapshot = null; S.sel.clear();
+  S.snapshot = null; S.sel.clear();
   // What the line at the bottom says was about what is gone.
   status('');
   renderDevices(); renderCtx(); renderPoints(); renderInspector();
@@ -1505,7 +1542,7 @@ function siteWarnings() {
 function klokkeViser(t) {
   if (!t) return '';
   const s = String(t), dag = s.slice(0, 10), kl = s.slice(11, 16);
-  const idag = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const idag = dagNaa();
   return T('viste ', 'showed ') + (dag === idag ? kl : `${dag} ${kl}`);
 }
 
@@ -1707,7 +1744,8 @@ function statusOrd(c) {
   // Where the list is narrow the bell stands for the word, so that the name keeps its room.
   const ord = [alarm ? `<span class="dev-al"><i class="bjelle" aria-hidden="true"></i>${alarm}<span class="dev-ord"> ${fault ? 'alarm' : T('i alarm', 'in alarm')}</span></span>` : '', fault ? `${fault} ${T('feil', 'faulty')}` : ''].filter(Boolean).join(', ');
   if (feil) return `<em class="dev-st ${alarm ? 'bad' : 'feil'}" title="${alarm} ${T('i alarm', 'in alarm')}, ${fault} ${T('med feil', 'with a fault')}">${ord}</em>`;
-  if (over) return `<em class="dev-st warn" title="${over} ${T('punkter overstyrt eller ute av drift', 'points overridden or out of service')}">${over} ${T('overstyrt', 'overridden')}</em>`;
+  // Nobody has taken anything over where the points are only out of service.
+  if (over) return `<em class="dev-st warn" title="${over} ${T('punkter overstyrt eller ute av drift', 'points overridden or out of service')}">${over} ${c['overridden'] ? T('overstyrt', 'overridden') : T('ute av drift', 'out of service')}</em>`;
   return '';
 }
 
@@ -1821,7 +1859,7 @@ const adrVis = (a) => utenPrefiks(a).replace(/^(\d+\.\d+\.\d+\.\d+):(?:502|3671|
 // Where a device on another bus is: the address, and the unit behind it.
 const bussAdr = (d) => (d.serial === true ? `${d.ip} ${d.port} baud` : `${d.ip}:${d.port}`) + (d.protocol === 'knx' || d.unit === undefined || d.unit === null ? '' : T(`, enhet ${d.unit}`, `, unit ${d.unit}`));
 const BUSS_PROP = {'modbus-function': ['Registertype', 'Register type'], 'modbus-address': ['Adresse', 'Address'], 'data-type': ['Type', 'Type'], scale: ['Skala', 'Scale'],
-  offset: ['Forskyvning', 'Offset'], 'word-order': ['Ordrekkefølge', 'Word order'], bit: ['Bit', 'Bit'], 'group-address': ['Gruppeadresse', 'Group address'], 'datapoint-type': ['Datapunkttype', 'Datapoint type'],
+  offset: ['Forskyvning', 'Offset'], terminal: ['Klemme', 'Terminal'], channel: ['Kanal', 'Channel'], 'word-order': ['Ordrekkefølge', 'Word order'], bit: ['Bit', 'Bit'], 'group-address': ['Gruppeadresse', 'Group address'], 'datapoint-type': ['Datapunkttype', 'Datapoint type'],
   'last-telegram': ['Siste telegram', 'Last telegram'], 'last-kind': ['Telegram', 'Telegram'], 'last-source': ['Sendt av', 'Sent by'], raw: ['Rådata', 'Raw data'], 'serial-number': ['Serienummer', 'Serial number'],
   manufacturer: ['Produsent', 'Manufacturer'], 'storage-number': ['Lager', 'Storage'], tariff: ['Tariff', 'Tariff'], 'read-at': ['Lest', 'Read']};
 const BUSS_VERDI = {holding: ['holding-register', 'holding register'], input: ['input-register', 'input register'], discrete: ['discrete input', 'discrete input'], write: ['skriving', 'write'], response: ['svar', 'response']};
@@ -1948,7 +1986,7 @@ function renderDevices() {
     const levOrd = v.label.replace(/^(Modbus|M-Bus), /, '');
     return `<button class="dev p-${protAv(d)}${sel}${ny}${laster}${borte}${lest}${st ? ' st-' + st : ''}" data-ip="${esc(d.address)}" style="--vc:${v.color}${frem}">
       <span class="dev-l1">
-        <span class="dev-name"${egetNavn(d) ? ` title="${esc(T(`Heter ${d.object_name || '–'} i enheten`, `Called ${d.object_name || '–'} in the device`))}"` : ''}>${esc(enhNavn(d) || '–')}${navnTall.get(enhNavn(d)) > 1 ? `<span class="dev-suff" title="${esc(T('Flere enheter heter det samme. Adressen skiller dem.', 'Several devices share this name. The address tells them apart.'))}">${esc(adrHale(d.address))}</span>` : ''}</span>
+        <span class="dev-name"${enhNavn(d) !== (d.object_name || '') ? ` title="${esc(T(`Heter ${d.object_name || '–'} i enheten`, `Called ${d.object_name || '–'} in the device`))}"` : ''}>${esc(enhNavn(d) || '–')}${navnTall.get(enhNavn(d)) > 1 ? `<span class="dev-suff" title="${esc(T('Flere enheter heter det samme. Adressen skiller dem.', 'Several devices share this name. The address tells them apart.'))}">${esc(adrHale(d.address))}</span>` : ''}</span>
         ${noteFor(d) ? `<span class="dev-note" title="${esc(noteFor(d))}" role="img" aria-label="${T('har notat', 'has a note')}">${strek('notat')}</span>` : ''}
         ${devStatus(d)}
       </span>
@@ -2301,6 +2339,8 @@ function prefetchStop() {
    deler de bussen med skannet og med enheten du faktisk vil åpne. Mens et Modbus-skann går venter også de andre. */
 /* The same unit as one that is read over BACnet: it can be opened, and is in no count. */
 const erTvilling = (d) => !!d && d.protocol === 'modbus' && !!window.nabeMbHjelp && !!window.nabeMbHjelp.tvilling(d);
+/* The devices that count when it is said how many are read: those that have been, and those that will be. */
+const telles = (d) => !erTvilling(d) && (!!S.cache[d.address] || skalForhaandsleses(d));
 function skalForhaandsleses(d) {
   const mb = window.nabeMbHjelp;
   if (erTvilling(d)) return false;
@@ -2391,7 +2431,7 @@ function lesAnleggetIgjen() {
 /* How many points: of the device that is open, or of everything that is read when none is. It used to say the number of the last one
    that had been open. */
 function visAntall() {
-  const el = $('sbPts'), n = S.activeDev ? S.points.length : S.devices.reduce((s, d) => s + (S.cache[d.address] || []).length, 0);
+  const el = $('sbPts'), n = S.activeDev ? S.points.length : S.devices.reduce((s, d) => s + (erTvilling(d) ? 0 : (S.cache[d.address] || []).length), 0);
   const t = n > 9999 ? n.toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'nb-NO') : String(n);
   if (el && el.textContent !== t) el.textContent = t;
 }
@@ -2399,7 +2439,7 @@ function renderPrefetchStatus() {
   visAntall();
   const el = $('sbPre');
   if (!el) return;
-  const med = S.devices.filter(d => S.cache[d.address] || skalForhaandsleses(d));
+  const med = S.devices.filter(telles);
   const total = med.length;
   if (!total || !PRE.on) { el.hidden = true; return; }
   const lest = med.filter(d => S.cache[d.address]).length;
@@ -2698,8 +2738,8 @@ async function selectDevice(ip, opts = {}) {
     $('sbDev').textContent = dev.device_instance;
     visAntall();
     ['pollBtn', 'expBtn', 'reloadBtn'].forEach(i => $(i).disabled = false);
-    const alder = valuesAge(ip);
-    const cacheStatus = () => status(T(`${cached.length} punkter fra hurtiglager, lest ${alder === null ? '?' : ageText(alder)}, trykk ⟳ for å lese på nytt`, `${cached.length} points from cache, read ${alder === null ? '?' : ageText(alder)}, press ⟳ to read again`), cacheStatus);
+    const cacheStatus = () => { const alder = valuesAge(ip), n = alder === null ? '?' : ageText(alder); status(T(`${cached.length} punkter, lest ${n}`, `${cached.length} points, read ${n}`), cacheStatus); };
+    cacheStatus.eldes = true;          // it says how long ago, and is said again as the time goes
     cacheStatus();
     markFreshness();
     return;
@@ -3027,6 +3067,13 @@ async function releaseSelected() {
   await refreshMany(rows.map(p => p.objid));
 }
 
+/* A channel on a bus coupler that has no number says why, and that goes with the value: when it is back, there is nothing to say any more. */
+function taGrunn(p, grunner, ip) {
+  if (!p.klemme) return false;
+  const g = ((grunner || {})[ip] || {})[p.objid], for_ = `${p.reliability || ''}|${(p.status || []).join()}`;
+  if (g) { p.reliability = g.r; p.status = g.f ? ['fault'] : []; p.mistet = g.sist; } else if (p.reliability) { delete p.reliability; delete p.mistet; p.status = []; }
+  return for_ !== `${p.reliability || ''}|${(p.status || []).join()}`;
+}
 async function refreshMany(objids) {
   if (!S.activeDev || !objids.length) return;
   const d = await api('/api/poll', {targets: {[S.activeDev.address]: objids}});
@@ -3034,7 +3081,7 @@ async function refreshMany(objids) {
   if (!v) return;
   for (const [objid, val] of Object.entries(v)) {
     const p = S.pointIndex.get(objid);
-    if (p) { p.value = val; p._t = Date.now(); }
+    if (p) { p.value = val; p._t = Date.now(); taGrunn(p, d.grunner, S.activeDev.address); }
   }
   renderPoints(); renderInspector();
 }
@@ -3139,7 +3186,7 @@ function renderCtx() {
       <span class="ctx-linje"><span class="ctx-name">${esc(enhNavn(d) || String(d.device_instance ?? '?'))}</span><button type="button" class="ctx-gi" data-ginavn="1">${egetNavn(d) ? T('Endre navn', 'Rename') : T('Gi navn', 'Name it')}</button></span>
       <span class="ctx-under">
         <span class="tf"><small>${v.prot && v.prot !== 'bacnet' && v.label === PROT_NAVN[v.prot] ? T('Buss', 'Bus') : T('Leverandør', 'Vendor')}</small><span class="vendor" style="--vc:${v.color};flex:0 0 auto"><i></i><span>${levLogo(v.label, v.color)}</span></span></span>
-        ${egetNavn(d) && d.object_name ? `<span class="tf"><small>${T('Navn i enheten', 'Name in the device')}</small><b>${esc(d.object_name)}</b></span>` : ''}
+        ${d.object_name && enhNavn(d) !== d.object_name ? `<span class="tf"><small>${T('Navn i enheten', 'Name in the device')}</small><b>${esc(d.object_name)}</b></span>` : ''}
         ${protFelt(d)}
         <span class="tf"><small>${T('Adresse', 'Address')}</small><button type="button" class="ctx-ip ctx-web" data-web="${esc(webAdr(d))}" title="${esc(T('Åpne webgrensesnittet til regulatoren', 'Open the controller’s web interface'))}">${esc(webAdr(d))}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M5 2H2.5v7.5H10V7M7 2h3v3M10 2 5.6 6.4"/></svg></button></span>
         ${kortFelt(d)}
@@ -3209,14 +3256,15 @@ function ageText(sek) {
    reads all that is drawn again, round and round. The table has more in it. */
 function markFreshness() {
   const ip = S.activeDev && S.activeDev.address, fulgt = !!ip && document.body.classList.contains('viser-skjema') && !!window.nabeFolg && window.nabeFolg.fersk(new Set([ip]));
-  const sek = ip && !fulgt ? valuesAge(ip) : null;
-  const gammel = !S.live && sek !== null && sek > FRESH_SECONDS;
+  const taus = !!ip && !!window.nabeKontakt && window.nabeKontakt.borte(ip), sek = ip && (taus || !fulgt) ? valuesAge(ip) : null;
+  const gammel = (!S.live || taus) && sek !== null && sek > FRESH_SECONDS && !iFortid();
   document.body.classList.toggle('stale-values', !!gammel);
   const el = $('sbLive');
   if (!el) return;
   const base = S.live ? (el.dataset.live ? oversettTekst(el.dataset.live, SPRAAK === 'en') : T('Live på', 'Live on')) : T('Live av', 'Live off');
   el.textContent = gammel ? `${base}, ${T('verdier', 'values')} ${ageText(sek)}` : base;
   el.classList.toggle('stale', !!gammel);
+  if (STATUS_NY && STATUS_NY.eldes) STATUS_NY();
 }
 
 /* BACnet status-flags are four different things, and lumping them together
@@ -3236,8 +3284,8 @@ const FLAGS = {
 const PAA_ENHET = Symbol('enhet');           // the address of the device a point belongs to, where nothing that writes points to a file sees it
 const alarmSignal = (p) => !!window.nabeSkjema && window.nabeSkjema.staarIAlarm(p);
 const vanligFlagg = (p) => !!window.nabeTolk && !!p.status && p.status.includes('in-alarm') && window.nabeTolk.vanligFlagg(p, !!window.nabeFlagg && window.nabeFlagg.mistro(p[PAA_ENHET]));
-const hasFlag = (p, f) => (f === 'in-alarm' ? alarmSignal(p) || (!!p.status && p.status.includes(f) && !vanligFlagg(p) && !window.nabeTolk.bareSum(p)) : !!(p.status && p.status.includes(f)));
-const flaggene = (p) => { const s = p.status || [], flagget = s.includes('in-alarm'); return alarmSignal(p) ? (flagget ? s : ['in-alarm', ...s]) : flagget && (vanligFlagg(p) || window.nabeTolk.bareSum(p)) ? s.filter((x) => x !== 'in-alarm') : s; };
+const hasFlag = (p, f) => (f === 'in-alarm' ? alarmSignal(p) || (!!p.status && p.status.includes(f) && !vanligFlagg(p) && !window.nabeTolk.bareSum(p)) : !!(p.status && p.status.includes(f)) && !(f === 'out-of-service' && window.nabeTolk.uteFraFabrikk(p)));
+const flaggene = (p) => { const s0 = p.status || [], s = s0.includes('out-of-service') && window.nabeTolk.uteFraFabrikk(p) ? s0.filter((x) => x !== 'out-of-service') : s0, flagget = s.includes('in-alarm'); return alarmSignal(p) ? (flagget ? s : ['in-alarm', ...s]) : flagget && (vanligFlagg(p) || window.nabeTolk.bareSum(p)) ? s.filter((x) => x !== 'in-alarm') : s; };
 
 /* An alarm and a fault are not the same thing, and a table that paints them alike
    says "something is wrong" about both. An alarm is the process: a value the
@@ -3246,16 +3294,6 @@ const flaggene = (p) => { const s = p.status || [], flagget = s.includes('in-ala
    The first row class is for alarms, the second for faults alone. */
 const flaggKlasse = (p) => hasFlag(p, 'in-alarm') ? 'alarm' : hasFlag(p, 'fault') ? 'fault' : '';
 
-const RELIABILITY_TEKST = {
-  'no-sensor': ['ingen føler', 'no sensor'], 'over-range': ['over området', 'over range'],
-  'under-range': ['under området', 'under range'], 'open-loop': ['åpen sløyfe', 'open loop'],
-  'shorted-loop': ['kortsluttet', 'shorted loop'], 'no-output': ['ingen utgang', 'no output'],
-  'unreliable-other': ['upålitelig', 'unreliable'], 'process-error': ['prosessfeil', 'process error'],
-  'multi-state-fault': ['tilstandsfeil', 'multi-state fault'], 'configuration-error': ['konfigurasjonsfeil', 'configuration error'],
-  'communication-failure': ['kommunikasjonsfeil', 'communication failure'], 'member-fault': ['feil på medlem', 'member fault'],
-  'monitored-object-fault': ['feil på overvåket objekt', 'monitored object fault'], 'tripped': ['utløst', 'tripped'],
-  'lamp-failure': ['lampefeil', 'lamp failure'], 'activation-failure': ['aktiveringsfeil', 'activation failure'],
-};
 const EVENT_TEKST = {
   'offnormal': ['unormal', 'off-normal'], 'high-limit': ['over øvre grense', 'above high limit'],
   'low-limit': ['under nedre grense', 'below low limit'], 'life-safety-alarm': ['livssikkerhet', 'life safety'],
@@ -3270,12 +3308,7 @@ function flaggArsak(p) {
     const av = a === 'active' ? T('alarm ved på', 'alarm when on') : a === 'inactive' ? T('alarm ved av', 'alarm when off') : '';
     return [ord, av].filter(Boolean).join(', ');
   }
-  if (hasFlag(p, 'fault')) {
-    const r = p.reliability;
-    if (!r || r === 'no-fault-detected') return '';
-    return RELIABILITY_TEKST[r] ? T(...RELIABILITY_TEKST[r]) : String(r).replace(/-/g, ' ');
-  }
-  return '';
+  return window.nabeTolk.feilOrd(p);
 }
 /* «SD2T Romtemperatur»: which alarm class it is in and whether it has a trend, and then what it is. The code is for the SD system, so it
    stands back, and in a narrow table it stands down. The whole text is in the tooltip. */
@@ -3400,7 +3433,7 @@ function presence(d) {
 }
 
 async function rescanOnce(manuell) {
-  if (RESCAN.running || S.job || S.scanJob) return;
+  if (RESCAN.running || S.job || S.scanJob || iFortid()) return;
   const omraader = parseRanges($('rangeInput').value);
   if (!omraader.length || !S.connected) return;
   RESCAN.running = true;
@@ -3513,7 +3546,15 @@ function noteFor(d) {
 /* Ditt eget navn på en enhet. Seks undersentraler som alle heter Beckhoff_0 skilles bare av en adresse ingen husker. Navnet
    ligger sammen med notatene, så det følger anlegget og kollegaene, og enheten selv beholder navnet sitt. */
 const egetNavn = (d) => (d && (S.notes['navn|' + noteKey(d)] || {}).text) || '';
-const enhNavn = (d) => egetNavn(d) || (d && d.object_name) || '';
+/* A controller nobody has given a name answers with its type number, or with its address: three heat pumps in a row were all POL468.85/MCQ. What it
+   is says more, and that is known as soon as its points are read. What it calls itself stands in the header. */
+const TYPENAVN = /^(\d+\.\d+\.\d+\.\d+( #\d+)?|(Siemens |Daikin )?POL\d{3}[.\/_]\S*|Daikin MicroTech( CZ)?)$/i;
+function hvaDenEr(d) {
+  const l = S.cache[d.address], F = l ? window.nabeTolk.fabrikk(l.find((p) => p && p._fab)) : ''; if (!F) return '';
+  const s = window.nabeSkjema.systemeneI(l, d.object_name).find((x) => x.maskin); return !s ? '' : s.maskin.varmer ? T(`${F} varmepumpe`, `${F} heat pump`) : T(`${F} kjølemaskin`, `${F} chiller`);
+}
+const navnSelv = (d) => (!d ? '' : TYPENAVN.test(d.object_name || '') ? hvaDenEr(d) || d.object_name : d.object_name || '');
+const enhNavn = (d) => egetNavn(d) || navnSelv(d);
 async function giNavn(d) {
   const naa = egetNavn(d);
   const n = await nabeSpor(T(`Hva kaller du ${d.object_name || utenPrefiks(d.address)}? Navnet vises bare i NABE, ingenting endres i enheten.`, `What do you call ${d.object_name || utenPrefiks(d.address)}? The name is only shown in NABE, nothing is changed in the device.`), naa || d.object_name || '', T('Lagre', 'Save'));
@@ -4379,6 +4420,7 @@ const NABE_SAGT = new Set();
 const NABE_NYTTIG_NOKKEL = /^(kabel-start|start-naabar|auto-stopp|sist:|fortsett|bbmd-tips|rute:|ingen-alarm|komplett:|tunnel-oppe|raad:|kontakt:)/;
 const NABE_NYTTIG_TEKST = /rekkevidde|in reach|Mistet veien|Lost the way|fortsatt overstyrt|still overridden|Ingen vei til|No way to|Kjenner ikke|Do not know|fra sist|since last time|Ny forbindelse|New connection|nyere NABE|newer NABE|Hovedkort|Main adapter|pendler|hunting|Nytt anlegg|A new site/i;
 function nabeSier(tekst, humor, nokkel, nyttig) {
+  if (!nyttig && !$('zoomOverlay').hidden) return;                            // somebody stands across the room and reads a number
   let niva = 'normal';
   try { niva = loadPrefs().humor || 'normal'; } catch { /* default */ }
   if (niva === 'stille' && !nyttig && !NABE_NYTTIG_NOKKEL.test(nokkel || '') && !NABE_NYTTIG_TEKST.test(String(tekst))) return;
@@ -5503,6 +5545,9 @@ function renderColsList() {
    background pass, so it is present for display, for search and for export
    without anyone waiting on it. */
 function stateTextFor(p) {
+  // A factory-made machine can keep a state, or which fault it has, as a number and nothing more.
+  const tall = window.nabeTolk.tallOrd(p); if (tall) return tall;
+  if (typeof p.value === 'string') { const dag = window.nabeTolk.ordVerdi(p) || window.nabeTolk.datoOrd(p.value); if (dag) return dag; }
   const st = tilstander(p);
   if (!st.length) return '';
   // A multi-state point is 1-based; a binary one answers "active"/"inactive"
@@ -5537,6 +5582,12 @@ function sagtOm(p) {
   if (!p || String(p.description || '').trim() || !window.nabeTolk) return '';
   const [x, d] = lestAv(p); return window.nabeTolk.sagt(x, d ? d.plass : '', d ? d.sys : '');
 }
+// The same words in Norwegian, whatever language the page is in: for a station, where the plant's own texts are Norwegian.
+function paaNorsk(fn) {
+  const s = SPRAAK; if (s === 'nb') return fn();
+  SPRAAK = 'nb'; try { return fn(); } finally { SPRAAK = s; }
+}
+const sagtNorsk = (p) => paaNorsk(() => sagtOm(p));
 // The room a point is in goes by its name as well: the light in 01-105 is called «Kantine», and the temperature beside it only 01-105.
 const ROMNAVN = new Map();
 function romNavnet(ip, sys, rom) {
@@ -5563,10 +5614,11 @@ function hayFor(p) {
     // The number that stands in the table is what people have in front of them, so a register is found by 40012, HR 40012 and HR40012.
     const m = p.modbus || p.knx ? punktMerke(p) : '';
     p._hay = ((p.name || '') + ' ' + (p.description || '') + ' ' + p.objid + ' ' + (m && m + ' ' + m.replace(' ', '') + ' ')
-              + (p.alarmkode ? '' : tilstander(p).join(' ')) + ' ' + (p.unit_symbol || '')).toLowerCase();
+              + (p.alarmkode ? '' : tilstander(p).join(' ')) + ' ' + (p.unit_symbol || '') + (p.klemme ? ` klemme:${p.klemme[0]}; kanal:${p.klemme[1]};` : '')).toLowerCase();
   }
   // An alarm code can be any of two hundred alarms, and is found by the one it is.
-  return p.alarmkode && p.value > 0 ? `${p._hay} ${window.nabeTolk.verdi(p).toLowerCase()}` : p._hay;
+  const tall = window.nabeTolk.tallOrd(p);
+  return tall || (p.alarmkode && p.value > 0) ? `${p._hay} ${(tall || window.nabeTolk.verdi(p)).toLowerCase()}` : p._hay;
 }
 
 /* Soek med flere ord: alle maa treffe, uansett rekkefolge.
@@ -5590,13 +5642,15 @@ const SAGT = [
   [/(^|\s)(?:i|in) alarm(?=\s|$)/g, 'in-alarm'], [/(^|\s)(?:i hånd|i hand|overstyrte?|in hand|overridden)(?=\s|$)/g, 'haand'],
   [/(^|\s)(?:med feil|with (?:a )?fault|in fault)(?=\s|$)/g, 'fault'], [/(^|\s)(?:ute av drift|out of service)(?=\s|$)/g, 'out-of-service'],
   [/(^|\s)(?:(?:som |er )?(?:står stille|står|stoppet|stoppa)|not running|stopped)(?=\s|$)/g, 'staar'], [/(^|\s)(?:(?:som |er )?(?:går|i drift)|running)(?=\s|$)/g, 'gaar'],
+  [/(^|\s)(?:ingen|uten|mangler|manglende|no|without|missing) (?:følere?|sensors?)(?=\s|$)/g, 'ufoler'],
 ];
 /* Whether a fan, a pump or another machine runs, asked of the one point of it that says so: the run signal, and what it is told where there is none. */
 function gaarNaa(p) {
   const k = window.nabeSkjema ? window.nabeSkjema.delFor(p, p[PAA_ENHET]).k : null;
   return k && ['vifte', 'pumpe', 'varmepumpe', 'kompressor', 'kjel', 'elkjel', 'gjenvinner'].includes(k.art) && p === (k.pkt.drift || k.pkt.start || k.pkt.paadrag) ? window.nabeTolk.meldtDrift(p) : null;
 }
-const SAGT_ER = {haand: (p) => (window.nabeSkjema ? window.nabeSkjema.haandPunkt(p) : hasFlag(p, 'overridden')), gaar: (p) => gaarNaa(p) === true, staar: (p) => gaarNaa(p) === false};
+const SAGT_ER = {haand: (p) => (window.nabeSkjema ? window.nabeSkjema.haandPunkt(p) : hasFlag(p, 'overridden')), gaar: (p) => gaarNaa(p) === true, staar: (p) => gaarNaa(p) === false,
+  ufoler: (p) => /^(no-sensor|open-loop|shorted-loop)$/.test(p.reliability || '')};
 const SAGT_TALL = [
   [new RegExp(`(^|\\s)(?:mellom|between) ${TALL_ORD} (?:og|and) ${TALL_ORD}(?=\\s|$)`, 'g'), ' $2..$3'],
   [new RegExp(`(^|\\s)(?:over|mer enn|høyere enn|større enn|above|more than|higher than) ${TALL_ORD}(?=\\s|$)`, 'g'), ' >$2'],
@@ -5607,6 +5661,8 @@ function sokeOrd(q, ordrett) {
   if (!ordrett) {
     for (const [re2, f] of SAGT) q = q.replace(re2, () => { flagg.push(f); return ' '; });
     for (const [re2, ny] of SAGT_TALL) q = q.replace(re2, ny);
+    // «Klemme 7 kanal 1»: a place on the rail, and not a 7 and a 1 somewhere in the text
+    q = q.replace(/(^|\s)(?:klemme|terminal) (\d+)(?=\s|$)/g, '$1klemme:$2;').replace(/((?:klemme:\d+;|\b[ke][lm]\d{4}\S*),?) (?:kanal|channel) (\d+)(?=\s|$)/g, '$1 kanal:$2;');
   }
   const re = /(-?)"([^"]*)"|(-?)(\S+)/g;
   let m;
@@ -5687,6 +5743,9 @@ function visiblePoints() {
   return VIS_MEMO.ut;
 }
 
+/* A point with nothing to show. One that had a value and has lost it is not that, nor is one that says it is in fault: they are what
+   somebody looking for an error is looking for. */
+const utenVerdi = (p) => (p.unread || p.value === null || p.value === undefined) && !p._borte && !p.mistet && !(p.status || []).includes('fault');
 function beregnSynlige() {
   const {q, type, flag, writable, diff, medVerdi} = S.filters;
   let ord = sokeOrd(q.trim().toLowerCase());
@@ -5697,7 +5756,7 @@ function beregnSynlige() {
     if (flag && !hasFlag(p, flag)) return false;
     if (writable && !p.writable) return false;
     if (diff && !isDiff(p)) return false;
-    if (medVerdi && (p.unread || p.value === null || p.value === undefined)) return false;
+    if (medVerdi && utenVerdi(p)) return false;
     if (ord && !sokTreff(hayFor(p), ord, p)) return false;
     return true;
   });
@@ -5711,7 +5770,7 @@ function beregnSynlige() {
      paa en kolonneoverskrift legger den til i stedet for aa erstatte. */
   const noekler = [S.sort].concat(S.sortMer || []);
   const felt = (p, key) => {
-    if (key === 'objid') return p.type + String(p.instance).padStart(9, '0');
+    if (key === 'objid') return (TYPE_CLASS[p.type] ? '0' : '1') + p.type + String(p.instance).padStart(9, '0');       // the nine every controller has come first
     if (key === 'description' && !p.description) return sagtOm(p);
     const v = p[key];
     return (v === null || v === undefined) ? '' : v;
@@ -5775,6 +5834,7 @@ const COLS = [
      : (typeof rarGrunn === 'function' && rarGrunn(p)) ? ` title="${esc(rarGrunn(p))}"`
      : (typeof dodTittel === 'function' && dodTittel(p)) ? ` title="${esc(dodTittel(p))}"`
      : p.sist ? ` title="${esc(alderTekst(p.sist))}"`
+     : ORDTYPE.test(p.type) ? ` title="${esc(verdiOrd(p))}"`
      : stateTextFor(p) ? ` title="${esc(`${stateTextFor(p)} (${p.value})`)}"`
      : (typeof flatVerdi === 'function' && flatVerdi(p) ? ` title="${esc(flatTittel(p))}"` : ''),
    cell: verdiCelle},
@@ -5813,7 +5873,7 @@ const MAX_ROWS = 500;
    filtrert bort ser ut som et punkt som ikke finnes. */
 function tegnFilterChips() {
   const boks = document.getElementById('filterChips');
-  if (!boks) return;
+  if (!boks) return; if (document.body.classList.contains('viser-skjema')) { boks.hidden = true; return; }
   const f = S.filters;
   const chips = [];
   // What is typed and the kind chosen stand in their own fields right above. A chip is for what lies hidden in a menu.
@@ -6087,10 +6147,7 @@ function punktHandlinger(p) {
   const festet = S.watch.some(w => S.activeDev && w.ip === S.activeDev.address && w.objid === p.objid);
   h.push({i: 'stjerne', t: festet ? T('Løs fra overvåking', 'Unpin') : T('Fest til overvåking', 'Pin'), hint: T('Mellomrom', 'Space'), k: () => togglePin(p.objid)});
   h.push({i: 'stor', t: T('Stor visning', 'Large display'), hint: 'Z', k: () => openZoom()});
-  if (p.writable && !S.readOnly) h.push({i: 'penn', t: T('Skriv verdi…', 'Write a value…'), k: () => {
-    savePrefs({inspFane: 'skriv'}); renderInspector();
-    const f = $('wVal'); if (f) { f.scrollIntoView({block: 'center'}); f.focus(); }
-  }});
+  if (p.writable && !S.readOnly) h.push({i: 'penn', t: T('Skriv verdi…', 'Write a value…'), k: () => aapneSkriv(p)});
   h.push({i: 'paanytt', t: T('Les punktet på nytt', 'Read the point again'), k: () => refreshOne(p.objid)});
   if (window.nabeKurve && /^analog/.test(p.type)) h.push({i: 'trinn', t: T('Utekompensering…', 'Weather compensation…'), k: () => window.nabeKurve.oppsett(p)});
   h.push({skille: true});
@@ -6236,51 +6293,45 @@ function cmdEnheter(q) {
    sparer man klikkene fram til spoersmaalet, ikke spoersmaalet. */
 function startInlineSkriv(td, p) {
   if (!p || !p.writable || td.querySelector('input')) return;
-  if (S.readOnly) { toast('Lesemodus er på: skriving er blokkert', true); return; }
+  if (S.readOnly) { toast(T('Lesemodus er på: skriving er blokkert', 'Read-only is on: writing is blocked'), true); return; }
+  // A state is chosen, not typed.
+  if (typeof p.value !== 'number' || /^(multi|binary)/.test(p.type)) { aapneSkriv(p); return; }
 
-  const gammel = td.textContent;
-  const inp = document.createElement('input');
+  const inni = [...td.childNodes], inp = document.createElement('input');
   inp.className = 'inline-skriv';
-  inp.value = typeof p.value === 'number' ? (SPRAAK === 'en' ? String(p.value) : String(p.value).replace('.', ',')) : '';
+  inp.value = SPRAAK === 'en' ? String(p.value) : String(p.value).replace('.', ',');
   inp.inputMode = 'decimal';
   inp.setAttribute('aria-label', T('Ny verdi for ', 'New value for ') + (p.name || p.objid));
-  td.textContent = '';
-  td.appendChild(inp);
+  td.replaceChildren(inp);
   inp.focus();
   inp.select();
 
-  const avbryt = () => { td.textContent = gammel; };
+  const tilbake = () => { if (inp.isConnected) td.replaceChildren(...inni); };
   inp.onkeydown = (e) => {
     e.stopPropagation();                  // ikke la piltaster flytte valget
-    if (e.key === 'Escape') { e.preventDefault(); avbryt(); }
-    else if (e.key === 'Enter') {
-      e.preventDefault();
-      const verdi = inp.value.trim();
-      avbryt();
-      if (!verdi) return;
-      levérTilSkjema(p, verdi);
-    }
+    if (e.key === 'Escape') { e.preventDefault(); tilbake(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const raa = inp.value.trim(); tilbake(); if (raa) skrivFraRaden(p, raa); }
   };
-  inp.onblur = avbryt;
+  inp.onblur = tilbake;
 }
-
-/* Fyller skjemaet i inspektoren og trykker Skriv - saa bekreftelsen kommer
-   som vanlig. */
-function levérTilSkjema(p, verdi) {
+/* The point's own page knows what holds it. It is waited for, so that a point without priorities is not promised that it will be let go of. */
+async function detaljene(p) {
   if (S.selected !== p.objid) selectPoint(p.objid);
-  // Skjemaet bygges av renderInspector, saa det kan komme et bilde senere.
-  const forsok = (n) => {
-    const felt = document.getElementById('wVal');
-    const send = document.getElementById('wSend');
-    if (!felt || !send) {
-      if (n > 0) return void setTimeout(() => forsok(n - 1), 60);
-      toast('Fant ikke skriveskjemaet: bruk feltet i inspektøren', true);
-      return;
-    }
-    felt.value = verdi;
-    send.click();                          // denne spor "Fortsette?" som for
-  };
-  forsok(12);
+  for (let i = 0; i < 60 && S.selected === p.objid && !S.detail && !S.detailError; i++) await new Promise((r) => setTimeout(r, 50));
+  return S.selected === p.objid;
+}
+async function skrivFraRaden(p, raa) {
+  if (!await detaljene(p)) return;
+  const uten = utenPri(S.detail);
+  skrivPunkt(p, uten ? {raa, varig: true} : {raa, pri: 8, autoMin: 15, velg: true});
+}
+/* Is it to be forced for a while, or set and left? What a point is run by is forced for a while, always. For a setpoint NABE does as you did the last time. */
+const skrivesFast = (p) => !/-output$/.test(p.type) && loadPrefs().skrivFast === true;
+/* The form, open and ready to be written in. */
+async function aapneSkriv(p) {
+  if (!await detaljene(p)) return;
+  savePrefs({tingAapne: {...(loadPrefs().tingAapne || {}), skriv: true}}); renderInspector();
+  const f = $('wVal'); if (f) { f.scrollIntoView({block: 'nearest'}); f.focus({preventScroll: true}); }
 }
 
 /* --------------------------------------------------- ping som motbevis */
@@ -6525,6 +6576,9 @@ function renderPoints() {
   const plass = wrap._bredde = wrap.clientWidth || renderPoints.bredde || 0;
   const maaler = protAv(S.activeDev) === 'mbus', utenTag = (loadPrefs().colHidden || []).includes('name'), showDesc = (plass >= DESC_MIN_WIDTH || utenTag) && !maaler;
   wrap.classList.toggle('maaler', maaler);
+  // A text or a time of day needs the room a number does not, and so does «Klar, venter på start».
+  const langt = (p) => (ORDTYPE.test(p.type) ? String(p.value ?? '').length > 12 : typeof p.value === 'number' && (p.state_text || p._fab || window.nabeTolk.statuspunkt(p)) && stateTextFor(p).length > 14);
+  wrap.classList.toggle('medord', !maaler && rows.some(langt));
   // "Luftmengde tilluft" is what the point is; "BACnet IP.360002.AI-4" is
   // where it lives. The address was the emphasised one and the meaning was
   // dimmed. When the description column is on screen the emphasis flips; when
@@ -6614,7 +6668,10 @@ function renderPoints() {
   const moreNote = truncated
     ? `<div class="empty" style="padding:12px">${T(`Viser ${MAX_ROWS} av ${all.length} punkter. Bruk søk eller typefilter for å snevre inn.`, `Showing ${MAX_ROWS} of ${all.length} points. Use search or the type filter to narrow it down.`)}</div>`
     : '';
-  wrap.innerHTML = `<table>${colgroup}<thead><tr><th></th>${head}</tr></thead><tbody${fersk ? ' class="ferske"' : ''}>${body}</tbody></table>${moreNote}`;
+  /* What else there is in the device. Trend logs, alarm classes and programs have no value, so they are not in the list, but nobody is to believe that they are not there. */
+  const resten = Object.entries(S.typeCounts || {}).filter(([t, n]) => n && !VERDITYPER.has(t) && t !== 'device').sort((a, b) => b[1] - a[1]), rest = resten.reduce((n, [, x]) => n + x, 0);
+  const restNote = rest && all.length === S.points.length && loadPrefs().allTypes !== true && erBacnet(S.activeDev || {}) && !iFortid() ? `<p class="tb-resten">${T(rest === 1 ? 'Enheten har ett objekt til, uten verdi' : `Enheten har ${rest} objekter til, uten verdi`, rest === 1 ? 'The device has one more object, without a value' : `The device has ${rest} more objects, without a value`)}: ${resten.slice(0, 5).map(([t, n]) => esc(entall(`${n} ${typeOrd(t).toLowerCase()}`))).join(', ')}${resten.length > 5 ? T(' og annet', ' and other things') : ''}. <button type="button" class="tb-vis" data-uten="typer">${T('Vis dem', 'Show them')}</button></p>` : '';
+  wrap.innerHTML = `<table>${colgroup}<thead><tr><th></th>${head}</tr></thead><tbody${fersk ? ' class="ferske"' : ''}>${body}</tbody></table>${moreNote}${restNote}`;
 
   wrap.querySelectorAll('thead th[data-k]').forEach(th => {
     if (th.dataset.k === '_u') return;
@@ -6860,7 +6917,8 @@ function cachePoints(ip, points) {
   // A pinned point on this device has a value now, whether Live runs or not.
   if (S.watch.some(w => w.ip === ip)) { for (const w of S.watch) if (w.ip === ip) w._p = null; setTimeout(renderWatch, 0); }
   S.cache[ip] = points;
-  for (const p of points) if (p) p[PAA_ENHET] = ip;
+  // The status of a start block is what the program says, many times a second: there is nothing to set.
+  for (const p of points) if (p) { p[PAA_ENHET] = ip; if (p.writable && window.nabeTolk.statuspunkt(p)) p.writable = false; }
   if (window.nabeTolk) window.nabeTolk.fabrikkAv(points);
 }
 
@@ -7007,8 +7065,7 @@ function gsKobleAnlegg(box) {
 function renderGlobal() {
   const term = $('gsInput').value;
   const hits = globalMatches(term);
-  const loaded = Object.keys(S.cache).length;
-  const total = S.devices.length;
+  const her = S.devices.filter((d) => !erTvilling(d)), total = her.length, loaded = her.filter((d) => S.cache[d.address]).length;
   const dekning = loaded < total
     ? T(`søker i ${loaded} av ${total} enheter (åpne en enhet for å ta den med)`, `searching ${loaded} of ${total} devices (open a device to include it)`)
     : T(`alle ${total} enheter`, `all ${total} devices`);
@@ -7016,7 +7073,7 @@ function renderGlobal() {
     ? T(`${hits.length} punkter ${FLAGS[S.gsFlag].label}, ${dekning}`, `${hits.length} points ${FLAGS[S.gsFlag].label}, ${dekning}`)
     : term.trim() ? T(`${hits.totalt ?? hits.length} treff, ${dekning}`, `${hits.totalt ?? hits.length} matches, ${dekning}`) : dekning.charAt(0).toUpperCase() + dekning.slice(1);
   $('gsMeta').innerHTML = `<span>${esc(metaTekst)}</span>`
-    + (hits.length ? `<button type="button" class="gs-eks" id="gsEks" title="${esc(T('Hver enhet med treff får sine egne EDE-filer med bare de punktene, i en mappe per enhet', 'Each device with a match gets its own EDE files with only those points, in a folder per device'))}">${T('Eksporter EDE', 'Export EDE')}</button>` : '');
+    + (hits.length ? `<button type="button" class="btn gs-eks" id="gsEks" title="${esc(T('Hver enhet med treff får sine egne EDE-filer med bare de punktene, i en mappe per enhet', 'Each device with a match gets its own EDE files with only those points, in a folder per device'))}">${T('Eksporter EDE', 'Export EDE')}</button>` : '');
   if ($('gsEks')) $('gsEks').onclick = exportGlobalEde;
 
   const box = $('gsResults');
@@ -7203,32 +7260,26 @@ function velgPunktRad(objid) {
   return true;
 }
 
+/* The one that was picked is read by itself, a little after the others. That is the newest there is, so it is what the row and the drawing say too. */
+function nyesteVerdi(objid, v) {
+  const p = S.pointIndex.get(objid); if (!p || v === undefined || v === null || iFortid() || typeof v !== typeof p.value || v === p.value || p.klemme) return;
+  p.value = v; p._t = Date.now(); updateValueCells([objid], true);
+}
 async function selectPoint(objid) {
   if (S.selected !== objid) {
-    S.selHist = [];
-    S._trendMerker = [];
     S.tlData = null;
     S.tlHentet = null;
-    // Seed from the watchlist if this point is already being followed, so
-    // pinned points show their accumulated trend immediately.
-    const w = S.watch.find(x => S.activeDev && x.ip === S.activeDev.address && x.objid === objid);
-    if (w) S.selHist = w.hist.slice();
-    const p0 = S.pointIndex.get(objid);
-    if (p0 && typeof p0.value === 'number' && !S.selHist.length) S.selHist.push(p0.value);
-    // When each value came, for the hover on the curve. A history taken over
-    // from the watch list has no times of its own: spaced by the interval.
-    const steg = parseInt($('pollInt')?.value, 10) || 5000, naa = Date.now();
-    S.selHistT = S.selHist.map((_, i) => naa - (S.selHist.length - 1 - i) * steg);
   }
   S.selected = objid; S.detail = null; S.detailError = null;
   // Flytt markeringa hvis raden allerede staar der; ellers full omtegning.
   if (!velgPunktRad(objid)) renderPoints();
+  if (window.nabeSkjema) window.nabeSkjema.merk();
   renderInspector();
-  if (!S.activeDev) return;
+  if (!S.activeDev || iFortid()) return;
   try {
     const d = await api('/api/object/detail', {address: S.activeDev.address, objid});
     if (S.selected !== objid) return;              // user moved on already
-    if (d.status === 'done') S.detail = d.properties;
+    if (d.status === 'done') taDetalj(objid, d);
     else S.detailError = d.error || 'Enheten svarte ikke på egenskapsforespørselen.';
   } catch (e) {
     if (S.selected !== objid) return;
@@ -7239,6 +7290,22 @@ async function selectPoint(objid) {
   renderInspector();
 }
 
+/* What the device says about the point. `_uten` is what it says outright that the point does not have, `_slippes` what NABE is to release there by itself, and when. */
+function taDetalj(objid, d) {
+  S.detail = d.properties || {}; S.detailNaar = Date.now();
+  Object.defineProperties(S.detail, {_uten: {value: d.uten || []}, _slippes: {value: d.slippes || []}, _mine: {value: d.mine || []}, _satt: {value: d.satt || null}});
+  const p = d.levende && S.pointIndex.get(objid); if (p) { p.levende = d.levende; p.description = ''; }
+  nyesteVerdi(objid, S.detail['present-value']);
+}
+/* Read again when somebody has written to it, and when it no longer says what the one who holds it wrote: then somebody has let go, or taken over. */
+async function friskDetalj(objid) {
+  if (!S.activeDev || S.selected !== objid || iFortid() || !erBacnet(S.activeDev)) return;
+  const ip = S.activeDev.address; S.detailNaar = Date.now(); let d;
+  try { d = await api('/api/object/detail', {address: ip, objid}); } catch { return; }
+  if (d.status !== 'done' || S.selected !== objid || !S.activeDev || S.activeDev.address !== ip) return;
+  taDetalj(objid, d); renderInspector();
+}
+
 /* Wired after the summary is written to the DOM, since the field is part of
    that markup and is replaced every time the panel re-renders. */
 function wireNoteField() {
@@ -7246,62 +7313,31 @@ function wireNoteField() {
   if (!ta || !S.activeDev) return;
   const dev = S.activeDev;
   ta.value = noteFor(dev);
-  const st = $('noteState');
-  const n = S.notes[noteKey(dev)];
-  if (st) {
-    const naar = n ? T('sist endret ', 'last changed ') + new Date(n.updated * 1000).toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'no', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : '';
+  const sagtOmNotatet = () => {
+    const st = $('noteState'), n = S.notes[noteKey(dev)]; if (!st) return;
+    const naar = n ? T('Skrevet ', 'Written ') + new Date(n.updated * 1000).toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'no', {day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit'}) : '';
     const delt = noteSyncTekst();
     st.textContent = [naar, delt].filter(Boolean).join(', ');
     st.classList.toggle('advarsel', /ikke delt|ikke tilgjengelig/.test(delt));
-  }
-
-  const lagre = async () => {
-    const btn = $('noteSave');
-    btn.disabled = true;
-    const ok = await lagreNotat(dev, ta.value);
-    btn.disabled = false;
-    if (ok) {
-      // Kvitteringa der oyet allerede er, ikke bare i hjornet.
-      if (!bevegelseAv()) slaaPaaNytt(ta, 'lagret', 1050);
-      toast(ta.value.trim() ? 'Notat lagret' : 'Notat slettet');
-      renderInspector();
-    }
   };
-  $('noteSave').onclick = lagre;
-  // Ctrl+Enter saves without reaching for the mouse; plain Enter makes a new
-  // line, because notes are prose.
+  sagtOmNotatet();
+
+  /* It is kept when the field is left, or with Ctrl+Enter for the one who wants to see it happen. Nobody goes back to a note to press a button. */
+  let staar = ta.value;
+  const lagre = async () => {
+    if (ta.value === staar) return;
+    const tekst = ta.value; staar = tekst;
+    if (!await lagreNotat(dev, tekst)) { staar = null; return; }
+    if (window.nabeDia) setTimeout(() => window.nabeDia('notatLagret'), 900);
+    if (!ta.isConnected) return;
+    if (!bevegelseAv()) slaaPaaNytt(ta, 'lagret', 1050);
+    sagtOmNotatet();
+  };
+  ta.onblur = lagre;
   ta.onkeydown = e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); lagre(); }
     e.stopPropagation();   // arrow keys belong to the note, not the point list
   };
-}
-
-/* With no point selected the inspector would just be dead space, so use it
-   for a device overview instead. */
-/* Tallene i sammendraget teller opp, i samme rekkefolge som kortene kommer
-   inn, saa de to bevegelsene er en bevegelse.
-
-   Og alarmkortet slaar tre ganger naar tallet har endret seg siden sist -
-   ikke hver gang ruta tegnes om, for da ville det slaa hvert sekund mens Live
-   staar paa, og det er nettopp den type stoy som gjoer at folk slaar av
-   animasjoner. */
-let ALARM_TALL = null;
-
-function tellSammendrag(rot) {
-  const kort = [...rot.querySelectorAll('.sum-grid .sum-card')];
-  kort.forEach((k, i) => {
-    const b = k.querySelector('b');
-    const til = parseInt(b.textContent, 10);
-    if (!isFinite(til)) return;
-    setTimeout(() => tellOpp(b, til), 40 + i * 45);
-  });
-
-  const al = rot.querySelector('.sum-card.alarm b');
-  const naa = al ? parseInt(al.textContent, 10) : 0;
-  if (al && ALARM_TALL !== null && naa !== ALARM_TALL && !bevegelseAv()) {
-    slaaPaaNytt(al.parentElement, 'slaar', 2900);
-  }
-  ALARM_TALL = naa;
 }
 
 /* Midten uten valgt enhet: i stedet for en grå setning, de enhetene som er funnet, klare til å åpnes med ett trykk. */
@@ -7352,37 +7388,17 @@ document.addEventListener('click', (e) => {
   if (b && b.dataset.adr) window.nabeVei.enhet(b, b.dataset.adr);
 });
 
+/* No point is picked, and then it is about the device: what stands in alarm on it, what has happened there lately (nabe-tingen.js), and what
+   somebody wrote down the last time. How many there are of each kind stands in the list they are picked by. */
 function renderDeviceSummary() {
-  const d = S.activeDev;
-  if (!d) return '<div class="empty" style="padding:20px 16px">Velg et punkt</div>';
+  if (!S.activeDev) return `<div class="empty">${T('Velg en enhet', 'Choose a device')}</div>`;
   // Filled after the markup is in place: alarms come from the device itself.
   setTimeout(() => { if (typeof fyllAlarmer === 'function') { fyllAlarmer(); tellPunkter(); } }, 0);
-  const v = gruppeFor(d);
-  const flagg = flagCounts(S.points);
-  const counts = S.typeCounts || {};
-  const andre = Math.max(0, (S.totalObjects || 0) - S.points.length);
-  const cards = Object.keys(counts).filter(t => t !== 'device').sort().map(t => `<div class="sum-card">
-      <b>${counts[t]}</b><span>${esc(typeOrd(t))}</span></div>`).join('')
-    + (andre > 1 ? `<div class="sum-card"><b>${andre}</b><span>${T('Andre objekter', 'Other objects')}</span></div>` : '');
-  const noe = S.points.length > 0 || !!cards;
-  return `
-    ${noe ? `<div class="insp-hint">${T('Velg et punkt i tabellen for detaljer, trend og skriving.', 'Choose a point in the table for details, trend and writing.')}</div>` : ''}
-    <div class="sect" id="alarmSect" hidden></div>
-    <div class="sect"><div class="sect-head">Notat</div>
-      <div class="sect-body">
-        <textarea id="devNote" class="note-field" rows="3"
-          placeholder="Hva du fant, hva som gjenstår, hva neste mann bør vite…"></textarea>
-        <div class="note-foot"><span id="noteState"></span>
-          <button id="noteSave" class="btn">Lagre notat</button></div>
-      </div>
-    </div>
-    ${noe ? `<div class="sect"><div class="sect-head">${T('Punktene', 'The points')}</div>
-      <div class="sum-grid">
-        ${Object.entries(FLAGS).filter(([f]) => flagg[f] && f !== 'in-alarm').map(([f, m]) =>
-          `<div class="sum-card ${m.cls === 'bad' ? 'alarm' : 'over'}"><b>${flagg[f]}</b><span>${esc(m.label)}</span></div>`).join('')}
-        ${cards}
-      </div>
-    </div>` : ''}`;
+  return `<div class="sect" id="alarmSect" data-levende="alarm" hidden></div>
+    <section class="ting-siste" id="sisteSect" data-levende="siste" hidden></section>
+    ${iFortid() ? '' : `<section class="ting-notat" data-levende="notat"><h3><label for="devNote">${T('Notat', 'Note')}</label></h3>
+      <textarea id="devNote" class="note-field" rows="3" placeholder="${T('Hva du fant, hva som gjenstår, hva nestemann bør vite', 'What you found, what is left, what the next one should know')}"></textarea>
+      <p id="noteState" aria-live="polite"></p></section>`}`;
 }
 /* The object types as they are said, not as they are spelled in the protocol. */
 function typeOrd(t) {
@@ -7390,7 +7406,15 @@ function typeOrd(t) {
     'binary-input': ['Digitale innganger', 'Binary inputs'], 'binary-output': ['Digitale utganger', 'Binary outputs'], 'binary-value': ['Digitale verdier', 'Binary values'],
     'multi-state-input': ['Trinn inn', 'Multi-state inputs'], 'multi-state-output': ['Trinn ut', 'Multi-state outputs'], 'multi-state-value': ['Trinnverdier', 'Multi-state values'],
     'schedule': ['Ukeprogram', 'Schedules'], 'calendar': ['Kalendere', 'Calendars'], 'trend-log': ['Trendlogger', 'Trend logs'], 'notification-class': ['Alarmklasser', 'Notification classes'],
-    'file': ['Filer', 'Files'], 'program': ['Programmer', 'Programs'], 'loop': ['Regulatorer', 'Loops'], 'structured-view': ['Mapper', 'Structured views'], 'accumulator': ['Tellere', 'Accumulators']}[t];
+    'file': ['Filer', 'Files'], 'program': ['Programmer', 'Programs'], 'loop': ['Regulatorer', 'Loops'], 'structured-view': ['Mapper', 'Structured views'], 'accumulator': ['Målere og tellere', 'Accumulators'],
+    'pulse-converter': ['Pulsomformere', 'Pulse converters'], 'integer-value': ['Heltall', 'Integer values'], 'positive-integer-value': ['Positive heltall', 'Positive integers'], 'large-analog-value': ['Store tall', 'Large analog values'],
+    'characterstring-value': ['Tekster', 'Texts'], 'date-value': ['Datoer', 'Dates'], 'time-value': ['Klokkeslett', 'Times'], 'datetime-value': ['Dato og klokkeslett', 'Dates and times'], 'date-pattern-value': ['Datomønstre', 'Date patterns'],
+    'time-pattern-value': ['Tidsmønstre', 'Time patterns'], 'datetime-pattern-value': ['Dato- og tidsmønstre', 'Date and time patterns'], 'bitstring-value': ['Bitrekker', 'Bit strings'], 'octetstring-value': ['Rådata', 'Raw bytes'],
+    'lighting-output': ['Lys med dimming', 'Lighting outputs'], 'binary-lighting-output': ['Lys av og på', 'Binary lighting outputs'], 'life-safety-point': ['Branndetektorer', 'Life safety points'], 'life-safety-zone': ['Brannsoner', 'Life safety zones'],
+    'access-door': ['Dører', 'Access doors'], 'timer': ['Nedtellinger', 'Timers'], 'averaging': ['Snitt', 'Averages'], 'event-enrollment': ['Alarmregler', 'Event enrollments'], 'event-log': ['Hendelseslogger', 'Event logs'],
+    'trend-log-multiple': ['Flerlogger', 'Multiple trend logs'], 'load-control': ['Lastutkobling', 'Load controls'], 'command': ['Kommandoer', 'Commands'], 'channel': ['Kanaler', 'Channels'], 'staging': ['Trinnstyringer', 'Stagings'],
+    'group': ['Grupper', 'Groups'], 'global-group': ['Globale grupper', 'Global groups'], 'network-port': ['Nettverksporter', 'Network ports'], 'notification-forwarder': ['Videresending av alarmer', 'Notification forwarders'],
+    'device': ['Enheten selv', 'The device itself']}[t];
   if (ord) return T(ord[0], ord[1]);
   const s = String(t).replace(/-/g, ' ');
   return s.charAt(0).toUpperCase() + s.slice(1);
@@ -7409,8 +7433,11 @@ function tegnOdometer(el, tekst, enhet) {
   if (!lik) {
     el.dataset.form = form;
     let h = '<span class="od">';
+    const hele = (tekst.match(/^[^\d]*(\d+)/) || ['', ''])[1].length; let nr = 0;
     for (const c of tekst) {
       if (c >= '0' && c <= '9') {
+        if (hele > 4 && nr && nr < hele && (hele - nr) % 3 === 0) h += '<i class="tus"></i>';
+        nr++;
         h += '<span class="od-sif" data-d="' + c + '"><span class="od-strip" style="--d:'
            + c + '">' + '0123456789'.split('').map(d => '<b>' + d + '</b>').join('')
            + '</span></span>';
@@ -7447,6 +7474,7 @@ function kanRulle(tekst) {
 /* The large value, the same in the side pane, while live runs, and on the large display: a state by its name, a number with its unit,
    and a schedule with the time it changes. */
 function vistVerdi(p, d = {}) {
+  const tom = window.nabeTolk.kanalOrd(p); if (tom) return {ord: tom, under: ''};
   if (p.type === 'schedule' && Array.isArray(p.weekly) && p.weekly.length) { const n = urNaaTekst({...p, _adr: S.activeDev && S.activeDev.address}); return {ord: n.ord, under: n.til}; }
   const bin = p.value === 'active' || p.value === 'inactive', trinn = Array.isArray(d['state-text']) && typeof p.value === 'number' ? d['state-text'][p.value - 1] : '';
   const ord = trinn || (bin ? d[p.value + '-text'] : '') || stateTextFor(p) || (bin && !p.mbus ? (p.value === 'active' ? T('på', 'on') : T('av', 'off')) : verdiTekst(p));
@@ -7456,9 +7484,9 @@ function renderInspector() {
   venterAv();
   const el = $('inspector');
   if (!S.selected) {
-    el.innerHTML = renderDeviceSummary();
-    tellSammendrag(el);
-    wireNoteField();
+    const nk = `enhet|${S.activeDev ? S.activeDev.address : ''}|${SPRAAK}|${iFortid()}`, html = renderDeviceSummary();
+    if (el._innKey === nk && el.firstElementChild) morfInn(el, html); else { el._innKey = nk; el.innerHTML = html; wireNoteField(); }
+    window.nabeTing.enheten();
     return;
   }
   const p = S.pointIndex.get(S.selected);
@@ -7470,7 +7498,7 @@ function renderInspector() {
   const {ord: shown, under} = vistVerdi(p, d);
 
   // A log has no value of its own, and a schedule says when it changes next.
-  const uten = /^(trend-log|notification-class|device|file|program|structured-view)/.test(p.type);
+  const uten = window.nabeTing.utenVerdi(p.type);
   const skip = new Set(['object-name', 'present-value', 'description', 'units_symbol', 'priority-array']), bac = erBacnet(S.activeDev || {});
   // A BACnet property has a name in the standard, and is called by it. The names on the other buses are only the program's own, so there
   // it is said in words, and the unit that stands by the value is not said again.
@@ -7479,15 +7507,11 @@ function renderInspector() {
   // min/max just adds noise, so drop those rows.
   const isFloatSentinel = x => typeof x === 'number' && Math.abs(x) > 1e37;
   const rows = Object.keys(d).filter(k => !skip.has(k) && !isFloatSentinel(d[k])).map(k => {
-    let val = d[k];
-    if (Array.isArray(val)) val = val.length ? val.join(', ') : '–';
-    if (typeof val === 'boolean') val = val ? T('ja', 'yes') : T('nei', 'no');
-    if (typeof val === 'number') val = propTall(val);
-    if (!bac && BUSS_VERDI[val]) val = T(BUSS_VERDI[val][0], BUSS_VERDI[val][1]);
-    return `<dt>${esc(!bac && BUSS_PROP[k] ? T(BUSS_PROP[k][0], BUSS_PROP[k][1]) : k)}</dt><dd${radAttr(k, d[k])}>${esc(val === null || val === '' ? '–' : val)}</dd>`;
+    const val = d[k], egen = !bac && BUSS_VERDI[val];
+    return `<dt>${esc(!bac && BUSS_PROP[k] ? T(BUSS_PROP[k][0], BUSS_PROP[k][1]) : k)}</dt><dd${radAttr(k, d[k])}>${egen ? esc(T(egen[0], egen[1])) : propHtml(k, val)}</dd>`;
   }).join('');
   // Navn og beskrivelse står i overskriften, men er egenskaper som alle andre og kan endres her.
-  const navnRader = rows && bac ? [['object-name', p.name], ['description', p.description]].filter(([, v]) => typeof v === 'string')
+  const navnRader = rows && bac ? [['object-name', p.name], ['description', p.levende ? d.description : p.description]].filter(([, v]) => typeof v === 'string')
     .map(([k, v]) => `<dt>${esc(k)}</dt><dd${radAttr(k, v)}>${esc(v === '' ? '–' : v)}</dd>`).join('') : '';
 
   const propsBody = rows ? `<dl class="kv">${navnRader}${rows}</dl>`
@@ -7504,9 +7528,9 @@ function renderInspector() {
       (active.length
         ? `<dl class="kv">${active.map(a => {
             // Whether this slot is ours: written by this NABE and not released.
-            const min = typeof minHolder === 'function' && minHolder(S.activeDev.address, p.objid, a.p);
+            const fast = d._satt && d._satt.pri === a.p && String(d._satt.v) === String(a.v) ? d._satt : null, min = (d._mine || []).find((q) => q.pri === a.p) || fast;
             const hvem = min
-              ? `<small class="pri-hvem min">${T('deg', 'you')}, ${new Date(min.ts * 1000).toLocaleTimeString(SPRAAK === 'en' ? 'en-GB' : 'no', {hour: '2-digit', minute: '2-digit'})}</small>`
+              ? `<small class="pri-hvem min">${T('deg', 'you')}, ${esc(window.nabeTolk.klokka(min.t * 1000))}${min === fast ? T(', satt fast', ', set for good') : ''}</small>`
               : `<small class="pri-hvem">${T('ikke fra NABE', 'not from NABE')}</small>`;
             return `<dt>${T('prioritet', 'priority')} ${a.p}${PRI_NAVN[a.p] ? ` <small class="pri-navn">${esc(T(PRI_NAVN[a.p][0], PRI_NAVN[a.p][1]))}</small>` : ''}</dt><dd>${esc(a.v)} ${hvem}</dd>`;
           }).join('')}</dl>`
@@ -7515,45 +7539,48 @@ function renderInspector() {
   }
 
   // What the flags say, in words, with the reason the device gives and since when it has stood so. An alarm point that is on is an alarm here too.
-  const flagg = flaggene(p), naar = flagg.includes('in-alarm') && window.nabeFolg && S.activeDev ? window.nabeFolg.sidenTekst(S.activeDev.address, p.objid) : '';
+  const flagg = flaggene(p), naar = flagg.includes('in-alarm') && window.nabeFolg && S.activeDev ? window.nabeFolg.sidenHtml(S.activeDev.address, p.objid) : '';
   const alarmHtml = flagg.length
-    ? `<div class="insp-flagg ${flaggKlasse(p)}">${flagg.map(f => `<b>${esc(FLAGS[f] ? FLAGS[f].kort.charAt(0).toUpperCase() + FLAGS[f].kort.slice(1) : f)}</b>`).join(', ')}${flaggArsak(p) ? `<span>${esc(flaggArsak(p))}</span>` : ''}${naar ? `<span>${esc(naar)}</span>` : ''}</div>`
-    : vanligFlagg(p) ? `<div class="insp-flagg"><span>${T('Regulatoren flagger dette som alarm. Det er et vanlig signal, og telles ikke med.', 'The controller flags this as an alarm. It is an ordinary signal, and is not counted.')}</span></div>` : '';
+    ? `<div class="insp-flagg ${flaggKlasse(p)}">${flagg.map(f => `<b>${esc(FLAGS[f] ? FLAGS[f].kort.charAt(0).toUpperCase() + FLAGS[f].kort.slice(1) : f)}</b>`).join(', ')}${flaggArsak(p) ? `<span>${esc(flaggArsak(p))}</span>` : ''}${naar ? `<span>${naar}</span>` : ''}</div>`
+    : vanligFlagg(p) ? `<div class="insp-flagg"><span>${T('Regulatoren flagger dette som alarm. Det er et vanlig signal, og telles ikke med.', 'The controller flags this as an alarm. It is an ordinary signal, and is not counted.')}</span></div>`
+    : window.nabeTolk.uteFraFabrikk(p) ? `<div class="insp-flagg"><span>${T('Merket «ute av drift» fra fabrikken. Slik er det på alle maskiner av denne typen, og det telles ikke med.', 'Marked “out of service” by the factory. It is so on every machine of this kind, and is not counted.')}</span></div>` : '';
+
+  // What the machine itself calls the state, where the list from its maker has another word for it.
+  const selv = p.tekst_selv && typeof p.value === 'number' ? String(p.tekst_selv[p.value - 1] ?? '') : '', lista = selv ? stateTextFor(p) : '';
+  const selvHtml = lista && selv !== lista ? `<div class="insp-flagg"><span>${T(`Maskinen skriver «${esc(selv)}» for ${p.value}. I lista fra ${esc(window.nabeTolk.fabrikk(p))} er det «${esc(lista)}».`, `The machine writes “${esc(selv)}” for ${p.value}. In the list from ${esc(window.nabeTolk.fabrikk(p))} it is “${esc(lista)}”.`)}</span></div>` : '';
 
   const innKey = (S.activeDev ? S.activeDev.address : '') + '|' + S.selected;
   const sammePunkt = el._innKey === innKey && el.firstElementChild && el.querySelector('.insp-title');
   el._innKey = innKey;
   // A register nobody has named is called by its number, as it is in the table.
   const navn = punktNavn(p), navnlos = navn !== (p.name || p.objid);
-  const innHtml = `
-    <div class="insp-title">
-      <span>${esc(navn)}</span>
-      <button class="cp" data-cp="${esc(navn)}" title="${T('Kopier taggen', 'Copy the tag')}">${strek('kopi')}</button>
-    </div>
-    <div class="insp-sub">${esc(navnlos ? T('uten navn', 'no name') : p.description || sagtOm(p))}</div>
-    ${uten ? '' : `<div class="insp-val${p.writable ? ' adjustable' : ''}" aria-live="off"${
-      p.writable ? ` title="${T('Kommanderbart punkt: kan skrives', 'Commandable point: can be written')}"` : ''
-      } data-rull="${kanRulle(shown) ? '1' : ''}">${
-      esc(shown)}<small>${esc(under)}</small></div>`}
-    ${alarmHtml}
-    ${maalerHtml(p)}
-    <div class="insp-sub insp-adr">${bac ? `<span class="type-tag ${TYPE_CLASS[p.type] || ''}">${esc(p.type)}</span>
-      <span class="insp-hvor"><code>#${p.instance}, ${esc(S.activeDev.address)}</code><button class="cp" data-cp="${esc(p.objid)}" title="${T('Kopier objekt-ID', 'Copy the object ID')}">${strek('kopi')}</button></span>`
+  /* What it says, what it was told to hold and what there is to say about that; how it got there; and what it is a part of. What it is made of
+     and the way to change it are folded away until somebody asks for them, and stay open for the one who works with them. */
+  const G = window.nabeTing, fortid = iFortid(), objekt = uten || p.type === 'schedule' || p.type === 'calendar';
+  const adresse = `<div class="insp-adr">${bac ? `<span class="insp-hvor"><code>${esc(p.type)} ${p.instance}, ${esc(S.activeDev.address)}</code><button class="cp" data-cp="${esc(p.objid)}" title="${T('Kopier objekt-ID', 'Copy the object ID')}">${strek('kopi')}</button></span>`
       : `${navnlos || p.mbus || (p.knx && p.name === p.knx.ga) ? '' : `<span class="insp-hvor"><code>${esc(punktMerke(p))}</code><button class="cp" data-cp="${esc(punktMerke(p))}" title="${T('Kopier adressen', 'Copy the address')}">${strek('kopi')}</button></span>`}
-      <span class="insp-hvor"><code>${esc(bussAdr(S.activeDev))}</code></span>`}
-    </div>
-    ${window.nabeKurve ? window.nabeKurve.forPunkt(p) : ''}
-    ${trendBlock(p)}
+      <span class="insp-hvor"><code>${esc(bussAdr(S.activeDev))}</code></span>`}</div>`;
+  const egenskaper = `${adresse}<div class="data-verdier">${propsBody}</div>${bac ? `<div class="alle-sect" id="alleSect">${alleBlock(p, d)}</div>` : ''}${paHtml}${window.nabeKurve ? window.nabeKurve.nederst(p) : ''}`;
+  const innHtml = `
+    <div class="insp-title"><span>${esc(navn)}</span>${G.knapper(p, navn)}</div>
+    <div class="insp-sub">${esc(navnlos ? T('uten navn', 'no name') : p.description || sagtOm(p))}</div>
+    ${uten ? `<p class="ting-fakta">${G.faktaHtml(p)}</p>` : `<div class="ting-verdi"><div class="insp-val${p.writable ? ' adjustable' : ''}${ORDTYPE.test(p.type) && String(shown).length > 12 ? ' ord' : ''}" aria-live="off" data-rull="${kanRulle(shown) ? '1' : ''}">${tusen(esc(shown))}<small>${esc(under)}</small></div>${G.maalHtml(p)}</div>
+    <p class="ting-fakta">${G.faktaHtml(p)}</p>`}
+    ${p.writable && !fortid ? G.fold('skriv', G.aapen('skriv'), S.readOnly ? roNotice() : writeForm(p, d)) : ''}
+    ${alarmHtml}${selvHtml}
+    ${window.nabeKlemmer && S.activeDev ? window.nabeKlemmer.kobling(p, S.activeDev.address) : ''}
+    ${maalerHtml(p)}
+    ${G.kurveHtml(p)}
     ${ukeBlock(p)}
     ${loggBlock(p)}
-    <div class="sect"><div class="sect-head">${T('Egenskaper', 'Properties')}</div><div class="sect-body data-verdier">${propsBody}</div></div>
-    ${erBacnet(S.activeDev) ? `<div class="sect alle-sect" id="alleSect">${alleBlock(p, d)}</div>` : ''}
-    ${paHtml}
-    ${p.writable ? (S.readOnly ? roNotice() : writeForm(p, d)) : ''}
-    ${window.nabeKurve ? window.nabeKurve.nederst(p) : ''}
+    ${window.nabeKurve ? window.nabeKurve.forPunkt(p) : ''}
+    ${G.strengPlass}
+    ${fortid ? '' : objekt ? `<div class="ting-egne">${egenskaper}</div>` : `<button type="button" class="ting-brett" data-ting="egenskaper" aria-expanded="${G.aapen('egenskaper')}"><span>${T('Egenskaper', 'Properties')}</span><small>${esc(bac ? `${p.type} ${p.instance}` : punktMerke(p))}</small><i>⌄</i></button>${G.fold('egenskaper', G.aapen('egenskaper'), egenskaper)}`}
   `;
-  // Samme punkt, nye opplysninger (egenskapene kom): flettes inn uten at alt tegnes og animeres på nytt.
-  if (sammePunkt) { morfInn(el, innHtml); try { updateInspectorLive(); } catch (e) { /* verdien oppdateres ved neste tikk */ } } else el.innerHTML = innHtml;
+  // The same point with more known about it is woven in. Another point is another page, but for the strand, which only moves along.
+  const sto = G.foer(el);
+  if (sammePunkt) { morfInn(el, innHtml); try { updateInspectorLive(); } catch (e) { /* the value comes with the next round */ } } else G.bytt(el, innHtml);
+  G.etterpaa(el, p, sto, !sammePunkt);
   el.querySelectorAll('[data-cp]').forEach(b => b.onclick = ev => {
     ev.stopPropagation();
     navigator.clipboard.writeText(b.dataset.cp)
@@ -7570,6 +7597,16 @@ function renderInspector() {
   }
   const ub = $('ukeAapne');
   if (ub) ub.onclick = () => openSchedules(p.objid, S.activeDev && S.activeDev.address);
+}
+
+/* A property as it stands in the panel. What points to another object is a way there, a calendar says its days and an alarm class who it tells. */
+function propHtml(k, v) {
+  if (v === null || v === undefined || v === '') return '–';
+  if (typeof v === 'boolean') return v ? T('ja', 'yes') : T('nei', 'no');
+  if (typeof v === 'number') return esc(propTall(v));
+  if (Array.isArray(v)) return v.length ? v.map((x) => propHtml(k, x)).join(', ') : T('ingen', 'none');
+  if (typeof v === 'object') return window.nabeTing ? window.nabeTing.sagtObjekt(k, v) : esc(JSON.stringify(v));
+  return esc(window.nabeTolk.datoOrd(v) || v);
 }
 
 /* Everything the object has, on request: its own property-list read out,
@@ -7591,18 +7628,16 @@ function alleBlock(p, d) {
   const rader = Object.entries(a.properties).filter(([k]) => !vist.has(k));
   /* Lister og sammensatte verdier som små merker som brytes på linja, i stedet for én lang streng som klippes. */
   const merke = (t) => `<span class="av">${esc(t)}</span>`;
-  const visH = (v) => {
-    if (v === null || v === undefined) return '–';
+  const visH = (k, v) => {
     const tekst = (x) => (x !== null && typeof x === 'object') ? JSON.stringify(x) : typeof x === 'number' ? propTall(x) : String(x ?? '–');
-    if (Array.isArray(v)) return v.length ? v.map((x) => merke(tekst(x))).join('') : merke('[ ]');
-    if (typeof v === 'object') return Object.entries(v).map(([k, x]) => merke(k + ': ' + tekst(x))).join('') || merke('{ }');
-    if (typeof v === 'boolean') return v ? T('ja', 'yes') : T('nei', 'no');
-    return esc(tekst(v));
+    if (Array.isArray(v) && v.length && typeof v[0] !== 'object') return v.map((x) => merke(tekst(x))).join('');
+    if (v && typeof v === 'object' && !Array.isArray(v) && !v.objid) return Object.entries(v).map(([k, x]) => merke(k + ': ' + tekst(x))).join('') || '–';
+    return propHtml(k, v);
   };
   return `<div class="sect-head alle-hode">${T('Alle egenskaper', 'All properties')}
       <small>${rader.length} ${T('til', 'more')}${a.kilde === 'fallback' ? ', ' + T('uten property-list', 'no property-list') : ''}</small>${knapp}</div>
     <div class="sect-body data-verdier"><dl class="kv alle-kv">${rader.map(([k, v]) =>
-      `<dt>${esc(k)}</dt><dd title="${esc(vis(v))}"${radAttr(k, v)}>${visH(v)}</dd>`).join('') || `<dt>–</dt><dd>${T('ingenting mer', 'nothing more')}</dd>`}</dl></div>`;
+      `<dt>${esc(k)}</dt><dd title="${esc(vis(v))}"${radAttr(k, v)}>${visH(k, v)}</dd>`).join('') || `<dt>–</dt><dd>${T('ingenting mer', 'nothing more')}</dd>`}</dl></div>`;
 }
 document.addEventListener('click', async (e) => {
   const b = e.target.closest && e.target.closest('[data-alle]');
@@ -7634,7 +7669,7 @@ const LAAST_PROP = new Set(['object-identifier', 'object-type', 'property-list',
 const propTall = (v) => (Number.isInteger(v) ? String(v) : (SPRAAK === 'en' ? String(Number(v.toPrecision(7))) : String(Number(v.toPrecision(7))).replace('.', ','))).replace(/^-/, '\u2212');
 function radAttr(k, v) {
   if (S.readOnly || !erBacnet(S.activeDev || {}) || LAAST_PROP.has(k) || !(v === null || v === undefined || ['string', 'number', 'boolean'].includes(typeof v))) return '';
-  return ` class="red" tabindex="0" title="${esc(T('Klikk for å endre', 'Click to change'))}" data-prop="${esc(k)}" data-raw="${esc(JSON.stringify(v === undefined ? null : v))}"`;
+  return ` class="red" tabindex="0" title="${esc(T('Endre', 'Change'))}" data-prop="${esc(k)}" data-raw="${esc(JSON.stringify(v === undefined ? null : v))}"`;
 }
 function startRediger(dd) {
   const prop = dd.dataset.prop, raw = JSON.parse(dd.dataset.raw), gammel = dd.innerHTML, type = typeof raw;
@@ -7646,7 +7681,7 @@ function startRediger(dd) {
   dd.innerHTML = felt + `<span class="red-knapper"><button type="button" class="btn primary red-lagre">${T('Skriv', 'Write')}</button><button type="button" class="btn red-avbryt" aria-label="${T('Avbryt', 'Cancel')}">✕</button></span>`;
   const f = dd.querySelector('.red-felt');
   f.focus(); if (f.select) f.select();
-  const avbryt = () => { dd.classList.remove('redigerer', 'lagrer'); dd.innerHTML = gammel; dd.title = T('Klikk for å endre', 'Click to change'); };
+  const avbryt = () => { dd.classList.remove('redigerer', 'lagrer'); dd.innerHTML = gammel; dd.title = T('Endre', 'Change'); };
   const lagre = async () => {
     const tekst = f.value;
     let ny;
@@ -7681,9 +7716,9 @@ function startRediger(dd) {
     try {
       const d2 = await api('/api/object/detail', {address: adr, objid: oid});
       if (d2.status === 'done' && S.selected === oid) {
-        S.detail = d2.properties;
+        taDetalj(oid, d2);
         if (typeof d2.properties['object-name'] === 'string') p.name = d2.properties['object-name'];
-        if (typeof d2.properties.description === 'string') p.description = d2.properties.description;
+        if (typeof d2.properties.description === 'string' && !d2.levende) p.description = d2.properties.description;
       }
       const a = S.alle && S.alle[`${adr}|${oid}`];
       if (a && a.properties) {
@@ -7775,16 +7810,13 @@ function updateInspectorLive() {
       valEl._html = null; tegnOdometer(valEl, shown, under);
     } else {
       valEl.dataset.form = '';
-      const nyVal = esc(shown) + `<small>${esc(under)}</small>`;
+      const nyVal = tusen(esc(shown)) + `<small>${esc(under)}</small>`;
       if (valEl._html !== nyVal) { valEl._html = nyVal; valEl.innerHTML = nyVal; }
     }
   }
   oppdaterMaaler(p);
-  // Bygg bare paa nytt hvis kurven ikke kan oppdateres paa plass.
-  if (!oppdaterTrend(p)) {
-    const tw = document.querySelector('.trend-wrap');
-    if (tw) tw.outerHTML = trendBlock(p);
-  }
+  window.nabeTing.oppdater(p);
+  const uenig = S.detail && !iFortid() ? holderUenig(p, S.detail) : 0; if (uenig && Date.now() - (S.detailNaar || 0) > (uenig < 16 ? 4000 : 20000)) friskDetalj(p.objid);
 }
 
 /* A schedule selected in the point list gets its week right there, plus a way
@@ -7898,8 +7930,10 @@ function tlInnhold(d) {
   const naar = (r) => new Date(String(r.ts).replace(' ', 'T')), kl = (t) => t.toLocaleTimeString(lokal, {hour: '2-digit', minute: '2-digit'});
   const dag = (t) => { const n = new Date(), i = new Date(n - 864e5); return t.toDateString() === n.toDateString() ? T('i dag', 'today') : t.toDateString() === i.toDateString() ? T('i går', 'yesterday') : t.toLocaleDateString(lokal, {weekday: 'long', day: 'numeric', month: 'long'}); };
   const nums = recs.map(r => Number(r.value)).filter(v => Number.isFinite(v)), avPa = erAvPa(nums);
+  // One number of decimals down the whole list, or the column wavers: what the readings have, and never more than two.
+  const des = Math.min(/^(°C|K)$/.test(d.unit || '') ? 1 : 2, Math.max(0, ...nums.slice(-60).map((n) => (String(Math.round(n * 100) / 100).split('.')[1] || '').length)));
   const ord = (v) => { if (v === null || v === undefined || v === '') return '–'; const n = Number(v); if (!Number.isFinite(n)) return String(v);
-    const st = d.kilde && Array.isArray(d.kilde.state_text) ? d.kilde.state_text[/^binary/.test(d.kilde.objid) ? n : n - 1] : ''; return st || (avPa ? (n ? T('på', 'on') : T('av', 'off')) : visTall(n)); };
+    const st = d.kilde && Array.isArray(d.kilde.state_text) ? d.kilde.state_text[/^binary/.test(d.kilde.objid) ? n : n - 1] : ''; return st || (avPa ? (n ? T('på', 'on') : T('av', 'off')) : visTall(n, des)); };
   let graf = '';
   if (nums.length >= 2) {
     const w = 300, h = 84, [min, max] = minMaks(nums), flat = max === min, span = max - min, f = kurveFarger({unit: d.unit}, max, min);
@@ -7931,19 +7965,10 @@ function tlInnhold(d) {
 }
 
 function eksporterLogg(d) {
-  const head = ['tidspunkt', 'verdi', 'enhet', 'objekt', 'navn'];
-  const lines = [head.join(';')];
-  (d.records || []).forEach(r => lines.push([
-    r.ts, r.value ?? '', d.unit || '', d.objid, d.name || '',
-  ].map(x => `"${String(x).replace(/"/g, '""')}"`).join(';')));
-  const blob = new Blob(['\ufeff' + lines.join('\r\n')], {type: 'text/csv;charset=utf-8'});
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `trend_${d.objid.replace(/[^\w]+/g, '_')}_${
-    new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-  toast((d.records || []).length + ' logglinjer eksportert');
+  const l = d.records || [], lines = [[T('tidspunkt', 'time'), T('verdi', 'value'), T('enhet', 'unit'), T('objekt', 'object'), T('navn', 'name')].join(';')];
+  l.forEach(r => lines.push([r.ts, filTall(r.value), d.unit || '', d.objid, d.name || ''].map(filCelle).join(';')));
+  downloadText(lines.join('\r\n'), `trend_${d.objid.replace(/[^\w]+/g, '_')}_${dagNaa()}.csv`);
+  toast(T(`${l.length} logglinjer lagret`, `${l.length} log lines saved`));
 }
 
 /* Filled area chart for the point being inspected — bigger than the
@@ -8049,140 +8074,14 @@ function settpunktAvvik(cache) {
   return ut.sort((a, b) => b.rel - a.rel);
 }
 
-/* C2 - hvor i kurva du skrev noe.
-
-   Skriveloggen visste hva som ble skrevet og naar, men kurva visste ingenting
-   om den. Naar man staar og ser paa en verdi som beveger seg, er "her grep
-   jeg inn" nettopp det man trenger for aa lese resten.
-
-   Merket er indeksen i selHist da skrivinga gikk gjennom - ikke en klokkeslett,
-   fordi selHist ikke har tidsstempler. Det holder: kurva er jevnt fordelt i
-   tid, saa indeksen ER x-aksen. */
-function merkSkriving(objid) {
-  if (objid !== S.selected) return;
-  S._trendMerker = (S._trendMerker || []).concat(S.selHist.length - 1);
-  if (S._trendMerker.length > 12) S._trendMerker.shift();
-}
-
 /* A curve has the colour of what it measures: a temperature the one its pipe has in the drawing, anything else is ink. */
 function kurveFarger(p, hoy, lav) {
   const t = /celsius/i.test(p.units || '') || (p.unit_symbol || p.unit) === '°C';
-  return t && window.nabeBygget ? [0, .5, 1].map(k => nabeBygget.farge(hoy + (lav - hoy) * k)) : ['var(--live)', 'var(--live)', 'var(--live)'];
+  return t && window.nabeBygget ? [0, .5, 1].map(k => nabeBygget.strek(hoy + (lav - hoy) * k)) : ['var(--live)', 'var(--live)', 'var(--live)'];
 }
 /* The gradients behind a curve: the line follows the value from the highest to the lowest, the surface under it fades out. */
 const kurveDefs = (id, f, y0, y1) => `<defs><linearGradient id="${id}s" gradientUnits="userSpaceOnUse" x1="0" y1="${y0}" x2="0" y2="${y1}">${f.map((c, i) => `<stop offset="${i / 2}" stop-color="${c}"/>`).join('')}</linearGradient>
   <linearGradient id="${id}f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${f[0]}" stop-opacity=".34"/><stop offset="1" stop-color="${f[2]}" stop-opacity="0"/></linearGradient></defs>`;
-function kurveFargerNaa(svg, f) {
-  const n = f.join(); if (svg._farger === n) return; svg._farger = n;
-  svg.querySelectorAll('defs stop').forEach((s, i) => s.setAttribute('stop-color', f[i < 3 ? i : i === 3 ? 0 : 2]));
-}
-/* How far back the curve goes, said as a time and not as a number of readings. */
-function trendTid(n) {
-  const t = (S.selHistT || []).slice(-n)[0], s = t ? (Date.now() - t) / 1000 : 0;
-  return !s ? '' : s < 90 ? T(`siste ${Math.max(1, Math.round(s))} s`, `last ${Math.max(1, Math.round(s))} s`) : s < 5400 ? T(`siste ${Math.round(s / 60)} min`, `last ${Math.round(s / 60)} min`) : T(`siste ${visTall(s / 3600, 1)} t`, `last ${visTall(s / 3600, 1)} h`);
-}
-function trendGeo(p, w = 300, h = 64) {
-  const nums = S.selHist.filter(v => typeof v === 'number');
-  if (nums.length < 2) return null;
-  const sp = finnSettpunkt(p);
-  // Settpunktet maa vaere med i skaleringa, ellers havner streken utenfor
-  // ruta naar verdien ligger langt fra den.
-  const alle = sp ? nums.concat([sp.value]) : nums;
-  const [min, max] = minMaks(alle);
-  const flat = max === min;
-  const span = max - min;
-  const yFor = (v) => flat ? h / 2 : h - 4 - ((v - min) / span) * (h - 10);
-  const xy = nums.map((v, i) => [(i / (nums.length - 1)) * w, yFor(v)]);
-  const line = kurvePunkter(xy, /^(binary|multi)/.test(p.objid || '') || erAvPa(nums));
-
-  const merker = (S._trendMerker || [])
-    .filter(i => i >= 0 && i < nums.length)
-    .map(i => ({x: +((i / Math.max(1, nums.length - 1)) * w).toFixed(1),
-                y: +yFor(nums[i]).toFixed(1)}));
-
-  return {w, h, nums, min, max, flat, line,
-          area: `0,${h} ` + line + ` ${w},${h}`,
-          sp: sp ? {verdi: sp.value, y: +yFor(sp.value).toFixed(1), navn: sp.name} : null,
-          merker};
-}
-
-function trendMeta(g, p) {
-  const u = p.unit_symbol || '';
-  const sp = g.sp
-    ? `<span class="meta-sp" title="${esc(g.sp.navn)}">SP ${visTall(g.sp.verdi)} ${esc(u)}</span>` : '';
-  const tid = `<span>${esc(trendTid(g.nums.length))}</span>`;
-  return tid + (g.flat ? `<span>${T('uendret', 'unchanged')}</span>` : `<span>${T('lavest', 'lowest')} ${visTall(g.min)}</span><span>${T('høyest', 'highest')} ${visTall(g.max)} ${esc(u)}</span>`) + sp;
-}
-
-function trendBlock(p) {
-  // A log and a schedule have their own drawing of time, and the rest of these have no value that moves.
-  if (/^(trend-log|schedule|calendar|notification-class|device|file|program|structured-view|event-enrollment)/.test(p.type)) return '';
-  const g = trendGeo(p);
-  if (!g) {
-    // Off: a button that does what the hint used to ask you to do.
-    return `<div class="trend-wrap trend-tom">${S.live
-      ? `<span>${T('Samler trend…', 'Collecting a trend…')}</span>`
-      : `<button type="button" class="btn trend-live" onclick="$('pollBtn')?.click()">${T('Slå på Live', 'Turn Live on')}</button>
-         <span>${T('for å se trend', 'to see a trend')}</span>`}</div>`;
-  }
-  const spLinje = g.sp
-    ? `<line class="trend-sp" x1="0" y1="${g.sp.y}" x2="${g.w}" y2="${g.sp.y}"/>` : '';
-  const f = kurveFarger(p, g.max, g.min), merker = (g.merker || []).map(m =>
-    `<line class="trend-merke" x1="${m.x}" y1="0" x2="${m.x}" y2="${g.h}"/>`
-    + `<circle class="trend-merke-p" cx="${m.x}" cy="${m.y}" r="2.4"/>`).join('');
-  return `<div class="trend-wrap">
-    <svg class="trend" data-kilde="live" viewBox="0 0 ${g.w} ${g.h}" preserveAspectRatio="none">
-      ${kurveDefs('trg', f, 5, g.h - 3)}
-      <polygon points="${g.area}" fill="url(#trgf)"/>
-      ${merker}
-      ${spLinje}
-      <polyline pathLength="1" points="${g.line}" fill="none" stroke="${g.flat ? f[1] : 'url(#trgs)'}" stroke-width="1.6"
-        stroke-linejoin="round" stroke-linecap="round"/>
-    </svg>
-    <div class="trend-meta">${trendMeta(g, p)}</div>
-  </div>`;
-}
-
-/* Oppdaterer kurven paa plass i stedet for aa bygge den paa nytt.
-
-   Foer ble hele blokka byttet ut med frisk HTML ved hvert poll. Det gir et NYTT
-   polyline-element hvert andre sekund, og et nytt element starter
-   tegne-animasjonen forfra - saa kurven visket seg selv ut og tegnet seg opp
-   igjen mens du satt og saa paa den. Umulig aa lese en trend av.
-
-   Naa endres bare tallene i elementet som allerede staar der. Tegninga gaar en
-   gang, den forste gangen kurven kommer fram for et punkt.
-
-   Jevnheten beholdes: naar bufferet er fullt har hele kurven flyttet seg ett
-   steg til venstre, og da glir den dit i stedet for aa hoppe - samme bevegelse
-   som papiret i en skriver. */
-function oppdaterTrend(p) {
-  const wrap = document.querySelector('.trend-wrap');
-  if (!wrap) return false;
-  const g = trendGeo(p);
-  const pl = wrap.querySelector('polyline');
-  const pg = wrap.querySelector('polygon');
-  const meta = wrap.querySelector('.trend-meta');
-  // Ingen kurve enda, eller den staar i "Samler trend…" - da maa blokka
-  // bygges, og DA skal den tegne seg.
-  if (!g || !pl || !pg || !meta) return false;
-
-  pl.setAttribute('points', g.line);
-  pg.setAttribute('points', g.area);
-  { const f = kurveFarger(p, g.max, g.min); kurveFargerNaa(pl.ownerSVGElement, f); pl.setAttribute('stroke', g.flat ? f[1] : 'url(#trgs)'); }
-  { const nyMeta = trendMeta(g, p); if (meta._html !== nyMeta) { meta._html = nyMeta; meta.innerHTML = nyMeta; } }
-
-  if (S._trendSkjov && !bevegelseAv() && !(window.nabeGlatt && window.nabeGlatt.paa())) {
-    const steg = g.w / (g.nums.length - 1);
-    // Bare linja. Flata ligger paa 10 % og et sprang der ser ingen, mens en
-    // flate som glir etterlater et hakk i bunnlinja.
-    pl.animate([{transform: `translateX(${steg}px)`}, {transform: 'none'}],
-               {duration: 560, easing: 'linear'});
-  }
-  S._trendSkjov = false;
-  return true;
-}
-
 /* ------------------------------------------------------- read-only + log */
 /* The lock on writing is the server's, and may have been set before this page was opened, or from another window or the phone.
    It comes along with the status, so the page never offers to write what would be refused. */
@@ -8202,15 +8101,16 @@ async function refreshReadOnly() {
 }
 
 function roNotice() {
-  return `<div class="sect"><div class="sect-head">${T('Skriv verdi', 'Write value')}</div>`
-       + `<div class="wf ro-boks"><p>${T('Lesemodus er på, så ingenting kan skrives til anlegget.', 'Read-only is on, so nothing can be written to the plant.')}</p>`
-       + `<button type="button" class="btn" onclick="$('roBtn').click()">${T('Slå av lesemodus', 'Turn off read-only')}</button></div></div>`;
+  return `<div class="wf ro-boks"><p>${T('Lesemodus er på, så ingenting kan skrives til anlegget.', 'Read-only is on, so nothing can be written to the plant.')}</p>`
+       + `<button type="button" class="btn" onclick="$('roBtn').click()">${T('Slå av lesemodus', 'Turn off read-only')}</button></div>`;
 }
 
 /* The write log as a NABE dialog: newest first, grouped by day, what was
    written where, and whether it took. A release closes the write it
    belongs to, so what is still standing reads at a glance. Escape and a
    click outside close it, like every other dialog here. */
+// What stands in the write log is what was sent. This is the same as the point itself would say it.
+const loggVerdi = (p, v) => (v === null || v === undefined ? null : /^binary/.test(p.type) ? (/^(1|active|true)$/i.test(String(v)) ? 'active' : 'inactive') : typeof v === 'number' ? v : lesTall(v));
 async function showWriteLog() {
   const d = await (await fetch('/api/writelog')).json();
   const rader = (d.entries || []).slice().sort((x, y) => y.ts - x.ts);
@@ -8226,7 +8126,7 @@ async function showWriteLog() {
     dager.get(dag).push(e);
   }
   const hva = (e) => e.action === 'auto-release' ? T('auto-frigi', 'auto-release')
-    : e.action === 'release' ? T('frigi', 'release') : e.action === 'forget' ? T('glemt', 'forgotten') : T('skriv', 'write');
+    : e.action === 'release' ? T('frigi', 'release') : e.action === 'forget' ? T('av lista', 'off the list') : e.varig ? T('satt fast', 'set for good') : T('skriv', 'write');
   const rad = (e) => {
     const ok = e.status === 'done';
     const pn = punkt(e.address, e.objid);
@@ -8263,125 +8163,157 @@ async function showWriteLog() {
   lag.hidden = false;
 }
 
+/* Where the controller has the words for on and off the wrong way round, the number goes with the word: «Av (1)» is what switches it on. */
+const snuddTall = (p, v) => (window.nabeTolk.snudd(p) ? ` (${/^(1|active|true)$/i.test(String(v)) ? 1 : 0})` : '');
 function writeForm(p, d) {
-  const valg = (v, navn) => `<option value="${esc(String(v))}" data-navn="${esc(navn)}"${String(p.value) === String(v) ? ' selected' : ''}>${esc(navn)}</option>`;
+  const valg = (v, navn) => `<option value="${esc(String(v))}" data-navn="${esc(navn)}"${String(p.value) === String(v) ? ' selected' : ''}>${esc(navn)}${snuddTall(p, v)}</option>`;
   let input;
   if (Array.isArray(d['state-text'])) input = `<select id="wVal" class="field">${d['state-text'].map((t, i) => `<option value="${i + 1}" data-navn="${esc(t)}"${p.value === i + 1 ? ' selected' : ''}>${i + 1}, ${esc(t)}</option>`).join('')}</select>`;
-  else if (p.type.startsWith('binary')) input = `<select id="wVal" class="field">${valg('active', d['active-text'] || T('På', 'On'))}${valg('inactive', d['inactive-text'] || T('Av', 'Off'))}</select>`;
+  else if (p.type === 'binary-lighting-output') input = `<select id="wVal" class="field">${['on', 'off'].map((v) => valg(v, window.nabeTolk.ordVerdi({...p, value: v}))).join('')}</select>`;
+  else if (p.type === 'characterstring-value') input = `<input id="wVal" class="field" autocomplete="off" maxlength="200" aria-label="${T('Ny tekst', 'New text')}" placeholder="${T('Ny tekst', 'New text')}">`;
+  else if (p.type.startsWith('binary')) { const ord = (v) => window.nabeTolk.ordVerdi({...p, value: v}).replace(/^./, (s) => s.toUpperCase()); input = `<select id="wVal" class="field">${valg('active', d['active-text'] || ord('active') || T('På', 'On'))}${valg('inactive', d['inactive-text'] || ord('inactive') || T('Av', 'Off'))}</select>`; }
   else input = `<span class="wf-tall"><input id="wVal" class="field" inputmode="decimal" autocomplete="off" aria-label="${T('Ny verdi', 'New value')}" placeholder="${T('Ny verdi', 'New value')}">${p.unit_symbol ? `<i>${esc(p.unit_symbol)}</i>` : ''}</span>`;
-  return `<div class="sect"><div class="sect-head">${T('Skriv verdi', 'Write value')}</div>
-    <div class="wf">
+  // The form is drawn anew whenever something about the point has been read. What you have chosen in it stands.
+  const staar = document.querySelector('#inspector .wf'), rort = !!staar && staar.dataset.o === p.objid && staar.dataset.rort === '1' && !!staar.querySelector('.wf-to');
+  const uten = utenPri(d), fast = !uten && (rort ? staar.querySelector('.wf-to').dataset.fast === '1' : skrivesFast(p));
+  return `<div class="wf" data-o="${esc(p.objid)}"${rort ? ' data-rort="1"' : ''}>
       ${input}
-      <div class="wf-to">
-        <label><span>${T('Prioritet', 'Priority')}</span><select id="wPri" class="field" title="${T('«Uten» sender ingen prioritet: en vanlig endring av verdien som ikke står som overstyrt.', '“None” sends no priority: a plain change of the value that does not stand as an override.')}">
-          <option value="">${T('uten', 'none')}</option>
-          ${[...Array(16)].map((_, i) => `<option value="${i + 1}"${i + 1 === 8 ? ' selected' : ''}>${i + 1}${PRI_NAVN[i + 1] ? `, ${esc(T(PRI_NAVN[i + 1][0], PRI_NAVN[i + 1][1]))}` : ''}</option>`).join('')}
+      ${uten ? '' : `<div class="seg wf-maate" role="group" aria-label="${T('Hvor lenge', 'For how long')}"><button type="button" data-fast="0" aria-pressed="${!fast}">${T('Overstyr en stund', 'Override for a while')}</button><button type="button" data-fast="1" aria-pressed="${fast}">${T('Sett fast', 'Set for good')}</button></div>
+      <div class="wf-to" data-fast="${fast ? 1 : 0}">
+        <label><span>${T('Prioritet', 'Priority')}</span><select id="wPri" class="field">
+          ${[...Array(16)].map((_, i) => `<option value="${i + 1}"${i + 1 === (fast ? 16 : 8) ? ' selected' : ''}>${i + 1}${PRI_NAVN[i + 1] ? `, ${esc(T(PRI_NAVN[i + 1][0], PRI_NAVN[i + 1][1]))}` : ''}</option>`).join('')}
         </select></label>
-        <label><span>${T('Slippes', 'Released')}</span><select id="wAuto" class="field" title="${T('Frigjør prioriteten automatisk etter valgt tid', 'Releases the priority by itself after the time chosen')}">
+        <label class="wf-slipp"><span>${T('Slippes', 'Released')}</span><select id="wAuto" class="field">
           ${[[5, '5 min'], [15, '15 min'], [30, '30 min'], [60, T('1 time', '1 hour')]].map(([v, t]) => `<option value="${v}"${v === 15 ? ' selected' : ''}>${T('etter ', 'after ')}${t}</option>`).join('')}
           <option value="">${T('når du frigir', 'when you release it')}</option>
         </select></label>
-      </div>
+      </div>`}
       <div class="wf-row">
         <button id="wSend" class="btn primary">${T('Skriv', 'Write')}</button>
-        <button id="wRel" class="btn" title="${T('Skriv Null: frigjør prioriteten', 'Write Null: releases the priority')}">${T('Frigi', 'Release')}</button>
+        ${uten ? '' : `<button id="wRel" class="btn">${T('Frigi', 'Release')}</button>`}
       </div>
-      <div class="wf-hint" id="wHint"></div>
-    </div></div>`;
+      <p class="wf-hint" id="wHint"></p>
+    </div>`;
 }
 
-/* Hva som skjer med punktet, lest fra prioritetstabellen slik den står nå. Svarer på det man lurer på midt i en test:
-   skriver jeg 2 og så 3 på samme prioritet, erstatter 3 den forrige, og frigir jeg, går punktet til det som ligger under
-   (en lavere prioritet, ellers grunnverdien), aldri til 1 eller 2 bare fordi det var det jeg skrev før. */
-function skrivHint(d, pri) {
-  if (!pri) return T('Uten prioritet: en vanlig endring av verdien. Enheten legger den selv på laveste prioritet (16), og ingenting står som overstyrt. Programmet i enheten kan skrive over den igjen.',
-    'No priority: a plain change of the value. The device puts it at the lowest priority (16) itself, and nothing stands as an override. The program in the device can write over it again.');
-  const pa = Array.isArray(d['priority-array']) ? d['priority-array'] : null;
-  if (!pa) return T('Punktet har ingen prioritetstabell. Skriv uten prioritet.', 'The point has no priority array. Write without a priority.');
-  const vis = (v) => (Array.isArray(d['state-text']) && typeof v === 'number' && d['state-text'][v - 1] ? `${v}, ${d['state-text'][v - 1]}` : v === 'active' || v === 'inactive' ? d[v + '-text'] || (v === 'active' ? T('på', 'on') : T('av', 'off')) : typeof v === 'number' ? propTall(v) : String(v));
-  const igjen = pa.map((v, i) => ({p: i + 1, v})).filter(x => x.p !== pri && x.v !== null && x.v !== undefined);
-  const rd = d['relinquish-default'];
-  const til = igjen.length ? T(`pri ${igjen[0].p} (${vis(igjen[0].v)})`, `pri ${igjen[0].p} (${vis(igjen[0].v)})`)
-    : (rd !== null && rd !== undefined && rd !== '' ? T(`grunnverdien (${vis(rd)})`, `the default (${vis(rd)})`) : T('anleggets eget', 'the plant’s own'));
-  return T(`Ny skriving på pri ${pri} erstatter forrige på samme prioritet. Frigi pri ${pri} gir ${til}.`,
-    `A new write at pri ${pri} replaces the previous one at that priority. Releasing pri ${pri} gives ${til}.`);
+/* Who holds the point, read of its sixteen priorities: the first that has something in it. */
+const utenPri = (d) => !!(d && d._uten && d._uten.includes('priority-array'));
+const priTabell = (d) => (d && Array.isArray(d['priority-array']) && d['priority-array'].length ? d['priority-array'] : null);
+const priHar = (pa, n) => pa[n - 1] !== null && pa[n - 1] !== undefined;
+const priVerdi = (p, v) => (/^binary/.test((p && p.type) || '') ? (v === 1 || v === true || v === 'active' ? 'active' : 'inactive') : v);
+const priOrd = (p, d, v) => { const t = d && d['state-text']; return Array.isArray(t) && t[v - 1] ? t[v - 1] : p && p.type ? verdiOrd({...p, value: priVerdi(p, v), status: [], unread: false, reliability: null}).replace(/(\d) (?=\S+$)/, '$1\u00a0') : typeof v === 'number' ? propTall(v) : String(v); };
+/* What takes over when `pri` is let go of: the next one that has something, or the value the point falls back to. */
+function etterFrigi(p, d, pri) {
+  const pa = priTabell(d); if (!pa) return null;
+  for (let n = 1; n <= pa.length; n++) if (n !== pri && priHar(pa, n)) { const v = priOrd(p, d, pa[n - 1]); return {v, tekst: T(`${v} fra prioritet ${n}`, `${v} from priority ${n}`), hvem: T(`Prioritet ${n} tar over`, `Priority ${n} takes over`)}; }
+  const rd = d['relinquish-default']; if (rd === null || rd === undefined || rd === '') return null;
+  const v = priOrd(p, d, rd); return {v, tekst: T(`grunnverdien, ${v}`, `the default, ${v}`), hvem: T('Ingen andre holder punktet, og det går til grunnverdien', 'Nobody else holds the point, and it goes to its default')};
 }
+/* What will happen to the point, in the middle of a test: does it take effect at all, what does it replace, and what does it go back to. */
+function skrivHint(d, pri, p, fast) {
+  if (utenPri(d)) return T('Punktet har ingen prioriteter. Verdien står til programmet eller noen andre skriver over den.', 'The point has no priorities. The value stays until the program or somebody else writes over it.');
+  const pa = priTabell(d); if (!pa && !fast) return '';
+  if (fast) {
+    const n = pa ? pa.findIndex((v) => v !== null && v !== undefined) + 1 : 0, min = n && n < pri && (d._mine || []).some((q) => q.pri === n);
+    if (min) return T(`Verdien blir stående. Din egen overstyring på prioritet ${n} slippes samtidig.`, `The value stays. Your own override at priority ${n} is released with it.`);
+    if (n && n < pri) return T(`Prioritet ${n} holder punktet på ${priOrd(p, d, pa[n - 1])}. Det du setter, gjelder først når den er sluppet.`, `Priority ${n} holds the point at ${priOrd(p, d, pa[n - 1])}. What you set applies once that is released.`);
+    return T('Verdien blir stående. Du trenger ikke frigi, og NABE minner deg ikke på den.', 'The value stays. There is nothing to release, and NABE does not remind you of it.');
+  }
+  for (let n = 1; n < pri; n++) if (priHar(pa, n)) return T(`Prioritet ${n} holder punktet på ${priOrd(p, d, pa[n - 1])}. Det du skriver på ${pri}, virker ikke før den er sluppet.`, `Priority ${n} holds the point at ${priOrd(p, d, pa[n - 1])}. What you write at ${pri} has no effect until that is released.`);
+  const til = etterFrigi(p, d, pri), slutt = til ? T(`Når du frigir, gjelder ${til.tekst}.`, `When you release it, ${til.tekst} applies.`) : T('Når du frigir, bestemmer anlegget igjen.', 'When you release it, the plant decides again.');
+  return priHar(pa, pri) ? T(`Prioritet ${pri} holder punktet på ${priOrd(p, d, pa[pri - 1])}. ${slutt}`, `Priority ${pri} holds the point at ${priOrd(p, d, pa[pri - 1])}. ${slutt}`) : slutt;
+}
+/* The point says something else than the one who holds it wrote. */
+function holderUenig(p, d) {
+  const pa = priTabell(d); if (!pa || !p || p.unread || p.value === null || p.value === undefined) return 0;
+  const n = pa.findIndex((v) => v !== null && v !== undefined) + 1, v = priVerdi(p, n ? pa[n - 1] : d['relinquish-default']); if (v === null || v === undefined) return 0;
+  return (typeof v === 'number' && typeof p.value === 'number' ? Math.abs(v - p.value) > Math.max(.011, Math.abs(v) * 1e-4) : String(v) !== String(p.value)) ? n || 17 : 0;
+}
+
+/* The one way to write, whoever asks for it: the form in the panel or the row in the table. What it says now, what it will say and for how long stand in the
+   question, and afterwards everything about the point is read again. */
+async function skrivPunkt(p, {raa = '', pri = null, autoMin = null, release = false, felt = null, varig = false, velg = false} = {}) {
+  const adr = S.activeDev && S.activeDev.address; if (!adr) return;
+  if (release || pri === null || varig) autoMin = null;
+  let value = null, nyTxt = raa;
+  if (!release) {
+    value = raa;
+    if (/^(analog|multi-state|integer|large-analog|positive-integer|lighting-output)/.test(p.type)) {
+      value = lesTall(raa);
+      if (isNaN(value) || (p.type.startsWith('multi-state') && !Number.isInteger(value))) {
+        toast(T(`«${raa}» er ikke et tall`, `“${raa}” is not a number`), true);
+        if (felt) { felt.classList.remove('rist'); void felt.offsetWidth; felt.classList.add('rist'); felt.focus(); }
+        return;
+      }
+      if (p.type.startsWith('analog')) nyTxt = visTall(value, (String(value).split('.')[1] || '').length);
+      if (/^(integer|positive-integer)/.test(p.type) && (!Number.isInteger(value) || (p.type.startsWith('positive') && value < 0))) {
+        toast(T(p.type.startsWith('positive') ? 'Dette punktet tar bare hele tall fra null og opp' : 'Dette punktet tar bare hele tall', p.type.startsWith('positive') ? 'This point only takes whole numbers from zero and up' : 'This point only takes whole numbers'), true);
+        if (felt) felt.focus(); return;
+      }
+    } else if (!/^(binary|characterstring)/.test(p.type) && !isNaN(lesTall(raa))) value = lesTall(raa);
+    // A state is written by its number and read by its name: the name is what stands in the question.
+    if (/^(binary|multi-state)/.test(p.type)) nyTxt = verdiOrd({...p, value: p.type === 'binary-lighting-output' ? raa : p.type.startsWith('binary') ? (/^(1|active|true)$/i.test(raa) ? 'active' : 'inactive') : Number(value), unread: false}) + (p.type.startsWith('binary') ? snuddTall(p, raa) : '');
+  }
+  const d = S.selected === p.objid ? S.detail : null, naa = /^(binary|multi-state)/.test(p.type) ? verdiOrd(p) : fmtVal(p.value).t, enhet = String(p.unit_symbol || '').trim(), NL = String.fromCharCode(10);
+  const priTxt = pri === null ? T('uten prioritet', 'no priority') : T('prioritet ' + pri, 'priority ' + pri), advarsel = T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.');
+  const kort = {art: release ? 'frigi' : 'skriv', navn: p.name || p.objid, adresse: adr, naa, ny: nyTxt, enhet, prio: pri, auto: autoMin, etter: release ? etterFrigi(p, d, pri) : null, virker: !release && pri ? hvemHolder(p, d, pri) : '', advarsel};
+  const fastTittel = T('Setter verdien fast', 'Setting the value for good'), fastTekst = (n) => skrivHint(d, n, p, true);
+  if (varig && !release) kort.varig = fastTekst(pri || 16);
+  // From the row nobody has said for how long. It is asked here, and the answer is part of what is held in.
+  if (velg) {
+    kort.maater = [{navn: T(`I ${autoMin} minutter`, `For ${autoMin} minutes`), tittel: T('Overstyrer en stund', 'Overriding for a while'), tekst: [T(`Prioritet ${pri}. Slippes av seg selv ${window.nabeTolk.klokka(Date.now() + autoMin * 60000)}.`, `Priority ${pri}. Released by itself ${window.nabeTolk.klokka(Date.now() + autoMin * 60000)}.`), kort.virker && kort.virker + '.'].filter(Boolean).join(' ')},
+      {navn: T('Fast', 'For good'), tittel: fastTittel, tekst: fastTekst(16)}];
+    kort.valgt = skrivesFast(p) ? 1 : 0;
+  }
+  const msg = [release ? T('Frigi ' + priTxt, 'Release ' + priTxt) : T('Skriv verdi, ' + priTxt, 'Write value, ' + priTxt), (p.name || p.objid) + NL + adr, T('Nå: ', 'Now: ') + naa + (release ? '' : NL + T('Ny: ', 'New: ') + nyTxt + (enhet ? ' ' + enhet : '')), advarsel].join(NL + NL);
+  if (!await nabeBekreft(msg, {kort, tittel: release ? T('Frigir ' + priTxt, 'Releasing ' + priTxt) : velg ? kort.maater[kort.valgt].tittel : varig ? fastTittel : T('Skriver til anlegget', 'Writing to the plant')})) return;
+  if (velg && kort.valgt === 1) { varig = true; pri = null; autoMin = null; }
+  if (!release && !utenPri(d) && !/-output$/.test(p.type)) savePrefs({skrivFast: varig});
+  const r = await api('/api/write', {address: adr, objid: p.objid, value, priority: pri, release, auto_release_min: autoMin, varig: varig && !release});
+  if (r.status !== 'done') { toast(r.error || T('Skriving feilet', 'The write failed'), true); return; }
+  if (typeof hentMine === 'function') hentMine();
+  toast(varig ? T(`Satt til ${nyTxt}${enhet ? ' ' + enhet : ''}. Den blir stående`, `Set to ${nyTxt}${enhet ? ' ' + enhet : ''}. It stays`) : release ? (pri === null ? T('Frigitt', 'Released') : T(`Prioritet ${pri} er frigitt`, `Priority ${pri} is released`))
+    : r.auto_release_min ? T(`Skrevet. Slippes ${window.nabeTolk.klokka(Date.now() + r.auto_release_min * 60000)}`, `Written. Released ${window.nabeTolk.klokka(Date.now() + r.auto_release_min * 60000)}`) : T('Skrevet', 'Written'));
+  if (!S.activeDev || S.activeDev.address !== adr) return;
+  skriveEffekt(p.objid);
+  await refreshOne(p.objid); friskDetalj(p.objid); window.nabeTing.skrev(p);
+  if (varig) window.nabeTing.voktSatt(p, value);
+}
+const hvemHolder = (p, d, pri) => { const pa = priTabell(d); if (pa) for (let n = 1; n < pri; n++) if (priHar(pa, n)) return T(`Prioritet ${n} holder punktet på ${priOrd(p, d, pa[n - 1])}, så dette virker ikke før den er sluppet`, `Priority ${n} holds the point at ${priOrd(p, d, pa[n - 1])}, so this has no effect until that is released`); return ''; };
 
 function wireWriteForm(p, d) {
   d = d || {};
-  const send = async release => {
-    const raw = $('wVal').value;
-    const pri = $('wPri').value === '' ? null : parseInt($('wPri').value, 10);
-    const autoMin = (release || pri === null) ? null : (parseFloat($('wAuto').value) || null);
-    let value = null, nyTxt = raw;
-    if (!release) {
-      value = raw;
-      if (/^(analog|multi-state|integer|large-analog|positive-integer)/.test(p.type)) {
-        value = lesTall(raw);
-        if (isNaN(value) || (p.type.startsWith('multi-state') && !Number.isInteger(value))) {
-          toast(T(`«${raw}» er ikke et tall`, `“${raw}” is not a number`), true);
-          const f = $('wVal'); f.classList.remove('rist'); void f.offsetWidth; f.classList.add('rist'); f.focus();
-          return;
-        }
-        if (p.type.startsWith('analog')) nyTxt = visTall(value, (String(value).split('.')[1] || '').length);
-      } else if (!p.type.startsWith('binary') && !isNaN(lesTall(raw))) value = lesTall(raw);
-    }
-    // A confirmation that only names the new value tells you nothing about
-    // what you are about to overwrite, so show the current value too.
-    const nowTxt = verdiOrd(p);
-    // A state is written by its number and read by its name: the name is what stands in the question.
-    if (!release && /^(binary|multi-state)/.test(p.type)) nyTxt = verdiOrd({...p, value: p.type.startsWith('binary') ? (/^(1|active|true)$/i.test(raw) ? 'active' : 'inactive') : Number(value), unread: false});
-    const NL = String.fromCharCode(10);
-    const priTxt = pri === null ? T('uten prioritet', 'no priority') : T('prioritet ' + pri, 'priority ' + pri);
-    const head = release ? T('Frigi ' + priTxt, 'Release ' + priTxt) : T('Skriv verdi, ' + priTxt, 'Write value, ' + priTxt);
-    const naaOrd = T('Nå: ', 'Now: '), nyOrd = T('Ny: ', 'New: ');
-    const detail = release
-      ? (NL + NL + naaOrd + nowTxt)
-      : (NL + NL + naaOrd + nowTxt + NL + nyOrd + nyTxt + (p.unit_symbol ? ' ' + p.unit_symbol : ''));
-    const tail = release ? ''
-      : (NL + NL + (autoMin ? T('Frigis automatisk etter ' + autoMin + ' min.', 'Released automatically after ' + autoMin + ' min.')
-                            : pri === null ? T('Vanlig endring, ikke overstyring.', 'Plain change, not an override.')
-                            : T('Blir stående til du frigir den.', 'Stays until you release it.')));
-    const msg = head + NL + NL + (p.name || p.objid) + NL + S.activeDev.address
-              + detail + tail + NL + NL + T('Dette endrer et anlegg i drift. Fortsette?', 'This changes a plant in operation. Continue?');
-    const kortInfo = {art: release ? 'frigi' : 'skriv', navn: p.name || p.objid, adresse: S.activeDev.address, naa: /^(binary|multi-state)/.test(p.type) ? verdiOrd(p) : fmtVal(p.value).t, ny: nyTxt,
-      enhet: String(p.unit_symbol || '').trim(), prio: pri, auto: autoMin,
-      advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')};
-    if (!await nabeBekreft(msg, {kort: kortInfo, tittel: release ? T('Frigir ' + priTxt, 'Releasing ' + priTxt) : T('Skriver til anlegget', 'Writing to the plant')})) return;
-    const r = await api('/api/write', {
-      address: S.activeDev.address, objid: p.objid,
-      value, priority: pri, release, auto_release_min: autoMin,
-    });
-    if (r.status === 'done') {
-      toast(release ? (pri === null ? T('Frigitt', 'Released') : T('Prioritet frigitt', 'Priority released'))
-        : (r.auto_release_min ? T('Skrevet - frigis om ' + r.auto_release_min + ' min', 'Written - released in ' + r.auto_release_min + ' min') : T('Skrevet', 'Written')));
-      skriveEffekt(p.objid);
-      merkSkriving(p.objid);
-      refreshOne(p.objid);
-    }
-    else toast(r.error || 'Skriving feilet', true);
-  };
-  $('wSend').onclick = () => send(false);
-  $('wRel').onclick = () => send(true);
-  /* The button is quiet until there is something to write, and then says
-     exactly what it will do: the value and the priority, read once more on
+  const knapp = $('wSend'), felt = $('wVal'), pri = $('wPri'), auto = $('wAuto'), slipp = $('wRel'), hint = $('wHint'); if (!knapp || !felt) return;
+  const to = knapp.closest('.wf').querySelector('.wf-to'), erFast = () => !to || to.dataset.fast === '1';
+  const standard = () => { if (to && to._for !== to.dataset.fast) { pri.value = erFast() ? '16' : '8'; to._for = to.dataset.fast; } }; standard();
+  const valgt = () => (pri && pri.value !== '' ? parseInt(pri.value, 10) : null);
+  // The lowest priority is what a plain write is, and a device that has never heard of priorities understands it too.
+  const send = (release) => skrivPunkt(p, {raa: String(felt.value ?? '').trim(), pri: release && slipp.dataset.pri ? +slipp.dataset.pri : !release && erFast() && valgt() === 16 ? null : valgt(), autoMin: (auto && parseFloat(auto.value)) || null, release, felt, varig: !release && erFast()});
+  knapp.onclick = () => send(false);
+  if (slipp) slipp.onclick = () => send(true);
+  /* The button is quiet until there is something to write, and then says exactly what it will do: the value and the priority, read once more on
      the thing you press. A select (binary, multi-state) always has a value. */
-  const knapp = $('wSend'), felt = $('wVal'), pri = $('wPri');
   const synk = () => {
-    const v = String(felt.value ?? '').trim();
-    const vis = felt.tagName === 'SELECT' ? (felt.selectedOptions[0]?.dataset.navn || v).trim() : v + (S.pointIndex.get(S.selected)?.unit_symbol ? ' ' + S.pointIndex.get(S.selected).unit_symbol : '');
+    const v = String(felt.value ?? '').trim(), n = valgt(), pa = priTabell(d), fast = erFast();
+    const vis = felt.tagName === 'SELECT' ? (felt.selectedOptions[0]?.dataset.navn || v).trim() : v + (p.unit_symbol ? ' ' + p.unit_symbol : '');
     knapp.disabled = !v;
     knapp.classList.toggle('primary', !!v);
-    knapp.textContent = v ? (pri.value === '' ? T(`Skriv ${vis}`, `Write ${vis}`) : T(`Skriv ${vis} på prioritet ${pri.value}`, `Write ${vis} at priority ${pri.value}`)) : T('Skriv', 'Write');
-    // Uten prioritet finnes ingen overstyring som kan slippes av seg selv
-    const auto = $('wAuto');
-    if (auto) { auto.disabled = pri.value === ''; auto.style.opacity = pri.value === '' ? '.4' : ''; }
-    const hint = $('wHint');
-    if (hint) hint.textContent = skrivHint(d, pri.value === '' ? null : parseInt(pri.value, 10));
+    knapp.textContent = v && fast ? (n === null || n === 16 ? T(`Sett til ${vis}`, `Set to ${vis}`) : T(`Sett til ${vis} på prioritet ${n}`, `Set to ${vis} at priority ${n}`)) : v ? (n === null ? T(`Skriv ${vis}`, `Write ${vis}`) : T(`Skriv ${vis} på prioritet ${n}`, `Write ${vis} at priority ${n}`)) : fast && to ? T('Sett', 'Set') : T('Skriv', 'Write');
+    // Without a priority nothing is held, and there is nothing to let go of. So it is where nobody has written.
+    /* What is set for good is not let go of, but something stronger can be in its way, and that can be. */
+    const holder = fast && pa ? pa.findIndex((x) => x !== null && x !== undefined) + 1 : 0;
+    if (slipp) {
+      slipp.hidden = fast && !(holder && holder < 16); slipp.disabled = fast ? false : n === null || !!(pa && !priHar(pa, n)); slipp.dataset.pri = fast && holder ? holder : '';
+      slipp.textContent = fast && holder ? T(`Frigi prioritet ${holder}`, `Release priority ${holder}`) : T('Frigi', 'Release');
+    }
+    if (hint) hint.textContent = skrivHint(d, n, p, fast && !!to);
   };
-  felt.addEventListener('input', synk);
-  felt.addEventListener('change', synk);
-  pri.addEventListener('change', synk);
+  felt.oninput = felt.onchange = synk; if (pri) pri.onchange = synk;
+  knapp.closest('.wf').querySelectorAll('.wf-maate [data-fast]').forEach((b) => b.onclick = () => {
+    const f = b.dataset.fast; if (to.dataset.fast === f) return; to.dataset.fast = f; to.closest('.wf').dataset.rort = '1'; standard();
+    for (const x of b.parentElement.children) x.setAttribute('aria-pressed', String(x === b)); synk();
+  });
+  if (felt.tagName === 'INPUT') felt.onkeydown = (e) => { if (e.key === 'Enter' && !knapp.disabled) { e.preventDefault(); send(false); } };
   synk();
 }
 
@@ -8534,7 +8466,7 @@ function watchSignatur() {
 function watchVerdi(w) {
   if (!w._p || w._p.objid !== w.objid || w._ip !== w.ip) { w._p = ((S.cache || {})[w.ip] || []).find(p => p.objid === w.objid) || null; w._ip = w.ip; }
   const p = w._p, v = w.value !== undefined && w.value !== null ? w.value : p ? p.value : w.value;
-  if (!p || typeof v === 'number' && !p.state_text) { const f = fmtVal(v); return `${esc(f.t)}${w.unit && v !== null && v !== undefined ? `<small>${esc(w.unit)}</small>` : ''}`; }
+  if (!p || typeof v === 'number' && !p.state_text && !window.nabeTolk.tallOrd({...p, value: v})) { const f = fmtVal(v); return `${esc(f.t)}${w.unit && v !== null && v !== undefined ? `<small>${esc(w.unit)}</small>` : ''}`; }
   return esc(verdiOrd({...p, value: v, unread: false, unit_symbol: ''}));
 }
 function oppdaterWatch() {
@@ -8594,12 +8526,21 @@ function renderWatch() {
 }
 
 /* ----------------------------------------------------------------- polling */
+/* What live asks for. First what stands on the screen, the parts of the drawing or the rows in view, and then the list from the top as far as
+   there is room for. A device with four hundred points is never asked for all of them, and the ones that are looked at are never left out. */
+const LIVE_TAK = 120;
 function pollTargets() {
   const t = {};
-  if (S.activeDev && S.points.length) {
-    // Only poll what's on screen — a 400-point device polled whole would be
-    // both slow and pointless when 20 rows are visible.
-    t[S.activeDev.address] = visiblePoints().slice(0, 120).map(p => p.objid);
+  // The large display alone: its own point, and what that is to hold.
+  if (!S.live && ZOOM_T) { const p = S.pointIndex.get(S.selected), sp = p && finnSettpunkt(p); if (p && S.activeDev) t[S.activeDev.address] = [p, sp].filter(Boolean).map((q) => q.objid); return t; }
+  // In NABU it is the page there that is looked at, and not what lies behind it.
+  const der = typeof nnIBruk === 'function' ? nnIBruk() : null;
+  if (der) Object.assign(t, der);
+  else if (S.activeDev && S.points.length) {
+    const tegnet = window.nabeSkjema ? window.nabeSkjema.iBruk() : null, ut = new Set(tegnet || raderISynet());
+    if (!tegnet) for (const p of visiblePoints()) { if (ut.size >= LIVE_TAK) break; ut.add(p.objid); }
+    // A bus coupler gives its whole image in a few questions, however many channels there are in it.
+    t[S.activeDev.address] = [...ut].slice(0, S.points.some((p) => p.klemme) ? 600 : LIVE_TAK);
   }
   S.watch.forEach(w => {
     (t[w.ip] = t[w.ip] || []);
@@ -8608,37 +8549,44 @@ function pollTargets() {
   return t;
 }
 
+/* The rows that can be seen now, and the few on either side that a turn of the wheel brings in. */
+function raderISynet() {
+  const boks = $('pointsWrap'); if (!boks || boks.hidden) return [];
+  const r = boks.getBoundingClientRect(), rader = boks.getElementsByTagName('tr'), ut = [];
+  for (const rad of rader) { const o = rad.dataset.o; if (!o) continue; const b = rad.getBoundingClientRect(); if (b.top > r.bottom + 300) break; if (b.bottom > r.top - 300) ut.push(o); }
+  return ut;
+}
+
 async function pollTick() {
-  if (S.pollBusy || !S.live) return;
+  if (S.pollBusy || !(S.live || ZOOM_T) || iFortid()) return;
   const targets = pollTargets();
   if (!Object.keys(targets).length) return;
   S.pollBusy = true;
   try {
     const d = await api('/api/poll', {targets, cov: $('covModus') ? $('covModus').value !== 'poll' : true});
-    if (d.status !== 'done') return;
+    if (d.status !== 'done' || iFortid()) return;
     // A poll rewrites the values, so the cache timestamp advances with it -
     // otherwise the table would keep claiming the numbers were minutes old
     // while they were being refreshed every few seconds.
-    for (const ip of Object.keys(d.values || {})) {
-      if (S.cacheMeta[ip]) S.cacheMeta[ip].readAt = Date.now();
+    // One that gave no answer has not been read.
+    for (const [ip, v] of Object.entries(d.values || {})) {
+      if (S.cacheMeta[ip] && Object.values(v).some((x) => x !== null && x !== undefined)) S.cacheMeta[ip].readAt = Date.now();
     }
     const changed = [];
-    let nyttPunkt = false;
+    let nyttPunkt = false, nyGrunn = false;
     for (const [ip, vals] of Object.entries(d.values || {})) {
       for (const [objid, val] of Object.entries(vals)) {
         if (S.activeDev && ip === S.activeDev.address) {
           const p = S.pointIndex.get(objid);
           if (p && (p.unread || p.value === null || p.value === undefined) && val !== null && val !== undefined) nyttPunkt = true;
           if (p && p.unread && val !== null && val !== undefined) { p.unread = false; changed.push(objid); }
-          if (p && p.value !== val) { p.value = val; changed.push(objid); }
+          if (p) { if (val !== null && val !== undefined) p._borte = false; else if (p.value !== null && p.value !== undefined) p._borte = true; }
+          const sagt = p && d.tekster && d.tekster[ip] && d.tekster[ip][objid], annet = sagt && (!p.levende || p.levende[0] !== sagt[0]); if (sagt) p.levende = sagt;
+          if (p) { const g = taGrunn(p, d.grunner, ip); nyGrunn = nyGrunn || g; if (g || annet || p.value !== val) { p.value = val; changed.push(objid); } }
           if (p) p._t = Date.now();                    // when it was last said, for whoever comes with an older one
           if (p && d.tider && d.tider[ip] && d.tider[ip][objid]) p.sist = d.tider[ip][objid];
-          if (objid === S.selected && typeof val === 'number') {
-            S.selHist.push(val);
-            (S.selHistT = S.selHistT || []).push(Date.now());
-            // Bufferet er fullt: hele kurven flytter seg ett steg til venstre.
-            if (S.selHist.length > SEL_HIST) { S.selHist.shift(); S.selHistT.shift(); S._trendSkjov = true; }
-          }
+        } else if (val !== null && val !== undefined) {
+          const p = window.nabeFolg.punktet(ip, objid), sagt = d.tekster && d.tekster[ip] && d.tekster[ip][objid]; if (p) { p.value = val; delete p.unread; p._t = Date.now(); if (sagt) p.levende = sagt; }
         }
         S.watch.filter(w => w.ip === ip && w.objid === objid).forEach(w => {
           w.value = val;
@@ -8646,7 +8594,8 @@ async function pollTick() {
         });
       }
     }
-    if (nyttPunkt && S.filters.medVerdi) renderPoints();
+    if ((nyttPunkt && S.filters.medVerdi) || nyGrunn) renderPoints();
+    if (nyGrunn) { delete ALARM_CACHE[S.activeDev.address]; renderDevices(); renderCtx(); }          // a sensor that was lost, or is back, is told of wherever the device is
     if (changed.length) {
       updateValueCells(changed);
       // Kortet til regulatoren som faktisk leverte noe nytt drar til seg et
@@ -8675,7 +8624,7 @@ function fyllVerdier(nye) {
     Object.assign(p, n); delete p.unread; delete p.venter;
     kom.push(n.objid);
   }
-  if (kom.length) updateValueCells(kom, true);
+  if (kom.length) { if (window.nabeTolk) window.nabeTolk.fabrikkAv(S.points); updateValueCells(kom, true); }
 }
 function updateValueCells(objids, stille = false) {
   // Bak en åpen popup ses ikke tabellen: tegnes i stedet på en gang når den lukkes (popupRo, nabe-verktoy.js).
@@ -8811,36 +8760,6 @@ function nyeMerker(rows) {
   return nye;
 }
 
-/* Teller et tall opp i stedet for aa sette det.
-
-   Kort vei tar faerre steg - aa telle 0..3 i tjue trinn ser ut som en feil, og
-   aa telle 0..2418 i tjue trinn hopper for grovt. */
-function tellOpp(el, til, ms) {
-  if (bevegelseAv() || !(til > 0)) { el.textContent = til; return; }
-
-  /* requestAnimationFrame, ikke setInterval.
-
-     Foerste utkast telte med setInterval paa 22ms. Nettleseren struper
-     hovedtraad-timere til rundt ett sekund naar sida ikke tegnes, saa
-     opptellinga tok to steg paa halvannet sekund i stedet for tjueaatte paa
-     seks hundre millisekunder - mens alt annet i verktoyet gikk som normalt,
-     fordi det ligger paa kompositoren. rAF foelger tegninga: staar den, staar
-     tellinga, og tar den seg opp igjen fortsetter den der den var. */
-  if (el._teller) cancelAnimationFrame(el._teller);
-  const tid = ms || 620;
-  const start = performance.now();
-  el.textContent = '0';
-  const steg = (naa) => {
-    const u = Math.min(1, (naa - start) / tid);
-    // Bremser mot slutten, saa siste tallet lander i stedet for aa stoppe.
-    el.textContent = Math.round(til * (1 - Math.pow(1 - u, 3)));
-    if (u < 1) el._teller = requestAnimationFrame(steg);
-    else { el.textContent = til; el._teller = 0; }
-  };
-  el._teller = requestAnimationFrame(steg);
-}
-
-
 function flyttRader(wrap, bygg) {
   if (bevegelseAv()) { bygg(); return; }
   const boks = wrap.getBoundingClientRect(), synlige = () => {
@@ -8885,7 +8804,7 @@ function startPolling() {
   if (varAv && !bevegelseAv()) slaaPaaNytt($('pointsWrap'), 'vaakner', 950);
   const ms = parseInt($('pollInt').value, 10);
   clearInterval(S.pollTimer);
-  S.pollTimer = setInterval(pollTick, ms);
+  S.pollTimer = setInterval(() => { if (!iFortid()) pollTick(); }, ms);          // nobody who hangs on the round is to take what was for what is
   pollTick();
   $('pollBtn').textContent = T('Live på', 'Live on');
   $('pollBtn').classList.add('on');
@@ -8915,23 +8834,17 @@ function takeSnapshot() {
 /* ------------------------------------------------------------------- CSV */
 function exportCSV() {
   const rows = actionRows();
-  const head = ['objekt', 'type', 'instans', 'navn', 'verdi', 'tilstandstekst',
-                'alle tilstander', 'enhet', 'beskrivelse', 'status'];
+  const head = [T('objekt', 'object'), 'type', T('instans', 'instance'), T('navn', 'name'), T('verdi', 'value'), T('tilstandstekst', 'state text'),
+                T('alle tilstander', 'all states'), T('enhet', 'unit'), T('beskrivelse', 'description'), 'status'];
   const lines = [head.join(';')];
   rows.forEach(p => lines.push([
-    p.objid, p.type, p.instance, p.name || '', p.value ?? '',
+    p.objid, p.type, p.instance, p.name || '', filTall(p.value),
     stateTextFor(p) || schedTekst(p),
     p.alarmkode ? '' : tilstander(p).map((t, i) => `${i + 1}=${t}`).join(' | '),
     p.unit_symbol || '', p.description || '', (p.status || []).join('|'),
-  ].map(x => `"${String(x).replace(/"/g, '""')}"`).join(';')));
-  // BOM so Excel opens the Norwegian characters correctly
-  const blob = new Blob(['﻿' + lines.join('\r\n')], {type: 'text/csv;charset=utf-8'});
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `bacnet_${S.activeDev.device_instance}_${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(a.href);
-  toast(rows.length + ' rader eksportert' + (selectedVisible().length ? ' (kun valgte)' : ''));
+  ].map(filCelle).join(';')));
+  downloadText(lines.join('\r\n'), `bacnet_${S.activeDev.device_instance}_${dagNaa()}.csv`);
+  toast(T(`${rows.length} rader eksportert`, `${rows.length} rows exported`) + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : ''));
 }
 
 /* ------------------------------------------------------------------ Excel
@@ -8954,8 +8867,8 @@ async function exportXlsx() {
     [T('Adresse', 'Address'), d.address], [T('Leverandør', 'Vendor'), d.vendor_name || ''],
     [T('Punkter i filen', 'Points in the file'), rows.length],
     [T('Utvalg', 'Selection'), selectedVisible().length ? T('Valgte punkter', 'Selected points') : (S.filters.q ? T('Søk: ', 'Search: ') + S.filters.q : T('Alle viste punkter', 'All shown points'))],
-    [T('Eksportert', 'Exported'), na.toLocaleString('no')], ['NABE', ($('sbVersjon') || {}).textContent ? $('sbVersjon').textContent.trim() : '']];
-  const navn = `bacnet_${d.device_instance}_${na.toISOString().slice(0, 10)}`;
+    [T('Eksportert', 'Exported'), na.toLocaleString(T('nb-NO', 'en-GB'))], ['NABE', ($('sbVersjon') || {}).textContent ? $('sbVersjon').textContent.trim() : '']];
+  const navn = `bacnet_${d.device_instance}_${dagNaa(na)}`;
   let r;
   try {
     r = await fetch('/api/xlsx', {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -8975,71 +8888,46 @@ async function exportXlsx() {
 }
 
 /* --------------------------------------------------- watch history export */
-function exportWatchHistory() {
+/* What has been read of the pinned points this last day, with the time of each change. It used to be numbered samples and nothing about when. */
+async function exportWatchHistory() {
   if (!S.watch.length) { toast(T('Ingen punkter i overvåkingen', 'No points being watched'), true); return; }
-  const lines = [T('ip;objekt;navn;enhet;prøve;verdi', 'ip;object;name;unit;sample;value')];
-  S.watch.forEach(w => w.hist.forEach((v, i) =>
-    lines.push([w.ip, w.objid, `"${(w.name || '').replace(/"/g, '""')}"`, w.unit, i + 1, v].join(';'))));
-  downloadText(lines.join('\r\n'), `overvaaking_${new Date().toISOString().slice(0, 10)}.csv`);
-  toast('Overvåkingshistorikk eksportert');
+  const lines = [[T('tidspunkt', 'time'), T('adresse', 'address'), T('objekt', 'object'), T('navn', 'name'), T('verdi', 'value'), T('tilstand', 'state'), T('enhet', 'unit')].join(';')], per = new Map();
+  for (const w of S.watch) { if (!per.has(w.ip)) per.set(w.ip, []); per.get(w.ip).push(w); }
+  for (const [ip, l] of per) for (let i = 0; i < l.length; i += 12) {
+    const del = l.slice(i, i + 12); let r = null;
+    try { r = await (await fetch(`/api/historie/punkt?adr=${encodeURIComponent(ip)}&o=${encodeURIComponent(del.map(w => w.objid).join(';'))}&min=1440`, {cache: 'no-store'})).json(); } catch {}
+    for (const w of del) {
+      const s = r && r.serier && r.serier[w.objid], p = (S.cache[ip] || []).find(x => x.objid === w.objid), rad = (t, v) => lines.push([t, ip, w.objid, w.name, filTall(v), p ? stateTextFor({...p, value: v}) || '' : '', w.unit].map(filCelle).join(';'));
+      if (s && s.t.length) s.t.forEach((t, j) => rad(veggtid(new Date(t * 1000)), s.v[j])); else if (w.value !== undefined && w.value !== null) rad(veggtid(), w.value);
+    }
+  }
+  downloadText(lines.join('\r\n'), `overvaaking_${dagNaa()}.csv`);
+  toast(T(`${lines.length - 1} avlesninger av ${S.watch.length} ${S.watch.length === 1 ? 'punkt' : 'punkter'} lagret`, `${lines.length - 1} readings of ${S.watch.length} ${S.watch.length === 1 ? 'point' : 'points'} saved`));
 }
 
 /* -------------------------------------------------------------- zoom view */
+/* The large display is read from the ladder and from across the room. It is there to be watched, so it reads its own point every second for as long as it is
+   open, whether Live is on or not, and the curve at the foot of it begins with what is already known. */
+let ZOOM_T = 0;
 function openZoom() {
   if (!S.selected) { toast(T('Velg et punkt først', 'Choose a point first'), true); return; }
-  $('zoomKurve').innerHTML = '';
-  $('zoomOverlay').hidden = false;
-  updateZoom();
+  $('zoomOverlay').hidden = false; $('zoomKurve')._html = null; $('zoomKurve').replaceChildren();
+  clearInterval(ZOOM_T); ZOOM_T = setInterval(() => { if (!S.live) pollTick(); }, 1000); if (!S.live) pollTick();
+  updateZoom(true);
 }
-/* The curve along the foot of the large display: read from across the room, so the number stands above it and never on it. */
-function zoomKurve(p) {
-  const boks = $('zoomKurve'), g = S.live || S.selHist.length > 1 ? trendGeo(p, 1200, 300) : null;
-  let svg = boks.querySelector('svg');
-  if (!g) {
-    const h = S.live ? `<p>${T('Kurven kommer med neste måling.', 'The curve comes with the next reading.')}</p>` : `<button type="button" class="btn" onclick="$('pollBtn')?.click();updateZoom()">${T('Slå på Live', 'Turn Live on')}</button>`;
-    if (boks._tom !== h || svg) { boks.innerHTML = h; boks._tom = h; }
-    return;
-  }
-  boks._tom = null;
-  const f = kurveFarger(p, g.max, g.min), u = p.unit_symbol || '', strek = g.flat ? f[1] : 'url(#zks)';
-  if (!svg) {
-    boks.innerHTML = `<svg class="trend" data-kilde="live" viewBox="0 0 1200 300" preserveAspectRatio="none">${kurveDefs('zk', f, 5, 296)}<polygon points="${g.area}" fill="url(#zkf)"/>${g.sp ? `<line class="trend-sp" x1="0" y1="${g.sp.y}" x2="1200" y2="${g.sp.y}"/>` : ''}<polyline points="${g.line}" fill="none" stroke="${strek}"/></svg><div class="zoom-akse"></div>`;
-    svg = boks.querySelector('svg');
-  } else {
-    svg.querySelector('polyline').setAttribute('points', g.line); svg.querySelector('polyline').setAttribute('stroke', strek); svg.querySelector('polygon').setAttribute('points', g.area); kurveFargerNaa(svg, f);
-  }
-  boks.querySelector('.zoom-akse').innerHTML = `<span>${esc(trendTid(g.nums.length))}</span>${g.sp ? `<span>${T('settpunkt', 'setpoint')} ${visTall(g.sp.verdi)} ${esc(u)}</span>` : ''}<span>${g.flat ? T('uendret', 'unchanged') : `${T('lavest', 'lowest')} ${visTall(g.min)}, ${T('høyest', 'highest')} ${visTall(g.max)} ${esc(u)}`}</span>`;
-}
-function closeZoom() { $('zoomOverlay').hidden = true; }
+function closeZoom() { $('zoomOverlay').hidden = true; clearInterval(ZOOM_T); ZOOM_T = 0; }
 
-function updateZoom() {
+function updateZoom(ny) {
   if ($('zoomOverlay').hidden) return;
-  const p = S.pointIndex.get(S.selected);
-  if (!p) return;
-  const d = S.detail || {};
-  const {ord: shown, under} = vistVerdi(p, d);
-
-  const alarm = p.status && p.status.length;
-  $('zoomName').textContent = p.name || p.objid;
-  $('zoomDesc').textContent = p.description || '';
-  const zv = $('zoomVal'); zv.style.setProperty('--n', Math.max(4, String(shown).length + under.length * .32));
-  zv.className = 'zoom-val' + (alarm ? ' alarm' : '');
-  /* Store tall som byttes ut med innerHTML ved hvert poll snapper - og et nytt
-     element starter enhver animasjon paa nytt, som er feilen trendkurven og
-     sparklinene hadde. Odometeret bytter bare sifrene som faktisk endret seg,
-     paa plass. Dette er visninga du leser paa avstand; da er det nettopp den
-     som skal vise at tallet beveger seg. */
-  if (kanRulle(shown) && !bevegelseAv()) {
-    tegnOdometer(zv, shown, under);
-  } else {
-    zv.dataset.form = '';
-    zv.innerHTML = esc(shown) + `<small>${esc(under)}</small>`;
-  }
-  $('zoomMeta').textContent =
-    `${p.modbus || p.knx || p.mbus ? p.objid : `${shortType(p.type)} ${p.instance}`}, ${utenPrefiks(S.activeDev.address)}` +
-    (alarm ? `, ${p.status.join(', ')}` : '') +
-    (S.live ? '' : T(', live er av', ', live is off'));
-  zoomKurve(p);
+  const p = S.pointIndex.get(S.selected); if (!p) return;
+  const {ord: shown, under} = vistVerdi(p, S.detail || {}), flagg = flaggene(p), G = window.nabeTing;
+  $('zoomName').textContent = punktNavn(p); $('zoomDesc').textContent = p.description || sagtOm(p);
+  const zv = $('zoomVal'); zv.style.setProperty('--n', Math.max(4, String(shown).length + under.length * .32)); zv.className = 'zoom-val' + (flagg.includes('in-alarm') ? ' alarm' : '');
+  // Only the figures that changed are changed, where they stand. It is here one is to see that the number moves.
+  if (kanRulle(shown) && !bevegelseAv()) tegnOdometer(zv, shown, under); else { zv.dataset.form = ''; const h = esc(shown) + `<small>${esc(under)}</small>`; if (zv._html !== h) { zv._html = h; zv.innerHTML = h; } }
+  const ord = [iFortid() ? T(`Slik det var ${window.nabeTid.klokka()}`, `As it was at ${window.nabeTid.klokka()}`) : '', flagg.map((f) => (FLAGS[f] ? FLAGS[f].label : f)).join(', '), G.faktaTekst(p)].filter(Boolean).join('. ');
+  $('zoomFakta').textContent = ord.charAt(0).toUpperCase() + ord.slice(1);
+  G.avstand(p, !!ny);
 }
 
 /* ------------------------------------------------------------------ wiring */
@@ -9684,8 +9572,10 @@ function diagTegn(i, tilstand, detalj, forklaring, kommando) {
 function oppdaterSynlighet() {
   const fb = document.querySelector('.filterbar');
   if (fb) fb.hidden = !S.activeDev;
-  const wv = document.querySelector('.watch-verktoy');
-  if (wv) wv.hidden = !(S.watch && S.watch.length);
+  const wv = document.querySelector('.watch-verktoy'), har = !!(S.watch && S.watch.length);
+  if (wv) wv.hidden = !har;
+  // A list with nothing in it is not worth the room. The pin stands beside the name of whatever is picked, and the list comes with the first one.
+  document.querySelector('.pane-side')?.classList.toggle('uten-fester', !har);
 }
 
 function enkeltAdresse(tekst) {
@@ -9701,7 +9591,7 @@ function oppdaterDiagKjapp() {
   const b = $('diagKjapp');
   if (!b) return;
   const ip = enkeltAdresse($('rangeInput').value);
-  b.classList.toggle('vis', !!ip);
+  b.classList.toggle('vis', !!ip); b.textContent = T('Sjekk\u00a0én', 'Check\u00a0one');          // in the scan field, which the change of language goes around
   /* Out of the tab order while it is invisible: a focus ring landing on
      nothing is worse than the button not being reachable at all. Back in it
      the moment it means something. */
@@ -9962,7 +9852,7 @@ const ORDBOK = {
   'Laster nettverkskort…': 'Loading adapters…',
   'Nettverkskortet forespørslene sendes fra': 'The adapter requests are sent from',
   'Bytt mellom mørk og lys visning': 'Switch between dark and light',
-  'Bytt visning': 'Switch appearance',
+  'Valgt punkt': 'Selected point', 'Bytt visning': 'Switch appearance',
   'Hurtigtaster': 'Keyboard shortcuts',
   'Mer': 'More',
 
@@ -10126,6 +10016,8 @@ const ORDBOK = {
   'Overvåk nettet': 'Watch the network',
   'Søker jevnlig etter enheter som faller inn og ut':
     'Looks regularly for devices that come and go',
+  'Følg med i bakgrunnen': 'Keep watch in the background',
+  'Leser rolig videre når vinduet ligger bak de andre, så du kan spole tilbake til det som skjedde': 'Reads calmly on while the window is behind the others, so that you can rewind to what happened',
   'Forhåndsles enheter': 'Pre-read devices',
   'Hva skannet leter etter': 'What the scan looks for',
   'Vis protokoll': 'Show protocol',
@@ -10270,7 +10162,6 @@ const ORDBOK = {
   'Skriv Null: frigjør prioriteten': 'Write Null: releases the priority',
   'Punktene faller tilbake til anleggets egen styring.': 'The points fall back to the plant’s own control.',
   'Kommanderbart punkt: kan skrives': 'Commandable point: can be written',
-  'Fant ikke skriveskjemaet: bruk feltet i inspektøren': 'Could not find the write form, use the field in the inspector',
   'Lesemodus er på: skriving er blokkert': 'Read-only mode is on, writing is blocked',
   'Lesemodus på: skriving blokkert': 'Read-only: writing blocked',
   'Ukeprogram': 'Schedule',
@@ -10315,7 +10206,6 @@ const ORDBOK = {
   'kunne ikke lese filen': 'could not read the file',
   'EDE-filen mangler object-name, object-type eller object-instance.': 'The EDE file is missing object-name, object-type or object-instance.',
   'Fant ikke EDE-kolonneoverskriften (object-name / object-type).': 'Could not find the EDE column heading (object-name / object-type).',
-  'Overvåkingshistorikk eksportert': 'Watch history exported',
   'Rapporten er kopiert - lim inn der du vil': 'The report is copied, paste it wherever you want',
   'Kunne ikke kopiere': 'Could not copy',
   'Hva du fant, hva som gjenstår, hva neste mann bør vite…': 'What you found, what is left, what the next person should know…',
@@ -10687,7 +10577,6 @@ const FRASER = [
   ['svarte ikke', 'did not answer'],
   ['runder', 'rounds'],
   ['t siden', 'h ago'],
-  ['trykk ⟳ for å lese på nytt', 'press ⟳ to read again'],
   ['nå nettopp', 'just now'],
   ['Live av', 'Live off'],
   ['Live på', 'Live on'],
@@ -10700,7 +10589,6 @@ const FRASER = [
   ['punkter frigitt på prioritet', 'points released at priority'],
   ['rader kopiert', 'rows copied'],
   ['enheter med feil', 'devices with a fault'],
-  ['punkter fra hurtiglager', 'points from the cache'],
   ['enheter lest', 'devices read'],
   ['punkter frigitt', 'points released'],
   ['ulike verdier', 'differing values'],
@@ -10827,9 +10715,9 @@ const HOPP_OVER = /^(SCRIPT|STYLE|CODE|SVG|PATH)$/;
    These are the fields that carry the data, not the panes that contain them:
    the device list also holds the getting-started text and the watch pane its
    own empty state, and both of those are the tool talking. */
-const DATA_SONE = 'tbody, .nn-tre, .nn-ark, .ns-smuler, .nn-hode b, .nn-hode code, .nabo-kliste, .nf-ek, .nr-eks, .nabe-boble, .startskjerm, #alarmSect, .ruter-info, .dev-name, .dev-ip, .dev-note, '
-  + '.watch-name, .watch-ip, .insp-title, .insp-sub, .insp-val, .data-verdier, .cmp-navn, .cmp-v, .omr-forslag, #naboOverlay, .skann-ny, .fo-post.egen, '
-  + '.nx-side, .nn-sti code, .nn-hode code, .nn-kursnr, .nn-ark-liste, .bog-rapport-kropp, .hj-topp > b, .hj-alarm > b, .sk-alarmer b, .sk-tagrad, .rk-topp > b, .rp-rad';
+const DATA_SONE = 'tbody, .ctx-name, .sk-lerret, .sk-alarmer button, .nn-tre, .nn-ark, .nb-kort b, .nb-brikke, [data-bynavn], [data-sysnavn], .ns-smuler, .nn-hode b, .nn-hode code, .nabo-kliste, .nf-ek, .nr-eks, .nabe-boble, .startskjerm, #alarmSect, .ruter-info, .dev-name, .dev-ip, .dev-note, '
+  + '.watch-name, .watch-ip, .insp-title, .insp-sub, .insp-val, .ting-maal, .ting-fakta, .ting-kurve, .ting-streng, .data-verdier, .cmp-navn, .cmp-v, .omr-forslag, #naboOverlay, .skann-ny, .fo-post.egen, '
+  + '.nx-side, .nn-sti code, .nn-hode code, .nn-kursnr, .nn-ark-liste, .bog-rapport-kropp, .hj-topp > b, .hj-alarm > b, .hj-chip, .hj-sted, #tpTrobbel b, .sk-alarmer b, .sk-tagrad, .rk-topp > b, .rp-rad';
 
 function iDataSone(n) {
   const el = n.nodeType === 1 ? n : n.parentElement;
@@ -10850,11 +10738,20 @@ const snuTekst = (v, tilEn, barePar) => {
   return par !== v || barePar ? par : parTekst(oversettTekst(v, tilEn), tilEn);
 };
 
+/* Two Norwegian words can be the same one in English: «Tøm» and «Fjern valg» are both «Clear», and the dictionary knows only one way back. So what stood
+   there is remembered, and as long as nobody has written over it that is what comes back. */
+const SNUDD = new WeakMap();
+function snuHusk(n, felt, v, tilEn, barePar) {
+  let h = SNUDD.get(n); const f = h && h[felt], ny = f && f.til === v && f.en !== tilEn ? f.fra : snuTekst(v, tilEn, barePar);
+  if (ny !== v) { if (!h) SNUDD.set(n, h = {}); h[felt] = {fra: v, til: ny, en: tilEn}; }
+  return ny;
+}
+
 function sveipSprak(rot, tilEn, barePar) {
   if (!rot) return;
   if (rot.nodeType === 3) {
     if (iDataSone(rot)) return;
-    const ny = snuTekst(rot.nodeValue, tilEn, barePar);
+    const ny = snuHusk(rot, 't', rot.nodeValue, tilEn, barePar);
     if (ny !== rot.nodeValue) rot.nodeValue = ny;
     return;
   }
@@ -10879,7 +10776,7 @@ function sveipSprak(rot, tilEn, barePar) {
   const noder = [];
   while (tw.nextNode()) noder.push(tw.currentNode);
   for (const n of noder) {
-    const ny = snuTekst(n.nodeValue, tilEn, barePar);
+    const ny = snuHusk(n, 't', n.nodeValue, tilEn, barePar);
     if (ny !== n.nodeValue) n.nodeValue = ny;
   }
 
@@ -10891,7 +10788,7 @@ function sveipSprak(rot, tilEn, barePar) {
     for (const a of ATTR_SPRAAK) {
       const v = el.getAttribute(a);
       if (v == null) continue;
-      const ny = snuTekst(v, tilEn, barePar);
+      const ny = snuHusk(el, a, v, tilEn, barePar);
       if (ny !== v) el.setAttribute(a, ny);
     }
   }
@@ -10909,7 +10806,7 @@ function oversettAttr(el, navn, tilEn, barePar) {
   if (iDataSone(el)) return;
   const v = el.getAttribute(navn);
   if (v == null) return;
-  const ny = snuTekst(v, tilEn, barePar);
+  const ny = snuHusk(el, navn, v, tilEn, barePar);
   if (ny !== v) el.setAttribute(navn, ny);
 }
 
@@ -10982,7 +10879,7 @@ function tegnPaaNytt() {
       for (const a of ATTR_SPRAAK) {
         const v = el.getAttribute(a);
         if (v == null) continue;
-        const ny = snuTekst(v, en);
+        const ny = snuHusk(el, a, v, en);
         if (ny !== v) el.setAttribute(a, ny);
       }
       for (const n of el.childNodes) {

@@ -139,7 +139,15 @@ class Trendlogg(LokaltObjekt, TrendLogObject):
 
 
 class Ur(LokaltObjekt, ScheduleObject):
-    """A schedule that only holds its week: nothing here drives a point."""
+    """A schedule holds its week and says what it is on now. It names the point it runs, and leaves it alone."""
+
+    def naa(self, t: time.struct_time) -> None:
+        """What the week says at this moment: the last change today, or the last one before today."""
+        for i in range(7):
+            har = [x for x in self._uke[(t.tm_wday - i) % 7] if i or x[0] <= f"{t.tm_hour:02d}:{t.tm_min:02d}"]
+            if har:
+                self.presentValue = Boolean(bool(max(har)[1]))
+                return
 
 
 def lag_logg(p):
@@ -162,14 +170,18 @@ def lag_logg(p):
 
 
 def lag_ur(p):
-    """{"uke": [[["06:00", 1], ["17:00", 0]], ...seven days, Monday first]}."""
+    """{"uke": [[["06:00", 1], ["17:00", 0]], ...seven days, Monday first], "styrer": ["multi-state-value,1"]}."""
     dager = []
     for skift in p["uke"]:
         liste = [TimeValue(time=(int(k[:2]), int(k[3:5]), 0, 0), value=Boolean(bool(v))) for k, v in skift]
         dager.append(DailySchedule(daySchedule=liste))
-    return Ur(objectIdentifier=("schedule", int(p["instance"])), objectName=p.get("name") or "",
-              description=p.get("description") or "", presentValue=Boolean(False), weeklySchedule=dager,
-              scheduleDefault=Boolean(False))
+    o = Ur(objectIdentifier=("schedule", int(p["instance"])), objectName=p.get("name") or "",
+           description=p.get("description") or "", presentValue=Boolean(False), weeklySchedule=dager,
+           scheduleDefault=Boolean(False),
+           listOfObjectPropertyReferences=[DeviceObjectPropertyReference(objectIdentifier=s, propertyIdentifier="presentValue") for s in p.get("styrer") or []])
+    o._uke = p["uke"]
+    o.naa(time.localtime())
+    return o
 
 
 class SimApp(NormalApplication):
@@ -243,6 +255,7 @@ class Enhet:
         self.app, self.data, self.pendling, self.periode = app, data, pendling, periode
         self.levende = []        # (objekt, base, enhet, brukes av sløyfe)
         self.hjerter = []
+        self.urer = []
         self.par = []            # (rt, rt-base, sb, sb-base, rt-enhet)
         self.hoppet = 0
         self.antall = 0
@@ -285,7 +298,9 @@ class Enhet:
         navn = {}
         for p in self.data.get("punkter") or []:
             if p.get("logg") or p.get("uke"):
-                self.app.add_object(lag_logg(p) if p.get("logg") else lag_ur(p))
+                self.app.add_object(o := lag_logg(p) if p.get("logg") else lag_ur(p))
+                if p.get("uke"):
+                    self.urer.append(o)
                 self.antall += 1
                 continue
             o = lag_objekt(p)
@@ -323,6 +338,8 @@ class Enhet:
             self.levende = [x for x in self.levende if id(x[0]) not in brukt]
 
     def tikk(self, t, hjerte):
+        for o in self.urer:
+            o.naa(time.localtime())
         for x in self.levende:
             o, base, u = x
             if id(o) in self.styrte:

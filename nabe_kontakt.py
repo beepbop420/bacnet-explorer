@@ -212,6 +212,8 @@ class Kontakt:
             ut[adr] = {"s": self.stand(e, naa), "siden": round(e.siden, 1) if e.siden else None, "ms": round(statistics.median(svar), 1) if svar else None,
                        "normal": round(e.normal, 1) if e.normal is not None else None, "spurt": len(nylig), "tap": sum(1 for h in nylig if not h[1]),
                        "fall": sum(1 for f in e.fall if naa - f <= 86400), "sist": round(e.sist_ok, 1) if e.sist_ok else None}
+            if naa < e.ujevn:                              # it is called unsteady for a while after the last miss, and by then the queue can be past it
+                ut[adr]["mist"] = round(e.ujevn - JEVN, 1)
             if e.annet and e.annet["svar"]:
                 ut[adr]["annet"] = e.annet["svar"]
         return ut

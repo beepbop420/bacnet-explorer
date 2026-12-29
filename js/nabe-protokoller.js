@@ -171,6 +171,8 @@
       if (naa.length && (naa.length > funnet.length || j.status === 'done')) {
         funnet = naa;
         mergeDevices(naa, omr);
+        // A unit that was known by its registers has had them named by the server. Until this page knew it too, it stood there as unknown, and nobody read it.
+        if (naa.some((d) => d.forslag && d.forslag.brukt)) await window.nabeMbHjelp.hentKart();
         renderDevices();
       }
       if (j.status !== 'running') break;

@@ -100,7 +100,7 @@
   /* ------------------------------------------------------------- keeping */
   async function lagre() {
     const key = asNokkel();
-    if (!key || !Object.keys(S.cache).length) return;
+    if (!key || !Object.keys(S.cache).length || iFortid()) return;
     if (BES.sendt === key && Date.now() - BES.sendtT < 30 * 60000) return;
     BES.sendt = key; BES.sendtT = Date.now();
     const naa = besokNaa();
@@ -221,7 +221,7 @@
     }
     if (b.dataset.bs === 'lagre') {
       const n = besokNaa();
-      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+      const stamp = veggtid().slice(0, 16).replace(/[: ]/g, '-');
       downloadText(JSON.stringify(n), `nabe-verdier-${(n.navn || 'anlegg').replace(/[^\p{L}\p{N}]+/gu, '-')}-${stamp}.json`, false);
       toast(T(`${Object.values(n.enheter).reduce((s, x) => s + Object.keys(x.p).length, 0)} verdier lagret`, `${Object.values(n.enheter).reduce((s, x) => s + Object.keys(x.p).length, 0)} values saved`));
     } else if (b.dataset.bs === 'fil') {
@@ -295,7 +295,7 @@
     }
     // What is still standing by your hand comes first: it is the last thing to look at before you leave.
     deler.push([T('Står fortsatt overstyrt av deg', 'Still overridden by you'), MINE.map((o) => [navnFor(o.address), punktFor(o.address, o.objid), `${T('prioritet', 'priority')} ${o.priority}, ${T('siden', 'since')} ${hmKort(o.ts)}`])]);
-    deler.push([T('Skrevet i denne økta', 'Written in this session'), SKREVET.map((e) => [navnFor(e.address), punktFor(e.address, e.objid), `${e.action === 'write' ? `${e.before ?? '–'} → ${e.value}` : T('frigitt', 'released')}, ${hmKort(e.ts)}`])]);
+    deler.push([T('Skrevet i denne økta', 'Written in this session'), SKREVET.map((e) => [navnFor(e.address), punktFor(e.address, e.objid), `${e.action === 'write' ? `${e.before ?? '–'} → ${e.value}${e.varig ? T(', satt fast', ', set for good') : ''}` : e.action === 'forget' ? T('latt stå', 'left as it is') : T('frigitt', 'released')}, ${hmKort(e.ts)}`])]);
     let fo = {synlige: [], skjulte: []};
     try { fo = typeof window.forslagNaa === 'function' ? window.forslagNaa() : fo; } catch { /* the sheet stands without it */ }
     deler.push([T('Forslag til service', 'Service suggestions'), fo.synlige.map((p) => [p.tittel, /^\d/.test(p.tittel) ? '' : String(p.rader.length || ''), hvor(p.rader)])]);
@@ -414,7 +414,7 @@
     const trygt = (asNavn() || 'anlegg').replace(/[^\wæøåÆØÅ.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'anlegg';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
-    a.download = `NABE-rapport-${trygt}-${new Date().toISOString().slice(0, 10)}.html`;
+    a.download = `NABE-rapport-${trygt}-${dagNaa()}.html`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     toast(T('Rapporten er lagret som fil', 'The report is saved as a file'));

@@ -55,7 +55,7 @@ MAKS_PAA = max(14 * 3600, AV_ETTER)
 
 M: Dict[str, Any] = {
     "server": None, "tradd": None, "port": PORT_STD, "hoved": 8092,
-    "kode": None, "kode_til": 0.0, "okter": {}, "skriv": False,
+    "kode": None, "kode_til": 0.0, "okter": {}, "skriv": False, "varig": False,
     "maks_min": MAKS_MIN_STD, "til": 0.0, "logg": collections.deque(maxlen=200),
     "feil_ip": {}, "feil_alle": [], "brannmur": (0.0, None),
 }
@@ -90,7 +90,7 @@ def _klem(x: Any, lo: float, hi: float, standard: float) -> float:
     return max(lo, min(hi, v))
 
 
-def regler(metode: str, sti: str, body: Optional[Dict[str, Any]], skriv: bool, maks_min: float) -> Dict[str, Any]:
+def regler(metode: str, sti: str, body: Optional[Dict[str, Any]], skriv: bool, maks_min: float, fast: bool = False) -> Dict[str, Any]:
     """Avgjør om telefonen får gjøre dette kallet, og skriver det om så grensene holder.
     Gir {"ok": True, "body": {...}} eller {"ok": False, "status": 403, "feil": "..."}."""
     if metode == "GET":
@@ -113,6 +113,12 @@ def regler(metode: str, sti: str, body: Optional[Dict[str, Any]], skriv: bool, m
         if str(b.get("prop") or "present-value") != "present-value":
             return {"ok": False, "status": 403, "feil": "Bare present-value kan settes fra mobil"}
         b["prop"] = "present-value"
+        if b.get("varig"):
+            # Set for good: nothing lets go of it if the phone goes out of reach, so it is a permission of its own.
+            if not fast:
+                return {"ok": False, "status": 403, "feil": "Telefonen får bare overstyre en stund. Tillat å sette punkter fast i NABE på PC-en."}
+            b["varig"], b["priority"], b["auto_release_min"] = True, None, None
+            return {"ok": True, "body": b}
         b["priority"] = int(_klem(b.get("priority"), 8, 16, 8))
         b["auto_release_min"] = _klem(b.get("auto_release_min") or maks_min, 0.5, maks_min, maks_min)
         return {"ok": True, "body": b}
@@ -934,7 +940,7 @@ def lag_app():
             o = okt_for(ny_tok)
         if not o:
             return hode(JSONResponse({"ok": False}, status_code=401))
-        svar = hode(JSONResponse({"ok": True, "skriv": M["skriv"], "maks_min": M["maks_min"], "navn": o["navn"], "kjent": bool(ny_tok),
+        svar = hode(JSONResponse({"ok": True, "skriv": M["skriv"], "varig": bool(M["skriv"] and M["varig"]), "maks_min": M["maks_min"], "navn": o["navn"], "kjent": bool(ny_tok),
                                   "aktiv": M.get("aktiv")}))
         if ny_tok:
             sett_cookie(svar, ny_tok)
@@ -959,7 +965,7 @@ def lag_app():
                 body = json.loads(raa or b"{}")
             except Exception:
                 return hode(JSONResponse({"status": "error", "error": "Ugyldig JSON"}, status_code=400))
-        vurd = regler(request.method, sti, body, M["skriv"], M["maks_min"])
+        vurd = regler(request.method, sti, body, M["skriv"], M["maks_min"], bool(M["varig"]))
         if not vurd["ok"]:
             return hode(JSONResponse({"status": "error", "error": vurd["feil"]}, status_code=vurd["status"]))
         send = json.dumps(vurd["body"]).encode() if request.method == "POST" else None
@@ -975,7 +981,7 @@ def lag_app():
             if sti == "/api/write":
                 tekst = ("Slapp " if b.get("release") else f"Satte {b.get('value')} på ") + f"{b.get('objid')} @ {b.get('address')}"
                 if not b.get("release"):
-                    tekst += f" (prio {b.get('priority')}, slippes etter {b.get('auto_release_min'):g} min)"
+                    tekst += " (satt fast)" if b.get("varig") else f" (prio {b.get('priority')}, slippes etter {b.get('auto_release_min'):g} min)"
                 typ, punkt, verdi = ("slipp" if b.get("release") else "skriv"), b.get("objid"), (None if b.get("release") else b.get("value"))
             else:
                 tekst = f"Prøv-og-se-svar på {b.get('padrag')} @ {b.get('address')}, trinn {b.get('trinn')}"
@@ -1038,7 +1044,7 @@ def stopp() -> Dict[str, Any]:
     M["kode"] = None
     del_stopp()
     M["okter"].clear()
-    M["skriv"] = False
+    M["skriv"] = M["varig"] = False
     if M.get("hotspot_vaar"):
         # Det NABE slo på, slår NABE av igjen. Det tar noen sekunder, så det skjer i bakgrunnen.
         M["hotspot_vaar"] = False
@@ -1612,7 +1618,7 @@ def status() -> Dict[str, Any]:
     for r in okter:
         r["vei"] = vei_inn(r["ip"], adr)
     return {
-        "status": "done", "paa": paa, "port": M["port"], "skriv": M["skriv"], "maks_min": M["maks_min"],
+        "status": "done", "paa": paa, "port": M["port"], "skriv": M["skriv"], "varig": bool(M["skriv"] and M["varig"]), "maks_min": M["maks_min"],
         "kode": M["kode"] if paa and M["kode"] and naa < M["kode_til"] else None,
         "kode_rest_s": max(0, int(M["kode_til"] - naa)) if paa else 0,
         "av_rest_s": max(0, int(M["til"] - naa)) if paa else 0,

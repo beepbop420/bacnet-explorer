@@ -1,0 +1,176 @@
+"""Checks that need neither a server nor a browser: the history, how names are read, schedules and machine numbers, locked and drawn PDFs,
+rooms found on a floor plan, and pictures fitted to the plant. Every name here is made up."""
+import hashlib
+import json
+import re
+import struct
+import subprocess
+import zlib
+from pathlib import Path
+
+HER = Path(__file__).parent
+_PAD = bytes.fromhex("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A")
+
+
+def _node(kode: str):
+    r = subprocess.run(["node", "-"], input=kode, cwd=HER, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return {"feil": (r.stderr or r.stdout)[-300:]}
+
+
+def _historie(sjekk) -> None:
+    import nabe_historie as nh
+    h, t0 = nh.Historie(), 1_800_000_000.0
+    for i in range(100):
+        h.noter("a", {"analog-input,1": 20 + i * .1, "binary-value,1": "active" if 40 <= i < 60 else "inactive"}, {"binary-value,1": ["in-alarm"] if 50 <= i < 55 else []}, t0 + 15 * i, 90)
+    s = h.enheter["a"].serier
+    sjekk("historie: verdien ved et tidspunkt, og ingenting før den første", abs(s["analog-input,1"].ved(t0 + 750) - 25) < .06 and s["binary-value,1"].ved(t0 + 675) == "active"
+          and s["binary-value,1"].ved(t0 + 975) == "inactive" and s["analog-input,1"].ved(t0 - 1) is None)
+    h.noter("a", {"analog-input,1": 40.0}, {}, t0 + 5000, 90)
+    sjekk("historie: et hull er et hull, ikke en strek", s["analog-input,1"].ved(t0 + 3000) is None and h.serie("a", "analog-input,1", t0, t0 + 6000)["v"].count(None) == 1)
+    h.kjenn("a", 7, {f"o{i}": f"n{i}" for i in range(5)})
+    h.kjenn("a", None, {f"o{i}": f"annet{i}" for i in range(5)})
+    sjekk("historie: en annen enhet på samme adresse begynner på nytt", not h.enheter["a"].serier)
+    for i in range(20000):
+        h.noter("b", {"analog-input,1": 20 + i * 7 % 13 / 9}, {}, t0 + 4 * i, 60)
+    b = h.enheter["b"].serier["analog-input,1"]
+    sjekk("historie: et punkt vokser ikke uten ende", len(b.t) <= nh.MAKS and all(p <= q for p, q in zip(b.t, b.t[1:])))
+
+
+_TOLK = r"""
+const fs = require('fs'), vm = require('vm'), w = {}, c = vm.createContext({window: w, console, T: (a) => a, SPRAAK: 'nb', navigator: {}, setTimeout, performance, document: {documentElement: {}, addEventListener() {}}});
+for (const f of ['nabe-skjema-ordbok', 'nabe-rom', 'nabe-tolk']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), c);
+const t = w.nabeTolk, p = (name, type, value, mer) => ({name, type, value, objid: type + ',1', description: '', units: '', flags: [], ...mer});
+const x = (n, ty, v, m) => { const q = p(n, ty, v, m), r = t.tolkPunkt(q); return [r.rolle, r.art, r.si && r.si[0], r.si && r.si[1], t.erAlarmpunkt(q), t.alarmstand(q)]; };
+const d = (v) => { const q = p('s36041.SYSTEM.Status', 'analog-value', v), r = t.driftsstatus(q); return [r.ord, r.gaar, r.stans]; };
+console.log(JSON.stringify({x1: x('s36041.SYSTEM.Utekomp.X1', 'analog-value', -20), min: x('s36041.SYSTEM.SpMin', 'analog-value', 15), qd: x('s36041.QD401', 'binary-input', 'inactive'), qt: x('s36041.QT401', 'binary-input', 'active'),
+  ry: x('s36041.RY401', 'binary-input', 'active'), com: x('SYSTEM.XZ001_COM', 'binary-value', 'inactive'), oe: x('FBOE01.Energy', 'analog-value', 4), ka: x('s36041.SYSTEM.KaInntak', 'binary-output', 'active'), reset: x('s36041.SYSTEM.Reset', 'binary-value', 'active'),
+  ur: d(16646), hand: d(65794), feil: d(65537), tom: d(0),
+  snudd: [['s36041.DI8091.Drift', 'binary-output', ['På', 'Av']], ['s36041.Brannstopp', 'binary-output', ['Drift', 'Stopp']], ['s36041.X', 'binary-input', ['På', 'Av']], ['s36041.DI8091.Drift', 'binary-output', ['Av', 'På']]].map(([n, ty, st]) => !!t.snudd(p(n, ty, 'active', {state_text: st})))}));
+"""
+
+
+def _tolk(sjekk) -> None:
+    r = _node(_TOLK)
+    if "feil" in r and isinstance(r["feil"], str):
+        sjekk("tolk: navnetolken går uten nettleser", False, r["feil"])
+        return
+    sjekk("tolk: kurvepunkter og grenser er innstillinger, og sies med ord på begge språk", r["x1"][:2] == ["innstilling", ""] and "utetemperatur" in (r["x1"][2] or "") and r["x1"][3] != r["x1"][2] and r["min"][0] == "innstilling", str((r["x1"], r["min"])))
+    sjekk("tolk: filtervakt og røykdetektor i ro er i orden, frostvakt påstås det ikke noe om", r["qd"][4:] == [True, False] and r["ry"][4:] == [True, True] and r["qt"][4:] == [True, None], str((r["qd"], r["ry"], r["qt"])))
+    sjekk("tolk: kommunikasjonsfeil er alarm, kvittering er det ikke", r["com"][4] is True and r["reset"][4] is False, str((r["com"], r["reset"])))
+    sjekk("tolk: FBOE01 er en energimåler, og KaInntak er et spjeld", r["oe"][1] == "energimaaler" and r["ka"][1] == "spjeld", str((r["oe"], r["ka"])))
+    sjekk("tolk: driftsstatus sier hvem som bestemmer, og null sier ingenting", r["ur"][:2] == ["På, eget ur", True] and r["hand"][:2] == ["På, systemvender", True] and r["feil"] == ["Stoppet av systemfeil", False, True] and r["tom"][0] == "", str([r[k] for k in ("ur", "hand", "feil", "tom")]))
+    sjekk("tolk: ord som står feil vei, sees på utganger og aldri på innganger eller stoppsignaler", r["snudd"] == [True, False, False, False], str(r["snudd"]))
+
+
+def _ur(sjekk) -> None:
+    import nabu_ur as nu
+    feil = [t for t, v in (("s36041.SYSTEM.ShedOnOff.UR", [("360", 41)]), ("Drifts UR | 360.041", [("360", 41)]), ("434.001-UR01", []), ("Schedule 12", []), ("434.001 320.002-UR001", [("320", 2)])) if nu.numre(t) != v]
+    feil += [str(t) for t, v in ((("s.SYSTEM.ShedOnOff.UR",), "drift"), (("s.SYSTEM.ShedLavHoy.UR",), "hastighet"), (("Schedule", "Nattsenking radiatorkurs"), "natt"), (("Schedule", ""), "")) if nu.hva(*t) != v]
+    feil += [s for s, nr, v in (("../../../schedules/s36099$2eSYSTEM$2eShedOnOff$2eUR", "360.41", "../../../schedules/s36041$2eSYSTEM$2eShedOnOff$2eUR"), ("../../../schedules/Schedule", "360.41", "../../../schedules/Schedule")) if nu.med_nr(s, nr) != v]
+    sjekk("nabu: et tidsprogram hører til systemet navnet sier", not feil, str(feil))
+
+
+def _maskinnr(sjekk) -> None:
+    import nabu_maskin as m
+    rad = lambda tag, b="": ["", "", "", tag, "0", "1", "", "", "", "", b] + [""] * 28
+    a, v = ["VP A", "VP B", "Kjøl", "VP C"], [1, 1, 0, 1]
+    e = [{"navn": x, "rader": []} for x in a] + [{"navn": "US1", "rader": [rad("320.001.RT401.MV", "Hovedkurs tur"), rad("320.002.RT401.MV", "Kurs"), rad("370.001.RT401.MV", "Kjøling")]}]
+    nr = lambda valg: [".".join(m.nummerer(e, {i: {"varmer": q} for i, q in enumerate(v)}, valg)[i][:3]) for i in range(4)]
+    sjekk("nabu: maskinene får hvert sitt nummer, og den ene flytter ikke de andre", nr({}) == ["320.001.IK001", "320.001.IK002", "370.001.IK001", "320.001.IK003"]
+          and nr({"VP B": {"system": "350.002.IK007"}}) == ["320.001.IK001", "350.002.IK007", "370.001.IK001", "320.001.IK003"], str(nr({})))
+
+
+# --------------------------------------------------------------------------- PDF
+def _pdf(tekster: list[tuple], laas: str | None = None, ta_ut: bool = True) -> bytes:
+    """A small drawing. `laas` closes it: "" against changes only, a word so that it can not be opened without. `ta_ut` is what the
+    lock says about taking the text out."""
+    strom = zlib.compress((" ".join(f"{x} 100 m {x} 500 l S" for x in range(40, 700, 40)) + " " + " ".join(f"BT /F1 9 Tf 1 0 0 1 {x} {y} Tm ({t}) Tj ET" for x, y, t in tekster)).encode("cp1252"))
+    obj = {1: b"<</Type/Catalog/Pages 2 0 R>>", 2: b"<</Type/Pages/Kids[3 0 R]/Count 1/MediaBox[0 0 800 600]>>", 3: b"<</Type/Page/Parent 2 0 R/Contents 5 0 R/Resources<</Font<</F1 4 0 R>>>>>>",
+           4: b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/FirstChar 32/Widths[" + b"500 " * 224 + b"]>>"}
+    mer = b""
+    if laas is not None:
+        def rc4(k, d):
+            s, j, ut = list(range(256)), 0, bytearray()
+            for i in range(256):
+                j = (j + s[i] + k[i % len(k)]) % 256
+                s[i], s[j] = s[j], s[i]
+            i = j = 0
+            for q in d:
+                i = (i + 1) % 256
+                j = (j + s[i]) % 256
+                s[i], s[j] = s[j], s[i]
+                ut.append(q ^ s[(s[i] + s[j]) % 256])
+            return bytes(ut)
+        md5 = lambda x: hashlib.md5(x).digest()
+        gang = lambda k, d: [d := rc4(bytes(q ^ i for q in k), d) for i in range(20)][-1]
+        bruker, ident, p = laas.encode(), b"0123456789abcdef", -3888 if ta_ut else -3904
+        k = md5((b"eier" + _PAD)[:32])
+        for _ in range(50):
+            k = md5(k)
+        o = gang(k, (bruker + _PAD)[:32])
+        key = md5((bruker + _PAD)[:32] + o + struct.pack("<i", p) + ident)
+        for _ in range(50):
+            key = md5(key)
+        u = gang(key, md5(_PAD + ident)) + b"\0" * 16
+        strom = rc4(md5(key + struct.pack("<I", 5)[:3] + b"\0\0"), strom)
+        obj[6] = b"<</Filter/Standard/V 2/R 3/Length 128/P %d/O<%s>/U<%s>>>" % (p, o.hex().encode(), u.hex().encode())
+        mer = b"/Encrypt 6 0 R/ID[<%s><%s>]" % (ident.hex().encode(), ident.hex().encode())
+    return (b"%PDF-1.5\n5 0 obj\n<</Filter/FlateDecode/Length " + str(len(strom)).encode() + b">>\nstream\n" + strom + b"\nendstream\nendobj\n"
+            + b"".join(b"%d 0 obj\n%s\nendobj\n" % q for q in obj.items()) + b"trailer\n<</Root 1 0 R" + mer + b">>\n%%EOF")
+
+
+def _tegning(sjekk) -> None:
+    import nabu_plan
+    rom = [(100, 400, "A101"), (300, 400, "A102"), (500, 400, "A103")]
+    aapen, laast = nabu_plan.pdf(_pdf(rom), 1), None
+    ord_ = lambda d: sorted(w for o in d["ord"] for w in ([o[5]] if isinstance(o[5], str) else o[5]))
+    sjekk("nabu: en plantegning blir strek uten romnumrene, og numrene følger med for seg", aapen["lest"] == "tekst" and ord_(aapen) == ["A101", "A102", "A103"] and "A101" not in (aapen.get("svg") or "A101"), str(aapen)[:300])
+    try:
+        laast = nabu_plan.pdf(_pdf(rom, ""), 1)
+    except ValueError as e:
+        laast = {"ord": [], "lest": str(e)}
+    sjekk("nabu: en PDF som bare er låst mot endring, leses", laast["lest"] == "tekst" and ord_(laast) == ["A101", "A102", "A103"], str(laast)[:200])
+    import nabu_pdf
+    def svar(*a):
+        try:
+            nabu_pdf.side(_pdf(rom, *a), 1)
+            return "åpnet"
+        except ValueError as e:
+            return str(e)
+    sjekk("nabu: en PDF med passord åpnes ikke, og en som sier nei til at teksten tas ut, blir hørt", [svar("hemmelig"), svar("", False)] == ["kryptert", "laast"], str([svar("hemmelig"), svar("", False)]))
+
+
+def _planrom(sjekk) -> None:
+    r = _node("""const m = require('./js/nabu-planles.js'), o = (t, x, y) => [x, y, 30, 10, 0, t], k = (id, plan) => ({id, nr: id.split('|')[1], plan});
+const f = (ord, rom, mer) => { const s = m.planFinn(ord, rom, {w: 1000, h: 700, fil: '', ...mer}); return s && {plan: s.plan, sted: [...s.sted.keys()].sort(), tvil: [...s.tvil]}; };
+const rom = ['A101', 'A102', 'A103', 'A104'].map((n) => k('b|' + n, '1')).concat(['A201', 'A202'].map((n) => k('b|' + n, '2')));
+console.log(JSON.stringify({rett: f([o('A101', 100, 100), o('A102', 300, 100), o('A.103', 500, 100), o('A-104', 700, 100)], rom), likt: m.planLesesSom('3G7', '367'), ulikt: m.planLesesSom('3G7', '3H7'), areal: m.planTall('13.3', true)}));""")
+    sjekk("nabu: rommene finnes på tegningen også når arkitekten skriver nummeret på sin måte", (r.get("rett") or {}).get("sted") == [f"b|A10{i}" for i in range(1, 5)] and r["rett"]["plan"] == "1" and not r["rett"]["tvil"], str(r)[:300])
+    sjekk("nabu: et tegn som er lest feil, kan bare være et det ligner på", bool(r.get("likt")) and r.get("ulikt") is None, str(r)[:200])
+
+
+def _tilpass(sjekk) -> None:
+    import nabu_tilpass as nt
+    hand = ('<Picture image="x/symbols/icon/hand_yellow.svg"><ValueBinding ord="$(slotPath)/Auto" popupEnabled="false"><IEnumToSimple name="visible" map="baja:Boolean 3=false;default=true;"/></ValueBinding></Picture>')
+    lampe = '<Picture image="x/symbols/box/box_10x10_white.svg"><ValueBinding ord="$(slotPath)/Start" popupEnabled="false"><IBooleanToSimple name="image"/></ValueBinding></Picture>'
+    ventil = '<Picture image="x/symbols/valve/up.svg"><ValueBinding ord="$(slotPath)/S" popupEnabled="false"><IBooleanToSimple name="image"/></ValueBinding></Picture>'
+    sjekk("nabu: hånd og lampe er usanne uten signal, symbolet av ventilen er det ikke", nt._uten(hand + lampe + ventil) == {("slotPath", "Auto"), ("slotPath", "Start")}, str(nt._uten(hand + lampe + ventil)))
+    sjekk("nabu: den gule hånda følger tilstanden som betyr auto på venderen", 'map="baja:Boolean 1=false;default=true;"' in nt._med_auto(hand, {("slotPath", "Auto"): "1"}) and "default=false" in nt._med_auto(hand, {("slotPath", "Auto"): ""})
+          and nt._med_auto(hand, {}) == hand)
+    sjekk("nabu: bare vendere med auto et annet sted enn på 3 tilpasses", nt.autotilstander([("/a", [(1, "Auto"), (2, "Av")]), ("/b", [(1, "Av"), (2, "På"), (3, "Auto")]), ("/c", [(1, "Av"), (2, "På")]), ("/d", [])]) == {"/a": "1", "/c": ""})
+    x = '<px><content><CanvasPane><PxInclude layout="0,0,9,9" ord="file:^px/Bygg/B/Include/320/v.px" variables="slotPath=s:slot$3aSB41"/></CanvasPane></content></px>'
+    base = "/Drivers/N/E/points/320"
+    bib = nt.Bibliotek("px/Bygg/B")
+    ut = nt.side(x, base, {base, base + "/SB41", base + "/SB41/BO"}, bib, {"Include/320/v.px": "<px><Picture><ValueBinding ord=\"$(slotPath)/SB_BO\"/></Picture></px>"})
+    sjekk("nabu: malens egne symboler spør også etter navnene anlegget har", "Include/v.px" in ut and any("$(slotPath)/BO" in q for q in bib.filer.values()), ut + str(bib.filer))
+
+
+def kjor(sjekk) -> None:
+    for f in (_historie, _tolk, _ur, _maskinnr, _tegning, _planrom, _tilpass):
+        try:
+            f(sjekk)
+        except Exception as e:                                               # one part that fails must not hide the others
+            sjekk(f"runde: {f.__name__.strip('_')} går uten feil", False, f"{type(e).__name__}: {e}"[:300])

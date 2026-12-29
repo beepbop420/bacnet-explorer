@@ -71,7 +71,7 @@
 
   function boks() {
     const p = S.pointIndex && S.pointIndex.get(S.selected), rot = $('inspector'); if (!p || !rot || !(raa(p) || raaKnx(p)) || rot.querySelector('.rg-sect')) return;
-    const l = tolk(p), etterEl = rot.querySelector('.insp-val') || rot.querySelector('.insp-sub'); if (!l.length || !etterEl) return;
+    const l = tolk(p), etterEl = rot.querySelector('.ting-fakta') || rot.querySelector('.insp-sub'); if (!l.length || !etterEl) return;
     const d = document.createElement('div'); d.className = 'rg-sect';
     d.innerHTML = `<h4>${T('Hva kan det være', 'What it may be')}</h4>${l.map((x, i) => `<div class="rg-rad">${x.tekst ? `<b>${esc(x.tekst)}</b>` : ''}<span>${esc(x.hva)}</span>${x.felter ? `<button type="button" class="btn" data-rg="${i}">${T('Bruk', 'Use')}</button>` : ''}</div>`).join('')}`;
     d.addEventListener('click', async (e) => {

@@ -72,9 +72,13 @@
      a fan are not the room, whatever room they are said to be in. */
   const NR = '(?:[A-ZÆØÅ]{0,2}\\d{3,4}[A-Z]?|[UKPM]?\\d{1,2}[-.]\\d{2,3}[a-z]?)', ROMORD = new RegExp(`\\b(?:rom|room)\\s+\\+?(${NR}(?:\\s?/\\s?${NR})*)(?![\\w/])`, 'i');
   const ROMTING = /bevegelse|tilstede|n[æa]rv[æa]r|motion|presence|occupancy|spjeld|damper|\bvav\b|temp|co2|luftkval|\blys|light|radiator|ventil(?!asjon)|valve|persienne|solskj|blind/i, IKKEROM = /brann|\bfire|r[øo]yk|smoke|\b(re)?tur(temp|vann|\b)|\b(tilluft|avtrekk)s?temp|flow temp|return temp/i, HAR_KODE = /(?<![A-Za-z0-9])[A-Z]{2}\d{2,4}(?![0-9])/;
+  /* On KNX, and on many a room controller, the words are the name itself: «Rom 101 Temperatur», «Kontor 214 lys 2», «Room 7 Setpoint». */
+  const NAVNORD = new RegExp(`^(?:\\d{1,2}\\.?\\s*(?:etg|etasje|floor|plan)\\w*\\.?\\s+)?(?:[^\\d]{0,30}[\\s,.:/-])?(?:rom|room|kontor|office|klasserom|classroom|m[øo]e?terom|meeting room|grupperom|arbeidsrom|undervisningsrom|korridor|corridor|garderobe|soverom|bedroom|sone|zone)[\\s.]+(?:nr\\.?\\s*)?\\+?(${NR}|\\d{1,2}[a-z]?)(?=[\\s,:_-]+\\D)[\\s,:_-]+(.+)$`, 'i');
+  const NAVNTING = /sett?.?punkt|set.?point|[øo]nsket|fukt|humid|modus|\bmode\b|scene|dimm|gardin|vindu|window|\bpir\b|\bsp\b|varme|heat|kj[øo]l|cool/i, IKKENAVNET = /supply|discharge|innbl[åa]s|tilluft|avtrekk|extract|exhaust|vann|water|m[åa]ler|meter|energi|kwh/i;
   function iOrd(navn, beskr) {
-    const b = String(beskr || ''), m = ROMORD.exec(b);
-    return m && ROMTING.test(b) && !IKKEROM.test(b) && !HAR_KODE.test(String(navn || '')) ? pen(m[1].replace(/\s/g, '')) : '';
+    const n = String(navn || ''), b = String(beskr || ''); if (HAR_KODE.test(n)) return '';
+    const m = ROMORD.exec(b); if (m && ROMTING.test(b) && !IKKEROM.test(b)) return pen(m[1].replace(/\s/g, ''));
+    const v = / /.test(n) && NAVNORD.exec(n); return v && (ROMTING.test(v[2]) || NAVNTING.test(v[2])) && !IKKEROM.test(v[2]) && !IKKENAVNET.test(v[2]) ? pen(v[1]) : '';
   }
 
   /* One name taken apart, without deciding what it means: {hus, etg: the floor as it is written, nr, sikker}. */

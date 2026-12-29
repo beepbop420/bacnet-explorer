@@ -13,9 +13,9 @@ import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from bacpypes3.pdu import Address
-from bacpypes3.basetypes import ErrorType
+from bacpypes3.basetypes import DateTime, ErrorType
 from bacpypes3.apdu import ErrorRejectAbortNack
-from bacpypes3.primitivedata import Enumerated, Boolean, BitString, Null
+from bacpypes3.primitivedata import BitString, Boolean, Date, Enumerated, Null, OctetString, Time
 
 def _hold_udp_i_gang() -> None:
     """Windows: one failed re-arming of the UDP read ends it for good, and the socket is deaf until NABE connects again.
@@ -129,14 +129,107 @@ DETAIL_PROPS_BY_TYPE = {
     "multi-state-input": ["number-of-states", "state-text"],
     "multi-state-output": ["number-of-states", "state-text", "relinquish-default", "priority-array"],
     "multi-state-value": ["number-of-states", "state-text", "relinquish-default", "priority-array"],
+    "accumulator": ["units", "scale", "prescale", "max-pres-value", "value-change-time", "value-before-change", "value-set", "pulse-rate"],
+    "pulse-converter": ["units", "scale-factor", "adjust-value", "count", "update-time", "input-reference"],
+    "loop": ["controlled-variable-value", "controlled-variable-units", "setpoint", "output-units", "controlled-variable-reference",
+             "setpoint-reference", "manipulated-variable-reference", "action", "proportional-constant", "integral-constant",
+             "derivative-constant", "bias", "minimum-output", "maximum-output", "update-interval"],
+    "integer-value": ["units", "min-pres-value", "max-pres-value", "relinquish-default", "priority-array", "high-limit", "low-limit"],
+    "positive-integer-value": ["units", "min-pres-value", "max-pres-value", "relinquish-default", "priority-array", "high-limit", "low-limit"],
+    "large-analog-value": ["units", "min-pres-value", "max-pres-value", "relinquish-default", "priority-array", "high-limit", "low-limit"],
+    "characterstring-value": ["relinquish-default", "priority-array"],
+    "bitstring-value": ["bit-text", "relinquish-default", "priority-array"],
+    "lighting-output": ["tracking-value", "lighting-command", "in-progress", "default-fade-time", "relinquish-default", "priority-array"],
+    "binary-lighting-output": ["feedback-value", "relinquish-default", "priority-array"],
+    "life-safety-point": ["tracking-value", "mode", "silenced", "operation-expected"],
+    "life-safety-zone": ["tracking-value", "mode", "silenced", "operation-expected"],
+    "access-door": ["door-status", "lock-status", "door-alarm-state"],
+    "timer": ["timer-state", "timer-running", "initial-timeout", "default-timeout"],
+    # Objects with no value of their own. What is asked for is what somebody who opens one of them wants to know.
+    "notification-class": ["notification-class", "priority", "ack-required", "recipient-list"],
+    "event-enrollment": ["event-type", "object-property-reference", "notification-class", "notify-type", "event-enable"],
+    "program": ["program-state", "reason-for-halt", "description-of-halt"],
+    "file": ["file-type", "file-size", "modification-date", "archive", "read-only", "file-access-method"],
+    "calendar": ["date-list"],
+    "averaging": ["average-value", "minimum-value", "maximum-value", "window-interval", "valid-samples", "object-property-reference"],
+    "structured-view": ["node-type", "node-subtype", "subordinate-list"],
+    "trend-log": ["enable", "logging-type", "log-interval", "stop-when-full", "record-count", "buffer-size", "log-device-object-property"],
+    "trend-log-multiple": ["enable", "logging-type", "log-interval", "stop-when-full", "record-count", "buffer-size", "log-device-object-property"],
+    "event-log": ["enable", "stop-when-full", "record-count", "buffer-size"],
+    "device": ["vendor-name", "model-name", "firmware-revision", "application-software-version", "serial-number", "location", "protocol-revision", "system-status",
+               "max-apdu-length-accepted", "segmentation-supported", "last-restart-reason", "time-of-device-restart"],
+    "group": ["list-of-group-members"],
+    "global-group": ["group-members"],
+    "network-port": ["network-type", "ip-address", "ip-subnet-mask", "ip-default-gateway", "ip-dhcp-enable", "bacnet-ip-udp-port", "bacnet-ip-mode",
+                     "network-number", "mac-address", "link-speed", "changes-pending"],
 }
+# Properties that point to another object, one or a row of them.
+PEKERE = {"controlled-variable-reference", "manipulated-variable-reference", "setpoint-reference", "input-reference", "object-property-reference",
+          "log-device-object-property", "subordinate-list", "list-of-group-members", "group-members", "list-of-object-property-references"}
+INGEN_OBJEKT = 4194303                # the instance number the standard keeps for "none"
 
 ANALOG_TYPES = {"analog-input", "analog-output", "analog-value"}
 BINARY_TYPES = {"binary-input", "binary-output", "binary-value"}
 MULTISTATE_TYPES = {"multi-state-input", "multi-state-output", "multi-state-value"}
 
-# Object types that carry a live present-value worth showing/polling.
-VALUE_TYPES = ANALOG_TYPES | BINARY_TYPES | MULTISTATE_TYPES
+# A number that is none of the three analog ones: meters, hours, big counters, light in percent, and what the loop of a controller gives.
+TALL_TYPES = {"accumulator", "pulse-converter", "loop", "integer-value", "positive-integer-value", "large-analog-value",
+              "lighting-output", "timer", "staging", "command"}
+# A word, a date, a time of day, a row of bits.
+ORD_TYPES = {"characterstring-value", "date-value", "time-value", "datetime-value", "date-pattern-value", "time-pattern-value",
+             "datetime-pattern-value", "bitstring-value", "octetstring-value", "binary-lighting-output", "life-safety-point",
+             "life-safety-zone", "access-door", "load-control", "channel"}
+SKRIVBARE = {"analog-output", "analog-value", "binary-output", "binary-value", "multi-state-output", "multi-state-value",
+             "integer-value", "positive-integer-value", "large-analog-value", "characterstring-value", "lighting-output", "binary-lighting-output"}
+
+# Object types that carry a live present-value worth showing/polling. The nine first are what most controllers have and nothing else.
+# Meters come as accumulators, and Siemens, Schneider and Honeywell keep modes, hours and texts in values of their own.
+VALUE_TYPES = ANALOG_TYPES | BINARY_TYPES | MULTISTATE_TYPES | TALL_TYPES | ORD_TYPES
+
+# What one step of an accumulator is worth, by (address, object): it counts in whole steps, and says beside it that they are, say, thousandths.
+SKALA: Dict[Tuple[str, str], float] = {}
+
+
+def verdi(v: Any) -> Any:
+    """A present value: a number, a word, or active and inactive. A date, a time of day, a row of bits and raw bytes have no number to
+    be, and are written the way a person would write them. 255 in a date is "any"."""
+    if isinstance(v, DateTime):
+        return f"{verdi(v.date)} {verdi(v.time)}"
+    if isinstance(v, Date):
+        aar, mnd, dag = v[0], v[1], v[2]
+        return f"{aar + 1900 if aar != 255 else '****'}-{f'{mnd:02d}' if mnd != 255 else '**'}-{f'{dag:02d}' if dag != 255 else '**'}"
+    if isinstance(v, Time):
+        t, m, s = (f"{x:02d}" if x != 255 else "**" for x in v[:3])
+        return f"{t}:{m}" if s in ("00", "**") else f"{t}:{m}:{s}"
+    if isinstance(v, BitString):
+        return "".join("1" if b else "0" for b in v)
+    if isinstance(v, OctetString):
+        raa = bytes(v)
+        return raa.decode("ascii") if len(raa) > 1 and all(32 <= b < 127 for b in raa) else raa.hex(" ").upper()
+    return serialize(v)
+
+
+def skaler(addr: Any, objid: str, v: Any) -> Any:
+    """What an accumulator has counted, in the unit it says it counts in."""
+    f = SKALA.get((str(addr), objid)) if SKALA else None
+    return float(f"{v * f:.12g}") if f and isinstance(v, (int, float)) and not isinstance(v, bool) else v
+
+
+async def les_skala(app, addr: Address, objids: Sequence[str]) -> Dict[str, float]:
+    """The scale of the accumulators among `objids`, read before their values are shown: without it a meter can be off by a thousand."""
+    ut: Dict[str, float] = {}
+    egne = [o for o in objids if o.startswith("accumulator,")]
+    if not egne:
+        return ut
+    for oid, vals in (await read_objects_bulk(app, addr, egne, props=("scale",))).items():
+        s = vals.get("scale")
+        if s is None or is_error(s):
+            continue
+        hel, flyt = getattr(s, "integerScale", None), getattr(s, "floatScale", None)
+        f = float(flyt) if flyt is not None else 10.0 ** int(hel) if hel is not None else 1.0
+        if math.isfinite(f) and f > 0 and f != 1.0:
+            ut[oid] = SKALA[(str(addr), oid)] = f
+    return ut
 
 
 def is_error(value: Any) -> bool:
@@ -160,6 +253,11 @@ def serialize(value: Any) -> Any:
         return str(value)
     if isinstance(value, Boolean):
         return bool(int(value))
+    # A date and a time of day are rows of numbers to the machine, and [126, 12, 24, 4] to nobody else.
+    if isinstance(value, (Date, Time, OctetString)):
+        return verdi(value)
+    if isinstance(value, DateTime):
+        return f"{verdi(value.date)} {':'.join(f'{x:02d}' if x != 255 else '**' for x in value.time[:3])}"
     if isinstance(value, BitString):
         return [f for f in str(value).replace(";", ",").split(",") if f.strip()]
     if isinstance(value, bool):
@@ -196,6 +294,9 @@ def serialize(value: Any) -> Any:
     # holds one of several, and says nothing about which by itself.
     valg = getattr(value, "_choice", None)
     if isinstance(valg, str):
+        valgt = getattr(value, valg, None)
+        if isinstance(valgt, (DateTime, Date, Time, OctetString)):
+            return serialize(valgt)
         tekst = str(value)
         return serialize(getattr(value, valg, None)) if " object at 0x" in tekst else tekst
 
@@ -210,8 +311,8 @@ def serialize(value: Any) -> Any:
     return tekst
 
 
-# Short display symbols for the units that actually turn up in building
-# automation. Anything not listed falls back to the raw BACnet name.
+# Short display symbols. First what turns up in every plant, then the rest of what the standard has a number for: a meter in kvarh and a sensor in µg/m³
+# are to be read as easily as a temperature. A unit the maker has numbered for itself falls back to its raw name.
 UNIT_SYMBOLS = {
     "degrees-celsius": "°C",
     "degrees-fahrenheit": "°F",
@@ -263,6 +364,44 @@ UNIT_SYMBOLS = {
     "millimeters": "mm",
     "meters": "m",
     "degrees-angular": "°",
+    "square-meters": "m²", "square-feet": "ft²", "square-inches": "in²", "square-centimeters": "cm²", "ohms": "Ω", "milliohms": "mΩ", "kilohms": "kΩ", "megohms": "MΩ",
+    "kilovolts": "kV", "megavolts": "MV", "megavolt-amperes": "MVA", "megavolt-amperes-reactive": "Mvar", "degrees-phase": "°", "power-factor": "cos φ", "joules": "J",
+    "kilojoules": "kJ", "megajoules": "MJ", "btus": "BTU", "kilo-btus": "kBTU", "mega-btus": "MBTU", "therms": "therm", "ton-hours": "TRh",
+    "joules-per-kilogram-dry-air": "J/kg", "kilojoules-per-kilogram-dry-air": "kJ/kg", "megajoules-per-kilogram-dry-air": "MJ/kg", "btus-per-pound-dry-air": "BTU/lb",
+    "btus-per-pound": "BTU/lb", "cycles-per-hour": "/h", "cycles-per-minute": "/min", "per-minute": "/min", "per-second": "/s", "per-hour": "/h", "per-mille": "‰",
+    "inches": "in", "feet": "ft", "centimeters": "cm", "kilometers": "km", "micrometers": "µm", "watts-per-square-foot": "W/ft²",
+    "watts-per-square-meter-degree-kelvin": "W/m²K", "watts-per-meter-per-degree-kelvin": "W/mK", "lumens": "lm", "foot-candles": "fc", "candelas": "cd",
+    "candelas-per-square-meter": "cd/m²", "kilograms": "kg", "grams": "g", "milligrams": "mg", "pounds-mass": "lb", "tons": "t", "kilograms-per-second": "kg/s",
+    "kilograms-per-minute": "kg/min", "kilograms-per-hour": "kg/h", "grams-per-second": "g/s", "grams-per-minute": "g/min", "tons-per-hour": "t/h",
+    "pounds-mass-per-second": "lb/s", "pounds-mass-per-minute": "lb/min", "pounds-mass-per-hour": "lb/h", "btus-per-hour": "BTU/h", "kilo-btus-per-hour": "kBTU/h",
+    "horsepower": "hp", "tons-refrigeration": "TR", "milliwatts": "mW", "pounds-force-per-square-inch": "psi", "hectopascals": "hPa", "centimeters-of-water": "cmH₂O",
+    "millimeters-of-water": "mmH₂O", "inches-of-water": "inH₂O", "millimeters-of-mercury": "mmHg", "centimeters-of-mercury": "cmHg", "inches-of-mercury": "inHg",
+    "psi-per-degree-fahrenheit": "psi/°F", "pascal-seconds": "Pa·s", "degree-days-celsius": "°C·d", "degree-days-fahrenheit": "°F·d", "delta-degrees-fahrenheit": "°F",
+    "degrees-celsius-per-minute": "°C/min", "degrees-fahrenheit-per-hour": "°F/h", "degrees-fahrenheit-per-minute": "°F/min", "degrees-kelvin-per-hour": "K/h",
+    "minutes-per-degree-kelvin": "min/K", "years": "år", "months": "mnd", "weeks": "uker", "milliseconds": "ms", "hundredths-seconds": "cs",
+    "kilometers-per-hour": "km/h", "miles-per-hour": "mph", "feet-per-second": "ft/s", "feet-per-minute": "ft/min", "millimeters-per-second": "mm/s",
+    "millimeters-per-minute": "mm/min", "meters-per-minute": "m/min", "meters-per-hour": "m/h", "meters-per-second-per-second": "m/s²", "cubic-feet": "ft³",
+    "imperial-gallons": "gal (UK)", "us-gallons": "gal", "milliliters": "ml", "cubic-meters-per-minute": "m³/min", "cubic-meters-per-day": "m³/d",
+    "cubic-feet-per-second": "ft³/s", "cubic-feet-per-minute": "cfm", "cubic-feet-per-hour": "ft³/h", "cubic-feet-per-day": "ft³/d",
+    "imperial-gallons-per-minute": "gpm (UK)", "us-gallons-per-minute": "gpm", "us-gallons-per-hour": "gal/h", "milliliters-per-second": "ml/s",
+    "parts-per-billion": "ppb", "radians": "rad", "radians-per-second": "rad/s", "kilohertz": "kHz", "megahertz": "MHz", "percent-obscuration-per-foot": "%/ft",
+    "percent-obscuration-per-meter": "%/m", "joules-per-degree-kelvin": "J/K", "kilojoules-per-degree-kelvin": "kJ/K", "megajoules-per-degree-kelvin": "MJ/K",
+    "joules-per-kilogram-degree-kelvin": "J/kgK", "joules-per-cubic-meter": "J/m³", "joules-per-hours": "J/h", "joule-seconds": "J·s",
+    "kilowatt-hours-per-square-meter": "kWh/m²", "kilowatt-hours-per-square-foot": "kWh/ft²", "megajoules-per-square-meter": "MJ/m²",
+    "megajoules-per-square-foot": "MJ/ft²", "watt-hours-per-cubic-meter": "Wh/m³", "watt-hours-reactive": "varh", "kilowatt-hours-reactive": "kvarh",
+    "megawatt-hours-reactive": "Mvarh", "volt-ampere-hours": "VAh", "kilovolt-ampere-hours": "kVAh", "megavolt-ampere-hours": "MVAh",
+    "volt-ampere-hours-reactive": "varh", "kilovolt-ampere-hours-reactive": "kvarh", "megavolt-ampere-hours-reactive": "Mvarh", "volts-square-hours": "V²h",
+    "ampere-square-hours": "A²h", "ampere-seconds": "As", "newton": "N", "newton-meters": "Nm", "newton-seconds": "N·s", "newtons-per-meter": "N/m",
+    "square-meters-per-newton": "m²/N", "amperes-per-meter": "A/m", "amperes-per-square-meter": "A/m²", "ampere-square-meters": "A·m²", "farads": "F", "henrys": "H",
+    "ohm-meters": "Ω·m", "ohm-meter-per-square-meter": "Ω/m", "siemens": "S", "millisiemens": "mS", "micro-siemens": "µS", "siemens-per-meter": "S/m", "teslas": "T",
+    "webers": "Wb", "volts-per-degree-kelvin": "V/K", "volts-per-meter": "V/m", "decibels": "dB", "decibels-millivolt": "dBmV", "decibels-volt": "dBV",
+    "grams-per-gram": "g/g", "kilograms-per-kilogram": "kg/kg", "grams-per-kilogram": "g/kg", "milligrams-per-gram": "mg/g", "milligrams-per-kilogram": "mg/kg",
+    "grams-per-milliliter": "g/ml", "grams-per-liter": "g/l", "milligrams-per-liter": "mg/l", "micrograms-per-liter": "µg/l", "kilograms-per-cubic-meter": "kg/m³",
+    "grams-per-cubic-meter": "g/m³", "milligrams-per-cubic-meter": "mg/m³", "micrograms-per-cubic-meter": "µg/m³", "nanograms-per-cubic-meter": "ng/m³",
+    "grams-per-cubic-centimeter": "g/cm³", "grams-per-square-meter": "g/m²", "becquerels": "Bq", "kilobecquerels": "kBq", "megabecquerels": "MBq", "gray": "Gy",
+    "milligray": "mGy", "microgray": "µGy", "sieverts": "Sv", "millisieverts": "mSv", "microsieverts": "µSv", "microsieverts-per-hour": "µSv/h",
+    "nephelometric-turbidity-unit": "NTU", "currency1": "¤", "currency2": "¤", "currency3": "¤", "currency4": "¤", "currency5": "¤", "currency6": "¤", "currency7": "¤",
+    "currency8": "¤", "currency9": "¤", "currency10": "¤",
 }
 
 
@@ -363,6 +502,32 @@ RUNDE: contextvars.ContextVar = contextvars.ContextVar("nabe_runde", default=Non
 # How long each device usually takes, in seconds. A packet that is lost is not found out about before the protocol's own
 # three seconds are over, and that was most of the wait on a link that loses one in fifty.
 SVARTID: Dict[str, float] = {}
+# Who gave no answer the last time it was tried, and since when. A device that has been switched off is found out about once. After that
+# it is asked one small question at a time, until it says something.
+TAUSE: Dict[str, float] = {}
+
+
+def _uten_svar(tekst: str) -> bool:
+    """Nothing came back, as opposed to an answer that says no."""
+    return any(x in tekst for x in ("timeout", "no-response", "noresponse"))
+
+
+def taus(addr: Any) -> bool:
+    return str(addr) in TAUSE
+
+
+async def er_der(app, addr: "Address", objid: str, tider: Sequence[float] = (2.0, 3.5)) -> bool:
+    """Is anybody there? One small question, and an error is an answer too."""
+    for t in tider:
+        try:
+            await spor(lambda: app.read_property(addr, objid, "present-value"), addr, t)
+            return True
+        except COMM_ERRORS as e:
+            if not _uten_svar((str(e) + " " + repr(e)).lower()):
+                TAUSE.pop(str(addr), None)
+                return True
+    TAUSE.setdefault(str(addr), time.time())
+    return False
 
 
 async def spor(lag, addr, timeout: float) -> Any:
@@ -391,6 +556,7 @@ async def spor(lag, addr, timeout: float) -> Any:
                     runde["ferdig"] = True
                     brukt = time.perf_counter() - t0
                     SVARTID[key] = brukt if vanlig is None else .8 * vanlig + .2 * brukt
+                    TAUSE.pop(key, None)
                     return o.result()
                 feil = o.exception()
             if feil is not None and not venter:
@@ -699,6 +865,9 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
 
     `laert_som` is where the size that turned out to be too large is kept: small answers (values) and large ones (names)
     are learned each for itself.
+
+    A question that got nothing back may have been too big for the line, or there is nobody there. One small question tells which. If that
+    gets nothing either, the rest is left unread at once: cutting it in two over and over took minutes at a device that was switched off.
     """
     # `out` lets the caller watch the results accumulate rather than waiting
     # for the return value, so a long read can be shown while it is running.
@@ -712,6 +881,26 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
         done = min(done + n, total)
         if progress:
             progress(done, total)
+
+    taus, svart, proeve = False, 0.0, None
+
+    def uleste(chunk: List[str]) -> None:
+        for oid in chunk:
+            results.setdefault(oid, {p: None for p in props})
+        tick(len(chunk))
+
+    async def ingen_der(spurt: float) -> bool:
+        nonlocal taus, proeve
+        if taus or svart > spurt:                 # somebody has found out already, or another question has been answered since
+            return taus
+        if proeve is None:                        # one asks for all who wonder at the same time
+            proeve = asyncio.ensure_future(er_der(app, addr, objids[0]))
+        p = proeve
+        lever = await asyncio.shield(p)
+        if proeve is p:
+            proeve = None
+        taus = taus or not lever
+        return taus
 
     caps = caps_for(str(addr)) if use_caps else {"rpm": None}
     rpm_ok = caps.get("rpm")
@@ -742,6 +931,7 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
         batch_size = laert
 
     async def handle(chunk: List[str]):
+        nonlocal svart
         # Chunks are cut before the first answer is in. Once one has been refused for want
         # of segmentation, the ones still waiting are cut down to what was learned, instead
         # of each being refused in turn.
@@ -758,38 +948,60 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
                 # request actually goes out, which is the point that matters.
                 if gate is not None:
                     await gate()
+                if taus:
+                    uleste(chunk)
+                    return
                 # Checked here, at the moment it is this chunk's turn: by now an earlier
                 # one may have been refused, and this one need not be.
                 lp2 = caps_for(str(addr)).get(laert_som)
                 skjaer = bool(lp2) and len(chunk) > lp2
+                spurt = time.perf_counter()
                 data = None if skjaer else await _rpm_chunk(app, addr, chunk, props, timeout)
+                stille = data is None and not skjaer and _uten_svar(SISTE_RPM_FEIL)
             if skjaer:
                 await asyncio.gather(*[handle(chunk[i:i + lp2]) for i in range(0, len(chunk), lp2)])
                 return
             if data is not None:
+                svart = time.perf_counter()
                 results.update(data)
                 tick(len(chunk))
                 return
-            if len(chunk) > 1:
-                if _kan_ikke_segmentere():
+            if not stille:
+                svart = time.perf_counter()
+                if len(chunk) > 1 and _kan_ikke_segmentere():
                     c = caps_for(str(addr))
                     c[laert_som] = min(c.get(laert_som) or len(chunk), max(1, len(chunk) // 2))
+            elif await ingen_der(spurt):
+                uleste(chunk)
+                return
+            if len(chunk) > 1:
                 mid = len(chunk) // 2
                 await asyncio.gather(handle(chunk[:mid]), handle(chunk[mid:]))
                 return
         async with sem:
             if gate is not None:
                 await gate()
-            results[chunk[0]] = await _read_single(app, addr, chunk[0], props, timeout)
+            if taus:
+                uleste(chunk)
+                return
+            spurt = time.perf_counter()
+            results[chunk[0]] = en = await _read_single(app, addr, chunk[0], props, timeout)
+        if any(v is not None for v in en.values()):
+            svart = time.perf_counter()
+        elif rpm_ok is False:                     # one at a time is all it can do, and then nothing else finds out
+            await ingen_der(spurt)
         tick(1)
 
+    if str(addr) in TAUSE and objids and not await er_der(app, addr, objids[0]):
+        uleste(list(objids))
+        return results
     chunks = [list(objids[i:i + batch_size]) for i in range(0, len(objids), batch_size)]
     await asyncio.gather(*[handle(c) for c in chunks])
     return results
 
 
-def shape_point(objid: str, values: Dict[str, Any]) -> Dict[str, Any]:
-    """Turn raw property values into the flat record the UI consumes."""
+def shape_point(objid: str, values: Dict[str, Any], skala: float = 1.0) -> Dict[str, Any]:
+    """Turn raw property values into the flat record the UI consumes. `skala` is what one step of an accumulator is worth."""
     otype = objid.split(",")[0]
     try:
         instance = int(objid.split(",")[1])
@@ -797,13 +1009,20 @@ def shape_point(objid: str, values: Dict[str, Any]) -> Dict[str, Any]:
         instance = None
 
     present = values.get("present-value")
+    present = None if is_error(present) else verdi(present)
+    if skala != 1.0 and isinstance(present, (int, float)) and not isinstance(present, bool):
+        present = float(f"{present * skala:.12g}")
     units_name = serialize(values.get("units"))
+    if units_name is None and otype == "lighting-output":
+        units_name = "percent"                       # by the standard: it has no unit of its own, for it is never anything else
+    if units_name is None and otype == "timer":
+        units_name = "milliseconds"                  # what is left of it, and that is always said in thousandths
     record = {
         "objid": objid,
         "type": otype,
         "instance": instance,
         "name": serialize(values.get("object-name")),
-        "value": serialize(present),
+        "value": present,
         "description": serialize(values.get("description")),
         "units": units_name,
         "unit_symbol": unit_symbol(units_name if isinstance(units_name, str) else None),
@@ -811,14 +1030,40 @@ def shape_point(objid: str, values: Dict[str, Any]) -> Dict[str, Any]:
         # An unread status and a clean one both come out as []. This says
         # which it was, so nothing claims "no faults" from a flag it never saw.
         "status_lest": values.get("status-flags") is not None and not is_error(values.get("status-flags")),
-        "writable": otype in (
-            "analog-output", "analog-value",
-            "binary-output", "binary-value",
-            "multi-state-output", "multi-state-value",
-        ),
+        "writable": otype in SKRIVBARE,
+        **({"skala": skala} if skala != 1.0 else {}),
         "numeric": isinstance(present, (int, float)) and not isinstance(present, bool),
     }
     return record
+
+
+def peker(r: Any) -> Optional[Dict[str, Any]]:
+    """What a reference points to: {objid, enhet, prop}, with enhet the instance number of another device. None when it points to nothing."""
+    inni = getattr(r, "setpointReference", None)
+    if inni is not None:
+        return peker(inni)
+    oid = getattr(r, "objectIdentifier", None)
+    if oid is None or object_instance_of(oid) == INGEN_OBJEKT:
+        return None
+    dev, prop = getattr(r, "deviceIdentifier", None), getattr(r, "propertyIdentifier", None)
+    return {"objid": objid_str(oid), "enhet": int(dev[1]) if dev else None, "prop": None if prop is None else str(prop)}
+
+
+def prop_ut(prop: str, v: Any) -> Any:
+    """A property the way it is shown: what points to another object says where, a calendar says its days, and an alarm class who it tells."""
+    if prop in PEKERE:
+        return [p for p in map(peker, v) if p] if isinstance(v, (list, tuple)) else peker(v)
+    if prop == "recipient-list":
+        return [_mottaker(d) for d in (v or [])]
+    if prop == "date-list":
+        from nabe_ur import oppforing_ut
+        return [oppforing_ut(e) for e in (v or [])]
+    if isinstance(v, (bytes, bytearray)) and len(v) == 4 and prop.startswith("ip-"):
+        return ".".join(str(b) for b in bytes(v))
+    if isinstance(v, (bytes, bytearray)) and prop == "mac-address":
+        raa = bytes(v)
+        return f"{'.'.join(str(b) for b in raa[:4])}:{int.from_bytes(raa[4:], 'big')}" if len(raa) == 6 and raa[4:] == b"\xba\xc0" else raa.hex(":").upper()
+    return serialize(v)
 
 
 def detail_props_for(otype: str) -> List[str]:
@@ -856,10 +1101,14 @@ async def read_object_detail(app, addr: Address, objid: str,
             continue
         if prop == "priority-array":
             out[prop] = serialize_priority_array(values[prop])
+        elif prop == "present-value":
+            out[prop] = skaler(addr, objid, verdi(values[prop]))
         else:
-            out[prop] = serialize(values[prop])
+            out[prop] = verdi(values[prop]) if otype in ORD_TYPES and prop in ("relinquish-default", "tracking-value") else prop_ut(prop, values[prop])
     if "units" in out:
         out["units_symbol"] = unit_symbol(out["units"])
+    # What the device says outright that the object does not have. It is something else than what could not be read just now.
+    out["_uten"] = [p for p in props if is_error(values.get(p)) and str(getattr(values[p], "errorCode", "")) == "unknown-property"]
     return out
 
 
@@ -907,7 +1156,7 @@ async def read_object_all(app, addr: Address, objid: str,
         v = verdier.get(prop)
         if v is None or is_error(v):
             continue
-        ut[prop] = _enkel(v)
+        ut[prop] = _enkel(v) if prop not in PEKERE and prop not in ("recipient-list", "date-list") else prop_ut(prop, v)
     return {"kilde": kilde, "properties": ut}
 
 
@@ -940,7 +1189,7 @@ async def poll_values(app, addr: Address, objids: Sequence[str],
         batch_size=batch_size, concurrency=concurrency, timeout=timeout,
     )
     return {
-        oid: serialize(vals.get("present-value"))
+        oid: skaler(addr, oid, verdi(vals.get("present-value")))
         for oid, vals in raw.items()
     }
 
@@ -967,7 +1216,7 @@ async def les_rolig(app, addr: Address, objids: Sequence[str], timeout: float = 
         bunt = list(objids[i:i + min(VERDI_BUNT, caps.get("bunt_verdi") or VERDI_BUNT)])
         data = await _rpm_chunk(app, addr, bunt, ("present-value", "status-flags"), timeout)
         if data is None:
-            if "timeout" in SISTE_RPM_FEIL or "no-response" in SISTE_RPM_FEIL or "noresponse" in SISTE_RPM_FEIL:
+            if _uten_svar(SISTE_RPM_FEIL):
                 raise asyncio.TimeoutError()
             if _kan_ikke_segmentere() and len(bunt) > 1:
                 caps["bunt_verdi"] = max(1, len(bunt) // 2)
@@ -1205,6 +1454,20 @@ ALARM_KILDER_TYPER = ("analog-input", "analog-output", "analog-value", "binary-i
                       "multi-state-input", "multi-state-output", "multi-state-value")
 
 
+def adresse_ut(a: Any) -> str:
+    """A BACnetAddress as it is written elsewhere: the IP (and the port where it is not the usual one), and in front of it the network it is on."""
+    mac, nett = getattr(a, "macAddress", None), getattr(a, "networkNumber", None)
+    if mac is None:
+        return str(a)
+    raa = bytes(mac)
+    if len(raa) == 6:
+        port = int.from_bytes(raa[4:], "big")
+        s = ".".join(str(b) for b in raa[:4]) + ("" if port == 47808 else f":{port}")
+    else:
+        s = str(raa[0]) if len(raa) == 1 else raa.hex(":").upper() or "*"
+    return f"{int(nett)}:{s}" if nett else s
+
+
 def _mottaker(d: Any) -> Dict[str, Any]:
     """One entry of a recipient-list as plain values. Read defensively: devices and bacpypes3 versions differ."""
     r = getattr(d, "recipient", None)
@@ -1214,7 +1477,7 @@ def _mottaker(d: Any) -> Dict[str, Any]:
     if dev is not None:
         ut["enhet"] = objid_str(dev)
     elif adr is not None:
-        ut["adresse"] = str(adr)
+        ut["adresse"] = adresse_ut(adr)
     elif r is not None:
         ut["adresse"] = str(r)
     ut["overganger"] = serialize(getattr(d, "transitions", None)) or []
@@ -1486,7 +1749,7 @@ async def read_trend_log(app, addr: Address, objid: str,
                 value = serialize(v)
                 break
         recs.append({
-            "ts": _log_ts(serialize(getattr(r, "timestamp", None))),
+            "ts": _log_ts(serialize(getattr(r, "timestamp", None)) or ""),
             "value": value,
         })
     info["records"] = recs

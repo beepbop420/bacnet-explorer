@@ -62,7 +62,7 @@
   }
 
   async function send() {
-    if (!status || !status.paa || document.hidden) return;
+    if (!status || !status.paa || document.hidden || iFortid()) return;
     try {
       const r = await api('/api/del/push', {snap: bilde()});
       if (r && r.status === 'done') { status.ser = r.ser; oppdaterSer(); }
@@ -102,7 +102,7 @@
     const trygt = (b.navn || 'anlegg').replace(/[^\wæøåÆØÅ.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'anlegg';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([html], {type: 'text/html;charset=utf-8'}));
-    a.download = `NABE-visning-${trygt}-${n.toISOString().slice(0, 10)}.html`;
+    a.download = `NABE-visning-${trygt}-${dagNaa(n)}.html`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     toast(T('Visningen er lagret som fil', 'The view is saved as a file'));

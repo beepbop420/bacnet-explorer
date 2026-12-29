@@ -200,19 +200,23 @@ function sbValg(sti, naboer) {
   return naboer ? {regulert: naboer.regulert.has(k), omformer: naboer.omformer.has(k)} : {};
 }
 
-/* The site is one of theirs when the controllers or a good share of the
-   points carry the marks already. */
+/* The site is one of theirs when half of the controllers or a good share of the points carry the marks already. A unit that comes with
+   its own controls has a name of its own and has no say. One marked controller among seventeen others does not make it a Statsbygg
+   site: its points are read by their marks all the same, and the rest of the plant keeps its tags. */
 function sbErAnlegg() {
-  const enheter = (typeof S !== 'undefined' && S.devices) || [];
-  if (enheter.some(d => /^\d{6}_OU[A-Z]\d+/i.test(d.object_name || ''))) return true;
+  const enheter = ((typeof S !== 'undefined' && S.devices) || []).filter(d => (typeof erBacnet !== 'function' || erBacnet(d)) && !AGGREGAT_FABRIKAT.test(`${d.vendor_name || ''} ${d.object_name || ''}`));
+  const merket = enheter.filter(d => /^\d{6}_OU[A-Z]\d+/i.test(d.object_name || '')).length;
+  if (merket && merket * 2 >= enheter.length) return true;
   const kilder = (typeof NABO !== 'undefined' && NABO.kilder) || [];
   let alle = 0, med = 0;
   for (const k of kilder) for (const p of (k.punkter || []).slice(0, 400)) {
     alle++;
     if (SB_MERKE.test(String(p.name || '')) || /\|\s*[BC]\s*\|/.test(String(p.description || ''))) med++;
   }
-  return alle > 20 && med / alle > 0.3;
+  return alle > 20 && med / alle >= 0.4;
 }
+/* The point says its own mark, in its name or in its text. */
+const sbHarMerke = (p) => SB_MERKE.test(String(p.name || '').trim()) || /\|\s*B\s*\|/.test(p.description || '') && SB_MERKE.test(sbLes(p.description).b);
 
 /* The building number, when the plant says it itself. */
 function sbByggnummer(kilder) {

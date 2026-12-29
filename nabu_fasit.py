@@ -173,7 +173,8 @@ def tekst(spec: dict, sti: str) -> dict[str, str]:
 
 
 _TYPER = {"0": "analogInput", "1": "analogOutput", "2": "analogValue", "3": "binaryInput", "4": "binaryOutput", "5": "binaryValue",
-          "13": "multiStateInput", "14": "multiStateOutput", "19": "multiStateValue"}
+          "13": "multiStateInput", "14": "multiStateOutput", "19": "multiStateValue", "12": "loop", "23": "accumulator", "24": "pulseConverter",
+          "45": "integerValue", "46": "largeAnalogValue", "48": "positiveIntegerValue", "54": "lightingOutput"}
 
 
 def _oid(r) -> str:

@@ -51,28 +51,11 @@
     return {v: f.v, d: naa.v - f.v, ms: naa.t - f.t, siden: Date.now() - f.t};
   }
 
-  function tegnForrige() {
-    const d = S.activeDev;
-    const v = document.querySelector('#inspector .insp-val');
-    if (!d || !v || !S.selected) return;
-    const nest = v.nextElementSibling;
-    if (nest && nest.classList.contains('insp-forrige')) nest.remove();
-    const f = forrige(d.address, S.selected);
-    if (!f) return;
-    const enhet = (document.querySelector('#inspector .insp-val small') || {}).textContent || '';
-    const flyttet = Math.abs(f.d) < 0.005 ? T('uendret', 'unchanged')
-      : `${f.d > 0 ? '+' : '−'}${tallTekst(Math.abs(f.d))}`;
-    const el = document.createElement('div');
-    el.className = 'insp-forrige';
-    el.innerHTML = `<span>${esc(T('Forrige lesning', 'Previous reading'))}</span><b>${esc(tallTekst(f.v))} ${esc(enhet)}</b><em>${esc(flyttet)}</em><small>${esc(aldersord(f.siden))}</small>`;
-    v.insertAdjacentElement('afterend', el);
-  }
-  etter('renderInspector', tegnForrige);
-
   /* ------------------------------------------------------ enhetshodet */
+  // With several plants open the way back is to the one this device stands in, not to the page with all of them.
   function anleggsNavn() {
-    const H = window.nabeHjem;
-    return H && H.tittel ? H.tittel() : T('Anlegget', 'The plant');
+    const H = window.nabeHjem, r = S.activeDev && S.activeDev._range;
+    return H && H.flere() && r ? H.stedNavn(r) : H && H.tittel ? H.tittel() : T('Anlegget', 'The plant');
   }
 
   function tilEnhetshodet() {
@@ -112,12 +95,26 @@
       ok.title = T('Ingen alarm, feil eller overstyringer, og klokka stemmer.', 'No alarms, faults or overrides, and the clock is right.');
       under.appendChild(ok);
     }
+    kontakten();
   }
   etter('renderCtx', tilEnhetshodet);
 
+  // 4. whether it answers. Of one that does not, nothing else can be claimed: what is known of it is what it said last.
+  function kontakten() {
+    const d = S.activeDev, KO = window.nabeKontakt, under = document.querySelector('#ctxBar .ctx-under'); if (!d || !KO || !under) return;
+    const s = KO.stand(d.address), ord = KO.linje(d.address), ingen = under.querySelector('.ctx-ingen'); let felt = under.querySelector('.ctx-kontakt');
+    if (ingen) ingen.hidden = s === 'borte';
+    if (!ord) { if (felt) felt.remove(); return; }
+    const h = `<small>${esc(T('Kontakt', 'Contact'))}</small><b>${KO.tegn(s)}<span>${esc(ord)}</span></b>`;
+    if (!felt) { felt = document.createElement('span'); felt.className = 'tf ctx-kontakt'; under.insertBefore(felt, ingen); }
+    if (felt.dataset.h !== h) { felt.innerHTML = h; felt.dataset.h = h; }
+    felt.title = KO.raad(d.address);
+  }
+  document.addEventListener('DOMContentLoaded', () => { if (window.nabeKontakt) window.nabeKontakt.lytt(kontakten); });          // it is loaded further down
+
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('.ctx-sti-a');
-    if (a) { const l = document.getElementById('brandLink'); if (l) l.click(); return; }
+    if (a) { if (window.nabeHjem) window.nabeHjem.tilSted(S.activeDev && S.activeDev._range); return; }
     const k = e.target.closest && e.target.closest('.ctx-sys-k');
     if (k && window.nabeSkjema) window.nabeSkjema.aapneKort({dataset: {ip: k.dataset.ip, fane: k.dataset.fane, key: k.dataset.key}});
   });

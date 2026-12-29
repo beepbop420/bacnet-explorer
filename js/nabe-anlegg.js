@@ -130,13 +130,13 @@ function asNokkel() {
 }
 /* Several sites can be open side by side, while the key above is only the range scanned last. The name then has to
    come from the devices that are in the list. Empty when they are all from one range. */
-function flereSteder() {
+function flereSteder(kort) {
   const omr = [...new Set(S.devices.map(d => d._range).filter(Boolean))];
   if (omr.length < 2) return '';
   const samlet = typeof MINNE !== 'undefined' && MINNE[omr.slice().sort().join(' ')]?.navn;
   if (samlet) return samlet;
   const navn = [...new Set(omr.map(r => (typeof nettNavn === 'function' && nettNavn(r)) || r))];
-  return navn.length < 3 ? navn.join(' + ') : T(`${navn.length} anlegg`, `${navn.length} sites`);
+  return navn.length < 3 && !kort ? navn.join(' + ') : T(`${navn.length} anlegg`, `${navn.length} sites`);
 }
 
 // The simulator says itself what it is playing, and that is not a plant to give a name.
@@ -155,9 +155,9 @@ function asNavn() {
 }
 
 function anleggTall() {
-  const ut = {total: S.devices.length, lest: 0, feilet: 0, alleStatus: true, punkter: 0, signaler: 0, flagg: {}};
+  const her = S.devices.filter((d) => !erTvilling(d)), ut = {total: her.length, lest: 0, feilet: 0, alleStatus: true, punkter: 0, signaler: 0, flagg: {}};
   for (const f of AN_REKKE) ut.flagg[f] = [];
-  for (const d of S.devices) {
+  for (const d of her) {
     const pts = S.cache[d.address];
     if (!pts) {
       // A Modbus unit without a register map is never read in the background, so the line must not wait for it.
@@ -262,7 +262,7 @@ function tegnAnleggNu() {
   const perSted = new Map();
   for (const d of S.devices) {
     const pts = S.cache[d.address];
-    if (!pts || !d._range) continue;
+    if (!pts || !d._range || erTvilling(d)) continue;
     const e = perSted.get(d._range) || {alarm: 0, feil: 0};
     for (const p of pts) { if (hasFlag(p, 'in-alarm')) e.alarm++; if (hasFlag(p, 'fault')) e.feil++; }
     perSted.set(d._range, e);

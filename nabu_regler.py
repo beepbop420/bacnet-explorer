@@ -170,6 +170,10 @@ REGLER: tuple[Regel, ...] = (
 _KODE = re.compile(r"^([A-Za-zÆØÅæøå]{1,4})(\d*)")
 _VANLIGE = {"dp", "trykk", "temperatur", "pumpe", "vifte", "magnetventil", "ventil", "spjeld", "frekvens"}
 _VED_ID = {r.id: r for r in REGLER}
+# RT402 «temperatur etter gjenvinner» is a sensor, whatever it stands beside: letters that measure are never the machine
+_MAALER = re.compile(r"R[TPFHBDN]|Q[DTPFLN]|G[TP]|T[ET]|PDT|PT")
+_MASKINER = {"varmepumpe", "kjolemaskin", "kompressor", "torrkjoler", "kjel", "elkjel", "gjenvinner", "elbatteri", "dx", "bereder", "tank", "vifte", "pumpe", "ventil", "magnetventil", "spjeld", "luftport", "aerotemper",
+             "fancoil", "fukter", "frekvens"}
 
 
 @functools.lru_cache(maxsize=8192)
@@ -183,6 +187,8 @@ def kjenn(kode: str, tekst: str = "") -> Regel | None:
         return bool(r.kode) and bool(re.fullmatch(rf"(?:{r.kode})\d*", pre + nr) if re.search(r"\d", r.kode) and re.fullmatch(rf"(?:{r.kode})\d*", pre + nr)
                                      else any(re.fullmatch(k, pre) for k in r.kode.split("|") if not re.search(r"\d", k)))
     treff = [r for r in REGLER if t and re.search(r.ord, t) and not (r.ikke and re.search(r.ikke, t))]
+    if nr and _MAALER.fullmatch(pre) and any(r.id in _MASKINER for r in treff):
+        treff = [r for r in treff if r.id not in _MASKINER or kodefit(r)] or [r for r in REGLER if r.id in ("dp", "trykk", "temperatur") and kodefit(r)][:1]
     egne = [r for r in treff if r.id not in _VANLIGE] or treff       # a room sensor before a sensor
     if egne:
         return next((r for r in egne if kodefit(r)), egne[0])

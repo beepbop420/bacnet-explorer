@@ -141,7 +141,7 @@ def tolk(filer: list[tuple[str, bytes]], spec: dict) -> dict:
             n = nabu_pdf.side(data)["sider"]
             t_ = [Tegning(data, navn, i) for i in range(min(n, 12))]
         except (ValueError, KeyError, IndexError, TypeError, RecursionError) as e:
-            feil.append({"fil": navn, "hvorfor": str(e) if str(e) in ("pdf", "kryptert") else "lest"})
+            feil.append({"fil": navn, "hvorfor": str(e) if str(e) in ("pdf", "kryptert", "laast") else "lest"})
             continue
         if sum(len(t.tekst) for t in t_) < 5:
             feil.append({"fil": navn, "hvorfor": "bilde"})

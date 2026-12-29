@@ -194,6 +194,8 @@ def velg(fil: str, plant, o: str, ord_, tekst: dict[str, str] | None = None) -> 
         return tc2, {"slotPath": ord_(o)}, {}, None
     har = {n for n in _under(plant, o)} if not virtuell(plant, o) else set()
     a, b = _TRENGER[art]
+    if art in ("pump", "fan"):                             # Data_Start and Data_Drift are Start and Drift in a structure: the page gets a copy that reads them
+        har |= {n[5:] for n in har if n.startswith("Data_") and n[5:] in a | b}
     std_vars = {"slotPath": ord_(o)} | ({"slotPathXS": ""} if art in ("pump", "fan") else {})
     if har & a and not (art == "valve" and har & a == {"C"} and "KMD" in har):
         return tc2, std_vars, {}, None
@@ -205,7 +207,7 @@ def velg(fil: str, plant, o: str, ord_, tekst: dict[str, str] | None = None) -> 
     if nk.modul_fil("px/" + fri):
         r = roller(plant, o, tekst)
         x = lambda k: ord_(r[k]) if r.get(k) else "slot:NA"        # a path that is not there hides that part
-        navn = {"Tag": nm._dec(o.rsplit("/", 1)[-1])}
+        navn = {"Tag": re.sub(r"^.*_(?=(SB|JP)$)", "", nm._dec(o.rsplit("/", 1)[-1]))}        # SYD_SB in the folder RAD: the circuit has its own heading
         if art in ("pump", "fan"):
             v = {"slotPathS": x("S"), "slotPathD": x("D"), "slotPathA": x("A"), "slotPathC": x("C"), "slotPathKMD": x("KMD"),
                  "slotPathXS": "slot:NA", "slotPathPopup": ord_(o) if o in plant.kjent else x("S") if r.get("S") else x("D")}
@@ -234,8 +236,9 @@ def _duo(kort: str, tc2: str, plant, o: str, ord_, tekst: dict[str, str] | None)
     ab = ab[:2] if len(ab) >= 2 else [navn + "A", navn + "B"]
     if ab[1].isdigit():                                    # JP40_41 is JP40 and JP41
         ab[1] = re.match(r"\D*", ab[0]).group(0) + ab[1]
-    if {"DriftA", "FeilA", "StartA"} & set(pkt):
-        return tc2, {"slotPath": ord_(o), "slotPathXSA": "", "slotPathXSB": ""}, {"nameJpA": ab[0], "nameJpB": ab[1]}, None
+    if {"DriftA", "FeilA", "StartA"} & {re.sub(r"^Data_", "", n) for n in pkt}:
+        xs = {i: next((pkt[n] for n in (f"XS{i}", f"Data_XS{i}") if n in pkt), "") for i in "AB"}
+        return tc2, {"slotPath": ord_(o)} | {f"slotPathXS{i}": ord_(p) if p else "" for i, p in xs.items()}, {"nameJpA": ab[0], "nameJpB": ab[1]}, None
     retn = {"H": "right", "V": "left", "O": "up", "N": "down"}.get(kort.split("inc_")[-1][:1], "up")
     fri = f"freeTag/include/pump/duo/{retn}.px"
 

@@ -7,6 +7,7 @@ faults on meters). What can be set does not stand among the readings: it opens f
 from __future__ import annotations
 
 import re
+from collections import Counter
 from xml.sax.saxutils import quoteattr
 
 import nabu_kilder as nk
@@ -222,8 +223,13 @@ def side(spec: dict, an: dict, sider: dict) -> dict | None:
                 a = _art(k, p, o, t)
                 if a == "Num" and o in sett and re.match(r"OE\d", komp):          # the readings of a meter stand on the page for meters
                     continue
+                if a == "On" and not t and re.match(r"VGV|L[XR]\d*$|LRA\d", komp) and o.rsplit("/", 1)[0] in sett:          # the recovery runs when its motor is green
+                    continue
                 if a:
                     rader.append(({"komp": komp, "nr": {"Al": 0, "En": 1, "On": 2, "Num": 3, "Sett": 4}[a], "d": d, "o": o, "a": a, "b": nb.vis_tekst(str(p.get("beskr") or "")), "enhet": p["enhet"], "sys": s}, t))
+        serie = lambda r: re.sub(r"\d+", "#", ".".join(r["d"][-2:])) if re.search(r"(?:ekstra|extra|spare|reserve|ledig|exp)\w*?\d", ".".join(r["d"][-2:]), re.I) else ""
+        mange = Counter(serie(r) for r, _ in rader)
+        rader = [q for q in rader if not (serie(q[0]) and mange[serie(q[0])] >= 4)]
         if not rader:
             continue
         x = navn.get(s["id"])
@@ -259,6 +265,8 @@ def side(spec: dict, an: dict, sider: dict) -> dict | None:
 
         def plain(r: dict) -> tuple[str, str]:
             e = r["d"]
+            if len(e) < 2:
+                return "slotPathLN", e[-1]
             return "", ".".join(e[-4:-2]) + "-" + ("" if e[-2:-1] == ["Diverse"] else (e[-2] if len(e) > 1 else "") + "_") + e[-1]
         maater = [lambda r: nt.tekn_navn(r["d"], r["enhet"], "bygg") if len(r["d"]) >= 5 else plain(r)] if len({r["d"][-5] for r in l if len(r["d"]) >= 5}) > 1 else [plain]
         if len({r["enhet"] for r in l}) > 1:

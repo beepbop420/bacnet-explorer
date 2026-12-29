@@ -1,11 +1,12 @@
-"""What the makers of air handling units have published of their Modbus registers, and how to know a unit by them.
+"""What the makers of air handling units and chillers have published of their Modbus registers, and how to know a unit by them.
 
 A unit with its own controls has the same registers in every building it is delivered to. Modbus has no names, so NABE showed them as
 HR0 to HR49 and left the rest to whoever had the list. Here the lists are: the registers a technician asks for, taken from the documents of
 the makers, with the names the same controller has on BACnet. That way the drawing, the search and the phone know them as well.
 
 The numbers are the ones in the documents. `base` is 1 where the document counts from one, as most do, and 0 where it counts as the wire
-does. Three of the lists have been held against units that also answered on BACnet: GOLD, Corrigo 3 and Komfovent C5.
+does. Four of the lists have been held against units that also answered on BACnet: GOLD, Corrigo 3, Komfovent C5 and the water to water
+heat pumps of Daikin.
 
 Only reads. `kjenn_igjen` asks for a few blocks and is sure or says nothing: a name put on the wrong register is worse than none."""
 from __future__ import annotations
@@ -17,8 +18,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import nabe_modbus as nm
 
 # A line: what kind of register and its number ; scale ; unit ; name ; norsk ; english.
-# i is an input register, h a holding register, d a discrete input, c a coil, L two holding registers with the high word first.
-# 0/1 as the unit is a whole register that says yes or no, and kode one that says which alarm it is. Numbers in brackets at the end of the words
+# i is an input register, h a holding register, d a discrete input, c a coil, L two holding registers with the high word first, l with the low word first.
+# 0/1 as the unit is a whole register that says yes or no, kode one that says which alarm it is, and +1 a state that is counted from nought here and
+# from one on BACnet. Numbers in brackets at the end of the words
 # are what the register can say, and are shown as words instead of the number.
 _GOLD = """
 i1;1;;Component name;Styringens type (25 er IQlogic);Kind of controller (25 is IQlogic)
@@ -1166,7 +1168,7 @@ h852;.1;%;EAFNormalspeedOutput;Hastighet avtrekksvifte;Extract fan speed
 """
 
 _OJ = """
-i1;1;;DriftMode;Driftsmodus (100 lav, 200 høy hastighet);Run mode (100 low, 200 high speed)
+i1;1;;DriftMode;Driftsmodus;Run mode
 i3;1;Pa;SupDuctPa;Kanaltrykk tilluft;Supply duct pressure
 i4;1;Pa;SupDuctPaRgSet;Settpunkt kanaltrykk tilluft;Supply duct pressure setpoint
 i5;1;Pa;ExtDuctPa;Kanaltrykk avtrekk;Extract duct pressure
@@ -1284,7 +1286,7 @@ h1001;1;kode c5;Active alarm 1;Alarm 1;Alarm 1
 h1002;1;kode c5;Active alarm 2;Alarm 2;Alarm 2
 h1003;1;kode c5;Active alarm 3;Alarm 3;Alarm 3
 h2000;1;;Status;Tilstand (0 stoppet, 1 klar, 2 i drift);State (0 stopped, 1 enabled, 2 running)
-h2001;1;;Current mode;Modus nå;Mode now
+h2001;1;;Current mode;Driftsmodus (0 hvile, 1 komfort 1, 2 komfort 2, 3 økonomi 1, 4 økonomi 2, 5 spesial);Run mode (0 standby, 1 comfort 1, 2 comfort 2, 3 economy 1, 4 economy 2, 5 special)
 L2002;1;;Supply air flow;Luftmengde tilluft;Supply air flow
 L2004;1;;Extract air flow;Luftmengde avtrekk;Extract air flow
 h2006;.1;°C;Supply air temperature;Tilluftstemperatur;Supply air temperature
@@ -1321,7 +1323,7 @@ h2208;1;%;Extract air filter impurity;Avtrekksfilter, hvor skittent;Extract filt
 
 _KOMF6 = """
 h1;1;0/1;Unit On/Off;På eller av;On or off
-h5;1;;Current mode;Modus nå;Mode now
+h5;1;;Current mode;Driftsmodus (0 hvile, 1 borte, 2 normal, 3 intensiv, 4 boost, 5 kjøkken, 6 peis, 7 overstyrt, 8 ferie, 9 luftkvalitet, 10 av);Run mode (0 standby, 1 away, 2 normal, 3 intensive, 4 boost, 5 kitchen, 6 fireplace, 7 override, 8 holiday, 9 air quality, 10 off)
 h11;1;;Temp Control Mode;Temperaturregulering (0 tilluft, 1 avtrekk, 2 rom, 3 balanse);Temperature control (0 supply, 1 extract, 2 room, 3 balance)
 h12;1;;Flow Control Mode;Regulering vifter (0 mengde, 1 trykk, 2 direkte);Fan control (0 flow, 1 pressure, 2 direct)
 h110;.1;°C;Normal Setpoint;Normal, temperatur;Normal, temperature
@@ -1410,6 +1412,145 @@ i14101;1;%;REG_OUTPUT_Y1_ANALOG;Pådrag varme;Heating output
 i14103;1;%;REG_OUTPUT_Y2_ANALOG;Pådrag gjenvinner;Recovery output
 i14201;1;%;REG_OUTPUT_Y3_ANALOG;Pådrag kjøling;Cooling output
 i12311;1;0/1;REG_SENSOR_DI_FIRE_ALARM;Brannalarm inn;Fire alarm in
+"""
+
+_DAIKIN = """
+h1;1;;CtrlSource;Styrt lokalt eller fra SD-anlegget (0 fra SD-anlegget, 1 på maskinen);Controlled locally or by the BMS (0 by the BMS, 1 at the machine)
+h2;1;0/1;EnableOutput;Slått på;Switched on
+h3;1;0/1;RunEnabled;Har lov til å gå;Allowed to run
+h4;1;0/1;UnitLimited;Kapasiteten holdes igjen;Capacity is held back
+h6;1;0/1;EvapWFlowState;Vannstrøm gjennom fordamperen;Water flow through the evaporator
+h7;1;0/1;CondWFlowState;Vannstrøm gjennom kondensatoren;Water flow through the condenser
+h8;1;0/1;UnitOnOff;Termostaten;The thermostat
+h9;1;;UnitEnableStp;Av og på fra SD-anlegget (0 av, 1 på, 2 ikke bestemt);On and off from the BMS (0 off, 1 on, 2 not set)
+h11;1;;ActMode;Varme eller kjøling nå;Heating or cooling now
+h12;.1;°C;ActTempStp;Settpunkt som gjelder;Setpoint in force
+h13;.1;%;ActCapacity;Kapasitet nå;Capacity now
+h14;.1;%;ActCapacityLim;Kapasitetsgrense som gjelder;Capacity limit in force
+h15;1;;UnitStatus;Hva maskinen gjør nå;What the machine does now
+h16;.1;°C;EvapEntWTemp;Vann inn på fordamperen;Evaporator water in
+h17;.1;°C;EvapLvgWTemp;Vann ut av fordamperen;Evaporator water out
+h19;.1;°C;CondEntWTemp;Vann inn på kondensatoren;Condenser water in
+h20;.1;°C;CondLvgWTemp;Vann ut av kondensatoren;Condenser water out
+h25;1;A;AvgCurrent;Strøm, snitt av fasene;Current, mean of the phases
+h26;.1;V;AvgVoltage;Spenning, snitt av fasene;Voltage, mean of the phases
+h27;.1;kW;ActPower;Strømforbruk;Power input
+h31;1;;AVWarningAlarmCode;Varsel fra maskinen;Warning from the machine
+h32;1;;AVProblemAlarmCode;Problem fra maskinen;Problem from the machine
+h33;1;;AVFaultAlarmCode;Feil fra maskinen;Fault from the machine
+h34;1;;UnitModeSetpointNetwork;Drift bestilt fra SD-anlegget (0 ikke bestemt, 1 is, 2 kjøling, 3 varme);Mode asked for by the BMS (0 not set, 1 ice, 2 cooling, 3 heating)
+h35;.1;°C;NetworkCoolTempSetpoint;Settpunkt kjøling fra SD-anlegget;Cooling setpoint from the BMS
+h36;.1;°C;NetworkIceTempSetpoint;Settpunkt is fra SD-anlegget;Ice setpoint from the BMS
+h37;.1;°C;NetworkHeatTempSetpoint;Settpunkt varme fra SD-anlegget;Heating setpoint from the BMS
+h38;.1;%;NetworkCapacityLimitSetpoint;Kapasitetsgrense fra SD-anlegget;Capacity limit from the BMS
+h39;.1;kPa;C1CondRefPressure;Kondensatortrykk, krets 1;Condenser pressure, circuit 1
+h40;.1;°C;C1CondSatRefTemp;Kondenseringstemperatur, krets 1;Condensing temperature, circuit 1
+h41;.1;kPa;C1EvapRefPressure;Fordampertrykk, krets 1;Evaporator pressure, circuit 1
+h42;.1;°C;C1EvapSatRefTemp;Fordampingstemperatur, krets 1;Evaporating temperature, circuit 1
+h43;.1;kPa;C2CondRefPressure;Kondensatortrykk, krets 2;Condenser pressure, circuit 2
+h44;.1;°C;C2CondSatRefTemp;Kondenseringstemperatur, krets 2;Condensing temperature, circuit 2
+h45;.1;kPa;C2EvapRefPressure;Fordampertrykk, krets 2;Evaporator pressure, circuit 2
+h46;.1;°C;C2EvapSatRefTemp;Fordampingstemperatur, krets 2;Evaporating temperature, circuit 2
+h51;1;0/1;C1ShutdownAlm;Krets 1 har stoppet på feil;Circuit 1 has stopped on a fault
+h52;1;0/1;C2ShutdownAlm;Krets 2 har stoppet på feil;Circuit 2 has stopped on a fault
+h65;.1;°C;C1Comp1SuctTemp;Sugegass, krets 1;Suction gas, circuit 1
+h68;.1;°C;C1Comp1DischTemp;Trykkgass, krets 1;Discharge gas, circuit 1
+h69;1;%;C1Comp1RLAPercent;Last, kompressor 1 i krets 1;Load, compressor 1 in circuit 1
+h70;1;A;C1Comp1Current;Strøm, kompressor 1 i krets 1;Current, compressor 1 in circuit 1
+h71;1;V;C1Comp1Voltage;Spenning, kompressor 1 i krets 1;Voltage, compressor 1 in circuit 1
+h72;1;kW;C1Comp1Power;Effekt, kompressor 1 i krets 1;Power, compressor 1 in circuit 1
+h73;1;;C1Comp1Starts;Antall starter, kompressor 1 i krets 1;Starts, compressor 1 in circuit 1
+l74;1;h;C1Comp1Hours;Driftstimer, kompressor 1 i krets 1;Run hours, compressor 1 in circuit 1
+h104;.1;°C;C2Comp1SuctTemp;Sugegass, krets 2;Suction gas, circuit 2
+h107;.1;°C;C2Comp1DischTemp;Trykkgass, krets 2;Discharge gas, circuit 2
+h108;1;%;C2Comp1RLAPercent;Last, kompressor 1 i krets 2;Load, compressor 1 in circuit 2
+h109;1;A;C2Comp1Current;Strøm, kompressor 1 i krets 2;Current, compressor 1 in circuit 2
+h110;1;V;C2Comp1Voltage;Spenning, kompressor 1 i krets 2;Voltage, compressor 1 in circuit 2
+h111;1;kW;C2Comp1Power;Effekt, kompressor 1 i krets 2;Power, compressor 1 in circuit 2
+h112;1;;C2Comp1Starts;Antall starter, kompressor 1 i krets 2;Starts, compressor 1 in circuit 2
+l113;1;h;C2Comp1Hours;Driftstimer, kompressor 1 i krets 2;Run hours, compressor 1 in circuit 2
+l260;.1;kW;ThermCapacity;Avgitt effekt;Thermal power
+h264;.01;;EER;Effektfaktor nå;Efficiency now
+h265;.01;;integralEER;Effektfaktor over tid;Efficiency over time
+l266;.1;MWh;ThermEnergy;Avgitt energi;Thermal energy
+l268;.1;MWh;ElectEnergy;Energi brukt;Energy used
+l297;1;h;CondPumpRunHrs1;Driftstimer, kondensatorpumpe 1;Run hours, condenser pump 1
+h299;1;0/1;CondPumpSta1;Kondensatorpumpe 1;Condenser pump 1
+l303;1;h;EvapPumpRunHrs1;Driftstimer, fordamperpumpe 1;Run hours, evaporator pump 1
+h305;1;0/1;EvapPumpSta1;Fordamperpumpe 1;Evaporator pump 1
+"""
+
+_DAIKIN_CZ = """
+h1;1;;CtrlSource;Styrt lokalt eller fra SD-anlegget (0 på maskinen, 1 fra SD-anlegget);Controlled locally or by the BMS (0 at the machine, 1 by the BMS)
+h2;1;0/1;EnableOutput;Slått på;Switched on
+h4;1;0/1;UnitLimited;Kapasiteten holdes igjen;Capacity is held back
+h5;1;0/1;AlarmOutput;Alarm på maskinen;Alarm on the machine
+h8;1;0/1;UnitOnOff;Termostaten;The thermostat
+h9;1;;UnitEnableStp;Av og på fra SD-anlegget (0 av, 1 på, 2 ikke bestemt);On and off from the BMS (0 off, 1 on, 2 not set)
+h11;1;;ActMode;Varme eller kjøling nå;Heating or cooling now
+h12;.1;°C;ActTempStp;Settpunkt som gjelder;Setpoint in force
+h13;.1;%;ActCapacity;Kapasitet nå;Capacity now
+h14;.1;%;ActCapacityLim;Kapasitetsgrense som gjelder;Capacity limit in force
+h15;1;;UnitStatus;Hva maskinen gjør nå;What the machine does now
+h16;.1;°C;EvapEntWTemp;Vann inn på fordamperen;Evaporator water in
+h17;.1;°C;EvapLvgWTemp;Vann ut av fordamperen;Evaporator water out
+h21;.1;°C;MSLvgWTemp;Felles vann ut av maskinene som går sammen;Common water out of the machines that run together
+h24;.1;°C;OutdoorAirTemp;Utetemperatur;Outdoor temperature
+h34;1;;UnitModeSetpointNetwork;Drift bestilt fra SD-anlegget (0 ikke bestemt, 1 is, 2 kjøling, 3 varme);Mode asked for by the BMS (0 not set, 1 ice, 2 cooling, 3 heating)
+h35;.1;°C;NetworkCoolTempSetpoint;Settpunkt kjøling fra SD-anlegget;Cooling setpoint from the BMS
+h37;.1;°C;NetworkHeatTempSetpoint;Settpunkt varme fra SD-anlegget;Heating setpoint from the BMS
+h38;.1;%;NetworkCapacityLimitSetpoint;Kapasitetsgrense fra SD-anlegget;Capacity limit from the BMS
+h39;.1;A;CurrentLimitSetpt;Strømgrense;Current limit
+h48;1;0/1;SilentModeSetpt;Stille drift;Silent mode
+h62;1;0/1;DefrostOpState;Avriming;Defrost
+h91;.1;°C;DHWTempSp;Settpunkt varmt tappevann;Hot water setpoint
+h92;.1;°C;DHWWaterTemp;Varmt tappevann;Domestic hot water
+h101;1;0/1;EvapPumpSta1;Fordamperpumpe 1;Evaporator pump 1
+l102;1;h;EvapPumpRunHrs1;Driftstimer, fordamperpumpe 1;Run hours, evaporator pump 1
+h153;1;%;EvapPumpSpeed;Turtall, fordamperpumpe 1;Speed, evaporator pump 1
+h288;1;0/1;ExternalAlarm;Alarm utenfra;Alarm from outside
+h300;1;+1;C1State;Krets 1;Circuit 1
+h321;1;0/1;C1Comp1Status;Kompressor 1 i krets 1;Compressor 1 in circuit 1
+h322;1;;C1Comp1Starts;Antall starter, kompressor 1 i krets 1;Starts, compressor 1 in circuit 1
+l323;1;h;C1Comp1Hours;Driftstimer, kompressor 1 i krets 1;Run hours, compressor 1 in circuit 1
+h325;.1;%;C1Comp1ActCap;Last, kompressor 1 i krets 1;Load, compressor 1 in circuit 1
+h400;1;+1;C2State;Krets 2;Circuit 2
+h421;1;0/1;C2Comp1Status;Kompressor 1 i krets 2;Compressor 1 in circuit 2
+h422;1;;C2Comp1Starts;Antall starter, kompressor 1 i krets 2;Starts, compressor 1 in circuit 2
+l423;1;h;C2Comp1Hours;Driftstimer, kompressor 1 i krets 2;Run hours, compressor 1 in circuit 2
+h425;.1;%;C2Comp1ActCap;Last, kompressor 1 i krets 2;Load, compressor 1 in circuit 2
+"""
+
+_DAIKIN_MCQ = """
+h1;1;;CtrlSource;Styrt lokalt eller fra SD-anlegget (0 fra SD-anlegget, 1 på maskinen);Controlled locally or by the BMS (0 by the BMS, 1 at the machine)
+h2;1;0/1;EnableOutput;Slått på;Switched on
+h3;1;0/1;RunEnabled;Har lov til å gå;Allowed to run
+h4;1;0/1;UnitLimited;Kapasiteten holdes igjen;Capacity is held back
+h5;1;0/1;AlarmOutput;Alarm på maskinen;Alarm on the machine
+h8;1;0/1;UnitOnOff;Termostaten;The thermostat
+h9;1;;UnitEnableStp;Av og på fra SD-anlegget (0 av, 1 på, 2 ikke bestemt);On and off from the BMS (0 off, 1 on, 2 not set)
+h11;1;;ActMode;Varme eller kjøling nå;Heating or cooling now
+h12;.1;°C;ActTempStp;Settpunkt som gjelder;Setpoint in force
+h13;.1;%;ActCapacity;Kapasitet nå;Capacity now
+h14;.1;%;ActCapacityLim;Kapasitetsgrense som gjelder;Capacity limit in force
+h15;1;;UnitStatus;Hva maskinen gjør nå;What the machine does now
+h17;.1;°C;EvapLvgWTemp;Vann ut av fordamperen;Evaporator water out
+h19;.1;°C;CondLvgWTemp;Vann ut av kondensatoren;Condenser water out
+h34;1;;UnitModeSetpointNetwork;Drift bestilt fra SD-anlegget (0 ikke bestemt, 1 is, 2 kjøling, 3 varme);Mode asked for by the BMS (0 not set, 1 ice, 2 cooling, 3 heating)
+h35;.1;°C;NetworkCoolTempSetpoint;Settpunkt kjøling fra SD-anlegget;Cooling setpoint from the BMS
+h37;.1;°C;NetworkHeatTempSetpoint;Settpunkt varme fra SD-anlegget;Heating setpoint from the BMS
+h101;1;0/1;EvapPumpSta1;Fordamperpumpe 1;Evaporator pump 1
+l102;1;h;EvapPumpRunHrs1;Driftstimer, fordamperpumpe 1;Run hours, evaporator pump 1
+h121;1;0/1;CondPumpSta1;Kondensatorpumpe 1;Condenser pump 1
+l122;1;h;CondPumpRunHrs1;Driftstimer, kondensatorpumpe 1;Run hours, condenser pump 1
+h300;1;;C1State;Krets 1;Circuit 1
+h321;1;0/1;C1Comp1Status;Kompressor 1 i krets 1;Compressor 1 in circuit 1
+h322;1;;C1Comp1Starts;Antall starter, kompressor 1 i krets 1;Starts, compressor 1 in circuit 1
+l323;1;h;C1Comp1Hours;Driftstimer, kompressor 1 i krets 1;Run hours, compressor 1 in circuit 1
+h400;1;;C2State;Krets 2;Circuit 2
+h421;1;0/1;C2Comp1Status;Kompressor 1 i krets 2;Compressor 1 in circuit 2
+h422;1;;C2Comp1Starts;Antall starter, kompressor 1 i krets 2;Starts, compressor 1 in circuit 2
+l423;1;h;C2Comp1Hours;Driftstimer, kompressor 1 i krets 2;Run hours, compressor 1 in circuit 2
 """
 
 # What the alarms of a GOLD mean, group and number. What there is several of, with the same faults on each, is put together below.
@@ -2214,6 +2355,9 @@ PRODUKTER: Dict[str, Dict[str, Any]] = {
     "komfovent5": {"lev": "Komfovent", "navn": "C5", "vis": "Komfovent C5|Komfovent C5", "kilde": "Modbus connection C5, 26-03", "base": 1, "tabell": _KOMF5},
     "komfovent6": {"lev": "Komfovent", "navn": "C6", "vis": "Komfovent C6 og C8|Komfovent C6 and C8", "kilde": "Modbus connection C6 and C8", "base": 1, "tabell": _KOMF6},
     "flexit66": {"lev": "Flexit", "navn": "CI66", "vis": "Flexit med CI66|Flexit with CI66", "kilde": "111824-06", "base": 1, "tabell": _FLEXIT},
+    "daikin": {"lev": "Daikin", "navn": "MicroTech", "vis": "Daikin MicroTech, skruekompressor|Daikin MicroTech, screw compressor", "kilde": "D-EIGOC00201-22_03EN og ED 15121-13", "base": 1, "tabell": _DAIKIN},
+    "daikin_cz": {"lev": "Daikin", "navn": "MicroTech CZ", "vis": "Daikin MicroTech, EWAK og EWYK CZ|Daikin MicroTech, EWAK and EWYK CZ", "kilde": "D-EIGOC00204-26_00EN", "base": 1, "tabell": _DAIKIN_CZ},
+    "daikin_mcq": {"lev": "Daikin", "navn": "MicroTech", "vis": "Daikin MicroTech, varmepumpe vann til vann|Daikin MicroTech, water to water heat pump", "kilde": "målt mot BACnet på tre maskiner", "base": 1, "tabell": _DAIKIN_MCQ},
     "save": {"lev": "Systemair", "navn": "SAVE", "vis": "Systemair SAVE|Systemair SAVE", "kilde": "SAVE Modbus variable list, rev. 36", "base": 1, "tabell": _SAVE},
 }
 FORSTE = "fabrikk_"
@@ -2254,7 +2398,7 @@ def _valg(tekst: str) -> Tuple[str, Dict[int, str]]:
 
 
 _PLUSS = ("l/s", "m³/h", "kW", "W", "rpm", "d", "h", "ppm", "J/m³")
-_FN = {"i": "input", "h": "holding", "L": "holding", "d": "discrete", "c": "coil"}
+_FN = {"i": "input", "h": "holding", "L": "holding", "l": "holding", "d": "discrete", "c": "coil"}
 _LAGET: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
 
 
@@ -2281,8 +2425,8 @@ def punkter(kart_id: str, en: bool = False) -> Optional[List[Dict[str, Any]]]:
             if not enhet:
                 ord_, valg = _valg(ord_)
             pluss = enhet in _PLUSS or ("flow" in navnet.lower() and not enhet)      # air and power are never less than nothing, and go past what a signed register holds
-            rader.append({"function": _FN[nr[0]], "address": int(nr[1:]) - p["base"], "type": "bool" if nr[0] in "dc" or enhet == "0/1" else "u32" if nr[0] == "L" else "u16" if pluss or kode or valg else "s16", "tom": nr[0] in "ih" and not pluss and not kode and enhet != "0/1",
-                          "hel": enhet == "0/1", "scale": float(skala), "unit": "" if enhet == "0/1" or kode else enhet, "koder": kode or [valg.get(n, "") for n in range(1, max(valg) + 1)] if kode or valg else None, "valg": valg.get(0, "") if valg else None, "name": navnet, "description": ord_})
+            rader.append({"function": _FN[nr[0]], "address": int(nr[1:]) - p["base"], "type": "bool" if nr[0] in "dc" or enhet == "0/1" else "u32" if nr[0] in "Ll" else "u16" if pluss or kode or valg else "s16", "tom": nr[0] in "ih" and not pluss and not kode and enhet != "0/1",
+                          "hel": enhet == "0/1", "scale": float(skala), "unit": "" if enhet in ("0/1", "+1") or kode else enhet, **({"order": "CDAB"} if nr[0] == "l" else {}), **({"offset": 1.0} if enhet == "+1" else {}), "koder": kode or [valg.get(n, "") for n in range(1, max(valg) + 1)] if kode or valg else None, "valg": valg.get(0, "") if valg else None, "name": navnet, "description": ord_})
         if kart_id == FORSTE + "gold":
             rader += [{"function": "discrete", "address": 499 + 15 * (g - 1) + n, "type": "bool", "name": f"Alarm {g}:{n}", "description": x[1 if en else 0]} for (g, n), x in sorted(gold_alarmer().items())]
         if p.get("iq"):                                   # each alarm of the IQnomic controls has a bit of its own, by its number
@@ -2448,8 +2592,28 @@ async def _save(l: _Leser) -> Optional[str]:
     return "save" if len(h) == 7 and _luft([h[0], h[1], h[6]], 10) and _i(await l.blokk("holding", 2000, 1), 120, 300) and _i(await l.blokk("input", 1160, 1), 0, 12) else None
 
 
-_PROVER = {"swegon": (_gold, _gold_cd, _gold_ab), "siemens": (_climatix,), "climatix": (_climatix,), "iv produkt": (_climatix,), "regin": (_corrigo3, _corrigo45), "systemair": (_corrigo45, _corrigo3, _save), "exhausto": (_oj,), "oj": (_oj,), "komfovent": (_komf5, _komf6), "flexit": (_flexit,)}
-_ALLE = (_gold, _corrigo3, _corrigo45, _climatix, _flexit, _oj, _gold_ab, _komf6, _komf5, _save, _gold_cd)
+async def _daikin(l: _Leser) -> Optional[str]:
+    """The first 38 registers mean the same on every MicroTech, whatever the machine: eight that say yes or no, what it is asked for, what it does. The
+    numbers of the modes and of the status count from one, so nothing that answers 0 to all of it comes through. What is further out tells which of
+    three rows it is."""
+    h = await l.blokk("holding", 0, 38)
+    if len(h) < 38 or not _i(h[:8], 0, 1) or not _i(h[8:10], 0, 2) or not (1 <= h[10] <= 5 and 1 <= h[14] <= 5 and 0 <= h[12] <= 1100 and 1 <= h[13] <= 1000 and h[11] and -300 <= h[11] <= 900 and 0 <= h[33] <= 4):
+        return None
+    vann = [h[15], h[16], h[18], h[19]]
+    if not _i([v for v in vann if v != -32768], -500, 1300) or not any(10 <= v <= 900 for v in vann):
+        return None
+    k = await l.blokk("holding", 38, 4)                  # pressure and temperature of circuit 1, on those with a screw compressor
+    if len(k) == 4 and min(k[0] & 65535, k[2] & 65535) >= 500 and _i([k[1], k[3]], -600, 1200):
+        m = await l.blokk("holding", 315, 2)             # its units, and what kind of machine it is
+        return "daikin" if len(m) == 2 and m[0] in (0, 1) and 0 <= m[1] <= 5 else None
+    t, a, b = [await l.blokk("holding", nr, 1) for nr in (200, 299, 399)]     # which controller, and what each of the two circuits is doing
+    if t and 1 <= t[0] <= 7:
+        return "daikin_cz" if _i(a, 0, 3) else None
+    return "daikin_mcq" if _i(t, 0, 0) and _i(a, 1, 4) and _i(b, 1, 4) and h[15] == 0 and h[19] == 0 else None
+
+
+_PROVER = {"swegon": (_gold, _gold_cd, _gold_ab), "siemens": (_climatix, _daikin), "daikin": (_daikin, _climatix), "mcquay": (_daikin,), "climatix": (_climatix, _daikin), "iv produkt": (_climatix,), "regin": (_corrigo3, _corrigo45), "systemair": (_corrigo45, _corrigo3, _save), "exhausto": (_oj,), "oj": (_oj,), "komfovent": (_komf5, _komf6), "flexit": (_flexit,)}
+_ALLE = (_gold, _corrigo3, _corrigo45, _climatix, _daikin, _flexit, _oj, _gold_ab, _komf6, _komf5, _save, _gold_cd)
 
 
 async def kjenn_igjen(client: "nm.ModbusClient", unit: int, vendor: str = "") -> Optional[Dict[str, Any]]:

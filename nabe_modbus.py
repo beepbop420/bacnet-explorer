@@ -50,13 +50,17 @@ UNIT_NAMES = {
     "k": "kelvin", "%": "percent", "pct": "percent", "%rh": "percent-relative-humidity", "rh": "percent-relative-humidity",
     "pa": "pascals", "kpa": "kilopascals", "bar": "bars", "mbar": "millibars", "psi": "pounds-force-per-square-inch",
     "m3/h": "cubic-meters-per-hour", "m³/h": "cubic-meters-per-hour", "l/s": "liters-per-second", "l/min": "liters-per-minute",
-    "ppm": "parts-per-million", "v": "volts", "a": "amperes", "w": "watts", "kw": "kilowatts", "kwh": "kilowatt-hours",
+    "ppm": "parts-per-million", "v": "volts", "a": "amperes", "w": "watts", "kw": "kilowatts", "mw": "megawatts", "kwh": "kilowatt-hours", "mwh": "megawatt-hours",
     "hz": "hertz", "rpm": "revolutions-per-minute", "s": "seconds", "min": "minutes", "h": "hours", "d": "days",
 }
 
 
 class ModbusError(Exception):
     """The connection or the answer was not usable."""
+
+
+class ModbusIngen(ModbusError):
+    """There was nobody to connect to."""
 
 
 class ModbusException(ModbusError):
@@ -76,6 +80,33 @@ class ModbusClient:
         self._txn = 0
         self._lock = asyncio.Lock()
         self.count = 0                         # requests sent, for a budget
+        self.pust, self._sist = 0.0, 0.0       # seconds to wait after an answer before the next question, for one that wants it so
+        self.svarte: Dict[int, float] = {}     # when each unit was heard from last
+        self.sagt: Dict[int, Tuple[str, int]] = {}              # something it has given an answer for: what it is asked when it goes silent
+        self.hvil: Dict[int, Tuple[float, float, float]] = {}   # silent: when it is asked again, how long it rested, since when. -1 is the gateway itself
+        self.nede = -1.0                       # when there was nobody to connect to
+
+    # --- one that has stopped answering -------------------------------------
+    def hviler(self, unit: int) -> bool:
+        """It said nothing a moment ago, and is left alone for as long as this. The others on the line are not to wait for it."""
+        naa = time.monotonic()
+        return any(naa < self.hvil.get(u, (0.0, 0.0, 0.0))[0] for u in (unit, -1))
+
+    def taus_siden(self, unit: int) -> Optional[float]:
+        return next((self.hvil[u][2] for u in (unit, -1) if u in self.hvil), None)
+
+    def la_hvile(self, unit: int, gateway: bool = False) -> None:
+        u = -1 if gateway else unit
+        _neste, lengde, siden = self.hvil.get(u, (0.0, 0.5, time.time()))
+        lengde = min(16.0, 2 * lengde)
+        self.hvil[u] = (time.monotonic() + lengde, lengde, siden)
+
+    def _hort(self, unit: int, body: bytes) -> None:
+        """It has said something, if it is only no. When the gateway says that it can not reach the unit, the unit has said nothing."""
+        self.hvil.pop(-1, None)
+        if not (body[0] & 0x80 and len(body) > 1 and body[1] in (0x0A, 0x0B)):
+            self.svarte[unit] = time.monotonic()
+            self.hvil.pop(unit, None)
 
     async def connect(self) -> None:
         await self.close()
@@ -83,7 +114,8 @@ class ModbusClient:
             self._reader, self._writer = await asyncio.wait_for(
                 asyncio.open_connection(self.host, self.port), self.timeout)
         except (OSError, asyncio.TimeoutError) as e:
-            raise ModbusError(f"connect {self.host}:{self.port}: {e}") from e
+            self.nede = time.monotonic()
+            raise ModbusIngen(f"connect {self.host}:{self.port}: {e}") from e
 
     async def close(self) -> None:
         w, self._writer, self._reader = self._writer, None, None
@@ -100,6 +132,8 @@ class ModbusClient:
             raise ModbusError("this client does not write")
         self.count += 1
         async with self._lock:
+            if self.pust and self._sist + self.pust > time.monotonic():
+                await asyncio.sleep(self._sist + self.pust - time.monotonic())
             last: Optional[Exception] = None
             for attempt in (0, 1):
                 try:
@@ -123,13 +157,18 @@ class ModbusClient:
                     # The server is up but silent for this unit: asking again only waits out the same time.
                     await self.close()
                     raise ModbusError("timeout") from e
+                except ModbusIngen:
+                    raise                   # and so does connecting again to one that is not there
                 except (OSError, ConnectionError, ModbusError) as e:
                     last = e
                     await self.close()
                     if attempt:
                         raise ModbusError(str(e)) from e
+                finally:
+                    self._sist = time.monotonic()
             else:
                 raise ModbusError(str(last))
+        self._hort(unit, body)
         if body[0] & 0x80:
             raise ModbusException(body[0] & 0x7F, body[1] if len(body) > 1 else 0)
         return body
@@ -151,6 +190,7 @@ class ModbusClient:
         body = await self.request(unit, struct.pack("!BHH", fn, start, count))
         if len(body) < 2 or body[1] != count * 2 or len(body) < 2 + count * 2:
             raise ModbusError("short register answer")
+        self.sagt[unit] = (kind, start)
         return list(struct.unpack(f"!{count}H", body[2:2 + count * 2]))
 
     async def read_bits(self, unit: int, kind: str, start: int, count: int) -> List[bool]:
@@ -161,6 +201,7 @@ class ModbusClient:
         n = (count + 7) // 8
         if len(body) < 2 + n:
             raise ModbusError("short bit answer")
+        self.sagt[unit] = (kind, start)
         return [bool(body[2 + i // 8] >> (i % 8) & 1) for i in range(count)]
 
     async def device_identification(self, unit: int) -> Dict[str, str]:
@@ -206,13 +247,15 @@ class RtuClient(ModbusClient):
         try:
             import serial
         except ImportError as e:
-            raise ModbusError("pyserial is not installed, so NABE cannot open a serial port") from e
+            self.nede = time.monotonic()
+            raise ModbusIngen("pyserial is not installed, so NABE cannot open a serial port") from e
         try:
             self._ser = await asyncio.to_thread(
                 lambda: serial.serial_for_url(self.serial_port, baudrate=self.baud, bytesize=self.bytesize, parity=self.parity,
                                               stopbits=self.stopbits, timeout=0.05, write_timeout=1.0))
         except Exception as e:
-            raise ModbusError(f"serial port {self.serial_port}: {e}") from e
+            self.nede = time.monotonic()
+            raise ModbusIngen(f"serial port {self.serial_port}: {e}") from e
 
     async def close(self) -> None:
         ser, self._ser = self._ser, None
@@ -297,6 +340,8 @@ class RtuClient(ModbusClient):
                     if not self.serial_port:
                         await self.close()
                     raise ModbusError("timeout") from e
+                except ModbusIngen:
+                    raise
                 except (OSError, ConnectionError, ModbusError) as e:
                     if not self.serial_port:
                         await self.close()
@@ -304,6 +349,7 @@ class RtuClient(ModbusClient):
                         raise ModbusError(str(e)) from e
             else:
                 raise ModbusError("no answer")
+        self._hort(unit, body)
         if body[0] & 0x80:
             raise ModbusException(body[0] & 0x7F, body[1] if len(body) > 1 else 0)
         return body
@@ -465,7 +511,12 @@ async def _ignores_unit(client: ModbusClient, unit: int) -> bool:
         return False
     for u in ODD_UNITS:
         if await _block(client, u) != ours:
-            return False
+            # The first registers of a bus coupler are its sensors, and they do not stand still. It says itself what it is, and there is nobody behind it
+            from nabe_kobler import les_navn
+            try:
+                return bool(les_navn(await client.read_registers(unit, "holding", 0x1000, 7)))
+            except ModbusError:
+                return False
     return True
 
 
@@ -721,7 +772,7 @@ class MapError(ValueError):
     pass
 
 
-TYPES = {"u16": 1, "s16": 1, "u32": 2, "s32": 2, "f32": 2, "u64": 4, "bool": 1}
+TYPES = {"u16": 1, "s16": 1, "u32": 2, "s32": 2, "f32": 2, "u64": 4, "bool": 1, "kl16": 2}       # kl16: a channel of a terminal on a bus coupler, its status and then its number
 ORDERS = ("ABCD", "CDAB", "BADC", "DCBA")       # word and byte order of a value in more than one register
 
 
@@ -757,7 +808,8 @@ def normalise_point(p: Dict[str, Any]) -> Dict[str, Any]:
     if bit is not None and not 0 <= bit <= 15:
         raise MapError("bit must be 0 to 15")
     unit = str(p.get("unit") or "").strip()
-    return {"function": kind, "address": address, "type": typ, "order": order, "scale": scale, "offset": offset, "bit": bit, **({"tom": True} if p.get("tom") else {}), **({"koder": p["koder"]} if p.get("koder") else {}), **({"valg": p["valg"]} if p.get("valg") is not None else {}), **({"hel": True} if p.get("hel") else {}),
+    klemme = {k: p[k] for k in ("klemme", "ut", "kl", "el", "varsel", "tomt", "til") if p.get(k)}       # what nabe_kobler knows of a channel: where it stands, which way it goes, and how it says that nothing is on it
+    return {"function": kind, "address": address, "type": typ, "order": order, "scale": scale, "offset": offset, "bit": bit, **({"tom": True} if p.get("tom") else {}), **({"koder": p["koder"]} if p.get("koder") else {}), **({"valg": p["valg"]} if p.get("valg") is not None else {}), **({"hel": True} if p.get("hel") else {}), **klemme,
             "name": str(p.get("name") or "").strip() or f"{KORT_NAVN[kind]}{address}",      # a register without a name is called by its number
             "description": str(p.get("description") or "").strip(), "unit": unit,
             "units": UNIT_NAMES.get(unit.lower(), unit if unit else "no-units")}
@@ -1096,6 +1148,12 @@ def decode_value(point: Dict[str, Any], words: List[int]) -> Any:
     if typ == "bool":
         return bool(words[0] >> point["bit"] & 1) if point.get("bit") is not None and point["function"] in ("holding", "input") else bool(words[0])
     n = TYPES[typ]
+    if typ == "kl16":
+        if kanal_grunn(point, words[0]):
+            return None
+        words, n, typ = words[1:2], 1, "s16"
+    elif words[0] in point.get("tomt", ()):
+        return None
     raw = struct.pack(f"!{n}H", *words[:n])
     if n >= 2:
         raw = _reorder(raw, point.get("order", "ABCD"), n)
@@ -1124,6 +1182,15 @@ def decode_value(point: Dict[str, Any], words: List[int]) -> Any:
     return round(value, 4) if math.isfinite(value) else None
 
 
+def kanal_grunn(point: Dict[str, Any], status: int) -> str:
+    """Why a channel of a terminal has no number, by the status that stands beside it. The words are those BACnet has for the same."""
+    if status & 0x80 and not point.get("el"):
+        return "register-access"                  # somebody has asked the terminal for one of its settings and not let go: what it shows is that setting
+    if point.get("kl") == "temp" and status & 0x43:
+        return "no-sensor" if status & 2 else "shorted-loop" if status & 1 else "unreliable-other"
+    return "open-loop" if point.get("kl") == "ma4" and status & 1 else ""
+
+
 def _reorder(raw: bytes, order: str, n: int) -> bytes:
     """Bring the bytes of a multi-register value into big-endian order. ABCD is the standard order; CDAB has the
     words swapped, BADC the bytes in each word, DCBA both."""
@@ -1143,6 +1210,8 @@ def point_record(point: Dict[str, Any], value: Any = None) -> Dict[str, Any]:
     otype = OBJ_TYPE[kind]
     if point["type"] == "bool" or point["bit"] is not None:
         otype = {"input": "binary-input", "holding": "binary-value", "coil": "binary-value", "discrete": "binary-input"}[kind]
+    if point.get("ut"):                            # it goes out of a terminal, and is no value somebody has thought up
+        otype = "binary-output" if otype.startswith("binary") else "analog-output"
     if point.get("koder"):                         # a number that says which alarm it is, or which mode: the texts go with it, as they do for a state on BACnet
         otype = "multi-state-value" if kind == "holding" and "valg" in point else "multi-state-input"
     is_bool = otype.startswith("binary")
@@ -1153,6 +1222,7 @@ def point_record(point: Dict[str, Any], value: Any = None) -> Dict[str, Any]:
         "units": point["units"] if not is_bool else None, "unit_symbol": point["unit"] if not is_bool else "",
         "status": [], "status_lest": False, "writable": False, "numeric": not is_bool and isinstance(value, (int, float)),
         "modbus": {"function": kind, "address": point["address"]},
+        **{k: point[k] for k in ("klemme", "varsel", "til") if point.get(k)},
         # A state on BACnet counts from one. A register counts from nought, and what nought is called goes beside the list.
         **({"state_text": point["koder"], **({"tekst0": point["valg"]} if "valg" in point else {"alarmkode": True})} if point.get("koder") else {}),
     }
@@ -1187,16 +1257,19 @@ def blocks(points: Sequence[Dict[str, Any]], gap: int = 4, maks: int = 0, gap_bi
 
 
 async def read_points(client: ModbusClient, unit: int, points: Sequence[Dict[str, Any]], maks: int = 0, gap_bit: int = 0,
-                      nektet: Optional[set] = None) -> Dict[str, Any]:
+                      nektet: Optional[set] = None, grunn: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """Read map points. Returns {objid: value} for what could be read; a block that fails is left out, so an
     unread point is never shown as a value. `nektet` is given the points the device said it does not have: that is
-    another thing than one it did not answer for."""
+    another thing than one it did not answer for. `grunn` is told why a channel that was read has no value.
+    One that has gone away is not asked for the rest: a machine with seventy blocks held everybody else up for three minutes."""
     out: Dict[str, Any] = {}
+    stille = 0
     tett = client.__dict__.setdefault("tett", set())          # units that have said no to being asked for what lies between the points
     arbeid = blocks(points, maks=maks, **({"gap": 0} if unit in tett else {"gap_bit": gap_bit}))
-    while arbeid:
+    while arbeid and not client.hviler(unit):
         kind, start, count, plist = arbeid.pop(0)
         nei: set = set()
+        t0 = time.monotonic()
         try:
             cells = await _read_range(client, unit, kind, start, count, nei, hull=unit not in tett and _har_hull(kind, count, plist))
         except _Hull:
@@ -1204,6 +1277,9 @@ async def read_points(client: ModbusClient, unit: int, points: Sequence[Dict[str
             tett.add(unit)
             arbeid = blocks(plist + [p for b in arbeid for p in b[3]], gap=0, maks=maks)
             continue
+        stille = 0 if cells or client.svarte.get(unit, -1.0) >= t0 else stille + 1
+        if stille and not await _er_der(client, unit, stille, t0):
+            break
         for p in plist:
             width = 1 if kind in ("coil", "discrete") else TYPES[p["type"]]
             addrs = range(p["address"], p["address"] + width)
@@ -1211,9 +1287,31 @@ async def read_points(client: ModbusClient, unit: int, points: Sequence[Dict[str
                 if nektet is not None and any(a in nei for a in addrs):
                     nektet.add(point_record(p)["objid"])
                 continue                      # not read: left out, never shown as a value
+            if grunn is not None and p["type"] == "kl16" and kanal_grunn(p, cells[p["address"]]):
+                grunn[point_record(p)["objid"]] = kanal_grunn(p, cells[p["address"]])
             out[point_record(p)["objid"]] = (cells[p["address"]] if width == 1 and kind in ("coil", "discrete")
                                              else decode_value(p, [cells[a] for a in addrs]))
     return {k: ("active" if v is True else "inactive" if v is False else v) for k, v in out.items()}
+
+
+async def _er_der(client: ModbusClient, unit: int, stille: int, fra: float) -> bool:
+    """A question got no answer. Is anybody there? There are devices that are silent to what they do not have, so it is asked for something it
+    has given an answer for before, and a no is an answer too. One that has never said anything is given three questions first."""
+    if client.nede < fra:
+        if unit not in client.sagt and stille < 3:
+            return True
+        kind, a = client.sagt.get(unit, ("holding", 0))
+        # There are gateways that lose a question now and then: one that spoke a moment ago gets two chances
+        for _ in range(2 if fra - client.svarte.get(unit, -99.0) < 20 else 1):
+            t0 = time.monotonic()
+            try:
+                await (client.read_bits if kind in ("coil", "discrete") else client.read_registers)(unit, kind, a, 1)
+            except ModbusError:
+                pass
+            if client.svarte.get(unit, -1.0) >= t0:
+                return True
+    client.la_hvile(unit, gateway=client.nede >= fra)
+    return False
 
 
 class _Hull(Exception):
@@ -1289,14 +1387,17 @@ async def discover(client: ModbusClient, unit: int, upto: int = 1200, kinds: Seq
     """Which addresses of a device answer. Modbus has no list of what a device holds and no names: the only thing to find
     out is which registers can be read, and what they contain. Each kind is read in blocks, and a block with an address the
     device does not have is split until the readable part is found. Reads only, with a ceiling on how many requests it sends."""
-    start_count = client.count
+    start_count, stille = client.count, 0
     out: List[Dict[str, Any]] = []
     steps = [(k, a) for k in kinds for a in range(0, upto, 100 if k in ("holding", "input") else 500)]
     for i, (kind, a) in enumerate(steps):
         if client.count - start_count > budget:
             break
-        width = 100 if kind in ("holding", "input") else 500
+        width, t0 = 100 if kind in ("holding", "input") else 500, time.monotonic()
         cells = await _discover_range(client, unit, kind, a, min(width, upto - a))
+        stille = 0 if cells or client.svarte.get(unit, -1.0) >= t0 else stille + 1
+        if stille and not await _er_der(client, unit, stille, t0):
+            raise ModbusError("timeout")                       # half a list is not what the device has
         tag = {"holding": "HR", "input": "IR", "coil": "CO", "discrete": "DI"}[kind]
         for addr in sorted(cells):
             out.append(normalise_point({"function": kind, "address": addr, "name": f"{tag}{addr}"}))
@@ -1388,6 +1489,15 @@ class MapStore:
         e.setdefault(mid, {}).setdefault(objid, {}).update(changes)
         self._ensure()
         skriv_hel(self.maps.parent / "egne.json", json.dumps(e, ensure_ascii=False))
+
+    @en_om_gangen
+    def flytt_egne(self, mid: str, til: Dict[str, Optional[str]]) -> None:
+        """What was changed by hand follows its point to a new place: the terminals on a bus coupler have been moved. `til` says where each of
+        them went, and None that it is gone."""
+        e = self._egne()
+        if e.get(mid):
+            e[mid] = {ny: ch for objid, ch in e[mid].items() for ny in (til.get(objid),) if ny}
+            skriv_hel(self.maps.parent / "egne.json", json.dumps(e, ensure_ascii=False))
 
     @en_om_gangen
     def save_merge(self, name: str, parsed: Dict[str, Any]) -> Tuple[str, Optional[Dict[str, Any]]]:
@@ -1558,6 +1668,7 @@ class MapStore:
                         key = (mid, self.engelsk(), (self.maps.parent / "egne.json").stat().st_mtime_ns)
                     except OSError:
                         key = (mid, self.engelsk(), 0)
+                    key += (getattr(self.innebygd, "utgave", lambda _m: 0)(mid),)
         cache = self.__dict__.setdefault("_cache", {})
         hit = cache.get(address)
         if hit and hit[0] == key:

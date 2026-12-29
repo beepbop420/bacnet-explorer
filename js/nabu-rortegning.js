@@ -6,12 +6,21 @@
 const RT = {svar: null, laster: false, feil: '', av: new Set()};
 
 const rtSystem = (nr) => { const l = (byStyring().koblinger || []).filter(k => k.nr === nr && !k.tapp); return l.length === 1 ? l[0] : null; };      // a number that stands twice says nothing certain
+/* A circuit that is drawn inside another system, with the system and where in the row it stands. */
+const rtKurs = (nr) => { const s = byStyring().koblinger || [], l = s.flatMap(n => n.kurser.map((q, i) => [n, q, i])).filter(([, q]) => q.nr === nr); return l.length === 1 && !s.some(n => n.nr === nr) ? l[0] : null; };
+const rtSett = (id, x) => { BOG.valg.sys = Object.assign({}, BOG.valg.sys, {[id]: Object.assign({}, (BOG.valg.sys || {})[id], x)}); };
 
 /* [{id, hva, naa, hvorfor, gjor, av}] of what the drawing says differently from the page as it is. */
 function rtForslag() {
   const ut = [], s = RT.svar; if (!s) return ut;
+  const inni = new Map();
   for (const k of s.kurser) {
-    const n = rtSystem(k.sys); if (!n) continue;
+    const n = rtSystem(k.sys), i = !n && rtKurs(k.sys);
+    if (i) {
+      const [eier, q, plass] = i, navn = nnSys(q.id).navn || q.navn; if (k.rekke) inni.set(eier, [...(inni.get(eier) || []), [k.rekke, plass, q]]);
+      if (k.navn && k.navn.toLowerCase() !== String(navn || '').toLowerCase()) ut.push({id: `navn:${k.sys}`, hva: T(`${k.sys} heter ${k.navn}`, `${k.sys} is called ${k.navn}`), hvorfor: navn && navn !== k.sys ? T(`Nå: ${navn}`, `Now: ${navn}`) : T('Har ikke navn nå', 'Has no name now'), gjor: () => rtSett(q.id, {navn: k.navn})});
+    }
+    if (!n) continue;
     const navn = n.kurser.length && byEn(n) ? (nnSys(n.kurser[0].id).navn || n.navn) : n.navn;
     if (k.navn && k.navn.toLowerCase() !== String(navn || '').toLowerCase()) ut.push({
       id: `navn:${k.sys}`, hva: T(`${k.sys} heter ${k.navn}`, `${k.sys} is called ${k.navn}`), hvorfor: navn && navn !== k.sys ? T(`Nå: ${navn}`, `Now: ${navn}`) : T('Har ikke navn nå', 'Has no name now'),
@@ -19,6 +28,12 @@ function rtForslag() {
     const mor = k.mor && rtSystem(k.mor);
     if (mor && n.mor !== mor.id && n.kan.includes(mor.id)) ut.push({
       id: `mor:${k.sys}`, hva: T(`${k.sys} henger på ${k.mor}`, `${k.sys} hangs on ${k.mor}`), hvorfor: `${k.hvorfor}. ${T(`Nå: ${n.mor ? byNavn(n.mor) : 'egen krets'}`, `Now: ${n.mor ? byNavn(n.mor) : 'a circuit of its own'}`)}`, gjor: () => byHeng(n.id, mor.id)});
+  }
+  // the circuits inside a system change places among themselves, and the others stay where they are
+  for (const [eier, l] of inni) {
+    const plasser = l.map(x => x[1]).sort((a, b) => a - b), ny = [...l].sort((a, b) => a[0] - b[0]); if (l.length < 2 || ny.every((x, i) => x[1] === plasser[i])) continue;
+    const hele = [...eier.kurser]; plasser.forEach((p, i) => { hele[p] = ny[i][2]; });
+    ut.push({id: `rekke:${eier.id}/`, hva: T(`Rekkefølge: ${ny.map(x => x[2].nr).join(', ')}`, `Order: ${ny.map(x => x[2].nr).join(', ')}`), hvorfor: T(`Nå: ${plasser.map(p => eier.kurser[p].nr).join(', ')}`, `Now: ${plasser.map(p => eier.kurser[p].nr).join(', ')}`), gjor: () => hele.forEach((q, i) => rtSett(q.id, {rekke: i + 1}))});
   }
   // the order counts among those that hang on the same line
   const barn = {}; for (const k of s.kurser) { const n = k.rekke && rtSystem(k.sys); if (n && n.mor) (barn[n.mor] = barn[n.mor] || []).push([k.rekke, n]); }
@@ -51,7 +66,7 @@ function rtHtml() {
     ${liste(s.mangler, T('På tegningen, uten signal i lista', 'On the drawing, with no signal in the list'))}${liste(s.ekstra, T('I lista, ikke på tegningen', 'In the list, not on the drawing'))}</section>`;
 }
 const rtFeil = (h) => h === 'bilde' ? T('Tegningen er et bilde uten lesbar tekst. Be om den rett fra tegneprogrammet.', 'The drawing is a picture with no text to read. Ask for one straight from the drawing program.')
-  : h === 'kryptert' ? T('PDF-en er låst med passord.', 'The PDF is locked with a password.') : h === 'pdf' ? T('Det er ikke en PDF.', 'That is not a PDF.') : T('Kunne ikke leses.', 'Could not be read.');
+  : h === 'kryptert' ? T('PDF-en er låst med passord.', 'The PDF is locked with a password.') : h === 'laast' ? T('PDF-en er låst mot at teksten tas ut.', 'The PDF is locked against taking the text out.') : h === 'pdf' ? T('Det er ikke en PDF.', 'That is not a PDF.') : T('Kunne ikke leses.', 'Could not be read.');
 
 /* ------------------------------------------------------------ what the person does */
 async function rtLes(filer) {
@@ -61,7 +76,8 @@ async function rtLes(filer) {
   try {
     const ut = [];
     for (const f of l) { const b = new Uint8Array(await f.arrayBuffer()); let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); ut.push({navn: f.name, data: btoa(s)}); }
-    const d = await api('/api/nabo/bog/rortegning', Object.assign(bogSpec(naboResultatVist()), {filer: ut}));
+    const d = await bogSpor('rortegning', Object.assign(bogSpec(naboResultatVist()), {filer: ut}));
+    if (d.error === 'laast') { RT.laster = false; return; }
     if (d.status !== 'done') RT.feil = rtFeil('');
     else if (!d.tegninger.length) RT.feil = d.feil.length ? rtFeil(d.feil[0].hvorfor) : rtFeil('');
     else RT.svar = d;

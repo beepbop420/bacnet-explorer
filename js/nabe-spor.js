@@ -236,8 +236,8 @@
     if (/\bfeil\b|fault/.test(s)) return flagg('fault', 'med feil', 'with faults');
     if (/ute av drift|out.of.service/.test(s)) return flagg('out-of-service', 'ute av drift', 'out of service');
     if (/hvor mange|how many|antall/.test(s)) {
-      const lest = Object.keys(S.cache || {}).length;
-      return `<p>${T(`${S.devices.length} enheter, ${lest} av dem lest, med ${alle().length} punkter.`, `${S.devices.length} devices, ${lest} of them read, with ${alle().length} points.`)}</p>`;
+      const her = S.devices.filter((d) => !erTvilling(d)), lest = her.filter((d) => S.cache[d.address]).length;
+      return `<p>${T(`${her.length} enheter, ${lest} av dem lest, med ${alle().length} punkter.`, `${her.length} devices, ${lest} of them read, with ${alle().length} points.`)}</p>`;
     }
     if (/skrev|skrevet|skrivelogg|write log|wrote/.test(s)) {
       const l = ((await (await fetch('/api/writelog')).json()).entries || []).slice(0, 5);
@@ -262,7 +262,7 @@
   async function spor(q) {
     if (!q.trim()) return;
     const ut = lag.querySelector('.sp-svar');
-    const kropp = await svar(q).catch(() => `<p>${T('Noe gikk galt der.', 'Something went wrong there.')}</p>`);
+    const kropp = await svar(q).catch(() => `<p>${T('Det fikk jeg ikke slått opp. Spør en gang til, gjerne med andre ord.', 'I could not look that up. Ask once more, perhaps in other words.')}</p>`);
     if (kropp) ut.innerHTML = `<div class="sp-q">${esc(q)}</div>${kropp}`;
     const n = ++nr;
     if (kiNeste) { kiOver(kiNeste.q, kiNeste.kilder, n); kiNeste = null; }

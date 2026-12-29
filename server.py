@@ -27,6 +27,7 @@ import atexit
 import bisect
 import collections
 import errno
+import functools
 import hashlib
 import uuid
 import shutil
@@ -66,11 +67,13 @@ import nabe_ur as nur
 from bacnet_core import COMM_ERRORS
 import nabe_modbus as nm
 import nabe_fabrikk as nf
+import nabe_kobler as nk
 import nabe_mbus as nmu
 import nabe_sok
 import nabe_annet
 import nabe_engelsk
 import nabe_folg
+import nabe_historie
 import nabe_kontakt
 import nabe_punktminne
 import nabo_bog
@@ -313,7 +316,7 @@ def svarfeil(e: BaseException) -> str:
     return tekst or type(e).__name__
 
 
-VERSJON = "2.74"
+VERSJON = "2.75"
 app.version = VERSJON
 app.description = ("NABE sitt eget grensesnitt. Det som leser fra anlegget (enheter, punkter, ukeprogram, trend) kan brukes fra Python, Excel eller curl mens NABE kjører. "
                    "Dokumentasjonen (Swagger) laster fra internett.")
@@ -372,6 +375,9 @@ def detect_local_ip() -> str:
     return route_source_ip("8.8.8.8")
 
 
+_KORT_NYLIG: Tuple[float, List[Dict[str, Any]]] = (-1.0, [])
+
+
 def list_interfaces() -> List[Dict[str, Any]]:
     """
     Every usable IPv4 interface with its REAL prefix length.
@@ -380,41 +386,30 @@ def list_interfaces() -> List[Dict[str, Any]]:
     makes bacpypes3 treat the target as off-link, so requests are built for
     a subnet the host isn't actually on and every reply is lost - the app
     looks connected but reads nothing back.
-    """
-    import psutil
 
-    out: List[Dict[str, Any]] = []
-    try:
-        stats = psutil.net_if_stats()
-    except Exception:
-        stats = {}
-    for name, addrs in psutil.net_if_addrs().items():
-        # Windows keeps a static address on an adapter with no link: Wi-Fi
-        # out of range, FortiClient disconnected. Binding there sends nothing,
-        # and Wi-Fi on the office subnet would compete with the cable.
-        if name in stats and not stats[name].isup:
-            continue
-        for a in addrs:
-            if a.family != socket.AF_INET:
+    The answer stands for half a second. Opening a saved visit asks once for
+    every device in it, and no cable is pulled and put back in that time.
+    """
+    global _KORT_NYLIG
+    if time.monotonic() - _KORT_NYLIG[0] < .5:
+        out = [dict(e) for e in _KORT_NYLIG[1]]
+    else:
+        out = []
+        for name, oppe, addrs in ln.kortene():
+            # Windows keeps a static address on an adapter with no link: Wi-Fi
+            # out of range, FortiClient disconnected. Binding there sends nothing,
+            # and Wi-Fi on the office subnet would compete with the cable.
+            if not oppe:
                 continue
-            ip = a.address
-            if ip.startswith("127.") or ip.startswith("169.254."):
-                continue
-            try:
-                prefix = ipaddress.IPv4Network(f"0.0.0.0/{a.netmask}").prefixlen if a.netmask else 32
-            except Exception:
-                prefix = 32
-            out.append({
-                "interface": name,
-                "ip": ip,
-                "prefix": prefix,
-                "cidr": f"{ip}/{prefix}",
-            })
-    try:
-        primary = detect_local_ip()
-    except Exception:
-        primary = None
-    out.sort(key=lambda e: (e["ip"] != primary, e["interface"]))
+            for ip, prefix in addrs:
+                if not ip.startswith(("127.", "169.254.")):
+                    out.append({"interface": name, "ip": ip, "prefix": prefix, "cidr": f"{ip}/{prefix}"})
+        try:
+            primary = detect_local_ip()
+        except Exception:
+            primary = None
+        out.sort(key=lambda e: (e["ip"] != primary, e["interface"]))
+        _KORT_NYLIG = (time.monotonic(), [dict(e) for e in out])
     if _sim_kjorer():
         # While the simulator runs, the PC's own loopback is an adapter like any
         # other: the simulated devices answer on 127.0.0.x.
@@ -831,6 +826,7 @@ SVAR_HIST_FIL = DATA_DIR / "svar_historikk.json"
 
 class MobilSkrivBody(BaseModel):
     tillat: bool
+    varig: Optional[bool] = None
 
 
 class MobilMaksBody(BaseModel):
@@ -896,8 +892,13 @@ def del_push(body: DelPushBody):
 
 @app.post("/api/mobil/skriv")
 def mobil_skriv(body: MobilSkrivBody):
+    if bool(body.tillat) != nmo.M["skriv"]:
+        nmo.logg("pc", "Skriving fra mobil slått " + ("på" if body.tillat else "av"))
     nmo.M["skriv"] = bool(body.tillat)
-    nmo.logg("pc", "Skriving fra mobil slått " + ("på" if body.tillat else "av"))
+    varig = bool(body.tillat and (nmo.M["varig"] if body.varig is None else body.varig))
+    if varig != nmo.M["varig"]:
+        nmo.logg("pc", "Telefonen får " + ("sette punkter fast" if varig else "bare overstyre en stund"))
+    nmo.M["varig"] = varig
     return nmo.status()
 
 
@@ -1448,6 +1449,9 @@ class BogBody(BaseModel):
     enheter: List[Dict[str, Any]] = []
     valg: Dict[str, Any] = {}
     anlegg: str = ""
+    feilord: Dict[str, Any] = {}            # the fault numbers of the makers, in words: said once for the whole plant
+    vindu: str = ""                         # which window asks, and the number of the question: a newer one makes this one needless
+    nr: float = 0
 
 
 class NokkelBody(BaseModel):
@@ -1492,7 +1496,10 @@ def bog_forhand(body: BogBody):
     if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     try:
-        return dict(nabu_px.forhand({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg}), status="done")
+        with nabu_px.alene(body.vindu, body.nr):
+            return dict(nabu_px.forhand({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg, "feilord": body.feilord}, body.vindu), status="done")
+    except nabu_px.Utdatert:
+        return {"status": "utdatert"}
     except Exception as e:
         import traceback
         sist = traceback.extract_tb(e.__traceback__)[-1]
@@ -1515,6 +1522,7 @@ def bog_ressurs(body: RessursBody):
 
 class BogSideBody(BaseModel):
     token: str = ""
+    vindu: str = ""
     side: str = ""
     endringer: List[Dict[str, Any]] = []
     sti: str = ""
@@ -1528,7 +1536,8 @@ def bog_side(body: BogSideBody):
     """One page made again with the user's changes, out of the plant that was read last."""
     if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
-    r = nabu_px.en_side(body.side, body.endringer)
+    with nabu_px.alene(body.vindu):
+        r = nabu_px.en_side(body.side, body.endringer, body.vindu)
     return dict(r, status="done") if r else {"status": "error", "error": "borte"}
 
 
@@ -1538,10 +1547,12 @@ def bog_del(body: BogSideBody):
     if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     import nabu_niagara
-    if body.slag:
-        l = nabu_niagara.nytt_symbol(nabu_px._SIST, body.side, body.slag, body.sti, body.x, body.y)
-        return {"status": "done", "deler": l} if l else {"status": "error", "error": "borte"}
-    x = nabu_niagara.ny_del(nabu_px._SIST, body.side, body.sti, body.x, body.y) if nabu_px._SIST else None
+    with nabu_px.alene(body.vindu):
+        sist = nabu_px.sist(body.vindu)
+        if body.slag:
+            l = nabu_niagara.nytt_symbol(sist, body.side, body.slag, body.sti, body.x, body.y)
+            return {"status": "done", "deler": l} if l else {"status": "error", "error": "borte"}
+        x = nabu_niagara.ny_del(sist, body.side, body.sti, body.x, body.y) if sist else None
     return {"status": "done", "xml": x} if x else {"status": "error", "error": "borte"}
 
 
@@ -1552,7 +1563,8 @@ def bog_lag(body: BogBody):
     if not nabu_laas.nokkel_ok(body.token):
         return {"status": "error", "error": "laast"}
     try:
-        r = nabu_px.lag({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg})
+        with nabu_px.alene(body.vindu):
+            r = nabu_px.lag({"enheter": body.enheter, "valg": body.valg, "anlegg": body.anlegg, "feilord": body.feilord})
     except Exception as e:
         return {"status": "error", "error": str(e)}
     # The pictures as one zip with the folders the includes expect (px/Bygg/<bygg>/Tekniske_Signaler/...)
@@ -1560,14 +1572,16 @@ def bog_lag(body: BogBody):
     if r["px"] or r.get("filer"):
         import io as _io, zipfile as _zf
         buf = _io.BytesIO()
+        rot = r["mappe"].rsplit("/", 1)[-1]                                                         # the folder to paste into px/Bygg
         with _zf.ZipFile(buf, "w", _zf.ZIP_DEFLATED) as z:
             for navn, tekst in r["px"].items():
-                z.writestr(f"{r['mappe'].rsplit('/', 1)[-1]}/{navn}", tekst.encode("utf-8"))   # the folder to paste into px/Bygg
-            for navn, innhold in (r.get("filer") or {}).items():
-                z.writestr(navn, innhold)
+                z.writestr(f"{rot}/{navn}", tekst.encode("utf-8"))
+            for navn, innhold in (r.get("filer") or {}).items():                                    # a drawing lies beside its page, unless the page asks for it under images
+                z.writestr(navn if navn.startswith("images/") else f"{rot}/{navn}", innhold, _zf.ZIP_STORED if navn.lower().endswith((".png", ".jpg")) else None)
         zdata = base64.b64encode(buf.getvalue()).decode("ascii")
     return {"status": "done", "data": base64.b64encode(r["bog"]).decode("ascii") if r["bog"] else "", "rapport": r["rapport"],
-            "hjem": base64.b64encode(r["hjem"]).decode("ascii") if r.get("hjem") else "", "kontroll": r["kontroll"], "px": r["px"], "mappe": r["mappe"], "bilderZip": zdata, "sjekk": r["sjekk"]}
+            "hjem": base64.b64encode(r["hjem"]).decode("ascii") if r.get("hjem") else "",
+            "klasser": base64.b64encode(r["klasser"]).decode("ascii") if r.get("klasser") else "", "kontroll": r["kontroll"], "px": r["px"], "mappe": r["mappe"], "bilderZip": zdata, "sjekk": r["sjekk"]}
 
 
 class RortegningBody(BaseModel):
@@ -1629,7 +1643,9 @@ async def bog_laert(body: LaertBody):
     if body.gjor == "mappene":
         r = await asyncio.to_thread(nabu_laert.laer_mappene)
     elif body.gjor == "glem":
-        r = nabu_laert.glem(body.produkt)
+        return {"status": "done", "laert": nabu_laert.glem(body.produkt)}
+    elif body.gjor == "angre":
+        return {"status": "done", "laert": nabu_laert.angre()}
     else:
         r = nabu_laert.status()
     return {"status": "done", "laert": r, "filer": len(await asyncio.to_thread(nabu_laert.filer))}
@@ -1649,6 +1665,23 @@ async def bog_laer(request: Request):
     except ValueError as e:
         return {"status": "error", "error": str(e) or t("Fikk ikke lest fila", "Could not read the file")}
     return {"status": "done", "laert": r}
+
+
+@app.post("/api/nabo/bog/plan")
+async def bog_plan(request: Request):
+    """One sheet of the drawing of a floor: the words with their places, and the drawing without them. A picture is read by Windows.
+    It comes as bytes and is read in memory. Nothing is kept and nothing is sent on."""
+    if not nabu_laas.nokkel_ok(request.headers.get("x-nabu", "")):
+        return {"status": "error", "error": "laast"}
+    if int(request.headers.get("content-length") or 0) > 80_000_000:
+        return {"status": "error", "error": "stor"}
+    import nabu_plan
+    data, ark = await request.body(), request.headers.get("x-ark", "0")
+    try:
+        r = await (asyncio.to_thread(nabu_plan.ruter, data) if request.headers.get("x-slag") == "ruter" else asyncio.to_thread(nabu_plan.pdf, data, int(ark) if ark.isdigit() else 0))
+    except (ValueError, KeyError, TypeError) as e:
+        return {"status": "error", "error": str(e) if isinstance(e, ValueError) and str(e) in ("stor", "tom", "pdf", "kryptert") else "lest"}
+    return dict(r, status="done")
 
 
 class LagreBody(BaseModel):
@@ -2173,7 +2206,7 @@ async def _vakt_kort() -> None:
     while True:
         await asyncio.sleep(3)
         try:
-            oppe = {e["ip"] for e in list_interfaces()}
+            oppe = {e["ip"] for e in await asyncio.to_thread(list_interfaces)}      # Windows can be slow to answer, and nothing else is to wait for it
         except Exception:
             continue
         for ip in list(POOL):
@@ -3039,6 +3072,8 @@ class WriteBody(BaseModel):
     # a point during commissioning and then being called away is how plants
     # get left in a forced state; this makes the override self-cancelling.
     auto_release_min: Optional[float] = None
+    # Set for good: a setpoint that is to be what it is now, and nothing anybody is to hand back. NABE writes it and lets it be.
+    varig: bool = False
 
 
 class ReadOnlyBody(BaseModel):
@@ -3258,7 +3293,7 @@ def _gate_for(job, bacnet_app=None):
 # something on screen is what the wait feels like - then it backs off.
 IDENTITY_PROPS = ["model-name", "firmware-revision",
                   "application-software-version", "location", "description",
-                  "local-date", "local-time"]
+                  "local-date", "local-time", "last-restart-reason", "time-of-device-restart"]
 
 
 _bacnet_datetime = bc.bacnet_datetime
@@ -3287,7 +3322,7 @@ async def _read_identity(bacnet_app, addr, device_objid) -> Dict[str, Any]:
     vals = (data or {}).get(device_objid) or {}
     out = {}
     for k, v in vals.items():
-        if k in ("local-date", "local-time"):
+        if k in ("local-date", "local-time", "last-restart-reason", "time-of-device-restart"):
             continue
         sv = bc.serialize(v)
         if sv not in (None, ""):
@@ -3301,6 +3336,13 @@ async def _read_identity(bacnet_app, addr, device_objid) -> Dict[str, Any]:
         drift = (dev_now - datetime.datetime.now()).total_seconds()
         out["device-time"] = dev_now.isoformat(timespec="seconds")
         out["clock-drift"] = round(drift)
+    # When it last started, and what made it. The time is told by its own clock, so what that is wrong by is taken off.
+    try:
+        start = datetime.datetime.strptime(str(bc.serialize(vals.get("time-of-device-restart"))), "%Y-%m-%d %H:%M:%S") - datetime.timedelta(seconds=out.get("clock-drift", 0))
+        if datetime.datetime(2000, 1, 2) < start <= datetime.datetime.now() + datetime.timedelta(minutes=2):
+            out["restart"] = {"t": round(start.timestamp()), "hvorfor": str(bc.serialize(vals.get("last-restart-reason")) or "")}
+    except (ValueError, OverflowError, OSError):
+        pass                                         # not kept, or told as a number in a row and not as a time
     return out
 
 
@@ -3425,6 +3467,41 @@ async def _les_arsaker(job, bacnet_app, addr, by_id: Dict[str, Dict[str, Any]]) 
         pass
 
 
+# The start block of the ventilation units, in a library many Norwegian plants are built with, writes what it is doing into the description of its own status
+# point, second by second: «6 Startsekvens: aapner Spjeld: 34 sek igjen». That is a state, and no description. It is kept by itself, with the time and the
+# number it was read together with, and is read again whenever the value is.
+LEVENDE_TEKST = re.compile(r"\s*[0-7]\s+(normal drift|venter p|startsekvens|stoppsekvens|kritisk stopp|stoppet pga)", re.I)
+LEVENDE: Dict[str, Dict[str, float]] = {}               # address: the points that do so, and when each was last asked
+LEVENDE_HVERT = 1.8
+
+
+def _levende(adresse: str, punkter: List[Dict[str, Any]], naa: bool = True) -> List[str]:
+    """Moves such a text out of the description. From what was kept the last time it says only that the point is of this kind, and not what it says now."""
+    ider = []
+    for p in punkter:
+        b = p.get("description")
+        if isinstance(b, str) and LEVENDE_TEKST.match(b):
+            p["levende"], p["description"] = [b.strip() if naa else "", time.time() if naa else 0, p.get("value")], ""
+            ider.append(p["objid"])
+    if ider:
+        LEVENDE.setdefault(adresse, {}).update({o: LEVENDE.get(adresse, {}).get(o, 0.0) for o in ider})
+    return ider
+
+
+async def _les_levende(bacnet_app, addr, adresse: str, ider: List[str], gate=None) -> Dict[str, str]:
+    """What they say now. An answer that does not come is no news, and nothing is said about it."""
+    if not ider:
+        return {}
+    mine = LEVENDE.setdefault(adresse, {})
+    for o in ider:
+        mine[o] = time.time()
+    try:
+        raa = await bc.read_objects_bulk(bacnet_app, addr, ider, props=("description",), use_caps=False, gate=gate)
+    except COMM_ERRORS:
+        return {}
+    return {o: str(bc.serialize(v["description"])).strip() for o, v in raa.items() if v.get("description") is not None and not bc.is_error(v["description"])}
+
+
 async def _punkter_fra_minnet(job, bacnet_app, addr, device_objid: str, body: "LoadPointsBody", m: Dict[str, Any], gate) -> Optional[Dict[str, Any]]:
     """The device has been read before: the list is shown at once from what it said then, and only the values are fetched.
     None when it has been changed since, and then everything is read as if it were new."""
@@ -3432,6 +3509,10 @@ async def _punkter_fra_minnet(job, bacnet_app, addr, device_objid: str, body: "L
     nf.merk(punkter)
     by_id = {p["objid"]: p for p in punkter}
     ider = list(by_id)
+    snakker = _levende(body.address, punkter, False)
+    for p in punkter:
+        if p.get("skala"):
+            bc.SKALA[(str(addr), p["objid"])] = p["skala"]
     evner = bc.caps_for(str(addr))
     for k, v in (m.get("evner") or {}).items():
         if evner.get(k) is None:
@@ -3455,8 +3536,8 @@ async def _punkter_fra_minnet(job, bacnet_app, addr, device_objid: str, body: "L
             if pt is None or not v or "present-value" not in v:
                 continue
             verdi = v.get("present-value")
-            pt["value"] = bc.serialize(verdi)
-            pt["numeric"] = isinstance(verdi, (int, float)) and not isinstance(verdi, bool)
+            pt["value"] = bc.skaler(addr, oid, bc.verdi(verdi))
+            pt["numeric"] = isinstance(pt["value"], (int, float)) and not isinstance(pt["value"], bool)
             pt["status"] = bc.status_flags_to_list(v.get("status-flags"))
             pt["status_lest"] = v.get("status-flags") is not None and not bc.is_error(v.get("status-flags"))
             pt.pop("unread", None)
@@ -3475,6 +3556,7 @@ async def _punkter_fra_minnet(job, bacnet_app, addr, device_objid: str, body: "L
     sporsmal = asyncio.create_task(_revisjon(bacnet_app, addr, device_objid))
     verdier = asyncio.create_task(bc.read_objects_bulk(bacnet_app, addr, ider, props=("present-value", "status-flags"),
                                                        batch_size=bc.VERDI_BUNT, laert_som="bunt_verdi", progress=framdrift, out=raa, gate=gate))
+    tekster = asyncio.create_task(_les_levende(bacnet_app, addr, body.address, snakker, gate))
     try:
         rev, antall, _apdu = await sporsmal
         # No answer at all is a device that is away, not one that has been changed.
@@ -3482,8 +3564,11 @@ async def _punkter_fra_minnet(job, bacnet_app, addr, device_objid: str, body: "L
         if endret:
             return None
         await verdier
+        fyll()
+        for oid, s in (await tekster).items():
+            by_id[oid]["levende"] = [s, time.time(), by_id[oid].get("value")]
     finally:
-        for o in (sporsmal, verdier):
+        for o in (sporsmal, verdier, tekster):
             if not o.done():
                 o.cancel()
     fyll()
@@ -3594,13 +3679,14 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
     raw: Dict[str, Dict[str, Any]] = {}
     last_publish = [time.monotonic()]
     publishes = [0]
+    skala = await bc.les_skala(bacnet_app, addr, wanted)
 
     def publish_partial():
         got = [o for o in wanted if o in raw]
         if not got:
             return
         publishes[0] += 1
-        hittil = [bc.shape_point(o, raw[o]) for o in got]
+        hittil = [bc.shape_point(o, raw[o], skala.get(o, 1.0)) for o in got]
         nf.merk(hittil)
         job["result"] = {
             "status": "done", "partial": True,
@@ -3636,7 +3722,7 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
                     raw.setdefault(oid, {}).update(vals)
         except COMM_ERRORS:
             pass
-    points = [bc.shape_point(o, raw.get(o, {})) for o in wanted]
+    points = [bc.shape_point(o, raw.get(o, {}), skala.get(o, 1.0)) for o in wanted]
     nf.merk(points)                              # before the list is shown: the drawing is made of it, and goes by what the maker calls the points
     try:
         _systemer_husk(body.address, body.device_instance, points)
@@ -3746,6 +3832,16 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
             # invented by us would be noise in the export.
             if isinstance(av, str) and isinstance(paa, str) and (av or paa):
                 pt["state_text"] = [av, paa]
+    # The output of a loop has a unit, and it is kept under a name of its own.
+    loops = [o for o in wanted if o.startswith("loop,")]
+    if loops:
+        try:
+            for oid, vals in (await bc.read_objects_bulk(bacnet_app, addr, loops, props=("output-units",), gate=gate)).items():
+                u = bc.serialize(vals.get("output-units"))
+                if isinstance(u, str) and by_id.get(oid):
+                    by_id[oid]["units"], by_id[oid]["unit_symbol"] = u, bc.unit_symbol(u)
+        except COMM_ERRORS:
+            pass
     sched = [o for o in wanted if o.split(",")[0] == "schedule"]
     if sched:
         await _les_ukeprogram(job, bacnet_app, addr, by_id, sched)
@@ -3756,6 +3852,9 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
             continue
         pt["description"] = bc.serialize(vals.get("description"))
         pt["status"] = bc.status_flags_to_list(vals.get("status-flags"))
+        # The first pass did not ask for the flags, so it is here they become known. Without this nobody could say that there are none.
+        pt["status_lest"] = vals.get("status-flags") is not None and not bc.is_error(vals.get("status-flags"))
+    _levende(body.address, points)
 
     await _les_arsaker(job, bacnet_app, addr, by_id)
     try:
@@ -3864,30 +3963,95 @@ def job_demote(job_id: str):
     return {"status": "done"}
 
 
+LIVE_VENT = float(_env("LIVE_VENT", "2.5") or 2.5)       # so long a round waits for one device when there are others
+_LIVE_GAAR: Dict[tuple, asyncio.Task] = {}
+
+
+async def _live_svar(spor: Dict[str, Tuple[tuple, Any]], vent: float = LIVE_VENT) -> Dict[str, Any]:
+    """
+    One question for each device, and none of them holds up the others. The one that has not answered in time goes on being asked, and what
+    it says comes with the next round. One that was silent the last time is not waited for at all, unless it is the only one.
+    `spor` is {address: (what it is asked, a function that asks)}, and only those that answered are in what comes back.
+    """
+    if not spor:
+        return {}
+    lokke, oppg, nye = asyncio.get_running_loop(), {}, []
+
+    def taus(adr: str) -> bool:
+        p = nm.parse_any(adr)
+        if p:
+            k = _MB_KLIENTER.get(p["key"])
+            return k is not None and k.taus_siden(p["unit"]) is not None
+        return not adr.startswith(IKKE_BACNET) and bc.taus(device_address(adr))
+
+    def kast(nokkel, o) -> None:
+        if _LIVE_GAAR.get(nokkel) is o:
+            del _LIVE_GAAR[nokkel]
+
+    for ip, (nokkel, lag) in spor.items():
+        o = _LIVE_GAAR.get(nokkel)
+        if o is None:
+            o = _LIVE_GAAR[nokkel] = asyncio.ensure_future(lag())
+            # Nobody may come back for it: then it is thrown away, and with it an answer that has grown old
+            o.add_done_callback(lambda _o, n=nokkel: lokke.call_later(20, kast, n, _o))
+            if not taus(ip):
+                nye.append(o)
+        oppg[ip] = o
+    if nye:
+        await asyncio.wait(nye, timeout=vent)
+    if not any(o.done() for o in oppg.values()):
+        await asyncio.wait(oppg.values(), return_when=asyncio.FIRST_COMPLETED)
+    ut = {}
+    for ip, o in oppg.items():
+        if o.done():
+            _LIVE_GAAR.pop(spor[ip][0], None)
+            if not o.cancelled() and o.exception() is None:
+                ut[ip] = o.result()
+    return ut
+
+
+def _taus_siden(adr: str) -> Optional[float]:
+    """Since when a device has given no answer, or None for one that does. The account of those that are open in the window decides. Of the
+    others, which a phone may have opened by itself, it is known from the last questions."""
+    naa = time.time()
+    if adr in KONTAKT.fulgt:
+        e = KONTAKT.enheter[adr]
+        return round(e.sist_ok or e.borte_fra, 1) if KONTAKT.stand(e, naa) == "borte" else None
+    p = nm.parse_any(adr)
+    if p:
+        k = _MB_KLIENTER.get(p["key"])
+        siden = k.taus_siden(p["unit"]) if k is not None else None
+    else:
+        siden = None if adr.startswith(IKKE_BACNET) else bc.TAUSE.get(str(device_address(adr)))
+    return round(siden, 1) if siden and naa - siden > 8 else None
+
+
 @app.post("/api/poll")
 async def poll(body: PollBody):
-    mb_targets = {a: o for a, o in body.targets.items() if a.startswith(("mb:", "mr:", "ms:"))}
-    kx_targets = {a: o for a, o in body.targets.items() if a.startswith("kx:")}
-    mu_targets = {a: o for a, o in body.targets.items() if a.startswith("mu:")}
     targets = {a: o for a, o in body.targets.items() if not a.startswith(IKKE_BACNET)}
-    mu_tider: Dict[str, Dict[str, float]] = {}
+    tider: Dict[str, Dict[str, float]] = {}
     out: Dict[str, Dict[str, Any]] = {}
     cov_ok: Dict[str, List[str]] = {}
-    if mb_targets:
-        out.update(await _modbus_poll(mb_targets))
-    if kx_targets:
-        out.update(await _knx_poll(kx_targets))
-    if mu_targets:
-        v, mu_tider = await _mbus_poll(mu_targets)
-        out.update(v)
-    if not targets:
-        return {"status": "done", "ts": time.time(), "values": out, "tider": {**{a: _KNX_TIDER.get(a, {}) for a in out if a.startswith("kx:")}, **mu_tider},
-                "cov": 0, "cov_stille": {}, "cov_ok": {}}
-    bacnet_app = _require_app()
-    if bacnet_app is None:
-        return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
+    grunner: Dict[str, Dict[str, Any]] = {}              # the channels of a bus coupler that gave no value, and why
+    tekster: Dict[str, Dict[str, Any]] = {}              # the status points that say in words what they are doing
+    bacnet_app = _require_app() if targets else None
+    if targets and bacnet_app is None:
+        if len(targets) == len(body.targets):
+            return {"status": "error", "error": t("NABE er ikke koblet til noe nettverk.", "NABE is not connected to a network.")}
+        targets = {}                                     # what is on the other buses is read all the same
 
-    async def one_device(ip: str, objids: List[str]):
+    async def en_buss(a: str, objids: List[str]) -> Dict[str, Any]:
+        g: Dict[str, Dict[str, Any]] = {}
+        if a.startswith("mu:"):
+            v, naar = await _mbus_poll({a: objids})
+        elif a.startswith("kx:"):
+            v = await _knx_poll({a: objids})
+            naar = {a: _KNX_TIDER.get(a, {})}
+        else:
+            v, naar = await _modbus_poll({a: objids}, g), {}
+        return {"v": v.get(a) or {}, "naar": naar.get(a), "grunn": g.get(a)}
+
+    async def one_device(ip: str, objids: List[str]) -> Dict[str, Any]:
         addr = device_address(ip)
         enhet_app = await _app_for(ip) or bacnet_app
         if body.behold:
@@ -3902,18 +4066,41 @@ async def poll(body: PollBody):
                         c["task"].cancel()
                     COV.pop(k, None)
             fra_cov, les = {}, list(objids)
-        if fra_cov:
-            cov_ok[ip] = list(fra_cov)
-        try:
-            out[ip] = await bc.poll_values(enhet_app, addr, les) if les else {}
-        except COMM_ERRORS:
-            out[ip] = {}
-        out[ip].update(fra_cov)
 
-    await asyncio.gather(*[one_device(ip, oids) for ip, oids in targets.items() if oids])
-    return {"status": "done", "ts": time.time(), "values": out, "tider": {**{a: _KNX_TIDER.get(a, {}) for a in out if a.startswith("kx:")}, **mu_tider},
+        async def det_som_leses():
+            try:
+                v = await bc.poll_values(enhet_app, addr, les) if les else {}
+            except COMM_ERRORS:
+                return {}
+            # No answer is not a value. What was known stands, and who answers is told of by nabe_kontakt.
+            return {} if bc.taus(addr) else v
+
+        naa, mine = time.time(), LEVENDE.get(ip) or {}
+        snakker = [o for o in objids if o in mine and naa - mine[o] >= LEVENDE_HVERT]
+        lest, meldt, sagt = await asyncio.gather(det_som_leses(), _cov_se_over(enhet_app, ip, fra_cov), _les_levende(enhet_app, addr, ip, snakker))
+        return {**lest, **meldt, "": (list(meldt), sagt)}
+
+    svar = await _live_svar({a: (("live", a, body.cov, body.behold, tuple(o)), functools.partial(one_device if a in targets else en_buss, a, o))
+                             for a, o in body.targets.items() if o and (a in targets or a.startswith(IKKE_BACNET))})
+    for a, v in svar.items():
+        if a in targets:
+            meldt, sagt = v.pop("", ([], {}))
+            out[a] = v
+            if meldt:
+                cov_ok[a] = meldt
+            if sagt:
+                tekster[a] = {o: [s, time.time(), v.get(o)] for o, s in sagt.items()}
+            continue
+        out[a] = v["v"]
+        if v["naar"] is not None:
+            tider[a] = v["naar"]
+        if v["grunn"] is not None:
+            grunner[a] = v["grunn"]
+    for a, v in out.items():
+        HISTORIE.noter(a, v, {}, time.time(), _hull(a))
+    return {"status": "done", "ts": time.time(), "values": out, "tider": tider, "taus": {a: s for a in body.targets if (s := _taus_siden(a))},
             "cov": sum(1 for c in COV.values() if c.get("ok") and c.get("har") and c.get("status") != "stille"),
-            "cov_stille": _cov_stille_i(targets), "cov_ok": cov_ok}
+            "cov_stille": _cov_stille_i(targets), "cov_ok": cov_ok, "grunner": grunner, "tekster": tekster}
 
 
 @app.post("/api/object/detail")
@@ -3932,7 +4119,18 @@ async def object_detail(body: DetailBody):
         props = await bc.read_object_detail(bacnet_app, addr, body.objid)
     except COMM_ERRORS as e:
         return {"status": "error", "error": svarfeil(e)}
-    return {"status": "done", "objid": body.objid, "properties": props}
+    uten = props.pop("_uten", [])
+    slippes = [{"pri": e.get("priority"), "t": e.get("due_ts")} for e in _load_pending().values() if e.get("address") == body.address and e.get("objid") == body.objid]
+    # What this NABE itself holds the point at. The simulator's points too: there it behaves as it would in a plant.
+    mine = [{"pri": o["priority"], "v": o["value"], "t": o["ts"]} for o in mine_overstyringer(simulert=True) if o["address"] == body.address and o["objid"] == body.objid]
+    # And what it was last set to for good from here: it stands on a priority like any other, and is ours.
+    satt = next(({"pri": e.get("priority") or 16, "v": e.get("value"), "t": e.get("ts")} for e in reversed(WRITE_LOG)
+                 if e.get("varig") and e.get("status") == "done" and e.get("address") == body.address and e.get("objid") == body.objid), None)
+    ut = {"status": "done", "objid": body.objid, "properties": props, "uten": uten, "slippes": slippes, "mine": mine, "satt": satt}
+    b = props.get("description")
+    if isinstance(b, str) and LEVENDE_TEKST.match(b):
+        ut["levende"] = [b.strip(), time.time(), props.get("present-value")]
+    return ut
 
 
 @app.post("/api/object/all")
@@ -4077,25 +4275,25 @@ def get_writelog():
     return {"status": "done", "entries": list(reversed(WRITE_LOG))}
 
 
-def mine_overstyringer() -> List[Dict[str, Any]]:
+def mine_overstyringer(simulert: bool = False) -> List[Dict[str, Any]]:
     """
     What this NABE has written and not handed back: the last word in the
     write log for each point and priority, where that word was a write.
-    A release or an auto-release cancels it. This is the list that has to be
-    empty before you leave a plant.
+    A release or an auto-release cancels it, and so does a value set for good on
+    the same priority. This is the list that has to be empty before you leave a plant.
     """
     aktive: Dict[tuple, Dict[str, Any]] = {}
     for e in WRITE_LOG:
-        if e.get("sim"):
+        if e.get("sim") and not simulert:
             continue            # written to the simulator: nothing is left commanded in a plant
         if e.get("prop", "present-value") != "present-value" or e.get("priority") is None:
             continue
         if e.get("status") != "done":
             continue
         k = (e.get("address"), e.get("objid"), e.get("priority"))
-        if e.get("action") == "write":
+        if e.get("action") == "write" and not e.get("varig"):
             aktive[k] = e
-        elif e.get("action") in ("release", "auto-release", "forget"):
+        elif e.get("varig") or e.get("action") in ("release", "auto-release", "forget"):
             # forget: released some other way - from Niagara, by a colleague -
             # and taken off the list by hand.
             aktive.pop(k, None)
@@ -4356,8 +4554,13 @@ class GlemBody(BaseModel):
 
 @app.post("/api/mine/glem")
 def glem_mine(body: GlemBody):
-    """Off the list without writing anything to the plant - for a point
-    released some other way. Logged like everything else."""
+    """Off the list without writing anything to the plant: the value is to stay as it is, or the point was
+    released some other way. A release that is owed is dropped with it. Logged like everything else."""
+    key = f"{body.address}|{body.objid}|{body.priority}"
+    oppgave = _release_tasks.pop(key, None)
+    if oppgave and not oppgave.done():
+        oppgave.cancel()
+    _pending_remove(key)
     log_write({"address": body.address, "objid": body.objid, "prop": "present-value",
                "priority": body.priority, "action": "forget", "value": None, "status": "done"})
     return {"status": "done"}
@@ -4799,6 +5002,39 @@ async def device_clock(body: ClockBody):
     return res
 
 
+async def _slipp_egne(bacnet_app, addr: Address, body: WriteBody) -> Tuple[List[int], List[int]]:
+    """A value set for good is not to lie hidden under what this NABE forced on the same point a while ago. Only what still stands as
+    NABE wrote it is let go of: a slot somebody else has written in since is theirs. Returns the priorities let go of, and the ones left."""
+    mine = {o["priority"]: o["value"] for o in mine_overstyringer(simulert=True)
+            if o["address"] == body.address and o["objid"] == body.objid and o["priority"] < (body.priority or 16)}
+    if not mine:
+        return [], []
+    try:
+        pa = bc.serialize_priority_array(await asyncio.wait_for(bacnet_app.read_property(addr, body.objid, "priority-array"), timeout=5))
+    except COMM_ERRORS:
+        return [], sorted(mine)
+    def _som(v):
+        return {"active": 1, "inactive": 0, True: 1, False: 0}.get(v, v) if isinstance(v, (str, bool)) else v
+    slapp, igjen = [], []
+    for pri, v in sorted(mine.items()):
+        staar = _som(pa[pri - 1]) if len(pa) >= pri else None
+        if staar is None:
+            log_write({"address": body.address, "objid": body.objid, "prop": "present-value", "priority": pri, "sim": _sim_adresse(body.address),
+                       "action": "forget", "value": None, "status": "done"})
+            continue
+        v = _som(v)
+        try:
+            likt = abs(float(staar) - float(v)) <= max(0.011, abs(float(v)) * 1e-4)
+        except (TypeError, ValueError):
+            likt = str(staar) == str(v)
+        if not likt:
+            igjen.append(pri)
+            continue
+        r = await write(WriteBody(address=body.address, objid=body.objid, priority=pri, release=True))
+        (slapp if r.get("status") == "done" else igjen).append(pri)
+    return slapp, igjen
+
+
 @app.post("/api/write")
 async def write(body: WriteBody):
     bacnet_app = await _app_for(body.address)
@@ -4841,6 +5077,7 @@ async def write(body: WriteBody):
         result.get("status") == "done"
         and not body.release
         and body.priority is not None
+        and not body.varig
         and body.auto_release_min
         and body.auto_release_min > 0
     ):
@@ -4862,9 +5099,11 @@ async def write(body: WriteBody):
         "priority": body.priority, "sim": _sim_adresse(body.address),
         "action": "release" if body.release else "write",
         "before": before, "value": value,
-        "auto_release_min": scheduled,
+        "auto_release_min": scheduled, **({"varig": True} if body.varig and not body.release else {}),
         "status": result.get("status"), "error": result.get("error"),
     })
+    if result.get("status") == "done" and body.varig and not body.release and body.prop == "present-value":
+        result["slapp"], result["igjen"] = await _slipp_egne(bacnet_app, addr, body)
 
     result["before"] = before
     result["auto_release_min"] = scheduled
@@ -5416,17 +5655,16 @@ async def _opptak_les() -> None:
         grupper.setdefault(p["address"], []).append(p["objid"])
     verdier: Dict[str, Dict[str, Any]] = {}
 
-    async def en(ip: str, objids: List[str]) -> None:
-        if ip.startswith(IKKE_BACNET):
-            verdier[ip] = await _buss_verdier(ip, objids, max(3.0, min(10.0, OPPTAK["intervall"])), "opptak") or {}
-            return
-        try:
-            a = await _app_for(ip) if bacnet_app else None
-            verdier[ip] = await bc.poll_values(a, device_address(ip), objids) if a else {}
-        except COMM_ERRORS:
-            verdier[ip] = {}
+    async def paa_buss(ip: str, objids: List[str]) -> None:
+        verdier[ip] = await _buss_verdier(ip, objids, max(3.0, min(10.0, OPPTAK["intervall"])), "opptak") or {}
 
-    await asyncio.gather(*[en(ip, o) for ip, o in grupper.items()])
+    async def paa_bacnet() -> None:
+        kort = {ip: await _app_for(ip) for ip in grupper if not ip.startswith(IKKE_BACNET)} if bacnet_app else {}
+        # A row waits for the slow ones no longer than until the next one is due, and not at all for one that has been switched off
+        verdier.update(await _live_svar({ip: (("opptak", ip, tuple(grupper[ip])), functools.partial(bc.poll_values, a, device_address(ip), grupper[ip]))
+                                         for ip, a in kort.items() if a is not None}, min(12.0, max(LIVE_VENT, float(OPPTAK["intervall"])))))
+
+    await asyncio.gather(paa_bacnet(), *[paa_buss(ip, o) for ip, o in grupper.items() if ip.startswith(IKKE_BACNET)])
     celler = [_opptak_celle(verdier.get(p["address"], {}).get(p["objid"])) for p in OPPTAK["punkter"]]
     OPPTAK["bom"] += sum(1 for c in celler if c == "")
     OPPTAK["ko"].append(";".join([time.strftime("%Y-%m-%d %H:%M:%S")] + celler) + "\r\n")
@@ -6667,24 +6905,22 @@ async def _vakt_les() -> None:
         grupper.setdefault(p["address"], []).append(p["objid"])
     nu = time.time()
 
-    async def en(ip: str, oids: List[str]):
-        if ip.startswith(IKKE_BACNET):
-            regel = any(p["address"] == ip and any(p.get(k) is not None for k in ("lav", "hoy", "paa", "stille", "fart")) for p in VAKT["punkter"].values())
-            return ip, await _buss_verdier(ip, oids, max(3.0, VAKT_SEK * 0.8), "vakt", regel)
-        a = await _app_for(ip)
-        if a is None:
-            return ip, None
+    async def paa_bacnet(a, ip: str, oids: List[str]) -> Dict[str, Any]:
         fra_cov, les = _cov_del(a, ip, oids)
-        try:
-            v = await asyncio.wait_for(bc.poll_values(a, device_address(ip), les),
-                                       timeout=max(3.0, VAKT_SEK * 0.8)) if les else {}
-        except COMM_ERRORS:
-            v = {}
-        v = dict(v or {})
-        v.update(fra_cov)
-        return ip, v
+        lest = await bc.poll_values(a, device_address(ip), les) if les else {}
+        return {**(lest or {}), **await _cov_se_over(a, ip, fra_cov)}
 
-    svar = await asyncio.gather(*[en(ip, o) for ip, o in grupper.items()], return_exceptions=True)
+    async def paa_buss(ip: str, oids: List[str]):
+        regel = any(p["address"] == ip and any(p.get(k) is not None for k in ("lav", "hoy", "paa", "stille", "fart")) for p in VAKT["punkter"].values())
+        return ip, await _buss_verdier(ip, oids, max(3.0, VAKT_SEK * 0.8), "vakt", regel)
+
+    async def alle_bacnet():
+        kort = {ip: await _app_for(ip) for ip in grupper if not ip.startswith(IKKE_BACNET)}
+        v = await _live_svar({ip: (("vakt", ip, tuple(grupper[ip])), functools.partial(paa_bacnet, a, ip, grupper[ip])) for ip, a in kort.items() if a is not None}, max(3.0, VAKT_SEK * 0.8))
+        return [(ip, None if a is None else v.get(ip) or {}) for ip, a in kort.items()]
+
+    *svar, bacnet = await asyncio.gather(*[paa_buss(ip, o) for ip, o in grupper.items() if ip.startswith(IKKE_BACNET)], alle_bacnet(), return_exceptions=True)
+    svar += bacnet if isinstance(bacnet, list) else [bacnet]
     manglet = 0
     sett, ikke_spurt = set(), set()
     for r in svar:
@@ -7510,6 +7746,7 @@ COV_STILLE = 90.0             # unpolled this long: the subscription is dropped
 COV_LEVETID = float(_env("COV_LIFETIME", "300") or 300)
 COV_FORSTE = min(10.0, COV_LEVETID / 2)     # a renewal is answered with a first notification
 COV_PAA_NYTT = float(_env("COV_PAA_NYTT", "60") or 60)   # wait before subscribing again
+COV_FERSK = float(_env("COV_FERSK", "20") or 20)         # nothing pushed for this long, and the value is read as well
 COV_SEM: Dict[str, asyncio.Semaphore] = {}
 
 
@@ -7551,7 +7788,8 @@ async def _cov_kryss(bacnet_app, ip: str, oid: str):
             tol = float(bc.serialize(inc))
         except (TypeError, ValueError):
             tol = None
-    return bc.serialize(pv), tol
+    # The same way as the notification is read, or a counter with a scale and a text would look like two values.
+    return bc.skaler(device_address(ip), oid, bc.verdi(pv)), tol
 
 
 def _cov_stille(c: Dict[str, Any]) -> None:
@@ -7599,7 +7837,7 @@ async def _cov_okt(bacnet_app, ip: str, oid: str, c: Dict[str, Any]) -> None:
                     if c.get("har") and not _cov_likt(c["verdi"], k[0], k[1]):
                         _cov_stille(c)
                     # Same value: a quiet point, not a dead subscription.
-                    c["verdi"], c["har"] = k[0], True
+                    c["verdi"], c["har"], c["sett"], c["ink"] = k[0], True, time.time(), k[1]
                     bom += 1
                     if bom >= 3:
                         raise _CovPoll()
@@ -7616,10 +7854,10 @@ async def _cov_okt(bacnet_app, ip: str, oid: str, c: Dict[str, Any]) -> None:
                     forny = naa + COV_LEVETID * random.uniform(0.75, 0.85)
                 continue
             if str(prop) in ("present-value", "presentValue"):
-                c["verdi"] = bc.serialize(verdi)
+                c["verdi"] = c["meldt"] = bc.skaler(device_address(ip), oid, bc.verdi(verdi))
                 c["har"] = True
-                c["sist_varsel"] = time.time()
-                c["status"] = "ok"
+                c["sist_varsel"] = c["sett"] = time.time()
+                c["status"], c["bommet"] = "ok", 0
                 venter, bom = False, 0
 
 
@@ -7672,6 +7910,43 @@ def _cov_del(bacnet_app, ip: str, objids: List[str]):
                 t.cancel()
             COV.pop(k, None)
     return fra_cov, les
+
+
+async def _cov_se_over(bacnet_app, ip: str, fra_cov: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    The pushed values, seen to. A notification that is lost on the way is never sent again, and a device that has been switched off pushes
+    nothing at all: the last value stood as if it were fresh until the subscription was renewed, up to four minutes. So the ones that
+    nobody has confirmed for a while are read, twenty in one question and the oldest first.
+    Returns those that can be vouched for. When the device gives no answer, none of the old ones can.
+    """
+    naa = time.time()
+    gamle = sorted((c.get("sett", 0.0), o) for o in fra_cov if (c := COV.get((ip, o))) is not None and naa - c.get("sett", 0.0) > COV_FERSK)
+    if not gamle:
+        return fra_cov
+    addr, t0 = device_address(ip), time.time()
+    lest = await bc.poll_values(bacnet_app, addr, [o for _t, o in gamle[:20]])
+    if bc.taus(addr):
+        for _t, o in gamle:
+            if (c := COV.get((ip, o))) is not None:
+                c["har"] = False                       # read like any other, until the device speaks again
+        borte = {o for _t, o in gamle}
+        return {o: v for o, v in fra_cov.items() if o not in borte}
+    ut = dict(fra_cov)
+    for o, v in lest.items():
+        c = COV.get((ip, o))
+        if c is None or v is None or c.get("sist_varsel", 0.0) >= t0:
+            continue                                   # it was pushed while the question was on its way, and that is the newer of the two
+        if not _cov_likt(v, c.get("meldt", c["verdi"]), c.get("ink")):
+            if "ink" not in c and isinstance(v, (int, float)) and not isinstance(v, bool):
+                k = await _cov_kryss(bacnet_app, ip, o)            # how much it is to move before the device says so
+                c["ink"] = k[1] if k else None
+            if not _cov_likt(v, c.get("meldt", c["verdi"]), c.get("ink")):
+                # It should have said so. Once is a message that was lost. Twice, and it is not to be trusted to speak: then it is asked.
+                c["meldt"], c["bommet"] = v, c.get("bommet", 0) + 1
+                c["har"] = c["har"] and c["bommet"] < 2
+        c["verdi"], c["sett"] = v, time.time()
+        ut[o] = v
+    return ut
 
 
 def _cov_glem(ip: str, objid: str) -> None:
@@ -7789,6 +8064,10 @@ async def _kontakt_spor(adr: str) -> None:
         p = nm.parse_any(adr)
         if not p or adr.startswith("ms:"):
             return                                     # a serial line is only listened to when somebody reads on it
+        # A bus coupler has three connections, and the first of them is the only one that may write. It is the controller's, and is not taken to say hello.
+        if INNEBYGD.kort_besok(adr) and await _ping_one(p["host"], 1200, asyncio.Semaphore(1)):
+            KONTAKT.noter(adr, True, (time.perf_counter() - t0) * 1000, time.time())
+            return
         var = _MB_KLIENTER.get(p["key"])
         alene = var is None or var._writer is None
         k = _mb_klient(p)
@@ -7872,6 +8151,7 @@ async def _stopp_kontakt() -> None:
 # page or a phone has asked for it within the last minute.
 nabe_folg.BASE = float(_env("FOLG_BASE", "") or nabe_folg.BASE)
 FOLG = nabe_folg.Folg()
+HISTORIE = nabe_historie.Historie()             # what they were, from the same readings: nothing is asked for its sake
 _UTEN_LISTE: Dict[str, int] = {}                # devices that keep no list of their own events: how often they were asked in vain
 
 
@@ -7887,6 +8167,7 @@ class FolgEnhet(BaseModel):
     summer: Dict[str, int] = {}                 # the alarms that are the sum of others, the widest at 0
     stille: Dict[str, List[Any]] = {}
     mistro: bool = False
+    tvilling: bool = False
     verdi: Dict[str, Any] = {}
     flagg: Dict[str, List[str]] = {}
 
@@ -7903,13 +8184,55 @@ async def folg_sett(body: FolgBody):
     for e in body.enheter:
         _KJENTE.pop(e.adr, None)                # it has been read since: what its points were called before that is no longer the answer
     FOLG.sett([{**e.model_dump(), "t": naa - max(0.0, e.alder)} for e in body.enheter[:4000]], body.alle[:4000], naa)
+    for e in body.enheter[:4000]:
+        HISTORIE.kjenn(e.adr, e.instans, {o: str(x.get("name") or "") for o, x in list(e.ord.items())[:40]})
+        HISTORIE.noter(e.adr, e.verdi, e.flagg, naa - max(0.0, e.alder), _hull(e.adr))
+    HISTORIE.rydd(body.alle[:4000], naa)
     return {"status": "done", "fulgt": len(FOLG.enheter), "punkter": sum(len(e.punkter) for e in FOLG.enheter.values()), "nr": FOLG.nr}
 
 
-@app.get("/api/folg")
-async def folg(etter: int = 0):
+def _hull(adr: str) -> float:
+    """How long a value holds when nobody has read it again: three rounds, for one can be lost on the way."""
+    e = FOLG.enheter.get(adr)
+    return max(90.0, 3 * FOLG.mellom(e, FOLG.runde()) + 30.0) if e and e.punkter else 90.0
+
+
+@app.get("/api/historie")
+async def historie(min: float = 60.0, adr: str = ""):
+    """What the open plant, or the one device `adr`, has been the last `min` minutes, packed (nabe_historie.pakk). It is what others have read. Nothing is asked of the devices."""
     naa = time.time()
-    return {"status": "done", "t": round(naa, 1), **FOLG.endret(etter, naa)}
+    return Response(HISTORIE.pakk(max(HISTORIE.fra, naa - max(1.0, min) * 60), naa, [adr] if adr else list(FOLG.enheter)), media_type="application/octet-stream",
+                    headers={"Cache-Control": "no-store", "Content-Encoding": "identity"})           # to this very PC: packing it tighter takes longer than sending it
+
+
+@app.get("/api/historie/punkt")
+async def historie_punkt(adr: str, o: str, min: float = 120.0, til: float = 0.0):
+    """The curve of one point, or of several with a semicolon between them."""
+    slutt = til or time.time()
+    fra = slutt - max(1.0, min) * 60
+    return {"status": "done", "fra": round(fra, 1), "til": round(slutt, 1), "start": round(HISTORIE.fra, 1), "serier": {x: s for x in o.split(";")[:12] if (s := HISTORIE.serie(adr, x, fra, slutt))}}
+
+
+@app.get("/api/historie/skrevet")
+async def historie_skrevet(min: float = 1440.0, adr: str = ""):
+    """What was written from here and what was let go of again, as far back as the time line goes. Only what the devices took."""
+    fra, aapne = max(HISTORIE.fra, time.time() - max(1.0, min) * 60), {adr} if adr else set(FOLG.enheter)
+    return {"status": "done", "skrevet": [
+        {"t": round(e["ts"], 1), "adr": e["address"], "o": e["objid"], "v": e.get("value"), "foer": e.get("before"), "pri": e.get("priority"), "slag": e["action"], **({"varig": True} if e.get("varig") else {})}
+        for e in WRITE_LOG if e.get("ts", 0) >= fra and e.get("status") == "done" and e.get("address") in aapne
+        and e.get("prop", "present-value") == "present-value" and e.get("action") in ("write", "release", "auto-release")]}
+
+
+@app.get("/api/historie/foer")
+async def historie_foer(adr: str, t: float, min: float = 10.0):
+    """What else changed on a device in the last minutes before `t`."""
+    return {"status": "done", "endret": HISTORIE.endringer(adr, t - max(0.5, min) * 60, t)}
+
+
+@app.get("/api/folg")
+async def folg(etter: int = 0, rolig: int = 0):
+    naa = time.time()
+    return {"status": "done", "t": round(naa, 1), **FOLG.endret(etter, naa, bool(rolig))}
 
 
 @app.get("/api/alarmer")
@@ -7936,7 +8259,7 @@ async def punktsok(q: str = "", adr: str = ""):
         return {"status": "done", "treff": [], "antall": 0}
 
     def let():
-        hvor = [(adr, FOLG.enheter[adr].navn if adr in FOLG.enheter else adr, _instans_for(adr))] if adr else [(a, e.navn or a, e.instans) for a, e in list(FOLG.enheter.items())]
+        hvor = [(adr, FOLG.enheter[adr].navn if adr in FOLG.enheter else adr, _instans_for(adr))] if adr else [(a, e.navn or a, e.instans) for a, e in list(FOLG.enheter.items()) if not e.tvilling]
         return nabe_folg.finn([(a, navn, {o: {**p, "instans": i} for o, p in _kjente_punkter(a, i).items()}) for a, navn, i in hvor], q)
 
     treff, antall = await asyncio.to_thread(let)
@@ -7993,6 +8316,7 @@ async def _folg_les(adr: str) -> None:
         v = await _buss_verdier(adr, e.punkter, 8.0, "folg", False)
         if v is not None:
             FOLG.ta_imot(adr, v, {}, time.time(), time.perf_counter() - t0, 1 + len(e.punkter) // 40)
+            HISTORIE.noter(adr, v, {}, time.time(), _hull(adr))
         return
     a = await _app_for(adr)
     if a is None:
@@ -8008,7 +8332,7 @@ async def _folg_les(adr: str) -> None:
         v = x.get("present-value")
         if v is None or bc.is_error(v):
             continue
-        verdi[o] = bc.serialize(v)
+        verdi[o] = bc.skaler(addr, o, bc.verdi(v))
         f = x.get("status-flags")
         if f is not None and not bc.is_error(f):
             flagg[o] = bc.status_flags_to_list(f)
@@ -8023,6 +8347,9 @@ async def _folg_les(adr: str) -> None:
         except COMM_ERRORS:
             _UTEN_LISTE[adr] = 2
     FOLG.ta_imot(adr, verdi, flagg, time.time(), time.perf_counter() - t0, spurt, hendelser)
+    for o in FOLG.enheter[adr].hendelser if adr in FOLG.enheter else ():
+        flagg[o] = list({*flagg.get(o, []), "in-alarm"})             # in alarm by the device's own list of events
+    HISTORIE.noter(adr, verdi, flagg, time.time(), _hull(adr))
 
 
 async def _folg_lokke() -> None:
@@ -8988,7 +9315,8 @@ async def ping_range(body: PingBody):
 # Read only, and by construction: nabe_modbus has no function code that writes. A device is an address of the form
 # mb:host:port/unit; its points have the shape of BACnet points, so the table, the watch list, recording, export and
 # the schematic need nothing special. Names, types and scale come from a register map the technician imports.
-MODBUS_KART = nm.MapStore(DATA_DIR, nf, lambda: SPRAAK_VAR.get() == "en")
+INNEBYGD = nk.Innebygd(DATA_DIR, nf)                                  # the lists of the makers, and what stands on the rail of each bus coupler
+MODBUS_KART = nm.MapStore(DATA_DIR, INNEBYGD, lambda: SPRAAK_VAR.get() == "en")
 _MB_KLIENTER: Dict[str, "nm.ModbusClient"] = {}
 
 
@@ -9007,6 +9335,15 @@ def _mb_klient(p: Dict[str, Any]) -> "nm.ModbusClient":
     if not _MB_OPPRYDDER:
         _MB_OPPRYDDER.append(asyncio.create_task(_mb_rydd()))
     return k
+
+
+async def _mb_slipp(klient: "nm.ModbusClient", adr: str) -> None:
+    """A bus coupler gets its connection back as soon as it has answered. The first to connect is the only one that may write to it, and that is
+    the controller: one that has been away for a moment must not come back and find NABE in its place."""
+    if INNEBYGD.kort_besok(adr):
+        klient.pust = nk.PUST
+        if not klient._lock.locked():
+            await klient.close()
 
 
 async def _mb_rydd():
@@ -9280,16 +9617,29 @@ def _mb_kalt(d: Dict[str, Any], p: Dict[str, Any]) -> None:
         d["model_name"], d["object_name"] = p["navn"], f"{p['lev']} {p['navn']}"
 
 
+async def _mb_kobler(klient: "nm.ModbusClient", adr: str, leverandor: str = "", paa_nytt: bool = False) -> Optional[str]:
+    """Reads which terminals stand on a bus coupler, and keeps them as the register map of that address. "ny" the first time, "endret" when the
+    rail is another than it was, "" when it is the same, and None for what is no coupler. Only reads."""
+    p, kid = nm.parse_any(adr), INNEBYGD.kart_for(adr)
+    d = await nk.les(klient, p["unit"], p["host"] if p["scheme"] == "mb" else "", leverandor, kjent=INNEBYGD.kobler(kid), paa_nytt=paa_nytt)
+    if not d:
+        return None
+    hva, til = INNEBYGD.husk(adr, d)
+    if til:
+        MODBUS_KART.flytt_egne(kid, til)                     # the name somebody gave a sensor goes where the sensor went
+    return hva
+
+
 _MB_PROVD: Dict[str, float] = {}               # held against the lists of the makers without being any of them, and when
 
 
 async def _mb_hvem(klient: "nm.ModbusClient", adr: str, enhet: int, leverandor: str = "") -> bool:
-    """Is it an air handling unit whose register list came with NABE? Then it is given the list. Asked of a device nobody has given a map, or
-    taken one from, and not again within the hour. Only reads."""
+    """Is it a bus coupler, or an air handling unit whose register list came with NABE? Then it is given the list. Asked of a device nobody has
+    given a map, or taken one from, and not again within the hour. Only reads."""
     if adr in MODBUS_KART.assignments() or MODBUS_KART.avvist(adr) or time.monotonic() - _MB_PROVD.get(adr, -9e9) < 3600:
         return False
     try:
-        treff = await nf.kjenn_igjen(klient, enhet, leverandor)
+        treff = {"kart": INNEBYGD.kart_for(adr)} if await _mb_kobler(klient, adr, leverandor) is not None else await nf.kjenn_igjen(klient, enhet, leverandor)
     except nm.ModbusError as e:
         # It stopped answering in the middle, and that is no answer: it is asked again in five minutes, or as soon as there is a connection
         if not str(e).startswith("connect"):
@@ -9322,7 +9672,7 @@ def _modbus_kjente(devices: List[Dict[str, Any]]) -> None:
         if fra:
             _mb_kalt(d, fra)
             if d["address"] in _MB_NETTOPP_BRUKT:
-                d["forslag"] = {"kart": tilordnet[d["address"]], "navn": nf.navn(tilordnet[d["address"]], SPRAAK_VAR.get() == "en"), "brukt": True, "fabrikk": True}
+                d["forslag"] = {"kart": tilordnet[d["address"]], "navn": INNEBYGD.navn(tilordnet[d["address"]], SPRAAK_VAR.get() == "en"), "brukt": True, "fabrikk": True}
             continue
         mid = MODBUS_KART.profile_for(d.get("vendor_name", ""), d.get("model_name", ""))
         if not mid:
@@ -9342,12 +9692,17 @@ def _modbus_points_job(body) -> Dict[str, Any]:
 
     async def run():
         try:
-            pts, har_kart = MODBUS_KART.points_for(body.address)
             client = _mb_klient(mp)
             ident: Dict[str, Any] = {}
             i: Dict[str, Any] = {}
+            klemmer = None
+            if INNEBYGD.kobler(MODBUS_KART.assignments().get(body.address)):
+                klemmer = await _mb_kobler(client, body.address)          # is the rail what it was the last time?
+                if klemmer is None:
+                    MODBUS_KART.assign(body.address, None)                # there is something else on that address now
+            pts, har_kart = MODBUS_KART.points_for(body.address)
             try:
-                i = await client.device_identification(unit)
+                i = await client.device_identification(unit) if klemmer is None else {}
                 ident = {"model-name": " ".join(x for x in (i.get("vendor"), i.get("product_name") or i.get("model_name")) if x),
                          "firmware-revision": i.get("revision", ""), "description": "Modbus TCP"}
             except (nm.ModbusError, nm.ModbusException):
@@ -9356,15 +9711,19 @@ def _modbus_points_job(body) -> Dict[str, Any]:
             if nytt:
                 pts, har_kart = MODBUS_KART.points_for(body.address)
             kid = MODBUS_KART.assignments().get(body.address)
-            fra = MODBUS_KART.fabrikk(kid)
+            fra, kobler = MODBUS_KART.fabrikk(kid), INNEBYGD.kobler(kid)
             if fra and not (i.get("product_name") or i.get("model_name")):
                 ident["model-name"] = f"{fra['lev']} {fra['navn']}"
+            if kobler:
+                ident["firmware-revision"] = kobler.get("fw", "")
             job["identity"] = ident
             job["total"], job["done"] = len(pts), 0
             nektet: set = set()
-            vals = await nm.read_points(client, unit, pts, nektet=nektet, **MODBUS_KART.lesing(body.address))
+            grunn: Dict[str, str] = {}
+            vals = await nm.read_points(client, unit, pts, nektet=nektet, grunn=grunn, **MODBUS_KART.lesing(body.address))
             if fra:
-                nf.rett(body.address, kid, pts, vals)
+                INNEBYGD.rett(body.address, kid, pts, vals)
+            tomme = INNEBYGD.vurder(kid, pts, vals, grunn) if kobler else {}
             if not vals:
                 # Nothing at all: is anybody there? One that says no is there, and has nothing. One that says nothing is not an empty device.
                 try:
@@ -9383,6 +9742,10 @@ def _modbus_points_job(body) -> Dict[str, Any]:
                     v = vals[rec["objid"]]
                     rec["value"] = v
                     rec["numeric"] = isinstance(v, (int, float)) and not isinstance(v, bool)
+                    if rec["objid"] in tomme:
+                        g = tomme[rec["objid"]]
+                        rec["reliability"], rec["status"] = g["r"], ["fault"] if g["f"] else []
+                        rec["mistet"] = g.get("sist")
                 elif har_kart and not (egen and nm.uten_navn(p)) and not (fra and rec["objid"] in nektet):
                     rec["unread"] = True
                     unread += 1
@@ -9396,7 +9759,8 @@ def _modbus_points_job(body) -> Dict[str, Any]:
             job["result"] = {"status": "done", "partial": False, "address": body.address, "device_instance": unit,
                              "total_objects": len(pts) if har_kart and not egen and not fra else len(records), "type_counts": counts, "count": len(records), "unread": unread,
                              "rpm": None, "identity": ident, "points": records,
-                             "modbus": {"map": kid, "raw": not har_kart, **({"lev": fra["lev"], "modell": fra["navn"], "navn": nf.navn(kid, SPRAAK_VAR.get() == "en"), "nytt": nytt} if fra else {})}}
+                             "modbus": {"map": kid, "raw": not har_kart, **({"lev": fra["lev"], "modell": fra["navn"], "navn": INNEBYGD.navn(kid, SPRAAK_VAR.get() == "en"), "nytt": nytt} if fra else {}),
+                                        **({"klemmer": nk.antall(kobler), "endret": klemmer == "endret"} if kobler else {})}}
             job["status"] = "done"
         except asyncio.CancelledError:
             job["status"] = "cancelled"
@@ -9404,12 +9768,15 @@ def _modbus_points_job(body) -> Dict[str, Any]:
         except Exception as e:
             job["status"] = "error"
             job["error"] = _bussfeil(e)
+        finally:
+            await _mb_slipp(_mb_klient(mp), body.address)
     job["task"] = asyncio.create_task(run())
     return {"status": "started", "job_id": job["id"]}
 
 
-async def _modbus_poll(targets: Dict[str, List[str]]) -> Dict[str, Dict[str, Any]]:
-    """The present values of the points asked for, per Modbus device. A point that was not read is left out."""
+async def _modbus_poll(targets: Dict[str, List[str]], grunner: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Dict[str, Any]]:
+    """The present values of the points asked for, per Modbus device. A point that was not read is left out. `grunner` is told of each bus
+    coupler what there is to say about the channels that gave no value."""
     out: Dict[str, Dict[str, Any]] = {}
 
     async def one(address: str, objids: List[str]):
@@ -9420,19 +9787,31 @@ async def _modbus_poll(targets: Dict[str, List[str]]) -> Dict[str, Dict[str, Any
         pts, _kart = MODBUS_KART.points_for(address)
         want = set(objids)
         sel = [p for p in pts if nm.point_record(p)["objid"] in want]
-        try:
-            t0 = time.perf_counter()
-            out[address] = await nm.read_points(_mb_klient(parsed), unit, sel, **MODBUS_KART.lesing(address)) if sel else {}
-            if sel and MODBUS_KART.fabrikk(MODBUS_KART.assignments().get(address)):
-                nf.rett(address, MODBUS_KART.assignments()[address], sel, out[address])
-            if sel:
-                KONTAKT.noter(address, bool(out[address]), (time.perf_counter() - t0) * 1000, time.time())
-        except Exception:
-            _feil("_modbus_poll")
-            out[address] = {}
-            KONTAKT.noter(address, False, 0.0, time.time())
+        klient = _mb_klient(parsed)
+        async with _MB_KOE.setdefault(address, asyncio.Lock()):         # one round at a time, so that they do not stand in line for one that is silent
+            if not sel or klient.hviler(unit):
+                out[address] = {}
+                return
+            try:
+                t0, fra, kid, grunn = time.perf_counter(), time.monotonic(), MODBUS_KART.assignments().get(address), {}
+                out[address] = await nm.read_points(klient, unit, sel, grunn=grunn, **MODBUS_KART.lesing(address))
+                if MODBUS_KART.fabrikk(kid):
+                    INNEBYGD.rett(address, kid, sel, out[address])
+                hort = klient.svarte.get(unit, -1.0) >= fra
+                if grunner is not None and hort and INNEBYGD.kobler(kid):
+                    grunner[address] = INNEBYGD.vurder(kid, sel, out[address], grunn)
+                KONTAKT.noter(address, hort, (time.perf_counter() - t0) * 1000, time.time())
+            except Exception:
+                _feil("_modbus_poll")
+                out[address] = {}
+                KONTAKT.noter(address, False, 0.0, time.time())
+            finally:
+                await _mb_slipp(klient, address)
     await asyncio.gather(*[one(a, o) for a, o in targets.items()])
     return out
+
+
+_MB_KOE: Dict[str, asyncio.Lock] = {}
 
 
 def _modbus_detail(body) -> Dict[str, Any]:
@@ -9445,6 +9824,10 @@ def _modbus_detail(body) -> Dict[str, Any]:
                      "scale": p["scale"], "offset": p["offset"], "word-order": p["order"]}
             if p["bit"] is not None:
                 props["bit"] = p["bit"]
+            if p.get("klemme"):                          # a channel is read the way its terminal says, and where it sits is what there is to know
+                nr, kanal, lapp = p["klemme"][:3]
+                props = {"object-name": p["name"], "description": rec["description"], "units": rec["units"], "terminal": f"{nr}, {lapp}" if lapp else nr, "channel": kanal,
+                         **{k: props[k] for k in ("modbus-function", "modbus-address", "scale", "offset") if p["type"] != "bool" or k.startswith("modbus")}}
             return {"status": "done", "objid": body.objid, "properties": props}
     return {"status": "error", "error": t("Fant ikke punktet i registerkartet", "Point not found in the register map")}
 
@@ -9487,11 +9870,14 @@ async def _mu_les(adr: str, fersk: bool = False) -> Dict[str, Any]:
     h = _MU_LEST.get(adr)
     if h and time.time() - h["t"] < (5 if fersk else MU_HVILE):
         return h["telegram"]
+    if not fersk and time.time() - _MU_TAUS.get(adr, 0.0) < 20:
+        raise nmu.MBusFeil("timeout")           # it said nothing a moment ago, and the others on the wires are waiting
     k = _mu_klient(p)
     t0 = time.perf_counter()
     try:
         tele = await k.les(p["adr"])
     except nmu.MBusFeil:
+        _MU_TAUS[adr] = time.time()
         KONTAKT.noter(adr, False, 0.0, time.time())
         raise
     finally:
@@ -9503,6 +9889,7 @@ async def _mu_les(adr: str, fersk: bool = False) -> Dict[str, Any]:
 
 
 BAKGRUNN_MU: set = set()
+_MU_TAUS: Dict[str, float] = {}
 
 
 def _mu_kjente() -> Dict[str, List[str]]:
@@ -9710,16 +10097,10 @@ async def _web_avtrykk(ip: str) -> Dict[str, Any]:
     """The front page of a device on port 80 or 443, read once: the title, the Server header, the name a login asks for (a page
     that wants a password still says that much), and from those who made it. Nothing is sent but the request for the page, and
     no password is tried."""
-    import ssl
     ut: Dict[str, Any] = {}
     for port in (443, 80):
         try:
-            ctx = None
-            if port == 443:
-                ctx = ssl.create_default_context()
-                ctx.check_hostname = False
-                ctx.verify_mode = ssl.CERT_NONE
-            r, w = await asyncio.wait_for(asyncio.open_connection(ip, port, ssl=ctx), timeout=2.0)
+            r, w = await asyncio.wait_for(asyncio.open_connection(ip, port, ssl=nabe_annet.tls_for_hvem() if port == 443 else None), timeout=2.0)
             w.write(f"GET / HTTP/1.0\r\nHost: {ip}\r\nUser-Agent: NABE\r\nAccept: text/html\r\nConnection: close\r\n\r\n".encode())
             await w.drain()
             data = await asyncio.wait_for(r.read(40000), timeout=2.5)
@@ -9789,6 +10170,16 @@ async def modbus_utforsk(body: ModbusUtforsk):
             def fremdrift(n, tot):
                 job["done"], job["total"] = n, tot
             await _mb_hvem(_mb_klient(p), body.address, p["unit"])
+            kid = MODBUS_KART.assignments().get(body.address)
+            if INNEBYGD.kobler(kid):
+                # What a coupler has is what stands on it, and it tells that itself. It is asked again, and nothing is looked for between its registers.
+                await _mb_kobler(_mb_klient(p), body.address, paa_nytt=True)
+                pts = INNEBYGD.punkter(kid) or []
+                job["result"] = {"status": "done", "count": len(pts), "kart": kid, "klemmer": nk.antall(INNEBYGD.kobler(kid)),
+                                 "per_funksjon": {k: sum(1 for x in pts if x["function"] == k) for k in ("holding", "input", "coil", "discrete")}}
+                job["status"] = "done"
+                await _mb_slipp(_mb_klient(p), body.address)
+                return
             pts = await nm.discover(_mb_klient(p), p["unit"], til, progress=fremdrift)
             if not pts:
                 job["status"] = "error"
@@ -9944,6 +10335,20 @@ def modbus_tilordne(body: ModbusTilordne):
     if not MODBUS_KART.fabrikk(body.kart):              # a maker's list goes with the registers it fits, not with a name
         MODBUS_KART.learn(body.vendor, body.model, body.kart)
     return {"status": "done"}
+
+
+class KanalHvem(BaseModel):
+    address: str
+    hvem: Dict[str, Optional[Dict[str, str]]]
+
+
+@app.post("/api/modbus/kobler/hvem")
+def modbus_kobler_hvem(body: KanalHvem):
+    """Which sensor each channel of a bus coupler is, found by the page. Kept with the coupler. Nothing is sent to it."""
+    if not INNEBYGD.hvem_er(body.address, body.hvem):
+        return {"status": "error", "error": t("Ikke en busskobler NABE har lest", "Not a bus coupler NABE has read")}
+    pts, _kart = MODBUS_KART.points_for(body.address)
+    return {"status": "done", "punkter": {nm.point_record(p)["objid"]: {"til": p.get("til"), "description": p["description"]} for p in pts if p.get("klemme")}}
 
 
 class PunktRediger(BaseModel):

@@ -307,7 +307,7 @@ async function lokalSett(el) {
     return;
   }
   feil.hidden = false;
-  feil.textContent = r.error || T('Noe gikk galt.', 'Something went wrong.');
+  feil.textContent = r.error || T('Windows satte ikke adressen, og sa ikke hvorfor. Prøv en gang til.', 'Windows did not set the address, and did not say why. Try once more.');
   if (r.status !== 'avbrutt' && r.kommando) {
     const k = v.boks.querySelector('.lk-kommando');
     k.hidden = false;

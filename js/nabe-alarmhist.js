@@ -80,7 +80,7 @@
   /* Looks at every device that has been read since last time. */
   const SETT = new Map();
   function skann(nu = Date.now()) {
-    if (typeof S === 'undefined' || !S.devices || !S.devices.length) return;
+    if (typeof S === 'undefined' || !S.devices || !S.devices.length || iFortid()) return;
     const nokkel = typeof asNokkel === 'function' ? asNokkel() : '';
     if (!nokkel) return;
     const a = anlegg(LAGER, nokkel);

@@ -6,43 +6,70 @@ to, the text of a label, the pipe and where it runs), so the change finds its el
 A change whose element is gone is left alone; it comes back if the element does.
 
 A change is {"k": key, "a": {attribute: value}}, {"k": key, "slett": true}, {"k": key, "lag": "for" | "bak"} (order) or
-{"ny": id, "lerret": key of the canvas, "xml": one element}.
+{"ny": id, "lerret": key of the canvas, "xml": one element, "lag": "bak"}. What stands last in the list lies in front.
 """
 from __future__ import annotations
 
+import functools
 import re
 import xml.etree.ElementTree as ET
 
+import nabu_kilder as nk
 import nabu_modul as nm
 
 # what may be changed on an element from the page, and what a value may look like
 _TALL = r"-?\d{1,5}(?:\.\d{1,3})?"
+_PENN = r"\d{1,3}(?:\.\d{1,3})?"
+_BILDE = r"module://\w+/[\w\-./]+\.(?:svg|png|jpe?g|gif)"
 _LOV = {
     "layout": re.compile(rf"^{_TALL},{_TALL},{_TALL},{_TALL}$"),
     "geom": re.compile(rf"^(?:{_TALL}[ ,]?){{2,400}}$"),
     "viewSize": re.compile(rf"^{_TALL},{_TALL}$"),
     "text": re.compile(r"^[^\x00-\x08]{0,400}$"),
     "font": re.compile(r"^(?:bold )?(?:italic )?(?:underline )?\d{1,2}(?:\.\d)?pt [A-Za-z ]{2,30}$"),
-    "foreground": re.compile(r"^(?:#[0-9a-fA-F]{6}|[A-Za-z]{3,30}|)$"),
-    "background": re.compile(r"^(?:#[0-9a-fA-F]{6}|[A-Za-z]{3,30}|null|)$"),
-    "stroke": re.compile(r"^(?:#[0-9a-fA-F]{6}|[A-Za-z]{3,30}|linearGradient\([^<>\"]{5,200}\))$"),
-    "fill": re.compile(r"^(?:#[0-9a-fA-F]{6}|[A-Za-z]{3,30}|null|linearGradient\([^<>\"]{5,200}\)|)$"),
-    "pen": re.compile(r"^\d{1,3}(?:\.\d)?(?: capRound| capSquare)?(?: joinRound)?(?: \[[\d. ,]{1,40}\])?$"),
+    "foreground": re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[A-Za-z]{3,30}|)$"),
+    "background": re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[A-Za-z]{3,30}|null|)$"),
+    "stroke": re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[A-Za-z]{3,30}|linearGradient\([^<>\"]{5,200}\))$"),
+    "fill": re.compile(r"^(?:#[0-9a-fA-F]{3,8}|[A-Za-z]{3,30}|null|linearGradient\([^<>\"]{5,200}\)|)$"),
+    "pen": re.compile(rf"^{_PENN}(?: cap(?:Round|Square|Butt))?(?: join(?:Round|Bevel|Miter))?(?: dash\({_PENN}(?:,{_PENN}){{0,7}}\))?$"),          # as gx:Pen writes it
     "halign": re.compile(r"^(?:left|center|right|fill)$"), "valign": re.compile(r"^(?:top|center|bottom|fill)$"),
     "scale": re.compile(r"^(?:none|fit|fitRatio|fitWidth|fitHeight)$"),
     "visible": re.compile(r"^(?:true|false)$"), "wordWrapEnabled": re.compile(r"^(?:true|false)$"),
     "ord": re.compile(r"^(?:module://[\w]+/[\w\-./]+\.px|file:\^px/[^<>\"|]{3,200}\.px|slot:[^<>\"]{0,300})$"),
-    "image": re.compile(r"^(?:module://[\w]+/[\w\-./]+\.(?:svg|png)|file:\^[^<>\"|]{3,200}\.(?:svg|png))$"),
+    "image": re.compile(rf"^(?:(?:local:\|)?(?:module://\w+\|)*{_BILDE}(?:\|{_BILDE})*|file:\^[^<>\"|]{{3,200}}\.(?:svg|png|jpe?g|gif))$", re.I),
     "variables": re.compile(r"^[^<>\"]{0,1500}$"),
 }
-_NYE = {"Label", "BoundLabel", "Line", "Rect", "Ellipse", "Picture", "PxInclude", "BoundLabelBinding", "ObjectToString", "String",
-        "PopupBinding", "ToolTipBinding", "ValueBinding", "EnhancedPopupBinding"}
+# What a new element may be made of: the types the module's own pages are made of. A part that is copied comes from such a page, with its
+# layer, its button or the colour it changes to, and is to come along whole.
+_NYE = set("""ActionBinding ActiveStateSimple Bargraph Boolean Border BorderPane BoundLabel BoundLabelBinding Brush CanvasPane CheckBox Color
+    CurrentDaySummary DisplayVisibility Double DynamicTimeRange EdgePane Ellipse EnhancedHyperlinkBinding EnhancedPopupBinding EnhancedValueBinding
+    FlowPane Font FormFactorEnum GenericFieldEditor GridPane IBooleanToSimple IEnumToSimple INumericToNumber INumericToSimple IStatusToBrush IStatusToSimple Image
+    ImageButton Integer Label LabelPane LayerTag Line List ListDropDown ListDropDownDisplay MouseOverBinding ObjectToString Ord Path Picture Polygon
+    PopupBinding PxInclude Rect ResponsivePane SaveButton ScrollPane SetPointBinding SpectrumBinding SpectrumSetpointBinding String TimeZone
+    ToolTipBinding TransformPane ValueBinding ValueToString WbFieldEditorBinding WbViewBinding WebWidget WsAnnotation""".split())
+
+
+def _penn(v: str) -> str:
+    """A dashed pen as Niagara reads it. Changes that were kept before 2.75 have the dashes in brackets."""
+    return re.sub(r"\[\s*([\d.]+)\s*,\s*([\d.]+)\s*\]", r"dash(\1,\2)", v)
+
+
+@functools.lru_cache(maxsize=1)
+def _modulens() -> frozenset:
+    return frozenset(f.rsplit("/", 1)[-1] for f in nk.modul_filer() if f.endswith(".px"))
+
+
+def _del_navn(o: str) -> str:
+    """The name of an include. A copy fitted to the plant is the part it was made of, whichever number it got this time."""
+    b = o.rsplit("/", 1)[-1]
+    m = re.fullmatch(r"(.+)_\d{1,2}\.px", b) if o.startswith("file:^") else None
+    return f"{m[1]}.px" if m and f"{m[1]}.px" in _modulens() and b not in _modulens() else b
 
 
 def _ident(e: ET.Element) -> str:
     """What an element is, in words that stay the same when the page is made again."""
     if e.tag == "PxInclude":
-        o = re.sub(r"^.*/", "", e.get("ord") or "klikk")
+        o = _del_navn(e.get("ord") or "klikk")
         v = nm._dec(next((d.split("=s:", 1)[1] for d in (e.get("variables") or "").split("|") if "=s:" in d and d.split("=s:", 1)[1] not in ("", "null")), ""))
         b = next((c.get("ord") or "" for c in e if c.tag.endswith("Binding")), "")
         return f"{o}|{v or b}"
@@ -95,6 +122,8 @@ def _trygg(xml: str) -> ET.Element | None:
     for x in e.iter():
         if x.tag not in _NYE:
             return None
+        if x.get("pen"):
+            x.set("pen", _penn(x.get("pen")))
         for a, v in x.attrib.items():
             if x.tag in ("Label", "BoundLabel", "Line", "Rect", "Ellipse", "Picture", "PxInclude") and a in _LOV and not _LOV[a].match(v):
                 return None
@@ -118,12 +147,13 @@ def bruk(xml: str, endringer: list[dict]) -> tuple[str, list[str], int]:
             c = next((c for k, c in lerret if k == d.get("lerret")), lerret[0][1] if lerret else None)
             e = _trygg(str(d.get("xml") or ""))
             if c is not None and e is not None:
-                c.append(e)
+                c.insert(0, e) if d.get("lag") == "bak" else c.append(e)
                 nokkel[id(e)] = f"ny:{d['ny']}"
                 elem[id(e)] = (c, e)
                 traff += 1
             continue
-        i = paa.get(str(d.get("k")))
+        k = str(d.get("k"))
+        i = paa.get(k, paa.get(re.sub(r"(>PxInclude\|[^|]+?)_\d{1,2}(\.px\|)", r"\1\2", k)))          # as it was called before the number was left out
         if i is None or i not in elem:
             continue
         c, e = elem[i]
@@ -133,6 +163,7 @@ def bruk(xml: str, endringer: list[dict]) -> tuple[str, list[str], int]:
             traff += 1
             continue
         for a, v in (d.get("a") or {}).items():
+            v = _penn(str(v)) if a == "pen" else v
             if a in _LOV and _LOV[a].match(str(v)):
                 e.set(a, str(v))
         for n, v in (d.get("p") or {}).items():               # the texts an include takes: <String name="LV" value="LV40"/>

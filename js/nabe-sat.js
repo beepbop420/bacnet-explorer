@@ -324,7 +324,7 @@
       b.disabled = true;
       try { await kjor((t) => { const m = $('satMsg'); if (m) m.textContent = t; }); msg = ''; } catch (x) { msg = T('Kontrollen ble ikke ferdig: ', 'The check did not finish: ') + (x.message || x); }
       tegn();
-    } else if (k === 'csv') downloadText(csvTekst(), `idriftsettelse_${new Date().toISOString().slice(0, 10)}.csv`);
+    } else if (k === 'csv') downloadText(csvTekst(), `idriftsettelse_${dagNaa()}.csv`);
     else if (k === 'rapport') { MOTT = 'rapport'; lag.innerHTML = rapportHtml(); }
     else if (k === 'tilbake') { MOTT = ''; tegn(); }
     else if (k === 'skriv') {

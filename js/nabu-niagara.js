@@ -12,14 +12,14 @@ const nnPaa = () => BOG.fane === 'bilder' && bogOppe();
 
 /* ------------------------------------------------------------ the plant and its values */
 const NN_TYPE = {0: 'analog-input', 1: 'analog-output', 2: 'analog-value', 3: 'binary-input', 4: 'binary-output', 5: 'binary-value',
-  13: 'multi-state-input', 14: 'multi-state-output', 19: 'multi-state-value'};
+  13: 'multi-state-input', 14: 'multi-state-output', 19: 'multi-state-value', ...Object.fromEntries(Object.entries(VAR_FLER).map(([n, k]) => [k, n]))};
 let nnPl = null, nnPlFra = null;
 function nnPlante() {
   const d = BOG.svar;
   if (!d || !d.plante) return null;
   if (nnPlFra === d) return nnPl;
   const punkt = {};
-  for (const [k, v] of Object.entries(d.plante.punkt)) punkt[k] = {b: v[2], t: v[3], e: v[0], o: v[1], nm: v[4] || undefined, tt: v[5] && Object.fromEntries(v[5].split('|').map(x => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))};
+  for (const [k, v] of Object.entries(d.plante.punkt)) punkt[k] = {b: v[2], t: v[3], e: v[0], o: v[1], nm: v[4] || undefined, des: v[6], al: v[7] || '', lo: v[8] || '', selv: v[9] || '', gr: v[10] || '', tt: v[5] && Object.fromEntries(v[5].split('|').map(x => [x.slice(0, x.indexOf('=')), x.slice(x.indexOf('=') + 1)]))};
   // the device itself: its name in the station, and the address and number a page asks for
   const enhet = new Map();
   for (const m of d.plante.mapper) if (m.endsWith('/points')) enhet.set(m.slice(0, -7), PX.dek(m.slice(0, -7).split('/').pop()));
@@ -28,30 +28,52 @@ function nnPlante() {
     return e ? {tekst: m[2] === 'address' ? e.address.replace(/^\w+:(?=\d)/, '') : `device:${e.device_instance ?? ''}`} : null;
   };
   const adr = new Map((BOG.enhetKilde || []).map(([navn, a]) => [navn, a]));
+  const laget = (abs) => { const d = (S.devices || []).find(x => x.address === adr.get(PX.dek(abs.split('/').pop() || ''))) || {}; return {vendorName: d.vendor_name || '', modelName: d.model_name || ''}; };
   const indeks = new Map();
   const finn = (e, o) => {
     const a = adr.get(e); if (!a) return null;
-    if (!indeks.has(a)) {
+    const naa = S.cache[a]; let ix = indeks.get(a);
+    if (!ix || ix.av !== naa) {                             // read again: the points are others, and it is those that say something
       const m = new Map();
-      for (const p of S.cache[a] || []) m.set(p.objid || `${p.type}:${p.instance}`, p);
-      indeks.set(a, m);
+      for (const p of naa || []) m.set(p.objid || `${p.type}:${p.instance}`, p);
+      indeks.set(a, ix = {av: naa, m});
     }
-    const [t, i] = o.split(':'), m = indeks.get(a), n = NN_TYPE[t];
+    const [t, i] = o.split(':'), m = ix.m, n = NN_TYPE[t];
     return m.get(`${n}:${i}`) || m.get(`${n},${i}`) || null;
   };
+  const urer = d.plante.ur || {}, mapper = new Set(d.plante.mapper);
+  for (const o in urer) mapper.add(o.slice(0, o.lastIndexOf('/')));
   nnPl = {
-    punkt, mapper: new Set(d.plante.mapper), visninger: d.plante.visninger || {}, steder: d.plante.steder || {}, merke: d.plante.merke || {},
-    kilde: (abs) => { const p = punkt[abs]; return p ? finn(p.e, p.o) : null; },
+    urer: Object.keys(urer),
+    /* A schedule by its place in the station: its name, the system it runs, and what NABE has read of it. */
+    ur: (abs) => { const u = urer[abs]; if (!u) return null; const a = adr.get(u[0]), p = a && (S.cache[a] || []).find(x => x.type === 'schedule' && x.instance === u[1]); return {enhet: u[0], nr: u[1], navn: u[2], sys: u[3], adr: a || '', p: p ? {...p, _adr: a} : null}; },
+    /* When it changes, and to what, the way the station's own words ask for it. */
+    urOrd: (abs, felt) => {
+      const u = nnPl.ur(abs), st = u && u.p && NN.verdier && schedNow(u.p); if (!st || !st.til) return '';
+      if (felt === 'nextValue.value') return urOrd(u.p, st.nesteVerdi);
+      const n = deviceNow(u.adr); n.setDate(n.getDate() + st.dagerFram); const ord = (o) => n.toLocaleDateString(T('nb-NO', 'en-GB'), o);
+      return {time: st.til, weekday: ord({weekday: 'long'}), day: String(n.getDate()), month: ord({month: 'long'})}[felt.split('.')[1]] || '';
+    },
+    urDag: (abs) => {
+      if (nnPl.spurt) nnPl.spurt.add(abs);
+      const u = nnPl.ur(abs); if (!u || !u.p || !NN.verdier || !(u.p.weekly || []).length) return null;
+      const n = deviceNow(u.adr), dag = (u.p.weekly[(n.getDay() + 6) % 7] || {}).entries || [], lys = urSkala(u.p), naa = urNaaTekst(u.p), dato = n.toLocaleDateString(T('nb-NO', 'en-GB'), {weekday: 'long', day: 'numeric', month: 'long'});
+      return {tekst: `${dato[0].toUpperCase()}${dato.slice(1)}. ${naa.ord} ${naa.til}`.trim(), deler: urPerioder(dag).filter(x => lys(x.value)).map(x => ({fra: x.from, til: x.to, lys: lys(x.value) ?? 0, ord: `${klokkeMin(x.from)}\u2013${klokkeMin(x.to)} ${urOrd(u.p, x.value)}`}))};
+    },
+    punkt, mapper, visninger: d.plante.visninger || {}, steder: d.plante.steder || {}, merke: d.plante.merke || {},
+    laget, kilde: (abs) => { const p = punkt[abs]; return p ? finn(p.e, p.o) : null; },
     hvor: (abs) => { const p = punkt[abs], k = p && finn(p.e, p.o); return k ? {adr: adr.get(p.e), objid: k.objid} : null; },
     verdi: (abs) => {
+      if (nnPl.spurt) nnPl.spurt.add(abs);
       const pr = nsProv(abs); if (pr) return pr;
       if (!NN.verdier) return null;
+      if (urer[abs]) { const u = nnPl.ur(abs); return u.p ? {tekst: urNaaTekst(u.p).ord} : null; }
       if (!punkt[abs]) return omEnhet(abs);
       const p = nnPl.kilde(abs);
       if (!p || p.value === null || p.value === undefined || p.value === '') return null;
       const art = punkt[abs].t, n = Number(p.value);
       if (art === 'num' && !isNaN(n) && /\btt\.mm\b/i.test(punkt[abs].b || '')) return {tekst: n.toFixed(2), tall: n};          // a time of day as a number, as the bog has it: 9.37 is 09:37
-      const f = art === 'num' && !isNaN(n) ? nnTall(n, p) : fmtVal(p.value).t;
+      const f = art === 'num' && !isNaN(n) ? nnTall(n, p, punkt[abs].des) : fmtVal(p.value).t;
       const paa = art === 'bool' ? /^(1|true|active|on)$/i.test(String(p.value)) : undefined;
       const tekst = (punkt[abs].tt && punkt[abs].tt[art === 'bool' ? (paa ? 1 : 0) : n]) || stateTextFor(p) || p.value_text || f;
       return {tekst: (art === 'num' ? `${f} ${p.unit_symbol || ''}` : String(tekst)).trim(), tall: isNaN(n) ? undefined : n, bool: paa, enum: art === 'enum' ? n : undefined};
@@ -60,16 +82,16 @@ function nnPlante() {
   nnPlFra = d;
   return nnPl;
 }
-/* A number the way the station will show it: the decimals the unit gets in NABO's table, which are the ones in the bog. */
-function nnTall(n, p) {
-  const k = euNokkel(p.units), eu = (naboInnst().eu || {})[k] ?? EU_STD[k] ?? 1;
+/* A number the way the station will show it: the decimals the point gets in the bog, or the ones its unit gets in NABO's table. */
+function nnTall(n, p, des) {
+  const k = euNokkel(p.units), eu = des ?? (naboInnst().eu || {})[k] ?? EU_STD[k] ?? 1;
   return n.toFixed(Math.max(0, Math.min(4, Number(eu) || 0))).replace(/^-(0(\.0+)?)$/, '$1');
 }
 const nnHarVerdier = () => { const p = nnPlante(); if (!p) return false; for (const k in p.punkt) if (p.kilde(k)) return true; return false; };
 
 async function nnHent(ords) {
-  const d = await api('/api/nabo/bog/ressurs', {token: BOG.token, ords});
-  return d.filer || {};
+  const d = await bogSpor('ressurs', {ords});
+  return d.status === 'done' ? d.filer : null;
 }
 
 /* The parsed page, kept while it is the same file. */
@@ -117,10 +139,16 @@ function nnRamme() {
   for (const h of ['mousedown', 'mouseup', 'auxclick']) el.addEventListener(h, (e) => { if (e.button !== 3 && e.button !== 4) return; e.preventDefault(); e.stopPropagation(); if (h === 'mouseup') nnKnapp(e.button === 3 ? 'tilbake' : 'fram'); });
   el.addEventListener('keydown', (e) => { if (e.target.matches('.ns-tab tr') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.target.click(); } });
   el.querySelector('.nn-sok input').addEventListener('input', (e) => { NN.sok = e.target.value.trim().toLowerCase(); nnTre(); });
+  el.querySelector('.nn-sok input').addEventListener('keydown', (e) => { const f = e.key === 'ArrowDown' && nnTreRader().find(x => !x.matches('.nn-trehode')); if (f) { e.preventDefault(); nnTreStopp(f); f.focus(); } });
+  el.querySelector('.nn-tre').addEventListener('keydown', nnTreTast);
   const sc = el.querySelector('.nn-scene');
   sc.addEventListener('pointerdown', nnNed);
   sc.addEventListener('wheel', (e) => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); nnZoomTil(nnSkala() * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e); } }, {passive: false});
-  sc.addEventListener('dblclick', (e) => { if (NN.rediger && !nsSkrivHer(nnTreff(e.target))) { const f = el.querySelector('[data-felt="text"]'); if (f) { f.focus(); f.select(); } } });
+  sc.addEventListener('dblclick', (e) => {
+    if (NN.rediger) { if (!nsSkrivHer(nnTreff(e.target))) { const f = el.querySelector('[data-felt="text"]'); if (f) { f.focus(); f.select(); } } return; }
+    if (NN.sted || nnFinnKlikk(e.target) || e.target.closest('.nn-popup')) return;
+    nnMykZoom(() => { if (nnSkala() < .95) nnZoomTil(1, e); else { NN.zoom = 'bredde'; nnMaal(); } }); nnFot();          // up close where the hand is, and back to the whole of it
+  });
   new ResizeObserver(() => { if (NN.zoom === 'bredde') nnMaal(); }).observe(sc);
   nnKoblInsp(el.querySelector('.nn-insp'));
   return el;
@@ -143,7 +171,7 @@ function nnGruppe(n) {
 }
 function nnSideNavn(n) {
   const b = BOG.svar.bilder[n], s = b && b.styring;
-  if (s && s.tittel) return [s.tittel, s.under || ''];
+  if (s && s.tittel) return [bogTittelOrd(s.tittel), bogTittelOrd(s.under)];
   const x = bogSideNavn(n);
   return b && b.sted && /^\d{3}\./.test(x[0]) ? [x[0], b.sted] : x;          // Bygg A says more than the name of the controller
 }
@@ -156,7 +184,7 @@ function nnFlate() {
 function nnTre() {
   for (const k of NN.el.querySelectorAll('[data-nntre]')) { const paa = k.dataset.nntre === NN.tre; k.setAttribute('aria-selected', String(paa)); k.classList.toggle('sel', paa); }
   const felt = NN.el.querySelector('.nn-sok input'); felt.placeholder = NN.tre === 'stasjon' ? T('Finn punkt eller mappe', 'Find a point or folder') : T('Finn bilde', 'Find a page');
-  if (NN.tre === 'stasjon') { nsTre(); return; }
+  if (NN.tre === 'stasjon') { nsTre(); nnTreStopp(); return; }
   const tre = NN.el.querySelector('.nn-tre'), gr = new Map();
   for (const n of Object.keys(BOG.svar.bilder)) {
     const [h, u] = nnSideNavn(n);
@@ -171,7 +199,23 @@ function nnTre() {
     return `<div class="nn-tregr${oppe ? ' oppe' : ''}"><button type="button" class="nn-trehode" data-gr="${esc(k)}" aria-expanded="${!!oppe}"><i aria-hidden="true"></i>${esc(g.t)}<em>${g.sider.length}</em></button>
       <div class="nn-treinn"><div>${g.sider.map(([n, h, u]) => `<button type="button" role="treeitem" class="nn-treside${n === NN.side ? ' sel' : ''}" data-gaa="${esc(n)}" title="${esc(n)}"><span>${esc(h)}</span>${u ? `<small>${esc(u)}</small>` : ''}${nnEndr(n).length ? `<b class="nn-endret" title="${T('Endret av deg', 'Changed by you')}">✎</b>` : ''}</button>`).join('')}</div></div></div>`;
   }).join('');
-  settRolig(tre, html || `<p class="nn-tomt">${T('Ingen bilder passer', 'No pages match')}</p>`);
+  settRolig(tre, html || `<p class="nn-tomt">${T('Ingen bilder passer', 'No pages match')}</p>`); nnTreStopp();
+}
+/* Both trees are gone through with the arrows, as any tree: up and down along what shows, right opens and goes in, left closes and goes out. Tab
+   stops at one of them, and not at each of a thousand points. */
+const nnTreRader = () => [...NN.el.querySelectorAll('.nn-tre :is(.nn-trehode, .nn-tregr.oppe .nn-treside, .ns-navn)')];
+function nnTreStopp(b) {
+  const l = nnTreRader(), sel = b || l.find(x => x === document.activeElement) || l.find(x => x.matches('.nn-treside.sel, .ns-node.sel > .ns-navn')) || l[0];
+  for (const x of l) x.tabIndex = x === sel ? 0 : -1;
+}
+function nnTreTast(e) {
+  const b = e.target.closest('.nn-trehode, .nn-treside, .ns-navn'); if (!b || e.ctrlKey || e.metaKey || e.altKey || !/^(Arrow(Up|Down|Left|Right)|Home|End)$/.test(e.key)) return;
+  const l = nnTreRader(), i = l.indexOf(b), node = b.closest('.ns-node'), hode = b.matches('.nn-trehode'), oppe = (hode ? b : node) && (hode ? b : node).getAttribute('aria-expanded'), dyp = (x) => +x.parentNode.style.getPropertyValue('--d');
+  const brett = () => (hode ? b : node.querySelector('.ns-pil')).click(); let til = null;
+  if (e.key === 'ArrowDown') til = l[i + 1]; else if (e.key === 'ArrowUp') til = l[i - 1] || (i === 0 && NN.sok ? NN.el.querySelector('.nn-sok input') : null); else if (e.key === 'Home') til = l[0]; else if (e.key === 'End') til = l[l.length - 1];
+  else if (e.key === 'ArrowRight') { if (oppe === 'false') brett(); else if (oppe === 'true') til = l[i + 1]; }
+  else if (oppe === 'true') brett(); else til = node ? l.slice(0, i).reverse().find(x => dyp(x) < dyp(b)) : hode ? null : b.closest('.nn-tregr').querySelector('.nn-trehode');
+  e.preventDefault(); e.stopPropagation(); if (til) { if (til.tagName !== 'INPUT') nnTreStopp(til); til.focus(); til.scrollIntoView({block: 'nearest'}); }
 }
 
 function nnGaa(side, base, husk = true) {
@@ -192,28 +236,33 @@ async function nnSide(ny) {
   const min = ++nnRunde;
   nnLinje();
   if (NN.sted) {
-    const st = nsArk(); NN.px = null; ark.style.width = ark.style.height = ''; ark.replaceChildren(st);
+    const st = nnVis(nsArk); NN.px = null; ark.style.width = ark.style.height = ''; ark.replaceChildren(st);
     if (ny) { sc.scrollTo(0, 0); if (window.nabeGlatt) nabeGlatt.bygg([...st.querySelectorAll('header>*,.ns-mapper>*,.ns-tab tr')].slice(0, 40), 0, 12); const m = st.querySelector('tr.merk'); if (m) m.scrollIntoView({block: 'center'}); }
     nnInsp(); nnFot(); return;
   }
   if (!c || !c.doc) { ark.textContent = T('Bildet kan ikke leses.', 'The page cannot be read.'); return; }
-  const pl = nnPlante();
   await PX.forbered(c.doc, BOG.svar.filer, nnHent);
-  if (min !== nnRunde) return;
+  if (min !== nnRunde || !BOG.svar) return;
   const rull = [sc.scrollLeft, sc.scrollTop];
-  const d = PX.vis({doc: c.doc, base: NN.base || b.base || '/Drivers', filer: BOG.svar.filer}, pl);
-  nnMerkNokler(d, c);
+  const d = nnVis(nnLagSide(c, NN.base || b.base || '/Drivers'));
   ark.replaceChildren(d);
   NN.px = d;
-  nnMaal();
-  for (const abs of NS.prov.keys()) d.querySelectorAll(`[data-ord="${CSS.escape(abs)}"]`).forEach(x => x.classList.add('ns-proves'));
+  nnMaal(); nnKurver(d);
   if (ny) { sc.scrollTo(0, 0); nnByggOpp(d); }
   else sc.scrollTo(...rull);
   nnVisValg();
   byTegn();
   nnInsp();
   nnFot();
+  if (BY.paa) byLys();
 }
+/* The page as it is now, with what is only tried here marked. */
+const nnLagSide = (c, base) => (pl) => {
+  const d = PX.vis({doc: c.doc, base, filer: BOG.svar.filer}, pl);
+  nnMerkNokler(d, c);
+  for (const abs of NS.prov.keys()) d.querySelectorAll(`[data-ord="${CSS.escape(abs)}"]`).forEach(x => x.classList.add('ns-proves'));
+  return d;
+};
 /* A page is drawn up the way it is read: what the water and the air run in first, and what sits on it from left to right. */
 function nnByggOpp(d) {
   if (bevegelseAv() || document.hidden) return;
@@ -285,7 +334,8 @@ function nnFot() {
   NN.el.querySelector('.nn-merk').innerHTML = bogKilde({kilde: b.kilde, mangler: (b.mangler || []).length, utenPlass: b.mangler}) + (n ? ` <span>${T(`${n} egne endringer`, `${n} changes of your own`)}</span>` : '');
   NN.el.querySelector('.nn-hjelp').textContent = NN.rediger
     ? T('Dra for å flytte, piltastene flytter 10 px. Høyreklikk for resten.', 'Drag to move, the arrow keys move 10 px. Right-click for the rest.')
-    : nsProvTekst() ? nsProvTekst() : nnHarVerdier() ? T('Verdiene er lest av NABE. Ingenting skrives til anlegget.', 'The values are read by NABE. Nothing is written to the plant.')
+    : nsProvTekst() ? nsProvTekst() : nnHarVerdier() && nnSkala() < .55 ? T('Dobbeltklikk der du vil se nærmere. Ingenting skrives til anlegget.', 'Double-click where you want a closer look. Nothing is written to the plant.')
+    : nnHarVerdier() ? T('Verdiene er lest av NABE. Ingenting skrives til anlegget.', 'The values are read by NABE. Nothing is written to the plant.')
       : T('Verdiene kommer når NABE har lest anlegget. Klikk på en komponent for popup.', 'Values come when NABE has read the plant. Click a component for its popup.');
 }
 
@@ -313,6 +363,7 @@ function nnVisStasjon(abs, view, helside, fra) {
     if (m && BOG.svar.bilder[m[1]] && helside) { nnGaa(m[1], abs); return true; }
     nnPopup(abs, s[1], s[0], v, fra); return true;
   }
+  if (pl.ur(abs)) { nnPopup(abs, '', T('Tidsprogram', 'Schedule'), [], fra); return true; }
   const p = pl.punkt[abs];
   if (p) {
     const g = nnModul() + `/px/beckhoff/TC2/view/point/${p.t === 'num' ? 'analog' : 'digital'}`;
@@ -325,6 +376,15 @@ function nnVisStasjon(abs, view, helside, fra) {
 }
 const nnModul = () => { for (const o of [...PX.lager.xml.keys()]) { const m = /^(module:\/\/[^/]+)\/px\/beckhoff\//.exec(o); if (m) return m[1]; } return 'module://modul'; };
 
+/* The week as it lies in the controller, and what it runs. The station opens its own editor here; this one only shows. */
+function nnUrHtml(u) {
+  const p = u.p; if (!p || !(p.weekly || []).length) return `<div class="nn-urinn"><p>${T('NABE har ikke lest uka i dette tidsprogrammet.', 'NABE has not read the week of this schedule.')}</p></div>`;
+  const naa = urNaaTekst(p), pkt = S.cache[u.adr] || [], styrer = (p.styrer || []).map(r => pkt.find(x => x.objid === r.objid)).filter(Boolean);
+  return `<div class="nn-urinn"><p class="nn-urnaa"><b>${esc(naa.ord)}</b> ${esc(naa.til)}</p>${urUkeListe(p)}
+    ${styrer.length ? `<p>${T('Styrer', 'Runs')} ${esc(styrer.map(x => punktNavn(x) || x.name).join(', '))}</p>` : ''}
+    <p class="nn-urfot"><span>${T('Hentes med Discover under Schedules, med navnet', 'Fetched with Discover under Schedules, by the name')} <code>${esc(u.navn)}</code></span><button type="button" class="btn" data-tilur="${esc(p.objid)}" data-adr="${esc(u.adr)}">${T('Se det i NABE', 'See it in NABE')}</button></p></div>`;
+}
+const nnVisNavn = (n) => ({Systembilde: T('Systembilde', 'System page'), Komponentbilde: T('Komponentbilde', 'Component page'), Punktbilde: T('Verdi', 'Value')}[n] || n || '');
 async function nnPopup(abs, ord, navn, visninger, fra) {
   const nr = NN.popup.length, sc = NN.el.querySelector('.nn-midt');
   const p = document.createElement('div');
@@ -332,15 +392,16 @@ async function nnPopup(abs, ord, navn, visninger, fra) {
   const deler = abs.split('/').filter(Boolean).map(PX.dek), pl = nnPlante();
   const tegn = async (o, n) => {
     p.nnTegn = () => tegn(o, n);
-    p.innerHTML = `<header><span><b>${esc(deler.slice(-2).join(' '))}</b>${visninger.length > 1 ? '' : `<small>${esc(n || T('Mappe', 'Folder'))}</small>`}</span>
+    p.innerHTML = `<header><span><b>${esc(deler.slice(-2).join(' '))}</b>${visninger.length > 1 ? '' : `<small>${esc(nnVisNavn(n) || T('Mappe', 'Folder'))}</small>`}</span>
       ${visninger.length > 1 ? `<span class="nn-popvis seg">${visninger.map(([x], i) => `<button type="button" data-vis="${i}" class="${x === n ? 'sel' : ''}">${esc({Punktbilde: T('Verdi', 'Value'), PunktbildeTrendTabell: T('Trend', 'Trend'), PunktbildeAlarm: T('Alarm', 'Alarm'), PunktbildeSettings: T('Oppsett', 'Setup')}[x] || x.replace(/^(Punktbilde|Komponentbilde)(?=.)/, ''))}</button>`).join('')}</span>` : ''}
       <button type="button" class="nn-poplukk gs-close" title="${T('Lukk', 'Close')}" aria-label="${T('Lukk', 'Close')}"></button></header><div class="nn-popinn"></div>`;
-    const inn = p.querySelector('.nn-popinn');
+    const inn = p.querySelector('.nn-popinn'), ur = pl.ur(abs);
+    if (ur) { p.classList.add('nn-ur'); p.querySelector('header b').textContent = ur.p && ur.p.description || ur.navn; inn.innerHTML = nnUrHtml(ur); return; }
     if (o) {
-      const res = await PX.forbered(PX.parse(`<x><PxInclude ord="${esc(o)}"/></x>`), BOG.svar.filer, nnHent).then(() => PX.lager.xml.get(o));
+      const res = await PX.forbered(PX.parse(`<x><PxInclude ord="${esc(o)}"/></x>`), BOG.svar.filer, nnHent).then(() => BOG.svar && PX.dok(o, BOG.svar.filer));
+      if (!BOG.svar) return;                      // the door closed meanwhile
       if (res) {
-        const x = PX.vis({doc: res, base: abs, filer: BOG.svar.filer}, pl);
-        inn.replaceChildren(x);
+        inn.replaceChildren(nnVis((q) => PX.vis({doc: res, base: abs, filer: BOG.svar.filer}, q))); nnKurver(inn);
         let w = 0; for (const c of res.getElementsByTagName('CanvasPane')) w = Math.max(w, PX.tall(c.getAttribute('viewSize'))[0] || 0);
         inn.style.minWidth = Math.min(sc.clientWidth - 80, Math.max(440, w + 60)) + 'px';
         return;
@@ -348,10 +409,11 @@ async function nnPopup(abs, ord, navn, visninger, fra) {
     }
     // a folder with no view of its own opens as its list of points, as the station's property sheet would
     const pkt = Object.keys(pl.punkt).filter(k => k.startsWith(abs + '/') || k === abs).slice(0, 80);
-    inn.innerHTML = `<table class="nn-ark-liste"><tbody>${pkt.map(k => { const v = pl.verdi(k); return `<tr><th>${esc(PX.dek(k.slice(abs.length + 1) || deler[deler.length - 1]))}</th><td>${esc(v ? v.tekst : '–')}</td><td>${esc(pl.punkt[k].b)}</td></tr>`; }).join('')}</tbody></table>`;
+    inn.replaceChildren(nnVis((q) => { const t = document.createElement('div'); t.innerHTML = `<table class="nn-ark-liste"><tbody>${pkt.map(k => { const v = q.verdi(k); return `<tr><th>${esc(PX.dek(k.slice(abs.length + 1) || deler[deler.length - 1]))}</th><td>${esc(v ? v.tekst : '–')}</td><td>${esc(pl.punkt[k].b)}</td></tr>`; }).join('')}</tbody></table>`; return t; }));
   };
   p.addEventListener('click', (e) => {
     if (e.target.closest('.nn-poplukk')) { nnLukkPopup(NN.popup.indexOf(p)); return; }
+    const u = e.target.closest('[data-tilur]'); if (u) { openSchedules(u.dataset.tilur, u.dataset.adr); return; }
     const v = e.target.closest('[data-vis]'); if (v) { const x = visninger[Number(v.dataset.vis)]; tegn(x[1], x[0]); return; }
     const k = nnFinnKlikk(e.target); if (k) { e.stopPropagation(); nnAapne(k.nxKlikk, k); }
   });
@@ -386,7 +448,7 @@ const nsProvTekst = () => (NS.prov.size ? T(`${NS.prov.size} ${NS.prov.size === 
 function nnKlikk(e) {
   const gr = e.target.closest('[data-gr]');
   if (nsKlikk(e)) return;
-  if (gr) { const k = gr.dataset.gr; NN.aapne.has(k) ? NN.aapne.delete(k) : NN.aapne.add(k); gr.parentNode.classList.toggle('oppe'); return; }
+  if (gr) { const k = gr.dataset.gr; const oppe = gr.parentNode.classList.toggle('oppe'); oppe ? NN.aapne.add(k) : NN.aapne.delete(k); gr.setAttribute('aria-expanded', String(oppe)); nnTreStopp(gr); return; }
   const g = e.target.closest('[data-gaa]'); if (g) { nnGaa(g.dataset.gaa); return; }
   const n = e.target.closest('[data-nn]');
   if (n) { nnKnapp(n.dataset.nn); return; }
@@ -444,12 +506,23 @@ function nnHentSide(vent = 0) {
   const side = NN.side;
   nnSideTid = setTimeout(async () => {
     try {
-      const d = await api('/api/nabo/bog/side', {token: BOG.token, side, endringer: nnEndr(side)});
+      const d = await bogSpor('side', {side, endringer: nnEndr(side)});
+      if (d.error === 'laast') return;
       if (d.status !== 'done') { bogForhand(naboResultatVist(), true); return; }
-      Object.assign(BOG.svar.bilder[side], {px: d.px, nokler: d.nokler, endret: d.endret});
+      Object.assign(BOG.svar.bilder[side], {px: d.px, nokler: d.nokler, endret: d.endret}); Object.assign(BOG.svar.filer, d.filer);
       if (side === NN.side) { await nnSide(); nnTre(); nnLinje(); }
     } catch { bogForhand(naboResultatVist(), true); }
   }, vent);
+}
+
+/* What was moved on a page while the plant was being drawn is not in the answer. It is put on before the answer is shown. */
+async function nnInnhent(d, sendt) {
+  const naa = BOG.valg.endringer || {};
+  for (const side of new Set([...Object.keys(naa), ...Object.keys(sendt)])) {
+    if (!d.bilder[side] || JSON.stringify(naa[side] || []) === JSON.stringify(sendt[side] || [])) continue;
+    const s = await bogSpor('side', {side, endringer: nnEndr(side)});
+    if (s.status === 'done') { Object.assign(d.bilder[side], {px: s.px, nokler: s.nokler, endret: s.endret}); Object.assign(d.filer, s.filer); }
+  }
 }
 
 /* ------------------------------------------------------------ taking hold of things */
@@ -511,8 +584,8 @@ function nnFlyttValgte(dx, dy) {
 /* The page drawn again from the changed document, with the same things chosen. */
 function nnOmtegn(keys) {
   const c = nnDok(NN.side), b = BOG.svar.bilder[NN.side], ark = NN.el.querySelector('.nn-ark');
-  const d = PX.vis({doc: c.doc, base: NN.base || b.base || '/Drivers', filer: BOG.svar.filer}, nnPlante());
-  nnMerkNokler(d, c); ark.replaceChildren(d); NN.px = d; nnMaal();
+  const d = nnVis(nnLagSide(c, NN.base || b.base || '/Drivers'));
+  ark.replaceChildren(d); NN.px = d; nnMaal(); nnKurver(d);
   const alle = [...d.querySelectorAll('.nx-del')];
   NN.valgt = keys.map(k => alle.find(x => x.nxKey === k)).filter(Boolean);
   nnVisValg(); nnInsp(); nnLinje(); nnFot(); nnTre();
@@ -525,10 +598,10 @@ function nnBakSide() {
   const side = NN.side;
   nnBakTid = setTimeout(async () => {
     try {
-      const d = await api('/api/nabo/bog/side', {token: BOG.token, side, endringer: nnEndr(side)});
+      const d = await bogSpor('side', {side, endringer: nnEndr(side)});
       if (d.status === 'done') {
         const c = NN.doks.get(side);
-        Object.assign(BOG.svar.bilder[side], {px: d.px, nokler: d.nokler, endret: d.endret});
+        Object.assign(BOG.svar.bilder[side], {px: d.px, nokler: d.nokler, endret: d.endret}); Object.assign(BOG.svar.filer, d.filer);
         if (c) c.px = d.px;                                       // the document on the screen already is this file
       }
     } catch { /* the next reading brings it */ }
@@ -610,8 +683,7 @@ function nnTast(e) {
     const k = e.key.toLowerCase();
     if (NN.rediger && (k === 'c' || k === 'x') && NN.valgt.length) { e.preventDefault(); nsKopierDeler(); if (k === 'x') nnTaBort(); return; }
     if (NN.rediger && k === 'v' && NS.utklipp.length) { e.preventDefault(); nsLimInn(); return; }
-    if (k === 'z') { e.preventDefault(); e.shiftKey ? nnGjenta() : nnAngre(); return; }
-    if (k === 'y') { e.preventDefault(); nnGjenta(); return; }
+    if (k === 'z' || k === 'y') { e.preventDefault(); const om = k === 'y' || e.shiftKey; BY.paa ? (om ? byGjenta() : byAngre()) : om ? nnGjenta() : nnAngre(); return; }          // on the board it is the cards that go back
     if (k === 'a' && NN.rediger) { e.preventDefault(); const f = nnFlate(); NN.valgt = [...(f ? f.children : [])].filter(d => d.classList.contains('nx-del')); nnVisValg(); nnInsp(); return; }
     if (k === 'd' && NN.rediger) { e.preventDefault(); nnKopier(); return; }
     if (k === '0') { e.preventDefault(); NN.zoom = 'bredde'; nnMaal(); return; }

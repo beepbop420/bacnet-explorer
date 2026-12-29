@@ -20,7 +20,12 @@ const EDE_OBJ_TYPE = {
   'trend-log': 20, 'life-safety-point': 21, 'life-safety-zone': 22,
   'accumulator': 23, 'pulse-converter': 24, 'event-log': 25,
   'trend-log-multiple': 27, 'load-control': 28, 'structured-view': 29,
-  'access-door': 30, 'lighting-output': 54, 'binary-lighting-output': 55,
+  'access-door': 30, 'timer': 31, 'global-group': 26, 'network-security': 38,
+  'bitstring-value': 39, 'characterstring-value': 40, 'date-pattern-value': 41, 'date-value': 42,
+  'datetime-pattern-value': 43, 'datetime-value': 44, 'integer-value': 45, 'large-analog-value': 46,
+  'octetstring-value': 47, 'positive-integer-value': 48, 'time-pattern-value': 49, 'time-value': 50,
+  'notification-forwarder': 51, 'alert-enrollment': 52, 'channel': 53, 'lighting-output': 54,
+  'binary-lighting-output': 55, 'network-port': 56, 'elevator-group': 57, 'escalator': 58, 'lift': 59, 'staging': 60,
 };
 /* Engineering-unit codes per ASHRAE 135 Table K-2, taken from the same
    lookup table Beckhoff ships with its EDE exports. The short list this
@@ -342,7 +347,7 @@ function byggEde(dev, rows, navnDel, valg = {}) {
   // The companion files are found by base name, so the four have to agree on
   // it: "<basis>_EDE.csv" alongside "<basis>_StateTexts.csv" is how YABE and
   // Beckhoff name them, and it is how a reader pairs them up.
-  const dato = new Date().toISOString().slice(0, 10);
+  const dato = dagNaa();
   const basis = `Device${dev.device_instance}${navnDel ? '_' + navnDel : ''}_${dato}`;
   // No BOM: the reference files have none, and a BOM ahead of
   // "#Engineering-Data-Exchange" turns the format marker into an unknown line.
@@ -425,7 +430,7 @@ function exportGlobalEde() {
   }
   const blob = lagZip(poster), a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `NABE_sok_EDE_${new Date().toISOString().slice(0, 10)}.zip`;
+  a.download = `NABE_sok_EDE_${dagNaa()}.zip`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast(T(`${antall} punkter fra ${per.size} enheter eksportert som EDE, en mappe per enhet`, `${antall} points from ${per.size} devices exported as EDE, one folder per device`));

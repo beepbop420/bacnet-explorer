@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import nabu_kilder
+import nabu_ur
 from nabu_sbanlegg import Anlegg, K, P, System, gjenvinner
 
 MAPPE = next((m / "statsbygg" for m in nabu_kilder.mal_mapper() if (m / "statsbygg" / "varme.px").is_file()), Path(__file__).with_name("nabu_maler") / "statsbygg")
@@ -360,11 +361,12 @@ def _skriv(e: ET.Element, inneholder: str, ny: str) -> None:
             return
 
 
-def _ur(mal: ET.Element, navn: str, i: int) -> ET.Element:
+def _ur(mal: ET.Element, navn: str, i: int, o: str = "") -> ET.Element:
+    """A schedule: straight to it when its name is known, else by the mark their stations put on it."""
     d = copy.deepcopy(mal)
     for x in d.iter():
         if (x.get("ord") or "").startswith("mal:ur"):
-            x.set("ord", UR.format(i) + "|view:Tidkanal")
+            x.set("ord", o or UR.format(i) + "|view:Tidkanal")
         if x.get("text"):
             x.set("text", navn)
     return d
@@ -636,7 +638,7 @@ def _batterigjenvinner(side: Side, s: System, r: dict) -> None:
         side.lerret.append(e)
 
 
-def _luftkort(side: Side, s: System) -> None:
+def _luftkort(side: Side, s: System, spec: dict) -> None:
     r = side.r
     q = lambda n: "3601/-/" + n
     p = lambda *m: felles_p(s, *m)
@@ -658,7 +660,10 @@ def _luftkort(side: Side, s: System) -> None:
     if egne:
         nye = [d for d in nye if _tekst(d)]
     har_hoy = bool(til and til.p("SP2", "SP_HOY", "SP_Hoy") or p(r"\w*/\w*/\w*(HOY|MSV)\w*"))
-    urer = [_ur(ur, n, i + 1) for i, n in enumerate(["Drifts-UR"] + (["Hastighets-UR"] if har_hoy else []))]
+    if (lest := nabu_ur.statsbyggs(spec, s)) is None:
+        urer = [_ur(ur, n, i + 1) for i, n in enumerate(["Drifts-UR"] + (["Hastighets-UR"] if har_hoy else []))]
+    else:
+        urer = [_ur(ur, {"drift": "Drifts-UR", "hastighet": "Hastighets-UR", "natt": "Natt-UR"}.get(u["hva"]) or u["beskr"] or "Tids-UR", i + 1, side.sti(u["o"])) for i, u in enumerate(lest)]
     mal = _mellom(Side("luft", s.base), "Logger", "")
     logger = []
     pv = ("PV", "MV", "KV")
@@ -769,7 +774,7 @@ def lag(spec: dict, kart, mappe: str) -> dict:
         if art in ("varme", "tapp"):
             side, ks, rest = vann(l_, h, an, ute(b), base(art, l_))
             styring = {"type": "sb", "tittel": h.id, "under": "", "kurser": [koblet(q, spec.get("valg") or {}) for q in ks if q.ventil or q.pumpe], "mer": [side.tankvalg] if side.tankvalg else []}
-            _vannkort(side, ks, h, l_)
+            _vannkort(side, ks, h, l_, spec)
             kurve = next((k for k in [Stokk(l_, h, ks).regulert, *(q.tur for q in ks)] if k and any(n.startswith("K_X") for n in k.punkter)), None)
             slag = {"3500": "Kj\u00f8leanlegg", "7320": "Sn\u00f8smelteanlegg", "3103": "Tappevann"}.get(h.kode, "Varmeanlegg")
             side.erstatt((" Varmeanlegg", " " + slag))
@@ -777,7 +782,7 @@ def lag(spec: dict, kart, mappe: str) -> dict:
         elif art == "luft":
             side, rest = luft(h, ute(b), spec.get("valg") or {})
             styring = side.styring
-            _luftkort(side, h)
+            _luftkort(side, h, spec)
             kurve = next((k for k in side.r.values() if isinstance(k, K) and any(n.startswith("K_X") for n in k.punkter)), None) or next((k for _, k in sorted(h.k.items()) if any(n.startswith("K_X") for n in k.punkter)), None)
             slag, w, hh = "Ventilasjonsanlegg", 1760, 1500
         else:

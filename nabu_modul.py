@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import nabu_kilder as nk
+import nabu_ur
 
 MODUL_MALER = {
     "360": ["ventilation/rotary.px", "ventilation/cross.px", "ventilation/glycol.px", "view_system_360.px", "view_system_360_cross.px"],
@@ -56,6 +57,11 @@ def sted_tekst(ledd: list[str]) -> str:
 
 
 def _dec(s: str) -> str:
+    return _avkod(s) if "$" in s else s
+
+
+@functools.lru_cache(maxsize=32768)
+def _avkod(s: str) -> str:
     return re.sub(r"\$([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), s)
 
 
@@ -93,6 +99,11 @@ def _esc_var(s: str) -> str:
 
 def _dec_var(s: str) -> str:
     """The other way: what a value in a variables list says once, still with the slot name's own escapes in it."""
+    return _avkod_var(s) if "$" in s else s
+
+
+@functools.lru_cache(maxsize=32768)
+def _avkod_var(s: str) -> str:
     return re.sub(r"\$([0-9a-f]{2})", lambda m: chr(int(m.group(1), 16)), s)
 
 
@@ -122,6 +133,19 @@ def _les(sti: str, mtid: float) -> str | None:
 
 
 def kandidater(sys: str) -> list[dict]:
+    """The templates for a kind of system. Read once while a plant is made: glem_filer() lets go of them."""
+    return list(_kandidater(sys))
+
+
+def glem_filer() -> None:
+    """The user may have changed a page in the library since the last plant was made."""
+    _kandidater.cache_clear()
+    _finn_fil.cache_clear()
+    nk.px_prefiks.cache_clear()
+
+
+@functools.lru_cache(maxsize=32)
+def _kandidater(sys: str) -> list[dict]:
     ut = []
     for rel in MODUL_MALER.get(sys, []):
         x = nk.modul_fil(f"{nk.TC2}/view/templates/{rel}")
@@ -150,20 +174,22 @@ def _alias(kode: str) -> list[str]:
     return []
 
 
-_REGISTER: list[tuple[set, int, list[str], dict[str, list[str]]]] = []
+_REGISTER: list[tuple[set, int, list[str], dict[str, list[str]], dict]] = []
 
 
-def _register(kjent: set[str]) -> tuple[list[str], dict[str, list[str]]]:
-    """Every path in order, and by its last name. The same set of paths is asked about for every system of a plant."""
-    for k, n, l, d in _REGISTER:
+def _register(kjent: set[str]) -> tuple[list[str], dict[str, list[str]], dict]:
+    """Every path in order, and by its last name, and what has been looked for before. The same set of paths is asked about for
+    every system of a plant, and by every template that is tried on it."""
+    for k, n, l, d, m in _REGISTER:
         if k is kjent and n == len(kjent):
-            return l, d
+            return l, d, m
     alle, etter = sorted(kjent), {}
     for o in alle:
         etter.setdefault(o.rsplit("/", 1)[1], []).append(o)
-    _REGISTER.insert(0, (kjent, len(kjent), alle, etter))
+    minne: dict = {}
+    _REGISTER.insert(0, (kjent, len(kjent), alle, etter, minne))
     del _REGISTER[2:]
-    return alle, etter
+    return alle, etter, minne
 
 
 class _Plant:
@@ -171,7 +197,7 @@ class _Plant:
 
     def __init__(self, base: str, kjent: set[str], enhet: str):
         self.base, self.kjent, self.enhet, self.ute = base, kjent, enhet, ""
-        alle, self.etter_navn = _register(kjent)
+        alle, self.etter_navn, self._minne = _register(kjent)
         self.under = alle[bisect.bisect_left(alle, base + "/"):bisect.bisect_left(alle, base + "0")]       # 0 comes right after the slash
         self.koder = {d for o in self.under for d in o[len(base) + 1:].split("/") if _KODE.match(_dec(d))}
 
@@ -187,19 +213,28 @@ class _Plant:
 
     def finn(self, rel: str) -> str | None:
         """The station path for a path relative to the system folder, or None when the plant has nothing there."""
+        nokkel = (self.base, self.ute, self.enhet, rel)
+        try:
+            return self._minne[nokkel]
+        except KeyError:
+            svar = self._minne[nokkel] = self._let(rel)
+            return svar
+
+    def _let(self, rel: str) -> str | None:
         if rel in ("", "."):
             return self.base
         deler = [d for d in rel.split("/") if d and d != "."]
         if deler and all(d == ".." for d in deler):
             # above the system folder: the system type folder, the points, the device, as in a standard plant
             return [self.base.rsplit("/", 1)[0], self.base.rsplit("/", 2)[0], self.enhet][min(len(deler), 3) - 1] or None
-        o = posixpath.normpath(self.base + "/" + rel)
+        opp = ".." in deler
+        o = posixpath.normpath(self.base + "/" + rel) if opp else self.base + "/" + "/".join(deler)
         if o in self.kjent:
             return o
         if self.ute and rel.startswith("../../") and re.fullmatch(r"RT9\d{1,2}(_[PM]V)?", _dec(deler[-1])):
             return self.ute                                # the outdoor sensor, whichever controller it is on
         scope = self.base
-        if ".." in deler:
+        if opp:
             # a neighbour system (../../$3320/$3010/Diverse/RT01): look for the component inside that folder
             n = 0
             while deler and deler[0] == "..":
@@ -217,6 +252,8 @@ class _Plant:
             if not _KODE.match(_dec(d)):
                 continue
             for kode in [d] + _alias(d):
+                if not opp and kode not in self.koder:      # nothing under this system carries the code
+                    continue
                 funnet = self._hale("/".join([kode] + deler[j + 1:]), scope)
                 if funnet:
                     return funnet
@@ -232,6 +269,7 @@ def _rebase_abs(v: str, plant: _Plant) -> str | None:
     return plant.finn((m.group(1) or "").lstrip("/"))
 
 
+@functools.lru_cache(maxsize=16384)
 def _finn_fil(side: str | None, ord_: str) -> Path | None:
     """The file a page's file:^px/Bygg/... ord points at, looked for next to the page in the library."""
     if not side:
@@ -258,8 +296,6 @@ def tilpass(mal: dict, plant: _Plant, nr: str, mappe: str) -> dict | None:
     mangler: set[str] = set()
     ekstra: dict[str, str] = {}
     foreldre = {c: p for p in rot.iter() for c in p}
-    sysnr = nr.replace(".", "")
-
     def relativ(o: str) -> str:
         if o == plant.base:
             return ""
@@ -277,7 +313,7 @@ def tilpass(mal: dict, plant: _Plant, nr: str, mappe: str) -> dict | None:
             rel = v[5:]
             if "/schedules/" in rel or rel.startswith("schedules/"):
                 # the controller's own schedule: the same name with this system's number
-                return "slot:" + re.sub(r"(?<=\$2e)3[1-7]\d{3,4}(?=\$2e)", sysnr, rel) + hale, True
+                return "slot:" + nabu_ur.med_nr(rel, nr) + hale, True
             if rel in ("device",):
                 return "slot:" + rel + hale, True
             o = plant.finn(rel)

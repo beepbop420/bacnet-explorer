@@ -30,6 +30,13 @@
   const farge = (t) => `rgb(${rgb(t)})`;
 
   const mork = () => document.documentElement.dataset.theme !== 'light';
+  // The same scale for a thin line, which has to be seen against the sheet it is drawn on: three to one, dark on white and light on the night.
+  const lyshet = (c) => c.map((v) => (v / 255 <= .03928 ? v / 3294.6 : ((v / 255 + .055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+  function strek(t) {
+    let c = rgb(t); const natt = mork();
+    for (let i = 0; i < 24 && (natt ? lyshet(c) < .135 : lyshet(c) > .295); i++) c = c.map((v) => Math.round(natt ? v + (255 - v) * .06 : v * .96));
+    return `rgb(${c})`;
+  }
   const LYST = {blekk: '#17181a', tekst: '#5d6065', svak: '#8b8e93', linje: '#d5d5d1', flate: '#f3f3f0', ark: '#ffffff', varm: [246, 172, 108], kald: [142, 184, 238], lys: '#fff3cd', lysKant: '#e6cf8c', gloed: '#ffe7a0', gloedKant: '#dfbd63'};
   /* In the dark it is the house from the street, close up: the same wall, the same light in the windows, and the pipes down in the
      ground. A lit window is bright, so what stands in it is ink. */
@@ -769,5 +776,5 @@
   // Built up from the ground again, as the first time: when the search gives way to the page.
   function fraGrunnen() { B.m = null; B.spor = ''; B.sett.clear(); }
   const gatePlass = (key) => { const q = (G.l || []).find((x) => x.s.key === key); return q ? {x: q.x + q.w / 2, y: (G.topp || 0) + G.bakke - 20} : null; };
-  window.nabeBygget = {fraGrunnen, gatePlass, farge, rgb, avviksfarge, blekkPaa, rute, modell, slagAv, modus, MODI, velgModus, tegnFast, livData, koble, symbol, gate, gateMerk, gateVis, gateTreff, tilstand: B};
+  window.nabeBygget = {fraGrunnen, gatePlass, farge, strek, rgb, avviksfarge, blekkPaa, rute, modell, slagAv, modus, MODI, velgModus, tegnFast, livData, koble, symbol, gate, gateMerk, gateVis, gateTreff, tilstand: B};
 })();

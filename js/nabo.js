@@ -453,10 +453,10 @@ function normaliser(navn, o) {
 
 /* ------------------------------------------------------------ one row */
 function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
-  const type = VAR_TYPE[p.type];
+  const type = VAR_TYPE[p.type] ?? VAR_FLER[p.type];
   if (type === undefined) return null;
   rett = rett || {};
-  const analog = type <= 2;
+  const analog = varTall(type);
   const system = erSystemNavn(p.name);
   // SYSTEM points are not system-numbered, so the normalisation leaves them be.
   const norm = o.norm.paa && !system ? normaliser(p.name, o) : null;
@@ -485,7 +485,7 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
   // could still see OU001 and find RT in OU001.RT.SP.DIFF.NATT.
   const stiNO = smart ? utenMapper(stiHale) : stiHale;
   // A Statsbygg site has its own marks. The tag as it is otherwise is what they are made from.
-  const sb = o.pxModul === 'statsbygg' && typeof sbPunkt === 'function'
+  const sb = typeof sbPunkt === 'function' && (o.pxModul === 'statsbygg' || !norm && !o.kuttN && rett.hale === undefined && sbHarMerke(p))
     ? sbPunkt(p, stiNO.replace(/(^|\.)\+[^.=]*=/, '$1'), (sbInn && sbInn.bygg) || t.prefiks, sbValg(stiNO, sbInn && sbInn.naboer)) : null;
   const stiAuto = sb ? sb.sti : stiNO;
   const sti = rett.sti ?? stiAuto;
@@ -494,8 +494,9 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
   const beskr = rett.beskr ?? beskrAuto, sagt = sd.rest || typeof sagtOm !== 'function' ? '' : sagtOm(p);
   const enhetAuto = analog ? varEnhet(p.units) : '';
   const enhet = rett.enhet ?? enhetAuto;
-  // No unit is a count or a state, never a fraction.
-  const desAuto = analog ? (enhetAuto === 'null' ? 0 : (o.eu[euNokkel(enhetAuto)] ?? o.eu.EUDefault)) : 0;
+  // No unit is a count or a state, until the value itself shows a fraction: a heat factor of 3.9 is not 4.
+  const naa = p.value === null || p.value === '' ? NaN : Number(p.value), broek = Math.abs(naa) < 1e6 && Math.abs(naa - Math.round(naa)) > 0.004;
+  const desAuto = analog ? (enhetAuto === 'null' ? (broek ? Math.max(1, Number(o.eu.EUDefault) || 0) : 0) : (o.eu[euNokkel(enhetAuto)] ?? o.eu.EUDefault)) : 0;
   const des = rett.des ?? desAuto;
   const klasse = rett.klasse ?? sd.klasse;
   let tilstander = '';
@@ -510,8 +511,7 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
   const fra = biter.findIndex(b => /^(\+[^=]*=)?\d/.test(b) || /^SYSTEM$/i.test(b));
   const del = fra >= 0 ? biter.slice(fra) : biter;
   if (del[0]) del[0] = del[0].replace(/^\+[^=]*=/, '');
-  const kilde = klasse
-    ? [anlegg, del.length >= 3 ? `${del[0]}.${del[1]}-${del[2]}` : sti].filter(Boolean).join(' ') : '';
+  const alarmkilde = [anlegg, del.length >= 3 ? `${del[0]}.${del[1]}-${del[2]}` : sti].filter(Boolean).join(' ');
   const trend = (rett.trend ?? sd.trend) ? `Interval|${o.trend}` : '';
   const sdKode = `SD${klasse || 0}${trend ? 'T' : '0'}`;
   // The code is written once, from Trend and Alarm; any code already in the
@@ -521,14 +521,15 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
   f[0] = 'BacnetNetwork'; f[1] = anlegg; f[2] = enhetNavn; f[3] = sti;
   f[4] = String(type); f[5] = String(p.instance ?? ''); f[6] = naboVerdi(p.value); f[7] = enhet;
   f[8] = String(des); f[9] = tilstander; f[10] = o.sdBeskr ? beskrSd : beskr; f[11] = trend;
-  if (klasse) { f[12] = String(klasse); f[13] = beskr; f[14] = kilde; }
+  if (klasse) { f[12] = String(klasse); f[13] = beskr; f[14] = alarmkilde; }
   f[30] = p.name || '';
+  if (p.skala) f[32] = `skala=${p.skala}`;                     // what one step of a counter is worth: Niagara is given the bare count
   if (norm) { f[29] = norm.g.komponent || ''; f[33] = norm.g.funksjonskode || ''; }
   return {
     normert: o.norm.paa && !system ? !!norm : null, system,
     linje: f.map(x => String(x).replace(/[;\r\n]/g, ' ')).join(';'),
     sti, type, typeNavn: shortType(p.type), inst: p.instance, enhet, des,
-    trend: !!trend, klasse, beskr, sagt, navn: p.name || '', harSd: sd.rest !== (p.description || '').trim(),
+    trend: !!trend, klasse, alarmkilde, beskr, sagt, sagtNb: sagt && sagtNorsk(p), navn: p.name || '', harSd: sd.rest !== (p.description || '').trim(),
     hale: !!hale, stiRen, grunn, smart: !!smart, sdKode, beskrSd,
     ...(sb ? {merke: sti.replace(/\./g, '_'), fysisk: sb.c, merkeLest: sb.lest && sti === stiAuto, stiNO} : null),
     auto: {sti: stiAuto, beskr: beskrAuto, enhet: enhetAuto, des: desAuto, trend: sd.trend, klasse: sd.klasse},
@@ -584,7 +585,7 @@ function naboResultat() {
       const key = naboKey(k, p);
       const r = naboRad(p, t, o, anlegg, enhetNavn, o.rett[key], sbInn);
       if (!r) { hoppet++; continue; }
-      r.kilde = k; r.enhetNavn = enhetNavn; r.feil = []; r.adv = []; r.key = key;
+      r.kilde = k; r.pkt = p; r.objid = p.objid; r.enhetNavn = enhetNavn; r.feil = []; r.adv = []; r.key = key;
       if (!r.navn) r.feil.push(T('Mangler objektnavn', 'No object name'));
       if (sett.has(r.sti)) {
         r.feil.push(T('Samme tag finnes alt på denne enheten', 'The same tag already exists on this device'));
@@ -946,7 +947,7 @@ function naboDiff(r) {
   const fasit = NABO.fasit;
   if (!fasit) return null;
   const nokkel = f => `${f[4]}:${f[5]}`;
-  const naa = r.rader.map(x => ({x, f: utLinje(x).split(';')}));
+  const naa = r.rader.filter(x => varIFila(x.type)).map(x => ({x, f: utLinje(x).split(';')}));
   const gruppe = (liste, dev) => {
     const m = new Map();
     for (const e of liste) { const d = dev(e); if (!m.has(d)) m.set(d, new Map()); m.get(d).set(nokkel(e.f || e), e); }
@@ -999,6 +1000,7 @@ function stempel() {
 function eksporterVariabel(bare) {
   const r = naboResultat();
   if (bare) r.rader = bare;
+  const alle = r.rader.length; r.rader = r.rader.filter(x => varIFila(x.type)); const utenfor = alle - r.rader.length;
   const feil = r.rader.filter(x => x.feil.length).length;
   if (!r.rader.length) { toast(T('Ingen punkter å eksportere', 'No points to export'), true); return; }
   /* A file with errors in it is the import's problem an hour later on site. The
@@ -1035,9 +1037,9 @@ function eksporterVariabel(bare) {
   });
   if (typeof naboHuskFil === 'function') naboHuskFil();
   toast(T(`Variabel-fil laget: ${r.rader.length} punkter fra ${new Set(r.rader.map(x => x.kilde)).size} enheter`
-          + (feil ? `, ${feil} med feil` : '') + ` → ${mappeNavn()}`,
+          + (feil ? `, ${feil} med feil` : '') + ` → ${mappeNavn()}` + (utenfor ? `. ${utenfor} ${utenfor === 1 ? 'teller, regulator eller heltall' : 'tellere, regulatorer og heltall'} er ikke med, den fila har ikke plass til dem` : ''),
           `Variabel file made: ${r.rader.length} points from ${new Set(r.rader.map(x => x.kilde)).size} devices`
-          + (feil ? `, ${feil} with errors` : '') + ` → ${mappeNavn()}`), !!feil);
+          + (feil ? `, ${feil} with errors` : '') + ` → ${mappeNavn()}` + (utenfor ? `. ${utenfor} ${utenfor === 1 ? 'counter, loop or whole number is' : 'counters, loops and whole numbers are'} left out, that file has no room for them` : '')), !!feil);
   naboFigur('vink');
   const hus = $('naboHus');
   if (hus) { hus.classList.add('puff'); setTimeout(() => hus.classList.remove('puff'), 1600); }
@@ -1063,7 +1065,7 @@ function eksporterEde() {
   const pad = (felt) => { const u = felt.slice(); while (u.length < KOL) u.push(''); return u.join(';'); };
   const n = new Date(), to = x => String(x).padStart(2, '0');
   const tid = `${to(n.getDate())}.${to(n.getMonth() + 1)}.${n.getFullYear()} ${to(n.getHours())}:${to(n.getMinutes())}`;
-  const dato = n.toISOString().slice(0, 10);
+  const dato = dagNaa(n);
   const t = tagInnstillinger();
   const o = naboInnst();
   // With SD codes on, the description is the one in the table, code in front.
@@ -1334,7 +1336,7 @@ function tegnNabo(helt) {
       </div>
       <footer class="nabo-fot">
         <div class="nabo-sum" id="naboSum"></div>
-        <span class="nabo-tips">${T('Klikk i en celle for å rette. Tab går nedover, Ctrl+Z angrer.', 'Click a cell to edit. Tab moves down, Ctrl+Z undoes.')}</span>
+        <span class="nabo-tips">${T('Rett i cella. Tab går nedover, Ctrl+Z angrer.', 'Edit in the cell. Tab moves down, Ctrl+Z undoes.')}</span>
         <label class="nabo-mappe"><span>${T('Lagre i', 'Save in')}</span><select class="field" id="naboMappe"></select></label>
         <button class="nabo-vis" id="naboVis" hidden>${T('Åpne mappa', 'Open folder')}</button>
         <label class="nabo-per" title="${T('Gjelder Variabel-fila. EDE lagres alltid én per enhet.', 'Applies to the Variabel file. EDE is always one per device.')}"><input type="checkbox" id="naboPer"> ${T('Én fil per enhet', 'One file per device')}</label>
@@ -1451,11 +1453,11 @@ function tegnNabo(helt) {
       // In the Suggestions view the suggested tag stands under the tag, to click.
       const fs = felt === 'sti' && NABO.filter === 'forslag' && x.forslag
         ? `<div class="nabo-fs ${x.forslag.sikker ? 'sikker' : 'mulig'}"><button type="button" data-bruk="${esc(x.key)}"
-            title="${esc(T('Klikk for å bruke', 'Click to use'))}">→ ${somTag(x.forslag.tag)}</button>
+            title="${esc(T('Bruk', 'Use'))}">→ ${somTag(x.forslag.tag)}</button>
             <span>${x.forslag.sikker ? T('sikkert', 'certain') : T('mulig', 'possible')}, ${Math.round(x.forslag.s * 100)} %, «${esc(x.forslag.b)}»</span></div>` : '';
       const innhold = foran + (ny !== null ? nfForskjell(tekst, ny) : somTag(tekst)) + fs;
       return `<td class="${cls}${egen ? ' egen' : ''}" data-felt="${felt}" data-k="${esc(x.key)}"
-        title="${egen ? esc(T('Rettet for hånd. Automatisk: ', 'Edited by hand. Automatic: ') + naboUtenHaand(x, felt)) : T('Klikk for å rette', 'Click to edit')}">${innhold}</td>`;
+        title="${egen ? esc(T('Rettet for hånd. Automatisk: ', 'Edited by hand. Automatic: ') + naboUtenHaand(x, felt)) : T('Rett', 'Edit')}">${innhold}</td>`;
     };
     const perEnhet = new Map();
     for (const y of vis) perEnhet.set(y.enhetNavn, (perEnhet.get(y.enhetNavn) || 0) + 1);
@@ -1478,10 +1480,10 @@ function tegnNabo(helt) {
         ${celle(x, 'sti', 't', x.sti, x.system ? '<span class="nabo-sys">SYSTEM</span>' : '')}
         <td class="n sel-c" data-k="${esc(x.key)}" title="${esc(x.navn)}">${esc(x.navn)}</td>
         <td class="sel-c" data-k="${esc(x.key)}"><span class="type-tag">${esc(x.typeNavn)}</span></td><td class="h sel-c" data-k="${esc(x.key)}">${esc(x.inst)}</td>
-        ${x.type <= 2 ? celle(x, 'enhet', 'u', x.enhet === 'null' ? '' : x.enhet) : '<td></td>'}
-        ${x.type <= 2 ? celle(x, 'des', 'h', String(x.des)) : '<td></td>'}
-        <td class="bryter${x.rett.trend !== undefined ? ' egen' : ''}" data-bryter="trend" data-k="${esc(x.key)}" title="${T('Klikk for å slå trend av eller på', 'Click to switch trend on or off')}">${x.trend ? `<span class="nabo-pa">${T('på', 'on')}</span>` : '<span class="nabo-av">–</span>'}</td>
-        <td class="bryter${x.rett.klasse !== undefined ? ' egen' : ''}" data-bryter="klasse" data-k="${esc(x.key)}" title="${T('Klikk for å bytte alarmklasse: ingen, 1, 2, 3', 'Click to change the alarm class: none, 1, 2, 3')}">${x.klasse ? `<span class="nabo-kl">${x.klasse}</span>` : '<span class="nabo-av">–</span>'}</td>
+        ${varTall(x.type) ? celle(x, 'enhet', 'u', x.enhet === 'null' ? '' : x.enhet) : '<td></td>'}
+        ${varTall(x.type) ? celle(x, 'des', 'h', String(x.des)) : '<td></td>'}
+        <td class="bryter${x.rett.trend !== undefined ? ' egen' : ''}" data-bryter="trend" data-k="${esc(x.key)}" title="${T('Slå trend av eller på', 'Switch trend on or off')}">${x.trend ? `<span class="nabo-pa">${T('på', 'on')}</span>` : '<span class="nabo-av">–</span>'}</td>
+        <td class="bryter${x.rett.klasse !== undefined ? ' egen' : ''}" data-bryter="klasse" data-k="${esc(x.key)}" title="${T('Bytt alarmklasse: ingen, 1, 2, 3', 'Change the alarm class: none, 1, 2, 3')}">${x.klasse ? `<span class="nabo-kl">${x.klasse}</span>` : '<span class="nabo-av">–</span>'}</td>
         ${celle(x, 'beskr', 'b', x.beskr, o.sdBeskr ? `<span class="nabo-sd">${x.sdKode}</span>` : '').replace('</td>', `${hvorfor ? `<span class="nabo-hvorfor">${esc(hvorfor)}</span>` : ''}</td>`)}
         <td class="nabo-angre-c">${rettet ? `<button class="nabo-angre" data-k="${esc(x.key)}" title="${T('Tilbake til det automatiske', 'Back to the automatic value')}" aria-label="${T('Tilbake til det automatiske', 'Back to the automatic value')}">${strek('tilbake')}</button>` : ''}</td></tr>`;
       return hode ? [hode, rad] : [rad];
@@ -1503,7 +1505,7 @@ function tegnNabo(helt) {
       const foerste = !NABO.flere;
       NABO.flere = {vis, rader, lag: lagRader, fra: Math.min(MAKS, vis.length), tb: tab.querySelector('tbody')};
       naboFyllPaa(foerste ? 900 : 60);                    // not while the page is being built
-    } else tab.innerHTML = `<label class="nabo-start" tabindex="0">${NABO_SVG}
+    } else tab.innerHTML = `<label class="nabo-start" tabindex="0" role="button">${NABO_SVG}
         <b>${T('Slipp EDE-filene her', 'Drop the EDE files here')}</b>
         <span>${T('eller', 'or')} <u>${T('velg filer', 'choose files')}</u>, ${T('_StateTexts og en Header-ini kan være med', '_StateTexts and a header .ini may come along')}</span>
         <small>${T('Enheter du har åpnet i NABE kommer med av seg selv.', 'Devices you have opened in NABE come along by themselves.')}</small>

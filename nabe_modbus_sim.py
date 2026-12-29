@@ -154,6 +154,89 @@ class ModbusSim:
         return self._exc(fn, 0x01)
 
 
+# ------------------------------------------------------------------ bus couplers
+def busskobler(navn: str, lengder: List[int], ai: List[Value], ao: Optional[List[Value]] = None, di: str = "", do: str = "", fw: str = "B3.00",
+               status: Value = 0, mer: Optional[Dict[int, Value]] = None) -> SimUnit:
+    """A Beckhoff BK or EK on Modbus: the image of what stands on its rail, and what it says of itself. `lengder` is bits of analog out, analog in,
+    digital out and digital in, and the bits are given as text, channel by channel."""
+    t = f"{navn} {fw}".ljust(14, "\0").encode()
+    d_i, d_o = [c == "1" for c in di], [c == "1" for c in do]
+    hr: Dict[int, Value] = {a: 0 for a in [*range(0x100), *range(0x800, 0x900)]}
+    hr.update({i: v for i, v in enumerate(ai)})
+    hr.update({0x800 + i: v for i, v in enumerate(ao or [])})
+    hr.update({0x1000 + i: t[2 * i] | t[2 * i + 1] << 8 for i in range(7)})
+    hr.update({0x1010 + i: v for i, v in enumerate(lengder)})
+    hr.update({0x100C: status, 0x1020: 1000, 0x1120: 1000, 0x1122: 1, 0x1123: 0, **(mer or {})})
+    return SimUnit(vendor="", product="", holding=hr, input_={a: hr[a] for a in range(0x100)}, coils={i: v for i, v in enumerate(d_o)} | {i: False for i in range(len(d_o), 256)},
+                   discrete={i: v for i, v in enumerate(d_i)} | {i: False for i in range(len(d_i), 256)}, identification=False, server_id=False)
+
+
+class AdsSim:
+    """What a Beckhoff coupler answers over ADS when it is asked for a table of its own: table 9 is the terminals on its rail. Anything else than
+    reading, and anywhere else than in the coupler itself, is written down and turned away."""
+
+    def __init__(self, tabell: List[int]):
+        self.tabell, self.forbudt, self.lesinger = tabell, [], 0
+        self._server: Optional[asyncio.AbstractServer] = None
+
+    async def start(self, host: str, port: int) -> int:
+        self._server = await asyncio.start_server(self._client, host, port)
+        return self._server.sockets[0].getsockname()[1]
+
+    async def stop(self) -> None:
+        if self._server:
+            self._server.close()
+            await self._server.wait_closed()
+
+    async def _client(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        try:
+            while True:
+                n = struct.unpack("<HI", await r.readexactly(6))[1]
+                b = await r.readexactly(n)
+                port, (cmd, _flagg, _len, _feil, nr) = struct.unpack("<H", b[6:8])[0], struct.unpack("<HHIII", b[16:32])
+                gruppe, sted, antall = struct.unpack("<III", b[32:44]) if len(b) >= 44 else (0, 0, 0)
+                if cmd != 2 or port != 100 or gruppe or sted >> 16 != 9:
+                    self.forbudt.append((cmd, port, gruppe, sted))
+                    svar = struct.pack("<II", 0x702, 0)
+                else:
+                    self.lesinger += 1
+                    ord_ = (self.tabell + [0] * 256)[sted & 0xFFFF:][:antall // 2]
+                    svar = struct.pack("<II", 0, antall) + struct.pack(f"<{len(ord_)}H", *ord_)
+                hode = b[8:16] + b[0:8] + struct.pack("<HHIII", cmd, 5, len(svar), 0, nr)
+                w.write(struct.pack("<HI", 0, len(hode) + len(svar)) + hode + svar)
+                await w.drain()
+        except (asyncio.IncompleteReadError, ConnectionError, OSError):
+            pass
+        finally:
+            w.close()
+
+
+# Two rails as they stand in a building: one under a ventilation unit, and one in a cabinet with everything on it. 0x8402 is four outputs,
+# 0x8801 eight inputs, and a terminal with eight analog channels is in the list twice.
+SKINNE_A = [9000, 0x8402, 3208, 3208]
+SKINNE_B = [9000, 0x8402, 0x8402, 0x8801, 0x8401, 4408, 4408, 3464, 3208, 3208, 0x8202]
+
+
+def skinne_a(kanal: Optional[Callable[[], List[int]]] = None) -> SimUnit:
+    """Four outputs, and eight inputs for temperature with three sensors on them. The fourth channel shows its own number: somebody has asked it for
+    a setting, and not let go."""
+    ai = [0, 905, 0, 989, 0, 981, 0x88, 3208, 0, 1996, 0x42, 15000, 0x42, 15000, 0x42, 15000]
+    return busskobler("BK9050", [256, 256, 4, 0], [(lambda i=i: kanal()[i]) for i in range(16)] if kanal else ai, ao=[0, 0, 0, 0, 0, 0, 0x88, 0], do="1000")
+
+
+def skinne_b() -> SimUnit:
+    """Digital out, digital in, eight outputs of 0 to 10 V, four inputs of 0 to 10 V and eight temperatures."""
+    ut = [0, 32767, 0, 16383, 0, 0, 0, 9830, 0, 0, 0, 0, 0, 0, 0, 0]
+    return busskobler("BK9050", [640, 640, 10, 12], [0] * 16 + [0, 16383, 0, 6553, 0, 0, 0, 16] + [0, 1870, 0, 2321, 0, 2151] + [0x42, 15000] * 5, ao=ut + [0] * 24, di="000000001000", do="1010000011")
+
+
+def skinne_ek() -> SimUnit:
+    """The same idea on EtherCAT terminals, where the coupler gives the list over Modbus: eight in, eight out, four of 0 to 10 V in, two out, four temperatures."""
+    typer = [9000, 1008, 2008, 3064, 4002, 3204]
+    return busskobler("EK9000", [32, 256, 8, 8], [0, 16383, 0, 32767, 1, 0, 0, 3276, 0, 214, 0, 198, 0x42, 8500, 0x41, 0x8001], ao=[16383, 3276], di="10010000", do="01000000", fw="V2.4",
+                      mer={0x100C: 0, 0x1040: 1, **{0x6000 + i: (typer + [0] * 80)[i] for i in range(65)}})
+
+
 def demo_units() -> Dict[int, SimUnit]:
     """Two units: a room controller with a temperature that drifts, and a meter with a float in swapped words."""
     t0 = time.time()

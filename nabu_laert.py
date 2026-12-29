@@ -218,12 +218,25 @@ def laer_mappene() -> dict:
     return status() | {"lest": n, "feil": feil}
 
 
+_FORRIGE: dict = {}                                                      # as it was before the last thing was forgotten
+
+
 def glem(produkt: str = "") -> dict:
-    """Forgets one product, or all of them."""
+    """Forgets one product, or all of them. The last time can be taken back."""
     with _laas:
         d = alt()
+        _FORRIGE.clear()
+        _FORRIGE.update(d)
         l = [q for q in d["produkter"] if produkt and q["produkt"] != produkt]
         _skriv({"produkter": l, "kilder": d.get("kilder", []) if l else []})
+    return status()
+
+
+def angre() -> dict:
+    with _laas:
+        if _FORRIGE:
+            _skriv(dict(_FORRIGE))
+            _FORRIGE.clear()
     return status()
 
 
@@ -323,7 +336,7 @@ def plasser(rader: list, q: dict, system: str, nr: str, alle: bool = False) -> t
         under, sti, tag, tekst, tilst, al, logg = p
         f[3] = ".".join(([system, nr] if under and system else []) + [str(s).replace(".", "_") for s in sti])
         f[35] = "sti"                                      # exactly here: nothing after this moves it
-        if tekst and (not str(f[10]).strip() or _nok(f[10]) == _nok(tag) or re.fullmatch(r"[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)+", str(f[10]).strip())):
+        if tekst and (len(f) > 36 and f[36] or not str(f[10]).strip() or _nok(f[10]) == _nok(tag) or re.fullmatch(r"[A-Z][A-Za-z0-9]*(_[A-Za-z0-9]+)+", str(f[10]).strip())):
             f[10] = tekst
         if tilst and not str(f[9]).strip():
             f[9] = tilst

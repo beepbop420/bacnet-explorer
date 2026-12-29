@@ -1,14 +1,9 @@
-/* NABE - two ways of giving the middle of the screen more room.
+/* NABE - giving the middle of the screen more room.
 
    The device list as a strip. A list of controllers is needed to move
    between them, not while working in one. Folded, it is a narrow column with
    one tile per device: the end of its address, coloured by its state, its
    name when you point at it. One button folds it and unfolds it.
-
-   The point panel in tabs. Properties, the priority array, every property
-   the object has, and the write form used to follow each other down one long
-   panel that had to be scrolled on a laptop. Now the value stays on top and
-   the rest sits behind tabs, and the panel remembers which one you use.
 
    Loaded after app.js and nabe-skjema.js. */
 'use strict';
@@ -79,44 +74,5 @@
     });
   });
 
-  /* ------------------------------------------------------------- the tabs */
-  const FANER = [['uke', 'Uke', 'Week'], ['egenskaper', 'Egenskaper', 'Properties'], ['skriv', 'Skriv', 'Write'], ['mer', 'Historikk', 'History']];
-  function hvilken(sect) {
-    if (sect.classList.contains('uke-sect')) return 'uke';
-    if (sect.querySelector('.wf, #writeVal') || /^(Skriv verdi|Write value)/.test(sect.querySelector('.sect-head')?.textContent.trim() || '')) return 'skriv';
-    if (sect.id === 'alleSect' || sect.classList.contains('ku-sect') || /^(Egenskaper|Properties|Prioritetsarray|Priority array)/.test(sect.querySelector('.sect-head')?.textContent.trim() || '')) return 'egenskaper';
-    return 'mer';
-  }
-  function faner() {
-    const el = $('inspector');
-    if (!el || !S.selected || !S.pointIndex.get(S.selected)) return;
-    // Kurven står over fanene: velger du et kurvepunkt mens «Skriv» er husket, skal den ikke gjemmes.
-    const sekter = [...el.querySelectorAll(':scope > .sect')].filter(s => !s.hidden && s.textContent.trim() && !s.matches('.ku-sect:not(.ku-stille)'));
-    if (sekter.length < 2 || el.querySelector('.insp-faner')) return;
-    const per = {};
-    sekter.forEach(s => { const f = hvilken(s); s.dataset.fane = f; (per[f] = per[f] || []).push(s); });
-    const finnes = FANER.filter(([id]) => per[id]);
-    if (finnes.length < 2) { sekter.forEach(s => delete s.dataset.fane); return; }
-    let valgt = loadPrefs().inspFane;
-    if (String(S.pointIndex.get(S.selected).type).startsWith('trend-log')) valgt = 'mer';
-    // What a schedule is about is its week.
-    if (per.uke) valgt = 'uke';
-    // Nothing can be written while the lock is on: the tab says so, but it is not the first thing to meet.
-    if (!per[valgt] || (valgt === 'skriv' && S.readOnly)) valgt = finnes[0][0];
-    const rad = document.createElement('div');
-    rad.className = 'insp-faner';
-    rad.setAttribute('role', 'tablist');
-    rad.innerHTML = finnes.map(([id, nb, en]) => `<button type="button" role="tab" data-if="${id}">${T(nb, en)}</button>`).join('');
-    sekter[0].before(rad);
-    const vis = (id) => {
-      rad.querySelectorAll('button').forEach(b => { const s = b.dataset.if === id; b.classList.toggle('sel', s); b.setAttribute('aria-selected', s); });
-      sekter.forEach(s => s.classList.toggle('skjult-fane', s.dataset.fane !== id));
-      // The tab has just said what this is. The heading right under it does not say it again.
-      sekter.forEach(s => s.classList.toggle('fane-foerst', s === per[id][0]));
-    };
-    rad.onclick = (e) => { const b = e.target.closest('[data-if]'); if (!b) return; savePrefs({inspFane: b.dataset.if}); vis(b.dataset.if); };
-    vis(valgt);
-  }
-  etter('renderInspector', faner);
-  window.nabeFlater = {faner, synk};
+  window.nabeFlater = {synk};
 })();

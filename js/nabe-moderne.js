@@ -19,7 +19,7 @@
 
   // Historikken først, så det NABE har lest selv fra der loggen slutter.
   function serie(ip, o) {
-    const k = nokkel(ip, o), live = TREND.get(k) || [], h = HIST.get(k);
+    const k = nokkel(ip, o), alt = TREND.get(k) || [], da = iFortid() ? window.nabeTid.t * 1000 : 0, live = da ? alt.filter((p) => p[0] <= da) : alt, h = da && HIST.get(k) ? HIST.get(k).filter((p) => p[0] <= da) : HIST.get(k);
     if (!h) return live;
     const grense = live.length ? live[0][0] : Infinity;
     return h.filter((p) => p[0] < grense).concat(live);
@@ -53,9 +53,10 @@
   function trend(k) {
     if (!k.hoved || !k.hoved.o) return '';
     const a = serie(k.ip, k.hoved.o);
-    const b = k.hoved2 && k.hoved2.o ? serie(k.ip, k.hoved2.o) : [];
+    const b2 = k.hoved2 && k.hoved2.o ? serie(k.ip, k.hoved2.o) : [];
     if (a.length < 3) return '';          // two readings are not a trend. The card grows when there is something to draw
-    const t0 = Math.min(a[0][0], b.length ? b[0][0] : Infinity), t1 = a[a.length - 1][0];
+    // One of the two may have a log of its own in the controller, and the other only the last minutes. A stub at the edge says nothing and is left out.
+    const t1 = a[a.length - 1][0], b = b2.length > 1 && t1 - b2[0][0] > .15 * (t1 - a[0][0]) ? b2 : [], t0 = Math.min(a[0][0], b.length ? b[0][0] : Infinity);
     const tid = spenn(Math.round((t1 - t0) / 1000));
     const navn = b.length > 1 ? `${k.hoved.n} ${T('heltrukket', 'solid')}, ${String(k.hoved2.n).toLowerCase()} ${T('stiplet', 'dashed')}` : k.hoved.n;
     return `<span class="tr-rot" data-a="${esc(nokkel(k.ip, k.hoved.o))}" data-an="${esc(k.hoved.n)}"${b.length > 1 ? ` data-b="${esc(nokkel(k.ip, k.hoved2.o))}" data-bn="${esc(k.hoved2.n)}"` : ''}><svg viewBox="0 0 260 44" preserveAspectRatio="none" role="img" aria-label="${esc(T('Trend siste', 'Trend, last') + ' ' + tid + ', ' + navn)}"><path class="tr-a" d="${sti(a, t0, t1, 2, b.length > 1 ? 17 : 40)}"/>${b.length > 1 ? `<path class="tr-b" d="${sti(b, t0, t1, 25, 17)}"/>` : ''}<line class="tr-mark" x1="-9" x2="-9" y1="0" y2="44"/></svg><small>${esc(T('Siste', 'Last'))} ${tid}</small></span>`;
@@ -127,6 +128,11 @@
     return u;
   }
 
+  // The log a controller keeps of one point, for whoever looks at that point. True when there was something in it that was not there before.
+  async function loggFor(ip, o) {
+    if (!(S.cache[ip] || []).some((p) => String(p.type).startsWith('trend-log'))) return false;
+    const u = await enhetensUr(ip); return u.kart[o] ? lesLogg(ip, o, u.kart[o]) : false;
+  }
   async function lesLogg(ip, o, logg) {
     const k = nokkel(ip, o);
     if (Date.now() - (LOGG.get(k) || 0) < FERSK_MS) return false;
@@ -186,11 +192,29 @@
     return u.liste.length === 1 && window.nabeHjem.systemer().filter((s) => s.ip === k.ip).length === 1 ? u.liste[0] : null;
   }
 
+  /* What the server has read of a card's two numbers since before this page was opened, so that a curve is there at once. Asked for one time each:
+     from there on the page reads them itself. What stands before a time when nobody read is left out, for a card has no room to say so. */
+  const SPURT = new Set();
+  async function fraHistorien(kort) {
+    const per = new Map(); let noe = false;
+    for (const k of kort) for (const h of [k.hoved, k.hoved2]) { const nk = h && h.o ? nokkel(k.ip, h.o) : ''; if (nk && !SPURT.has(nk)) { SPURT.add(nk); per.set(k.ip, [...(per.get(k.ip) || []), h.o]); } }
+    await Promise.all([...per].flatMap(([ip, o]) => Array.from({length: Math.ceil(o.length / 12)}, (_, i) => [ip, o.slice(i * 12, i * 12 + 12)])).map(async ([ip, o]) => {
+      const r = await fetch(`/api/historie/punkt?adr=${encodeURIComponent(ip)}&o=${encodeURIComponent(o.join(';'))}&min=30`, {cache: 'no-store'}).then((x) => x.json()).catch(() => null);
+      for (const [id, s] of Object.entries((r && r.serier) || {})) {
+        const nk = nokkel(ip, id), min = TREND.get(nk) || [], til = min.length ? min[0][0] : s.gjelder * 1000, fra = Math.max(s.t[s.v.lastIndexOf(null) + 1] * 1000 || Infinity, Date.now() - HOLD_MS), l = []; let i = 0;
+        for (let t = fra; t < til - TAKT_MS / 2; t += TAKT_MS) { while (i + 1 < s.t.length && s.t[i + 1] * 1000 <= t) i++; if (typeof s.v[i] === 'number' && s.t[i] * 1000 <= t) l.push([t, s.v[i]]); }
+        if (l.length > 2) { TREND.set(nk, l.concat(min).slice(-MAKS)); noe = true; }
+      }
+    }));
+    return noe;
+  }
+
   async function hentBakgrunn() {
-    if (henter || document.hidden || S.scanJob) return;
+    if (henter || document.hidden || S.scanJob || iFortid()) return;
     henter = true;
     let noe = false;
     try {
+      if (await fraHistorien(synlige()) && window.nabeHjem) window.nabeHjem.oppdater();
       for (const k of synlige()) {
         if (typeof PRE !== 'undefined' && PRE.jobs.has(k.ip)) continue;
         noe = (await sjekkPendling(k)) || noe;
@@ -425,7 +449,7 @@
 
   let leser = false;
   async function takt() {
-    if (leser || document.hidden || S.scanJob) return;
+    if (leser || document.hidden || S.scanJob || iFortid()) return;
     const kort = synlige();
     const mål = {};
     for (const k of kort) {
@@ -443,7 +467,7 @@
         const punkter = S.cache[ip];
         if (!punkter) continue;
         for (const [o, v] of Object.entries(verdier)) {
-          if (v === null || v === undefined) continue;
+          if (v === null || v === undefined || iFortid()) continue;
           const p = punkter.find((x) => x.objid === o);
           if (p) { p.value = v; p._t = Date.now(); }
           noter(ip, o, v);
@@ -469,7 +493,7 @@
     const alle = new Map();
     for (const d of S.devices) {
       const pkt = S.cache[d.address];
-      if (!pkt) continue;
+      if (!pkt || erTvilling(d)) continue;
       for (const s of sk.systemeneI(pkt, d.object_name)) {
         for (const r of s.romData.values()) {
           const {t, sp} = window.nabeTolk.romTall(r), luft = pst(r.luft), co2 = tall(r.co2), mengde = window.nabeTolk.romMengde(r), varme = pst(r.varme), spj = window.nabeTolk.romSpjeld(r);
@@ -572,5 +596,5 @@
   }
   const tilbake = (bytt) => window.nabeVei.tilbake(bytt);
 
-  window.nabeModerne = {get detaljer() { return detaljer; }, trend, pendling, kurve, utetemp, sosken, sammen, visFram, visPeker, dagsband, romvegg, tilbake, takt, rom, dode, serier: TREND, historikk: HIST};
+  window.nabeModerne = {get detaljer() { return detaljer; }, trend, pendling, kurve, utetemp, sosken, sammen, visFram, visPeker, dagsband, romvegg, tilbake, takt, rom, dode, serier: TREND, historikk: HIST, loggFor};
 })();

@@ -97,7 +97,7 @@ function tegnValg() {
 const SIST_FELT = [2, 3, 4, 5, 7, 8, 9, 10, 11, 12];
 const sistNokkel = () => 'nabe_nabo_sist:' + anleggNokkel();
 function naboHuskFil() {
-  const rader = naboResultat().rader.map(x => { const f = utLinje(x).split(';'); return SIST_FELT.map(i => f[i] || ''); });
+  const rader = naboResultat().rader.filter(x => varIFila(x.type)).map(x => { const f = utLinje(x).split(';'); return SIST_FELT.map(i => f[i] || ''); });
   try { localStorage.setItem(sistNokkel(), JSON.stringify({tid: Date.now(), rader})); }
   catch { toast(T('Fila er laget, men for stor til å huskes til neste gang', 'The file is made, but too large to remember for next time')); }
   RAAD.for = null;
@@ -266,8 +266,7 @@ function tegnRaad(r) {
     : `<div class="nr-hode"><h3>${ma.length ? T(`${ma.length} ting må rettes`, ma.length === 1 ? '1 thing to fix' : `${ma.length} things to fix`) : T('Klar til fil', 'Ready for the file')}</h3><p>${
       ma.length ? T('Rett det før du lager fila. NABO gjør jobben når du sier ja.', 'Fix it before you make the file. NABO does the work when you say yes.')
         : bor.length ? T('Ingenting stopper deg. Under står det som kan bli bedre.', 'Nothing stops you. Below is what could be better.')
-          : T('Ingenting mer å foreslå.', 'Nothing more to propose.')}</p>${
-      ma.length ? '' : `<button type="button" class="btn primary" data-fil>${T('Lag Variabel-fil', 'Make Variabel file')}</button>`}</div>`;
+          : T('Ingenting mer å foreslå.', 'Nothing more to propose.')}</p></div>`;          // the file is made with the button right above, at the top of the page
   const siste = !s ? '' : `<div class="nr-siden"><p>${antall ? T(`Siden fila ${s.s.naar}: ${s.nye} nye, ${s.endret} endret, ${s.borte} borte.`, `Since the file ${s.s.naar}: ${s.nye} new, ${s.endret} changed, ${s.borte} gone.`)
       : T(`Ingenting er endret siden fila ${s.s.naar}.`, `Nothing has changed since the file ${s.s.naar}.`)}</p>${antall ? `<button type="button" class="nr-lenke" data-fasit>${T('Se endringene', 'See the changes')}</button>` : ''}</div>`;
   settRolig(el, hode + gruppe(T('Må rettes', 'Must be fixed'), ma) + gruppe(ma.length ? T('Kan bli bedre', 'Could be better') : T('Forslag', 'Proposals'), bor) + siste
@@ -313,7 +312,6 @@ document.addEventListener('click', (e) => {
   } else if (b.dataset.nei) { RAAD.skjult.add(b.dataset.nei); tegnNabo(); }
   else if (b.hasAttribute('data-igjen')) { RAAD.skjult.clear(); tegnNabo(); }
   else if (b.hasAttribute('data-angre')) naboAngre();
-  else if (b.hasAttribute('data-fil')) eksporterVariabel();
   else if (b.hasAttribute('data-fasit')) sideBytte(() => { sammenlignForrige(); nfByggInn(); });
   else if (b.dataset.vis) {
     const x = RAAD.liste.find(y => y.id === b.dataset.vis);

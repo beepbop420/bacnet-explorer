@@ -51,7 +51,7 @@
     b.disabled = true;
     const r = await send('/api/nyhetsbrev/meld', {epost: ep.value.trim(), samtykke: sam.checked});
     if (r.status === 'done') { tegn(r); toast(T('Påmeldt. Sjekk e-posten din om tjenesten ber om å bekrefte.', 'Subscribed. Check your e-mail if the service asks you to confirm.')); }
-    else { const m = gruppe.querySelector('#nbMelding'); if (m) m.textContent = r.error || T('Noe gikk galt', 'Something went wrong'); b.disabled = false; }
+    else { const m = gruppe.querySelector('#nbMelding'); if (m) m.textContent = r.error || T('Fikk ikke meldt deg på. Er PC-en på nett?', 'Could not sign you up. Is the PC online?'); b.disabled = false; }
   });
 
   hent().then(tegn);

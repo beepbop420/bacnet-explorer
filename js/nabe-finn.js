@@ -256,6 +256,21 @@ const TYPE_FORKLART = {
   'accumulator':        ['Accumulator - teller, f.eks. energimåler', 'Accumulator - a counter, e.g. an energy meter'],
   'pulse-converter':    ['Pulse Converter - pulser til verdi', 'Pulse Converter - pulses to a value'],
   'structured-view':    ['Structured View - mappe som grupperer objekter', 'Structured View - a folder grouping objects'],
+  'integer-value':      ['Integer Value - helt tall, f.eks. driftstimer', 'Integer Value - a whole number, e.g. running hours'],
+  'positive-integer-value': ['Positive Integer Value - helt tall fra null og opp, f.eks. antall starter', 'Positive Integer Value - a whole number from zero up, e.g. number of starts'],
+  'large-analog-value': ['Large Analog Value - tall med flere sifre, f.eks. energi', 'Large Analog Value - a number with more digits, e.g. energy'],
+  'characterstring-value': ['CharacterString Value - en tekst', 'CharacterString Value - a text'],
+  'date-value':         ['Date Value - en dato', 'Date Value - a date'],
+  'time-value':         ['Time Value - et klokkeslett', 'Time Value - a time of day'],
+  'datetime-value':     ['DateTime Value - dato og klokkeslett', 'DateTime Value - a date and a time'],
+  'bitstring-value':    ['BitString Value - en rekke av/på, bit 0 først', 'BitString Value - a row of on and off, bit 0 first'],
+  'octetstring-value':  ['OctetString Value - rå byter', 'OctetString Value - raw bytes'],
+  'lighting-output':    ['Lighting Output - lys i prosent', 'Lighting Output - light in percent'],
+  'binary-lighting-output': ['Binary Lighting Output - lys av og på', 'Binary Lighting Output - light on and off'],
+  'life-safety-point':  ['Life Safety Point - branndetektor', 'Life Safety Point - a fire detector'],
+  'life-safety-zone':   ['Life Safety Zone - brannsone', 'Life Safety Zone - a fire zone'],
+  'access-door':        ['Access Door - en dør med lås', 'Access Door - a door with a lock'],
+  'timer':              ['Timer - teller ned til noe slås av eller på', 'Timer - counts down until something is switched'],
 };
 document.addEventListener('mouseover', (e) => {
   const t = e.target.closest && e.target.closest('.type-tag');
@@ -286,6 +301,6 @@ document.addEventListener('mouseover', (e) => {
   new MutationObserver(() => {
     const filtrert = !!$('sbShownTot')?.textContent;
     el.classList.toggle('kan-nullstilles', filtrert);
-    el.title = filtrert ? T('Klikk for å vise alle punkter', 'Click to show all points') : '';
+    el.title = filtrert ? T('Vis alle punktene', 'Show every point') : '';
   }).observe($('sbShownTot'), {childList: true, characterData: true, subtree: true});
 })();

@@ -29,7 +29,8 @@ async function fyllAlarmer() {
   const d = S.activeDev;
   if (!boks || !d) return;
   // KNX, Modbus and M-Bus have no alarm list to ask for: there the alarm points are what there is, and the box is there when one stands.
-  const harListe = erBacnet(d);
+  // So it is with what has been (nabe-tid.js): the list the device keeps is about now.
+  const da = iFortid(), harListe = erBacnet(d) && !da;
   if (!harListe && !(S.points || []).some((p) => hasFlag(p, 'in-alarm'))) { boks.hidden = true; return; }
   let data = harListe ? ALARM_CACHE[d.address] : {t: Date.now(), r: {status: 'ingen'}};
   if (!data || Date.now() - data.t > 60000) {
@@ -69,23 +70,22 @@ async function fyllAlarmer() {
   const liste = staar.filter(a => !vanlige.includes(a)).sort((a, b) => tid(b) - tid(a));
   const feil = alt.filter(erFeil);
   const venter = alt.filter(a => erNormal(a) && (a.ukvittert || []).length);
-  const lest = (S.points || []).length > 0 && S.points.every(p => p.status_lest === true);
+  const lest = (S.points || []).length > 0 && S.points.every(p => p.status_lest === true || !VERDITYPER.has(p.type));
   boks.hidden = false;
-  const kildeTekst = !harListe || (alt.length && alt.every(a => a.kilde === 'punkt'))
+  const kildeTekst = da ? T('Slik punktene sto da.', 'As the points stood then.') : !harListe || (alt.length && alt.every(a => a.kilde === 'punkt'))
     ? T('Alarmpunkter som står på. Enheten har ikke satt alarmflagg på dem.', 'Alarm points that are on. The device has set no alarm flag on them.')
     : listeOk ? T('Fra enhetens alarmliste, statusflaggene og alarmpunktene.', 'From the device’s alarm list, the status flags and the alarm points.')
     : T('Enheten svarer ikke på alarmforespørsel. Dette er fra statusflaggene og alarmpunktene.', 'The device does not answer the alarm request. This is from the status flags and the alarm points.');
   if (!alt.length) {
-    boks.innerHTML = `<div class="sect-head">${T('Aktive alarmer', 'Active alarms')} <span class="count">0</span></div>`
-      + `<div class="alarm-tom">${lest
-          ? T('Ingen aktive alarmer.', 'No active alarms.')
-          : T('Ingen funnet så langt. Punktene er ikke ferdig lest.', 'None found so far. The points are not fully read yet.')}
-         <div class="alarm-kilde">${kildeTekst}</div></div>`;
+    // Nothing is said in one line, and under it how sure that is.
+    boks.innerHTML = `<div class="sect-head">${lest ? T('Ingen alarmer', 'No alarms') : T('Ingen alarmer så langt', 'No alarms so far')}</div><div class="alarm-tom">${!lest ? T('Punktene er ikke ferdig lest.', 'The points are not fully read yet.')
+      : listeOk ? T('Verken i enhetens egen liste, i flaggene eller på alarmpunktene.', 'Neither in the device’s own list, in the flags nor on the alarm points.')
+      : T('Enheten svarer ikke når den blir spurt om alarmer. Dette er lest av flaggene og alarmpunktene.', 'The device does not answer when asked for alarms. This is read from the flags and the alarm points.')}</div>`;
     if (lest && listeOk) nabeSier(T('Ingen alarmer, verken i lista eller i flaggene. Mistenkelig.', 'No alarms, in the list or the flags. Suspicious.'), 'skvatt', 'ingen-alarm:' + d.address);
     return;
   }
   // The words first, as on the home and over the drawing, and the tag under them.
-  const navn = oid => { const p = S.pointIndex && S.pointIndex.get(oid); if (!p) return `<b>${esc(oid)}</b>`; const n = window.nabeSkjema ? window.nabeSkjema.alarmNavn(p) : p.name || oid; const s = hasFlag(p, 'in-alarm') && window.nabeFolg ? window.nabeFolg.sidenTekst(d.address, oid) : ''; return `<b>${esc(n)}</b>${p.name && p.name !== n ? `<small>${esc(p.name)}</small>` : ''}${s ? `<small>${esc(s)}</small>` : ''}`; };
+  const navn = oid => { const p = S.pointIndex && S.pointIndex.get(oid); if (!p) return `<b>${esc(oid)}</b>`; const n = window.nabeSkjema ? window.nabeSkjema.alarmNavn(p) : p.name || oid; const s = hasFlag(p, 'in-alarm') && window.nabeFolg ? window.nabeFolg.sidenHtml(d.address, oid) : ''; return `<b>${esc(n)}</b>${p.name && p.name !== n ? `<small>${esc(p.name)}</small>` : ''}${s ? `<small>${s}</small>` : ''}`; };
   // Said with the same words as in the table. That it is off normal goes without saying in a list of alarms.
   const tilstand = t => t === 'fault' ? T('feil', 'fault') : EVENT_TEKST[t] ? T(...EVENT_TEKST[t]) : String(t).replace(/-/g, ' ');
   const rad = a => `
@@ -217,6 +217,23 @@ const FAKTA = [
   ['COV betyr at regulatoren sier fra selv. Mindre spørring, mer ro.', 'COV means the controller speaks up itself. Less asking, more peace.'],
 ];
 const NYTT = {
+  '2.75': [
+    ['Sett et punkt fast, uten å frigi det etterpå. Velg «Sett fast» når du skriver. Verdien blir stående, og NABE minner deg ikke på den. Telefonen kan også gjøre det, når du har sagt ja til det på PC-en', 'Set a point for good, with nothing to release. Choose “Set for good” when you write. The value stays, and NABE does not remind you of it. The phone can do it too, once you have allowed it on the PC'],
+    ['Spol hele anlegget tilbake i tid. Trykk T, og tabeller, tegninger og topologi viser det som sto der da. NABE husker mens det er åpent', 'Turn the whole plant back in time. Press T, and tables, drawings and topology show what stood there then. NABE remembers while it is open'],
+    ['Du ser hva hvert punkt hører til. Panelet viser delene før og etter i anlegget, kurven med en gang, og hvem som holder verdien', 'You see what each point belongs to. The panel shows the parts before and after it in the plant, the curve at once, and who holds the value'],
+    ['Å skrive rett i tabellen virker igjen. Det har stått stille siden 1.32. Nå er det ett skjema og ett spørsmål uansett hvor du skriver fra', 'Writing right in the table works again. It had stood still since 1.32. Now there is one form and one question wherever you write from'],
+    ['Aggregatet sier selv hva det gjør og hvem som bestemmer. «På, eget ur» og «Stoppet av systemfeil» står i tabellen, på tegningen, på forsiden og på telefonen', 'The air handler says what it does and who decides. “On, own schedule” and “Stopped by a system fault” stand in the table, the drawing, the front page and the phone'],
+    ['Koblere fra Beckhoff tegnes klemme for klemme. Følerne som henger på, får navnet sitt fra anlegget, og en føler med brudd sies fra om', 'Couplers from Beckhoff are drawn terminal by terminal. The sensors on them get their names from the plant, and a broken one is pointed out'],
+    ['Varmepumper og kjølemaskiner fra Daikin og Carrier får egen tegning, vanlige ord og feilkoder som sier hva som er galt', 'Heat pumps and chillers from Daikin and Carrier get a drawing of their own, plain words, and fault codes that say what is wrong'],
+    ['NABE står ikke stille lenger, og Live stopper ikke når én enhet dør. Alarmer på tegningen kommer med en gang', 'NABE no longer stands still, and Live does not stop when one device dies. Alarms in the drawing come at once'],
+    ['Flere signaler sies med ord: kurvepunkter, nattkjøling, grenser, urbrytere og målerperioder. Inntaks- og avtrekksspjeld og trykket over filteret er med på tegningen', 'More signals are said in words: curve points, night cooling, limits, schedule switches and meter periods. Intake and extract dampers and the pressure over the filter are in the drawing'],
+    ['Målere, driftstimer, regulatorer, datoer og tekster er punkter de også. Alle enheter har tegnet sitt', 'Meters, run hours, loops, dates and texts are points too. Every unit has its sign'],
+    ['NABE sier fra når en undersentral har ordene for av og på feil vei', 'NABE tells you when a controller has the words for on and off the wrong way round'],
+    ['«Det siste» på hver enhet viser hva som har skjedd der, også når den startet om', '“Lately” on each device shows what has happened there, also when it last restarted'],
+    ['Hvert tidsprogram følger klokka i sin egen undersentral', 'Each schedule follows the clock of its own controller'],
+    ['Filer har riktig dato, klokkeslett og komma, og filknapper kan brukes med tastaturet', 'Files have the right date, time and decimal mark, and file buttons can be used from the keyboard'],
+    ['Roligere ramme, egne tegn i skriften, og de samme ordene tilbake når du bytter språk', 'A calmer frame, signs of its own in the font, and the same words back when you change the language'],
+  ],
   '2.74': [
     ['Aggregater kjennes igjen på Modbus av seg selv. Fjorten slag fra Swegon, IV Produkt, Regin, Systemair, Exhausto, Komfovent og Flexit får navn, enheter og tegning uten at du importerer en liste. Er det feil, sier du fra, og NABE lar være', 'Air handlers on Modbus are recognised by themselves. Fourteen kinds from Swegon, IV Produkt, Regin, Systemair, Exhausto, Komfovent and Flexit get names, units and a drawing without a list being imported. If it is wrong, say so, and NABE leaves it'],
     ['Punkter fra fabrikken står med vanlige ord. GOLD, Corrigo og Climatix har korte engelske navn på BACnet. Nå står det hva de er, og en Climatix kjennes på nummeret til objektene, også når fabrikken har døpt dem om', 'Points named at the factory are said in plain words. GOLD, Corrigo and Climatix have short names on BACnet. Now it says what they are, and a Climatix is known by the numbers of its objects, also when the maker has given them other names'],

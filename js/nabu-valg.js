@@ -10,13 +10,22 @@ const NN_ROR = [['orangeRed', 'Varme tur', 'Heating supply'], ['salmon', 'Varme 
 const NN_DEL = [[/\/pump\/.*duo/, 'Tvillingpumpe', 'Twin pump'], [/\/pump\//, 'Pumpe', 'Pump'], [/\/valve\/(analog\/)?(inc_)?3/, 'Treveisventil', 'Three-way valve'], [/\/valve\//, 'Ventil', 'Valve'],
   [/sensor\/.*(delta)/, 'Trykkføler', 'Pressure sensor'], [/vegg|wall_out/, 'Uteføler', 'Outdoor sensor'], [/\/sensor\//, 'Føler', 'Sensor'], [/\/fan\//, 'Vifte', 'Fan'], [/vgv_|heat_recovery/, 'Varmegjenvinner', 'Heat recovery'],
   [/coil\/.*(kb|cool)/, 'Kjølebatteri', 'Cooling coil'], [/coil\//, 'Varmebatteri', 'Heating coil'], [/damper/, 'Spjeld', 'Damper'], [/digital/, 'Digital føler', 'Digital sensor'], [/value_sp_utek/, 'Kurve', 'Curve'],
+  [/beckhoff_cx|device_bacnet/, 'Kontroller', 'Controller'], [/compressor/, 'Kompressor', 'Compressor'], [/\/room\//, 'Rom', 'Room'],
   [/value_spk/, 'Beregnet verdi', 'Calculated value'], [/value_sp/, 'Settpunkt', 'Setpoint'], [/value/, 'Verdi', 'Value'], [/energy/, 'Energimåler', 'Energy meter'], [/water/, 'Vannmåler', 'Water meter']];
 const nnT = (x, i) => T(x[i], x[i + 1]);
 
+/* A part that is fitted to the plant is a copy of one of the module's, and says in its first line which one. */
+function nnOpphav(o) {
+  const d = /^file:\^/.test(o) && PX.dok(o, BOG.svar.filer);
+  for (const c of d ? d.childNodes : []) { const m = c.nodeType === 8 && /kopi av (module:\S+?\.px)\./.exec(c.data); if (m) return m[1]; }
+  return o;
+}
 function nnHva(d) {
-  const e = d.nxEl, o = PX.dek(e.getAttribute('ord') || ''), t = e.tagName;
+  const e = d.nxEl, o = nnOpphav(PX.dek(e.getAttribute('ord') || '')), t = e.tagName;
   if (t === 'PxInclude') { const x = NN_DEL.find(([r]) => r.test(o)); return o ? (x ? nnT(x, 1) : T('Del fra modulen', 'Part from the module')) : T('Klikkflate', 'Click area'); }
-  return {Label: T('Tekst', 'Text'), BoundLabel: T('Tekst', 'Text'), Line: T('Rør', 'Pipe'), Picture: T('Symbol', 'Symbol'), Rect: T('Ramme', 'Frame'), GridPane: T('Gruppe', 'Group'), ImageButton: T('Knapp', 'Button')}[t] || t;
+  if (t === 'WebWidget') { const j = e.getAttribute('js') || ''; return /Chart/.test(j) ? T('Kurver', 'Curves') : /shadow/i.test(j) ? T('Skygge', 'Shadow') : /Weather/.test(j) ? T('Vær', 'Weather') : T('Skript', 'Script'); }
+  return {Label: T('Tekst', 'Text'), BoundLabel: T('Tekst', 'Text'), Line: PX.tall(e.getAttribute('pen') || '3')[0] >= 10 ? T('Kanal', 'Duct') : T('Rør', 'Pipe'), Picture: T('Symbol', 'Symbol'), Rect: T('Ramme', 'Frame'), GridPane: T('Gruppe', 'Group'), ImageButton: T('Knapp', 'Button'),
+    Polygon: T('Flate', 'Shape'), Ellipse: T('Sirkel', 'Circle'), Bargraph: T('Søyle', 'Bar'), CurrentDaySummary: T('Dagsplan', 'Day plan')}[t] || T('Gruppe', 'Group');
 }
 function nnSti(d) { const a = d.dataset && d.dataset.ord; return a ? a.split('/').filter(Boolean).map(PX.dek) : []; }
 
@@ -28,6 +37,8 @@ function nnInsp() {
   if (NN.velgEtter) {
     const vil = [].concat(NN.velgEtter); NN.velgEtter = null;
     NN.valgt = [...NN.px.querySelectorAll('.nx-del')].filter(x => vil.includes(x.nxKey)); nnVisValg();
+    const nei = vil.filter(q => q.startsWith('ny:') && !NN.valgt.some(x => x.nxKey === q));          // what the file cannot take is not kept as if it had
+    if (nei.length) { nnSettEndr(NN.side, nnEndr(NN.side).filter(x => !x.ny || !nei.includes('ny:' + x.ny))); toast(nei.length === vil.length ? T('Det lar seg ikke legge på dette bildet', 'That cannot be put on this page') : T(`${nei.length} av ${vil.length} deler lot seg ikke legge på bildet`, `${nei.length} of ${vil.length} parts could not be put on the page`), true); }
   }
   el.innerHTML = NN.rediger && NN.valgt.length ? (NN.valgt.length === 1 ? nnInspEn(NN.valgt[0]) : nnInspFlere()) : nnInspSide();
   el.querySelectorAll('[data-variant]').forEach(nnVariantBilde);
@@ -48,12 +59,12 @@ function nnInspEn(d) {
   if (t === 'Line' || t === 'Rect') {
     const pen = e.getAttribute('pen') || '3.0 capRound joinRound', br = PX.tall(pen)[0] || 3;
     h += `<section><h4>${T('Hva går i det', 'What runs in it')}</h4>${nnFargevalg(NN_ROR, e.getAttribute('stroke'), 'stroke')}
-      <div class="nn-seg">${[[3, T('Rør', 'Pipe')], [20, T('Kanal', 'Duct')]].map(([n, x]) => `<button type="button" data-pen="${n}" aria-pressed="${br === n}">${x}</button>`).join('')}<button type="button" data-stiplet="1" aria-pressed="${/\[/.test(pen)}">${T('Stiplet', 'Dashed')}</button></div></section>`;
+      <div class="nn-seg">${[[3, T('Rør', 'Pipe')], [20, T('Kanal', 'Duct')]].map(([n, x]) => `<button type="button" data-pen="${n}" aria-pressed="${br === n}">${x}</button>`).join('')}<button type="button" data-stiplet="1" aria-pressed="${/dash\(/.test(pen)}">${T('Stiplet', 'Dashed')}</button></div></section>`;
   }
   const slag = nnSlagFor(d);
   if (slag) h += `<section class="nn-knapper"><button type="button" class="nn-kobl" data-kobl="${esc(slag)}">${T('Koble til anlegget', 'Connect to the plant')}</button></section>`;
   const v = t === 'PxInclude' ? nnVarianter(e) : [];
-  if (v.length > 1) h += `<section><h4>${T('Retning', 'Direction')}</h4><div class="nn-varianter">${v.map(o => `<button type="button" data-variant="${esc(o)}" aria-pressed="${o === PX.dek(e.getAttribute('ord'))}" title="${esc(o.split('/').pop().replace(/^inc_|\.px$/g, '').replace(/_/g, ' '))}"></button>`).join('')}</div></section>`;
+  if (v.length > 1) h += `<section><h4>${T('Retning', 'Direction')}</h4><div class="nn-varianter">${v.map(o => `<button type="button" data-variant="${esc(o)}" aria-pressed="${o === nnOpphav(PX.dek(e.getAttribute('ord')))}" title="${esc(o.split('/').pop().replace(/^inc_|\.px$/g, '').replace(/_/g, ' '))}"></button>`).join('')}</div></section>`;
   const str = [...e.children].filter(c => c.tagName === 'String');
   if (str.length) h += `<section><h4>${T('Merking', 'Marking')}</h4>${str.map(s => nnFelt(esc(s.getAttribute('name')), s.getAttribute('value') || '', 'p:' + s.getAttribute('name'))).join('')}</section>`;
   if (t !== 'Line') h += `<section><h4>${T('Plass', 'Place')}</h4><div class="nn-fire">${['X', 'Y', T('B', 'W'), 'H'].map((n, i) => nnFelt(n, String(Math.round(b[i] * 10) / 10), 'boks' + i, 'inputmode="decimal"')).join('')}</div></section>`;
@@ -62,7 +73,10 @@ function nnInspEn(d) {
 const nnInspKnapper = () => `<section class="nn-knapper"><button type="button" data-gjor="foran">${T('Legg foran', 'Bring to front')}</button><button type="button" data-gjor="bak">${T('Legg bak', 'Send to back')}</button>
   <button type="button" data-gjor="kopi">${T('Kopier', 'Copy')}</button><button type="button" data-gjor="slett">${T('Ta bort', 'Remove')}</button></section>`;
 function nnInspFlere() {
-  return `<div class="nn-hode"><small>${T('Valgt', 'Chosen')}</small><b>${T(`${NN.valgt.length} deler`, `${NN.valgt.length} parts`)}</b></div>
+  // A symbol out of the palette comes with its name beside it, and both are chosen then. It is to be connected all the same.
+  const sy = NN.valgt.filter(d => nnSlagFor(d)), slag = sy.length === 1 && NN.valgt.length < 4 ? nnSlagFor(sy[0]) : '';
+  return `<div class="nn-hode"><small>${T('Valgt', 'Chosen')}</small><b>${slag ? esc(nnHva(sy[0])) : T(`${NN.valgt.length} deler`, `${NN.valgt.length} parts`)}</b></div>
+    ${slag ? `<section class="nn-knapper"><button type="button" class="nn-kobl" data-kobl="${esc(slag)}">${T('Koble til anlegget', 'Connect to the plant')}</button></section>` : ''}
     <section><h4>${T('Rett inn', 'Align')}</h4><div class="nn-seg nn-seg3">${[['v', T('Venstre', 'Left')], ['m', T('Midt', 'Centre')], ['h', T('Høyre', 'Right')], ['t', T('Topp', 'Top')], ['s', T('Senter', 'Middle')], ['b', T('Bunn', 'Bottom')]].map(([k, x]) => `<button type="button" data-rett="${k}">${x}</button>`).join('')}</div>
     <div class="nn-seg"><button type="button" data-rett="fx">${T('Fordel bortover', 'Spread across')}</button><button type="button" data-rett="fy">${T('Fordel nedover', 'Spread down')}</button></div></section>${nnInspKnapper()}`;
 }
@@ -80,7 +94,7 @@ function nnAnker(o) {
   nnAnkerLager.set(o, r); return r;
 }
 function nnVarianter(e) {
-  const o = PX.dek(e.getAttribute('ord') || ''), alle = (BOG.svar.varianter || {});
+  const o = nnOpphav(PX.dek(e.getAttribute('ord') || '')), alle = (BOG.svar.varianter || {});
   const m = /^(module:\/\/[^/]+)\/(px\/.+)$/.exec(o); if (!m) return [];
   for (const g of alle.grupper || []) if (g.includes(m[2])) return g.map(x => m[1] + '/' + x);
   return [];
@@ -95,6 +109,15 @@ async function nnVariantBilde(k) {
   k.replaceChildren(v);
 }
 
+/* Turned round where it stands: the symbol stays, and what is written beside it goes with the new one. */
+async function nnRetning(til) {
+  const d = NN.valgt[0], x = d && d.nxEl; if (!x) return;
+  const fra = nnOpphav(PX.dek(x.getAttribute('ord')));
+  await PX.forbered(PX.parse(`<x><PxInclude ord="${esc(fra)}"/><PxInclude ord="${esc(til)}"/></x>`), BOG.svar.filer, nnHent);
+  const a = nnAnker(fra), b = nnAnker(til), n = PX.tall(x.getAttribute('layout')); if (!a || !b || NN.valgt[0] !== d) return;
+  nnSett({ord: til, layout: [n[0] + a[2] - b[2], n[1] + a[3] - b[3], b[0], b[1]].map(nnTall1).join(',')});
+}
+
 /* ------------------------------------------------------------ changing what is chosen */
 function nnSett(a, p) {
   const d = NN.valgt[0]; if (!d) return;
@@ -102,11 +125,14 @@ function nnSett(a, p) {
   for (const [k, v] of Object.entries(a)) d.nxEl.setAttribute(k, v);
   if (p) {
     for (const [k, v] of Object.entries(p)) { const s = [...d.nxEl.children].find(c => c.tagName === 'String' && c.getAttribute('name') === k); if (s) s.setAttribute('value', v); }
-    const l = nnEndr(NN.side).map(x => ({...x})); let x = l.find(y => y.k === d.nxKey && !y.slett); if (!x) l.push(x = {k: d.nxKey, a: {}});
-    x.p = Object.assign({}, x.p, p); nnSettEndr(NN.side, l);
+    const l = nnEndr(NN.side).map(x => ({...x})), ny = d.nxKey.startsWith('ny:') && l.find(y => y.ny === d.nxKey.slice(3)); let x = l.find(y => y.k === d.nxKey && !y.slett);
+    if (ny) ny.xml = new XMLSerializer().serializeToString(d.nxEl);          // one that was added carries its own texts
+    else { if (!x) l.push(x = {k: d.nxKey, a: {}}); x.p = Object.assign({}, x.p, p); }
+    nnSettEndr(NN.side, l);
   }
   if (Object.keys(a).length) nnEndre(d.nxKey, a);
   nnOmtegn([d.nxKey]);
+  if (a.ord) { clearTimeout(nnBakTid); NN.velgEtter = d.nxKey; nnHentSide(); }          // another part: the server fits it to the names the component has here
 }
 function nnKoblInsp(el) {
   el.addEventListener('click', (e) => {
@@ -120,17 +146,15 @@ function nnKoblInsp(el) {
     }
     if (k.dataset.hal) { nnSett({halign: k.dataset.hal}); return; }
     if (k.dataset.pen) { nnSett({pen: k.dataset.pen === '3' ? '3.0 capRound joinRound' : '20.0'}); return; }
-    if (k.dataset.stiplet) { const p = x.getAttribute('pen') || '3.0'; nnSett({pen: /\[/.test(p) ? '3.0 capRound joinRound' : '2.0 [8.0,4.0]'}); return; }
-    if (k.dataset.variant) {
-      const til = k.dataset.variant, a = nnAnker(PX.dek(x.getAttribute('ord'))), b = nnAnker(til), n = PX.tall(x.getAttribute('layout')); if (!a || !b) return;
-      nnSett({ord: til, layout: [n[0] + a[2] - b[2], n[1] + a[3] - b[3], b[0], b[1]].map(nnTall1).join(',')}); return;
-    }
+    if (k.dataset.stiplet) { const p = x.getAttribute('pen') || '3.0', w = PX.tall(p)[0] || 3; nnSett({pen: /dash\(/.test(p) ? (w < 10 ? `${w.toFixed(1)} capRound joinRound` : w.toFixed(1)) : `${w.toFixed(1)} dash(${Math.max(8, w).toFixed(1)},${Math.max(4, w / 2).toFixed(1)})`}); return; }          // as wide as it was
+    if (k.dataset.variant) { nnRetning(k.dataset.variant); return; }
     if (k.dataset.rett) { nnRettInn(k.dataset.rett); return; }
     if (k.dataset.gjor === 'slett') { nnTaBort(); return; }
     if (k.dataset.gjor === 'kopi') { nnKopier(); return; }
     if (k.dataset.gjor === 'foran' || k.dataset.gjor === 'bak') {
+      // They are laid out in the order they stand in the list, so the one that is to lie in front of the others comes last there too.
       nnHusk(); const l = nnEndr(NN.side).map(y => ({...y}));
-      for (const q of NN.valgt) { let y = l.find(z => z.k === q.nxKey && !z.slett); if (q.nxKey.startsWith('ny:')) continue; if (!y) l.push(y = {k: q.nxKey, a: {}}); y.lag = k.dataset.gjor === 'foran' ? 'for' : 'bak'; }
+      for (const q of k.dataset.gjor === 'foran' ? NN.valgt : [...NN.valgt].reverse()) { const i = l.findIndex(z => (z.ny ? 'ny:' + z.ny : z.k) === q.nxKey && !z.slett), y = i < 0 ? {k: q.nxKey, a: {}} : l.splice(i, 1)[0]; y.lag = k.dataset.gjor === 'foran' ? 'for' : 'bak'; l.push(y); }
       const vil = NN.valgt.map(q => q.nxKey); nnSettEndr(NN.side, l); NN.velgEtter = vil; nnHentSide(); return;
     }
     if (k.dataset.nullstill) { nnHusk(); nnSettEndr(NN.side, []); nnHentSide(); return; }
@@ -324,12 +348,12 @@ function nnNyDel(k) {
   const [x, y] = nnMidtILerret();
   if (k === 'tekst') nnLeggTil(`<Label layout="${x - 80}.0,${y}.0,160.0,20.0" text="${T('Ny tekst', 'New text')}" font="12.0pt Tahoma" foreground="#404040"/>`);
   else if (k === 'ror') nnLeggTil(`<Line stroke="orangeRed" pen="3.0 capRound joinRound" geom="${x - 100}.0,${y}.0 ${x + 100}.0,${y}.0"/>`);
-  else if (k === 'ramme') nnLeggTil(`<Rect stroke="silver" pen="2.0 [8.0,2.0]" geom="${x - 150}.0,${y - 80}.0,300.0,160.0"/>`);
+  else if (k === 'ramme') nnLeggTil(`<Rect stroke="silver" pen="2.0 dash(8.0,2.0)" geom="${x - 150}.0,${y - 80}.0,300.0,160.0"/>`);
   else if (k === 'punkt') nnVelgPunkt();
 }
 /* Things of the plant that are not on the page yet: choose one, and it is put on the canvas as the module draws it. */
 function nnVelgPunkt(slag) {
-  const gml = slag && NN.valgt.length ? NN.valgt.map(q => q.nxKey) : null, sted = gml ? nnBoks(NN.valgt[0]) : null;
+  const gml = slag && NN.valgt.length ? NN.valgt.map(q => q.nxKey) : null, sted = gml ? nnBoks(NN.valgt.find(q => nnSlagFor(q) === slag) || NN.valgt[0]) : null;
   const el = NN.el.querySelector('.nn-insp'), pl = nnPlante(), b = BOG.svar.bilder[NN.side], base = NN.base || b.base || '';
   const paa = new Set([...NN.px.querySelectorAll('[data-ord]')].map(x => x.dataset.ord));
   const komp = new Map();
@@ -345,14 +369,14 @@ function nnVelgPunkt(slag) {
     const k = e.target.closest('[data-nyttpunkt]'); if (!k) return; e.stopPropagation();
     if (gml) { nnKoblTil(slag, gml, sted, k.dataset.nyttpunkt); return; }
     const [x, y] = nnMidtILerret();
-    const d = await api('/api/nabo/bog/del', {token: BOG.token, side: NN.side, sti: k.dataset.nyttpunkt, x, y});
-    if (d.status === 'done') nnLeggTil(d.xml); else toast(T('Fikk ikke laget delen', 'Could not make the part'), true);
+    const d = await bogSpor('del', {side: NN.side, sti: k.dataset.nyttpunkt, x, y});
+    if (d.status === 'done') nnLeggTil(d.xml); else if (d.error !== 'laast') toast(T('Fikk ikke laget delen', 'Could not make the part'), true);
   });
 }
 
 /* ------------------------------------------------------------ the questions */
 function nnSporsmalHtml() {
-  const l = (BOG.svar.sporsmal || []).filter(q => !(BOG.valg.svar || {})[q.id]);
+  const l = nkUbesvart();
   if (!l.length) return '';
   const i = Math.max(0, Math.min(NN.spm || 0, l.length - 1)), q = l[i];
   return `<section class="nn-spm" aria-live="polite"><div class="nn-spm-hode">${NABU_SVG}<small>${T('NABU lurer på', 'NABU wonders')}</small>${l.length > 1 ? `<span><button type="button" data-spmbla="-1"${i ? '' : ' disabled'} aria-label="${T('Forrige', 'Previous')}">‹</button>${i + 1}/${l.length}<button type="button" data-spmbla="1"${i < l.length - 1 ? '' : ' disabled'} aria-label="${T('Neste', 'Next')}">›</button></span>` : ''}</div>

@@ -106,10 +106,10 @@ function statTekst(s) {
   return t;
 }
 function sammenCsv() {
-  const rader = [['tid', 'punkt', 'verdi', 'enhet']];
+  const rader = [[T('tid', 'time'), T('punkt', 'point'), T('verdi', 'value'), T('enhet', 'unit')]];
   for (const o of valgteObj()) {
     const p = S.pointIndex.get(o);
-    for (const [t, v] of SAMMEN.hist.get(`${S.activeDev.address}|${o}`) || []) rader.push([new Date(t).toISOString(), p.name || o, v, p.unit_symbol || '']);
+    for (const [t, v] of SAMMEN.hist.get(`${S.activeDev.address}|${o}`) || []) rader.push([veggtid(new Date(t)), p.name || o, filTall(v), p.unit_symbol || '']);
   }
   downloadText(rader.map(r => r.map(x => /[;"\n]/.test(String(x)) ? `"${String(x).replace(/"/g, '""')}"` : x).join(';')).join('\r\n'), 'sammen.csv', true);
 }
@@ -202,7 +202,7 @@ function tegnSammen() {
 (function kobl() {
   etter('renderInspector', () => tegnSammen());
   etter('renderPoints', () => tegnSammen());
-  etter('pollTick', () => { registrer(); tegnSammen(); });
+  etter('pollTick', () => { if (iFortid()) return; registrer(); tegnSammen(); });
   // A click on a legend line inspects that point.
   document.addEventListener('click', (e) => {
     if (e.target.closest && e.target.closest('.sammen-csv')) return sammenCsv();

@@ -62,22 +62,26 @@
   /* Enhetslista tegnes for seg, så den kan fylles mens skannet går uten at resten av vinduet (feltene du skriver i,
      og der du har rullet til) rører seg. */
   let mbPortSist = 502;
+  // A bus coupler has a map of its own, made from what stands on its rail, and nobody else can use it.
+  const erKobler = (adr) => kart.some(k => k.kobler && k.id === tilordning[adr]);
+  // Which channel of which coupler a point of a controller is read through, where that has been found out
+  const kanalFor = (adr, o) => { for (const k of kart) if (k.hvem) for (const [plass, h] of Object.entries(k.hvem)) if (h.a === adr && h.o === o) return {adr: k.adr, plass, navn: k.name}; return null; };
   function enhetsDel() {
     const enheter = modbusEnheter();
-    const egne = kart.filter(k => !k.fabrikk), fab = kart.filter(k => k.fabrikk), gruppe = (navn, l) => (l.length ? `<optgroup label="${esc(navn)}">${l.join('')}</optgroup>` : '');
+    const egne = kart.filter(k => !k.fabrikk), fab = kart.filter(k => k.fabrikk && !k.kobler), gruppe = (navn, l) => (l.length ? `<optgroup label="${esc(navn)}">${l.join('')}</optgroup>` : '');
     const kartValg = (adr) => { const valg = (k) => `<option value="${esc(k.id)}"${tilordning[adr] === k.id ? ' selected' : ''}>${esc(pentNavn(k.name))}${k.fabrikk ? '' : ` (${k.points})`}</option>`;
-      return `<option value="">${T('Ingen (rå registre)', 'None (raw registers)')}</option>` + gruppe(T('Dine', 'Yours'), egne.map(valg)) + gruppe(T('Følger med NABE', 'Come with NABE'), fab.map(valg)); };
+      return `<option value="">${T('Ingen (rå registre)', 'None (raw registers)')}</option>` + gruppe(T('Klemmene på kobleren', 'The terminals on the coupler'), kart.filter(k => k.kobler && k.adr === adr).map(valg)) + gruppe(T('Dine', 'Yours'), egne.map(valg)) + gruppe(T('Følger med NABE', 'Come with NABE'), fab.map(valg)); };
     return `<div class="mb-tittel">${T('Enheter', 'Devices')} <span class="sp-meta">${enheter.length || ''}</span></div>
           ${enheter.length ? `<table class="sp-tab"><thead><tr><th>${T('Enhet', 'Device')}</th><th>${T('Adresse', 'Address')}</th><th>${T('Registerkart', 'Register map')}</th><th></th></tr></thead><tbody>
             ${enheter.map(d => `<tr><td>${esc(d.object_name || '')}</td><td class="tr-mono">${esc(d.ip)}:${d.port} #${d.unit}</td>
               <td><select class="field mb-kart" data-adr="${esc(d.address)}">${kartValg(d.address)}</select></td>
-              <td style="white-space:nowrap"><button type="button" class="btn" data-mb="utforsk" data-adr="${esc(d.address)}" title="${esc(T('Modbus har ingen liste over hva enheten inneholder. Dette finner hvilke registre som svarer, så du kan gi dem navn.', 'Modbus has no list of what a device holds. This finds which registers answer, so you can name them.'))}">${T('Utforsk', 'Explore')}</button>
+              <td style="white-space:nowrap"><button type="button" class="btn" data-mb="utforsk" data-adr="${esc(d.address)}" title="${esc(erKobler(d.address) ? T('Spør kobleren på nytt hvilke klemmer som står på skinna.', 'Asks the coupler again which terminals stand on the rail.') : T('Modbus har ingen liste over hva enheten inneholder. Dette finner hvilke registre som svarer, så du kan gi dem navn.', 'Modbus has no list of what a device holds. This finds which registers answer, so you can name them.'))}">${erKobler(d.address) ? T('Les klemmene', 'Read terminals') : T('Utforsk', 'Explore')}</button>
                 <button type="button" class="btn" data-mb="aapne" data-adr="${esc(d.address)}">${T('Åpne', 'Open')}</button></td></tr>`).join('')}</tbody></table>`
             : `<div class="sp-meta">${opptatt ? T('Enhetene legges inn her etter hvert som de svarer.', 'The devices appear here as they answer.') : T('Ingen Modbus-enheter ennå. Skann over, eller gi en adresse direkte.', 'No Modbus devices yet. Scan above, or give an address directly.')}</div>`}`;
   }
 
   function tegn() {
-    const rullet = lag.querySelector('.sp-kropp')?.scrollTop || 0, egne = kart.filter(k => !k.fabrikk), fab = kart.filter(k => k.fabrikk), fabApen = !!lag.querySelector('.mb-fab[open]');
+    const rullet = lag.querySelector('.sp-kropp')?.scrollTop || 0, egne = kart.filter(k => !k.fabrikk), fab = kart.filter(k => k.fabrikk && !k.kobler), fabApen = !!lag.querySelector('.mb-fab[open]');
     lag.innerHTML = `<div class="gs-modal sp-modal mb-modal"><div class="gs-head"><span class="gd-tittel">Modbus</span>
       <button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
       <div class="sp-kropp">
@@ -201,7 +205,7 @@
   async function utforsk(adr) {
     if (utf[adr]) return;
     utf[adr] = {done: 0, total: 0, id: null};
-    sett(T('Finner registre…', 'Finding registers…'));
+    sett(erKobler(adr) ? T('Leser klemmene…', 'Reading the terminals…') : T('Finner registre…', 'Finding registers…'));
     if (window.renderDevices) renderDevices();
     try {
       const start = await api2('/api/modbus/utforsk', {address: adr});
@@ -219,6 +223,11 @@
         }
         if (j.status === 'error') throw new Error(j.error || T('Fant ingen registre', 'Found no registers'));
         const r = j.result || {};
+        if (r.klemmer !== undefined) {
+          const ord = r.klemmer ? T(`${r.klemmer} ${r.klemmer === 1 ? 'klemme' : 'klemmer'} på skinna, ${r.count} punkter.`, `${r.klemmer} ${r.klemmer === 1 ? 'terminal' : 'terminals'} on the rail, ${r.count} points.`)
+            : T('Kobleren svarte ikke på hvilke klemmer den har (port 48898). Kanalene er nummerert i stedet.', 'The coupler did not say which terminals it has (port 48898). The channels are numbered instead.');
+          toast(ord, !r.klemmer); sett(ord); delete S.cache[adr]; break;
+        }
         const deler = Object.entries(r.per_funksjon || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${({holding: T('holding', 'holding'), input: T('input', 'input'), coil: T('coil', 'coil'), discrete: T('discrete', 'discrete')})[k] || k}`);
         toast(T(`Fant ${r.count} registre${deler.length ? ' (' + deler.join(', ') + ')' : ''}. Gi dem navn i tabellen, eller importer et registerkart`, `Found ${r.count} registers${deler.length ? ' (' + deler.join(', ') + ')' : ''}. Name them in the table, or import a register map`));
         sett(T(`Fant ${r.count} registre som svarer.`, `Found ${r.count} registers that answer.`));
@@ -356,15 +365,21 @@
   // Maps already stored whose name fits the maker or the model the device or its web page gave
   const forslag = (d) => {
     const v = String(d.vendor_name || d.web_vendor || '').toLowerCase().split(/[ ,]/)[0], m = String(d.model_name || '').toLowerCase();
-    return kart.filter(k => { const n = k.name.toLowerCase(); return (v.length >= 3 && n.includes(v)) || (m.length >= 4 && n.includes(m)); }).slice(0, 2);
+    // The controller in a chiller from Daikin says it is from Siemens. It is no air handler for that.
+    const daikin = MAKER.Daikin.test(`${v} ${m}`);
+    return kart.filter(k => { const n = k.name.toLowerCase(); if (k.kobler) return false; if (k.fabrikk && (daikin || k.lev === 'Daikin')) return daikin && k.lev === 'Daikin'; return (v.length >= 3 && n.includes(v)) || (m.length >= 4 && n.includes(m)); }).slice(0, 3);
   };
   /* A unit that answers on both: on BACnet it says its names, its states and its alarms itself, so it is read there, and the same unit on Modbus is
-     not counted once more. Known by the address and the maker: something else on the same address is something else. */
-  const MAKER = {Swegon: /swegon/i, Regin: /regin|systemair/i, 'OJ Electronics': /\boj\b|exhausto/i, Komfovent: /komfovent/i, Flexit: /flexit/i, Systemair: /systemair/i};
+     not counted once more. Known by the address and the maker: something else on the same address is something else. Who made it shows in its points
+     too, for one that somebody has given a name of its own. */
+  const MAKER = {Swegon: /swegon/i, Regin: /regin|systemair/i, 'OJ Electronics': /\boj\b|exhausto/i, Komfovent: /komfovent/i, Flexit: /flexit/i, Systemair: /systemair/i, Siemens: /siemens|climatix|iv.?produkt/i, Daikin: /daikin|mcquay|\bmcq\b|micro ?tech/i}, TVILLING = new WeakMap();
   function tvilling(d) {
     if (!d || d.protocol !== 'modbus' || !tilordning[d.address]) return null;
-    const k = kart.find(x => x.id === tilordning[d.address]), re = k && k.fabrikk && MAKER[k.lev];
-    return (re && S.devices.find(b => erBacnet(b) && String(b.address).split(':')[0] === d.ip && re.test(`${b.vendor_name || ''} ${b.model_name || ''} ${b.object_name || ''}`))) || null;
+    const naa = Date.now(), sist = TVILLING.get(d); if (sist && naa - sist.t < 400 && sist.kart === tilordning[d.address] && sist.n === S.devices.length) return sist.svar;       // asked of every device by everything that counts
+    const k = kart.find(x => x.id === tilordning[d.address]), re = k && k.fabrikk && MAKER[k.lev], TO = window.nabeTolk;
+    const hvem = (b) => { const l = S.cache[b.address], p = l && TO.fabrikkAv(l) && l.find((q) => q && q._fab); return `${b.vendor_name || ''} ${b.model_name || ''} ${b.object_name || ''} ${p ? TO.fabrikk(p) : ''}`; };
+    const svar = (re && S.devices.find(b => erBacnet(b) && String(b.address).split(':')[0] === d.ip && re.test(hvem(b)))) || null;
+    TVILLING.set(d, {t: naa, kart: tilordning[d.address], n: S.devices.length, svar}); return svar;
   }
   /* The words in the lists that came with NABE are in the language they were asked for in. They change with the page. */
   async function nyttSprak() {
@@ -386,13 +401,16 @@
     tilordning[adr] = m.map;
     const d = m.lev && S.devices.find(x => x.address === adr);
     if (d && !d.model_name) { d.vendor_name = d.vendor_name || m.lev; d.model_name = m.modell; d.object_name = `${m.lev} ${m.modell}`; }
+    if (m.endret && paaSkjermen) toast(T('Klemmene på skinna er ikke de samme som sist. Navn du har gitt, har fulgt med klemma si.', 'The terminals on the rail are not the same as last time. Names you gave have followed their terminal.'));
+    if (m.klemmer !== undefined && S.cacheMeta[adr]) S.cacheMeta[adr].klemmer = m.klemmer;
+    if (m.klemmer && paaSkjermen && window.nabeKlemmer) setTimeout(() => window.nabeKlemmer.let(adr), 400);
     if (!m.nytt) return;
     if (!kart.some(k => k.id === m.map)) hentKart();
     if (paaSkjermen) toast(T(`Kjent igjen som ${m.navn}. Registrene har fått navn.`, `Recognised as ${m.navn}. The registers have been given names.`), false, {ord: T('Stemmer ikke', 'That is wrong'), gjor: () => avvis(adr)});
   }
   async function avvis(adr) {
     const d = S.devices.find(x => x.address === adr);
-    if (d) { d.model_name = ''; d.object_name = d.unit === 1 ? d.ip : `${d.ip} #${d.unit}`; if (/^(Swegon|Regin|OJ Electronics|Komfovent|Flexit|Systemair)$/.test(d.vendor_name || '')) d.vendor_name = ''; }
+    if (d) { d.model_name = ''; d.object_name = d.unit === 1 ? d.ip : `${d.ip} #${d.unit}`; if (/^(Swegon|Regin|OJ Electronics|Komfovent|Flexit|Systemair|Siemens|Daikin|Beckhoff|WAGO)$/.test(d.vendor_name || '')) d.vendor_name = ''; }
     await tilordne(adr, '');
     if (window.renderDevices) renderDevices();
   }
@@ -405,7 +423,7 @@
     if (window.renderDevices) renderDevices();
     toast(T('Registerkartet er koblet til enheten', 'The register map is linked to the device'));
   }
-  window.nabeMbHjelp = {lest, avvis, tvilling, nyttSprak, kartId: (adr) => tilordning[adr] || '', lastNed, forslag, bruk, kartNavn, klar: () => klar, harKart: (adr) => !!tilordning[adr], skanner: () => opptatt, importer: velgFilFor, utforsk, avbryt: avbrytUtforsk, utforskStatus: (adr) => utf[adr] || null, aapneSom, importFil};
+  window.nabeMbHjelp = {erKobler, kanalFor, hentKart, lest, avvis, tvilling, nyttSprak, kartId: (adr) => tilordning[adr] || '', lastNed, forslag, bruk, kartNavn, klar: () => klar, harKart: (adr) => !!tilordning[adr], skanner: () => opptatt, importer: velgFilFor, utforsk, avbryt: avbrytUtforsk, utforskStatus: (adr) => utf[adr] || null, aapneSom, importFil};
   hentKart().then(() => { klar = true; if (window.renderDevices) renderDevices(); });
 
   window.aapneModbus = async () => {

@@ -98,6 +98,8 @@
     const rom = D.rom || 0, xW = (xS + xE) / 2; d += `<path class="tg-kant" d="${harT ? `M${f1(xS - 24)} ${yRom}h48` : ''}${harA ? `M${f1(xE - 24)} ${yRom}h48` : ''}"/>`;
     // What the unit is there for, and a door to it: the rooms it serves, or the building when it does not say which they are.
     { const t = rom ? `${rom} ${rom === 1 ? T('rom', 'room') : T('rom', 'rooms')}` : T('Bygget', 'The building'), lys = fT || fA; d += `<g${D.dor ? ` class="sk-dor" data-dor="${D.dor}" role="button" tabindex="0" aria-label="${esc(rom === 1 ? T('Vis rommet', 'Show the room') : rom ? T(`Vis de ${rom} rommene`, `Show the ${rom} rooms`) : T('Vis rommene i bygget', 'Show the rooms in the building'))}"` : ''}><rect class="tg-rute${lys ? ' lys' : ''}" x="${f1(xW - 58)}" y="${yRom + 14}" width="116" height="58" rx="10"/>${tx(xW - (D.dor ? 7 : 0), yRom + 48, t, lys ? 'tg-v paalys' : 'tg-v')}${D.dor ? `<path class="tg-forbruk${lys ? ' paalys' : ''}" d="M${f1(xW - 7 + bredde(t, 15, 600) / 2 + 9)} ${yRom + 38}l5 5-5 5"/>` : ''}</g>`; }
+    // What the unit says it is doing, and who told it to. It stands on the roof, where the sky is empty.
+    if (D.status) { const q = D.status, b = Math.max(bredde(q.ord, 15, 600), bredde(q.hvem, 12)); d += `<g class="sk-k${q.stans ? ' alarm' : ''}" data-o="${esc(q.p.objid)}" tabindex="0" role="button" aria-label="${esc([q.ord, q.hvem].filter(Boolean).join('. '))}">${felt(xK0 + 6, yK0 - 54, b + 24, 46)}${tx(xK0 + 18, yK0 - (q.hvem ? 34 : 22), q.ord, 'tg-v', 'start')}${tx(xK0 + 18, yK0 - 17, q.hvem, 'tg-navn', 'start')}</g>`; }
     if (harT) d += tx(8, yT - 32, T('Uteluft', 'Outdoor'), 'tg-sted', 'start') + tx(xK1 + 8, yT - 32, T('Tilluft', 'Supply'), 'tg-sted', 'start');
     if (harA) d += tx(8, yA - 32, T('Avkast', 'Exhaust'), 'tg-sted', 'start') + tx(xK1 + 8, yA - 32, T('Avtrekk', 'Extract'), 'tg-sted', 'start');
     d += `<path class="tg-rist" d="${harT ? `M${xU} ${yT - 22}v44` : ''}${harA ? `M${xU} ${yA - 22}v44` : ''}"/>`;
@@ -306,5 +308,6 @@
     return {svg: d, bredde: Math.round(W0), hoyde: Math.max(176, y0), topp: 0};
   }
 
-  window.nabeTegning = {sprinkler, aggregat, kurser, bredde, kutt, fart};
+  // The machine is drawn in a file of its own (nabe-maskin.js), with the same pencils.
+  window.nabeTegning = {sprinkler, aggregat, kurser, bredde, kutt, fart, deler: {klem, farge, f1, tx, bredde, kutt, felt, merk, pumpe, pumpeR, ventil2, ventilH, spjeld, filter, spole, maalerH, vifte, himmel, defs, BJELLE, KILDE, FORBRUK}};
 })();

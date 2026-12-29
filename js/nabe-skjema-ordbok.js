@@ -13,6 +13,302 @@
    so write them in lower case. */
 'use strict';
 
+/* A chiller or a heat pump, from whichever maker: water on the cold side and on the warm one, the refrigerant circuits between them, and what the
+   machine says of itself. `kald` is the evaporator and `varm` the condenser. A circuit has a number, and a compressor the number of its circuit and
+   its own. `si` is what the point is called in words, in both languages, for the makers write one name for all the world. */
+const {DAIKIN, CARRIER} = (() => {
+  const SIDE = {kald: ['fordamper', 'Evaporator'], varm: ['kondensator', 'Condenser']}, stor = (s) => s[0].toUpperCase() + s.slice(1), FIRE = [1, 2, 3, 4];
+  const hel = (navn) => new RegExp(`^(${navn})$`), rader = (navn, lag) => Object.entries(navn).map(([r, n]) => [hel(n), lag(r)]);
+  const vann = (sted, hvor) => ({art: 'temp', sted, hvor, rolle: 'pv', si: [`Vann ${sted === 'inn' ? 'inn på' : 'ut av'} ${SIDE[hvor][0]}en`, `${SIDE[hvor][1]} water ${sted === 'inn' ? 'in' : 'out'}`]});
+  const strom = (hvor) => ({art: 'strom', hvor, rolle: 'drift', si: [`Vannstrøm gjennom ${SIDE[hvor][0]}en`, `Water flow through the ${SIDE[hvor][1].toLowerCase()}`]});
+  const PUMPE = {start: ['', ''], timer: ['Driftstimer, ', 'Run hours, '], paadrag: ['Turtall, ', 'Speed, '], alarm: ['Feil på ', 'Fault on ']};
+  const pumpe = (hvor, nr, rolle) => { const si = [stor(`${PUMPE[rolle][0]}${SIDE[hvor][0]}pumpe ${nr}`), stor(`${PUMPE[rolle][1]}${SIDE[hvor][1].toLowerCase()} pump ${nr}`)]; return {art: 'pumpe', hvor, nr, rolle, si, ...(rolle === 'alarm' ? {al: si} : {})}; };
+  const KRETS = {tilstand: ['', ''], paadrag: ['Kapasitet, ', 'Capacity, '], hTrykk: ['Kondensatortrykk, ', 'Condenser pressure, '], hTemp: ['Kondenseringstemperatur, ', 'Condensing temperature, '], lTrykk: ['Fordampertrykk, ', 'Evaporator pressure, '],
+    lTemp: ['Fordampingstemperatur, ', 'Evaporating temperature, '], overhet: ['Overhetning, ', 'Superheat, '], vaeske: ['Kuldemedium etter kondensatoren, ', 'Liquid refrigerant, '], vifter: ['Turtall på viftene, ', 'Fan speed, '], trykkgass: ['Trykkgass, ', 'Discharge gas, '], sugegass: ['Sugegass, ', 'Suction gas, '], stilling: ['Ekspansjonsventil, ', 'Expansion valve, ']};
+  const krets = (nr, rolle, navn = nr) => ({art: 'kuldekrets', nr: String(nr), rolle, navn: String(navn), si: [stor(`${KRETS[rolle][0]}krets ${navn}`), stor(`${KRETS[rolle][1]}circuit ${navn}`)]});
+  const KOMP = {sier: ['', ''], drift: ['', ''], starter: ['Antall starter, ', 'Starts, '], timer: ['Driftstimer, ', 'Run hours, '], paadrag: ['Last, ', 'Load, '], turtall: ['Turtall, ', 'Speed, '], gass: ['Trykkgass, ', 'Discharge gas, '], suge: ['Sugegass, ', 'Suction gas, '], ampere: ['Strøm, ', 'Current, '], volt: ['Spenning, ', 'Voltage, '], effekt: ['Effekt, ', 'Power, ']};
+  const komp = (n, m, rolle, navn) => ({art: 'kompressor', nr: `${n}.${m}`, rolle, ...(navn ? {navn} : {}), si: [stor(`${KOMP[rolle][0]}kompressor ${navn || `${m} i krets ${n}`}`), stor(`${KOMP[rolle][1]}compressor ${navn || `${m} in circuit ${n}`}`)]});
+  const maskinen = (rolle, nb, en) => ({art: 'varmepumpe', rolle, si: [nb, en]}), si = (nb, en) => ({rolle: 'innstilling', si: [nb, en]}), feil = (slag, mer, nb, en) => ({rolle: 'alarm', feil: slag, ...mer, si: [nb, en]});
+
+  /* Daikin calls the same object by two sets of names, the older and longer one and the one its European factories use now. The dots and marks in
+     them are taken away before they are looked up. */
+  const DTRINN = {1: ['av', 'off'], 2: ['starter', 'starting'], 3: ['går', 'running'], 4: ['stopper', 'stopping'], 5: ['i service', 'in service']}, DMODUS = {1: ['is', 'ice'], 2: ['kjøling', 'cooling'], 3: ['varme', 'heating'], 5: ['avriming', 'defrost']}, DKRETS = {1: ['av', 'off'], 2: ['starter', 'starting'], 3: ['går', 'running'], 4: ['pumper ned', 'pumping down']};
+  const D = [
+    [hel('EntEvapWaterTemp|EvapEntWTemp'), vann('inn', 'kald')], [hel('LvgEvapWaterTempUnit|EvapLvgWTemp'), vann('ut', 'kald')], [hel('EntCondWaterTemp|CondEntWTemp'), vann('inn', 'varm')], [hel('LvgCondWaterTemp|CondLvgWTemp'), vann('ut', 'varm')],
+    // On a row of small water-cooled heat pumps the water out of the condenser has the name of the evaporator. The description has it right, and so has the number of the object.
+    [hel('LvgEvapWaterTemp'), {...vann('ut', 'varm'), om: /cond/i, objekt: 'analog-input,4', ellers: vann('ut', 'kald')}], [hel('OutdoorAirTemp'), {art: 'temp', sted: 'ute', rolle: 'pv', si: ['Utetemperatur', 'Outdoor temperature']}],
+    [hel('EvapFlowStatus|EvapWaterFlowStatus|EvapWFlowState'), strom('kald')], [hel('CondFlowStatus|CondWaterFlowStatus|CondWFlowState'), strom('varm')],
+    ...[['Evap', 'kald'], ['Cond', 'varm']].flatMap(([n, hvor]) => [1, 2].flatMap((nr) => rader({start: `${n}Pump${nr}(State|Status)|${n}PumpSta${nr}`, timer: `${n}Pump${nr}(OperHours|RunHours|RunHrs)|${n}PumpRunHrs${nr}`, alarm: `${n}Pump${nr}Fault`}, (r) => pumpe(hvor, nr, r)))),
+    [hel('EvapPumpSpeed'), pumpe('kald', 1, 'paadrag')],
+    [hel('ChillerCapacity|ActCapacity'), maskinen('paadrag', 'Kapasitet nå', 'Capacity now')], [hel('UnitStatus'), {...maskinen('status', 'Hva maskinen gjør nå', 'What the machine does now'), kode: DTRINN}], [hel('ActiveMode|ActMode'), {...maskinen('modus', 'Varme eller kjøling nå', 'Heating or cooling now'), kode: DMODUS}],
+    [hel('ActiveLvgWaterTarget|ActTempStp'), maskinen('maal', 'Settpunkt som gjelder', 'Setpoint in force')], [hel('ActiveCapacityLimit|ActCapacityLim'), maskinen('grense', 'Kapasitetsgrense som gjelder', 'Capacity limit in force')],
+    [hel('ChillerEnableOutput|EnableOutput'), maskinen('slattPaa', 'Slått på', 'Switched on')], [hel('RunEnabled'), maskinen('klar', 'Har lov til å gå', 'Allowed to run')], [hel('ChillerLocalRemote|CtrlSource'), maskinen('kilde', 'Styrt lokalt eller fra SD-anlegget', 'Controlled locally or by the BMS')],
+    [hel('ChillerLimited|UnitLimited'), maskinen('holdt', 'Kapasiteten holdes igjen', 'Capacity is held back')], [hel('ThermostatStatus|UnitOnOff'), maskinen('behov', 'Termostaten', 'The thermostat')],
+    [hel('ThermCapacity'), maskinen('avgitt', 'Avgitt effekt', 'Thermal power')], [hel('ElectPower|ActPower|ChillerKilowatts'), maskinen('tilfort', 'Strømforbruk', 'Power input')], [hel('EER'), maskinen('virkning', 'Effektfaktor nå', 'Efficiency now')],
+    [hel('integralEER'), si('Effektfaktor over tid', 'Efficiency over time')], [hel('ThermEnergy'), si('Avgitt energi', 'Thermal energy')], [hel('ElectEnergy|ActEnergy'), si('Energi brukt', 'Energy used')], [hel('AvgCurrent|ChillerCurrent'), si('Strøm, snitt av fasene', 'Current, mean of the phases')], [hel('AvgVoltage'), si('Spenning, snitt av fasene', 'Voltage, mean of the phases')],
+    [hel('ChillerEnableStp|UnitEnableStp'), si('Av og på fra SD-anlegget', 'On and off from the BMS')], [hel('ClearAlarms?'), si('Kvitter alarmene', 'Reset the alarms')], [hel('ChillerOperationMode|UnitModeSetpointNetwork'), si('Drift bestilt fra SD-anlegget', 'Mode asked for by the BMS')],
+    [hel('NetworkCoolTempSetpoint'), si('Settpunkt kjøling fra SD-anlegget', 'Cooling setpoint from the BMS')], [hel('NetworkHeatTempSetpoint'), si('Settpunkt varme fra SD-anlegget', 'Heating setpoint from the BMS')], [hel('NetworkIceTempSetpoint'), si('Settpunkt is fra SD-anlegget', 'Ice setpoint from the BMS')],
+    [hel('NetworkCapacityLimit(Pct|Setpoint)|CapacityLimitSetpt'), si('Kapasitetsgrense fra SD-anlegget', 'Capacity limit from the BMS')], [hel('Units'), si('Måleenheter i maskinens eget display', 'Units on the display of the machine')], [hel('Disconnect'), si('Koblet fra', 'Disconnected')],
+    [hel('EvapWaterFlowRate'), si('Vannmengde gjennom fordamperen', 'Water flow rate, evaporator')], [hel('CondWaterFlowRate'), si('Vannmengde gjennom kondensatoren', 'Water flow rate, condenser')], [hel('HeatRecEntW(ater)?Temp'), si('Vann inn på varmegjenvinneren', 'Heat recovery water in')], [hel('HeatRecLvgW(ater)?Temp'), si('Vann ut av varmegjenvinneren', 'Heat recovery water out')],
+    [hel('HeatRecState'), si('Varmegjenvinning', 'Heat recovery')], [hel('FreecoolStatus'), si('Frikjøling', 'Free cooling')], [hel('DefrostOpState'), si('Avriming', 'Defrost')], [hel('DHWWaterTemp'), si('Varmt tappevann', 'Domestic hot water')], [hel('DHWTempSp'), si('Settpunkt varmt tappevann', 'Hot water setpoint')],
+    [hel('SilentModeSetpt'), si('Stille drift', 'Silent mode')], [hel('CurrentLimitSetpt'), si('Strømgrense', 'Current limit')],
+    ...FIRE.flatMap((n) => rader({tilstand: `C${n}State`, hTrykk: `C${n}CondRefPressure|Cond${n}RefPressure`, hTemp: `C${n}CondSatRefTemp|Cond${n}SatRefTemp`, lTrykk: `C${n}EvapRefPressure`, lTemp: `C${n}EvapSatRefTemp`, trykkgass: `C${n}(Comp1)?Disch(arge)?Temp`, sugegass: `C${n}(Comp1)?Suct(ion)?Temp(erature)?`, stilling: `C${n}ExpValvePos`, overhet: `C${n}EvapSuperheat`, vaeske: `C${n}Liq(LineRef|Refr)Temp`, vifter: `C${n}FanSpeed`}, (r) => (r === 'tilstand' ? {...krets(n, r), kode: DKRETS} : krets(n, r)))),
+    // The American list has the pressure once more for every limit it is held against, and flags the one that is reached.
+    ...FIRE.flatMap((n) => [[hel(`C${n}EvapRefPressure(Unload|StrtFail|InhLoad)`), si(`Fordampertrykk, krets ${n}`, `Evaporator pressure, circuit ${n}`)], [hel(`Cond${n}RefPressure(Unload|InhLoad)`), si(`Kondensatortrykk, krets ${n}`, `Condenser pressure, circuit ${n}`)]]),
+    // The status of a compressor is not listened to while its circuit tells how it is: on some of them it says off while the compressor runs.
+    ...FIRE.flatMap((n) => FIRE.flatMap((m) => rader({sier: `C${n}(Comp|Co|Cmp)${m}(Status|State)`, starter: `C${n}(Comp|Co|Cmp)${m}Starts`, timer: `C${n}(Comp|Co|Cmp)${m}(Hours|RunHours|RunHrs|OperHours)`, paadrag: `C${n}(Comp|Co|Cmp)${m}(RLAPercent|MotorCurrentPercent|ActCap|ActCapacity)`, turtall: `C${n}(Comp|Co|Cmp)${m}ActSpeed`,
+      gass: `C${n}(Comp|Co|Cmp)${m}Disch(arge)?Temp`, suge: `C${n}(Comp|Co|Cmp)${m}Suct(ion)?Temp`, ampere: `C${n}(Comp|Co|Cmp)${m}(Motor)?Current`, volt: `C${n}(Comp|Co|Cmp)${m}Voltage`, effekt: `C${n}(Comp|Co|Cmp)${m}Power`}, (r) => komp(n, m, r)))),
+    // What is wrong with it is one number, or a word with a bit for each fault. `feil` says how it is to be read, and `alvor` how much it matters.
+    [hel('AlarmDigitalOutput|AlarmOutput'), {rolle: 'alarm', al: ['Alarm på maskinen', 'Alarm on the machine'], si: ['Alarm på maskinen', 'Alarm on the machine']}],
+    ...[['Warning', 1, 'Varsel', 'Warning'], ['Problem', 2, 'Problem', 'Problem'], ['Fault', 3, 'Feil', 'Fault']].flatMap(([n, alvor, nb, en]) => [[hel(`AV${n}AlarmCode`), feil('kode', {alvor}, `${nb} fra maskinen`, `${en} from the machine`)], [hel(`AV${n}Alarm`), feil('nummer', {alvor}, `${nb}, nummer`, `${en}, number`)]]),
+    ...[1, 2, 3, 4, 5].map((n) => [hel(`UnitAlarmsWord${n}`), feil(`u${n}`, {}, `Alarmer på maskinen, del ${n}`, `Alarms on the machine, part ${n}`)]), ...[1, 2].flatMap((c) => FIRE.map((n) => [hel(`C${c}AlarmWord${n}`), feil(`k${n}`, {krets: c}, `Alarmer på krets ${c}, del ${n}`, `Alarms on circuit ${c}, part ${n}`)]))];
+
+  /* Carrier has letters for its circuits, and a name for everything in them. What it is doing is a number, and `kode` has the words for them.
+     The alarms have an object each. In front is what comes between ALM_ and _F, where § is the letter of the circuit. */
+  const GJOR = {0: ['av', 'off'], 1: ['går', 'running'], 2: ['stopper', 'stopping'], 3: ['venter', 'waiting'], 4: ['stoppet på feil', 'tripped'], 5: ['klar til start', 'ready to start'], 6: ['går, holdt igjen', 'running, held back'], 7: ['avrimer', 'defrosting'], 8: ['testkjøres', 'test run']};
+  const INGEN = {0: ['ingen', 'none']}, VALGT = {0: ['kjøling', 'cooling'], 1: ['varme', 'heating'], 2: ['automatisk', 'automatic']};
+  const CARRIER_ALARM = String.raw`
+COOL_EWT|Føleren for vann inn er defekt|Entering water sensor faulty
+COOL_LWT|Føleren for vann ut er defekt|Leaving water sensor faulty
+OAT|Utetemperaturføleren er defekt|Outdoor temperature sensor faulty
+CHWSTEMP|Føleren for felles vann er defekt|Common water sensor faulty
+DEFROST_T_§|Avrimingsføleren er defekt, krets §|Defrost sensor faulty, circuit §
+SUCTION_T_§|Temperaturføleren i sugegassen er defekt, krets §|Suction gas sensor faulty, circuit §
+DP_§|Trykkføleren på høytrykksiden er defekt, krets §|Discharge pressure sensor faulty, circuit §
+SP_§|Trykkføleren på lavtrykksiden er defekt, krets §|Suction pressure sensor faulty, circuit §
+WP_IN|Trykkføleren for vann inn er defekt|Entering water pressure sensor faulty
+WP_OUT|Trykkføleren for vann ut er defekt|Leaving water pressure sensor faulty
+SENSORS_SWAP|Følerne for vann inn og vann ut er byttet om|Entering and leaving water sensors are swapped
+COOLER_FREEZE|Frostsikringen har stoppet maskinen|Freeze protection has stopped the machine
+COOLER_LOCK|Forriglingen utenfra er brutt|The interlock from outside is open
+LOW_SUCTION_§|For lav fordampingstemperatur, krets §|Low evaporating temperature, circuit §
+REPEATED_LO_SST_§|For lav fordampingstemperatur gang på gang, krets §|Repeatedly low evaporating temperature, circuit §
+REPEATED_HI_DGT_§|For varm trykkgass gang på gang, krets §|Repeatedly hot discharge gas, circuit §
+HIGH_SH_§|For høy overhetning, krets §|High superheat, circuit §
+LOW_SH_§|For lav overhetning, krets §|Low superheat, circuit §
+HP_SWITCH_§|Høytrykksbryteren har løst ut, krets §|High pressure switch tripped, circuit §
+CP§1_REVERSE_ROT|Kompressor §1 går feil vei|Compressor §1 runs backwards
+CP§2_REVERSE_ROT|Kompressor §2 går feil vei|Compressor §2 runs backwards
+CP§3_REVERSE_ROT|Kompressor §3 går feil vei|Compressor §3 runs backwards
+HEAT_LOW_EWT|Vannet inn er for kaldt til å varme|Entering water too cold for heating
+COOL_PUMP1|Feil på vannpumpe 1|Fault on water pump 1
+COOL_PUMP2|Feil på vannpumpe 2|Fault on water pump 2
+DRV_WTR_PUMP|Feil på frekvensomformeren til vannpumpa|Fault on the drive of the water pump
+DRV_FAN_§|Feil på frekvensomformeren til viftene, krets §|Fault on the drive of the fans, circuit §
+WL_LOW_FLOW|For lite vann gjennom maskinen|Too little water through the machine
+WL_PRESS_TOO_LOW|For lavt vanntrykk|Water pressure too low
+WL_LOW_PRESS_WARN|Vanntrykket er i ferd med å bli for lavt|Water pressure is getting low
+WL_PRESS_CROSS|Trykkfølerne for vann er byttet om|Water pressure sensors are swapped
+WL_PUMP_NO_START|Vannpumpa starter ikke|The water pump does not start
+WL_PUMP_OVERLOAD|Vannpumpa er overlastet|The water pump is overloaded
+SIOB_CIR_§_COM|Mistet kontakten med kortet til krets §|Lost contact with the board of circuit §
+SIOB_§_LOW_VOLT|For lav spenning på kortet til krets §|Low voltage on the board of circuit §
+AUX1_COM|Mistet kontakten med tilleggskort 1|Lost contact with auxiliary board 1
+FC_AUX1_COM|Mistet kontakten med kortet til frikjølingen|Lost contact with the free cooling board
+FC_LWT|Føleren for vann ut av frikjølingen er defekt|Free cooling leaving water sensor faulty
+FC_OAT|Utetemperaturføleren til frikjølingen er defekt|Free cooling outdoor sensor faulty
+FC_WLOOP|Føleren i vannkretsen til frikjølingen er defekt|Free cooling water loop sensor faulty
+FC_PROCESS|Frikjølingen virker ikke som den skal|Free cooling does not work as it should
+LOSS_COM_SM|Mistet kontakten med styringen over seg|Lost contact with the system manager
+LOSS_COM_MS|Mistet kontakten mellom maskinene som går sammen|Lost contact between the machines that run together
+M_S_CONFIG|Maskinene som går sammen er satt opp feil|The machines that run together are set up wrong
+CCN_EMSTOP|Nødstopp gitt over nettverket|Emergency stop given over the network
+INI_FACT_CONF|Oppsettet fra fabrikken mangler|The factory setup is missing
+ILL_FACT_CONF|Oppsettet fra fabrikken er ugyldig|The factory setup is not valid
+SERVICE_MAINT_ALERT|Klar for service|Due for service
+FGAS_NEEDED|Lekkasjekontroll av kuldemediet må gjøres|The refrigerant leak check is due`;
+  const alarmene = CARRIER_ALARM.trim().split('\n').flatMap((l) => { const [n, nb, en] = l.split('|'), lag = (b, krets) => { const s = (t) => t.replace(/§/g, b), al = [s(nb), s(en)]; return [hel(`ALM_${s(n)}(_F)?`), {rolle: 'alarm', bryter: true, al, si: al, ...(krets ? {krets} : {})}]; }; return n.includes('§') ? ['A', 'B', 'C'].map((b, i) => lag(b, i + 1)) : [lag('', 0)]; });
+  const C = [[hel('INPUTS_FLOW_SW'), {art: 'strom', rolle: 'drift', si: ['Vannstrøm gjennom maskinen', 'Water flow through the machine']}], [hel('GENUNIT_CAP_T'), maskinen('paadrag', 'Kapasitet nå', 'Capacity now')], [hel('GENUNIT_CHIL_S_S'), maskinen('start', 'Slått på fra SD-anlegget', 'Switched on by the BMS')],
+    [hel('GENUNIT_STATUS'), {...maskinen('status', 'Hva maskinen gjør nå', 'What the machine does now'), kode: GJOR}], [hel('UNIT_STATUS'), {...si('Hva maskinen gjør nå', 'What the machine does now'), kode: GJOR}], [hel('GENUNIT_HEATCOOL'), {...maskinen('modus', 'Varme eller kjøling nå', 'Heating or cooling now'), kode: {19: VALGT[1], 20: VALGT[0], 21: ['venter', 'standby'], 22: ['varme og kjøling', 'heating and cooling']}}],
+    [hel('GENUNIT_CTRL_TYP'), {...maskinen('kilde', 'Styrt lokalt eller fra SD-anlegget', 'Controlled locally or by the BMS'), kode: {0: ['på maskinen', 'at the machine'], 1: ['fra SD-anlegget', 'by the BMS'], 2: ['fra kontakter utenfra', 'by contacts from outside']}}], [hel('PUMPSTAT_CAPPOWER'), maskinen('avgitt', 'Avgitt effekt', 'Thermal power')],
+    [hel('GENUNIT_HC_SEL(_rd|_wr)?'), {...si('Varme eller kjøling, valgt', 'Heating or cooling, chosen'), kode: VALGT}], [hel('GENUNIT_SP_SEL(_rd|_wr)?'), {...si('Hvilket settpunkt som brukes', 'Which setpoint is used'), kode: {0: ['automatisk', 'automatic'], 1: ['settpunkt 1', 'setpoint 1'], 2: ['settpunkt 2', 'setpoint 2']}}],
+    [hel('GENUNIT_CTRL_WT|LOADFACT_ctrl_avg'), si('Vanntemperaturen det reguleres etter', 'The water temperature it is controlled by')], [hel('LOADFACT_delta_t'), si('Temperaturforskjell, vann', 'Water temperature difference')], [hel('TEMP_CHWSTEMP'), si('Felles vann fra maskinene som går sammen', 'Common water of the machines that run together')],
+    ...['c', 'h'].flatMap((b) => [1, 2].map((n) => [hel(`SETPOINT_${b}sp${n}`), si(`Settpunkt ${n}, ${b === 'c' ? 'kjøling' : 'varme'}`, `Setpoint ${n}, ${b === 'c' ? 'cooling' : 'heating'}`)])),
+    [hel('PRESSURE_wtr_in|PUMPSTAT_CL_WPIN'), si('Vanntrykk inn', 'Entering water pressure')], [hel('PRESSURE_wtr_out|PUMPSTAT_CL_WPOUT'), si('Vanntrykk ut', 'Leaving water pressure')], [hel('PUMPSTAT_CL_DvPos'), {art: 'pumpe', nr: 1, rolle: 'paadrag', si: ['Turtall på vannpumpa', 'Water pump speed']}],
+    [hel('GENUNIT_ALM'), {rolle: 'alarm', kode: {...INGEN, 1: ['går delvis', 'partly running'], 2: ['har stoppet', 'shut down']}, al: ['Alarm på maskinen', 'Alarm on the machine'], si: ['Alarm på maskinen', 'Alarm on the machine']}], [hel('ALARMRST_ALM'), {rolle: 'alarm', kode: INGEN, al: ['Alarm på maskinen', 'Alarm on the machine'], si: ['Alarm på maskinen', 'Alarm on the machine']}],
+    ...[1, 2, 3, 4, 5].map((n) => [hel(`ALARMRST_alarm_${n}c`), {rolle: 'alarm', kode: INGEN, nummer: true, al: ['Alarm på maskinen, kode', 'Alarm on the machine, code'], si: [`Alarmkode ${n}`, `Alarm code ${n}`]}]), ...alarmene,
+    [hel('GENUNIT_DEM_LIM'), maskinen('grense', 'Kapasitetsgrense som gjelder', 'Capacity limit in force')], [hel('GENUNIT_CTRL_PNT_wr'), si('Settpunkt fra SD-anlegget', 'Setpoint from the BMS')], [hel('GENUNIT_DEM_LIM_wr'), si('Kapasitetsgrense fra SD-anlegget', 'Capacity limit from the BMS')],
+    [hel('GENUNIT_CHIL_S_S_wr'), si('Av og på fra SD-anlegget', 'On and off from the BMS')], [hel('RUNTIME_hr_mach'), si('Driftstimer, maskinen', 'Run hours, the machine')], [hel('RUNTIME_st_mach'), si('Antall starter, maskinen', 'Starts, the machine')],
+    ...[['A', 1], ['B', 2], ['C', 3]].flatMap(([b, n]) => { const l = b.toLowerCase(); return [
+      ...rader({paadrag: `GENUNIT_CAP${b}_T`, hTemp: `TEMP_SCT_${b}`, lTemp: `TEMP_SST_${b}`, hTrykk: `PRESSURE_DP_${b}`, lTrykk: `PRESSURE_SP_${b}`, sugegass: `LOADFACT_SUCT_T_${b}`, overhet: `LOADFACT_SH_${b}`, stilling: `OUTPUTS_EXVPos${b}`}, (r) => krets(n, r, b)),
+      ...FIRE.flatMap((m) => rader({drift: `OUTPUTS_CP_${b}${m}`, timer: `RUNTIME_hr_cp_${l}${m}`, starter: `RUNTIME_st_cp_${l}${m}`}, (r) => komp(n, m, r, b + m))), [hel(`RUNTIME_nb_def_${l}`), si(`Antall avriminger, krets ${b}`, `Defrosts, circuit ${b}`)], [hel(`TEMP_DEFRT_${b}`), si(`Avrimingsføler, krets ${b}`, `Defrost sensor, circuit ${b}`)]]; })];
+  return {DAIKIN: D, CARRIER: C};
+})();
+
+/* What the numbers of a Daikin MicroTech stand for. In front the number, with how much it matters behind a slash where the same number is two things
+   (1 a warning, 2 it is held back, 3 it has stopped), then how the same fault is written when it has an object of its own, then the words.
+   Three lists from the maker have been held against each other. The numbers they do not agree on (202, 205, 226, 228, 230, 234 to 236 and 239)
+   are left out, and are said as the number they are. */
+const DAIKIN_FEIL = String.raw`
+1,149|co?ndentwtemp(sen|fail)|Føleren for vann inn på kondensatoren er defekt|Condenser entering water sensor faulty
+2,163|eva?pentwtemp(sensor)?(sen|fail)|Føleren for vann inn på fordamperen er defekt|Evaporator entering water sensor faulty
+4|co?ndlvgwtemp(sen|fail)|Føleren for vann ut av kondensatoren er defekt|Condenser leaving water sensor faulty
+162,164,195,196|eva?p(lvg)?w(ater)?temp(sen|fail)|Føleren for vann ut av fordamperen er defekt|Evaporator leaving water sensor faulty
+3,159|liquidtsenf|Temperaturføleren i væskerøret er defekt|Liquid line temperature sensor faulty
+158||Trykkføleren i væskerøret er defekt|Liquid line pressure sensor faulty
+5||Fordamperpumpa er klar for service|Evaporator pump due for service
+6||Kondensatorpumpa er klar for service|Condenser pump due for service
+7||Kompressoren er klar for service|Compressor due for service
+8|badset\w*|Settpunktsignalet utenfra er utenfor området|External setpoint signal out of range
+9|baddemand\w*|Signalet for kapasitetsgrense er utenfor området|Demand limit signal out of range
+14|badcurr\w*|Signalet for strømgrense er utenfor området|Current limit signal out of range
+10,64|restartdelaypwrlrun|inhibitpwrloss|Strømmen falt ut under drift|Power was lost while running
+11|powerrestore|Strømmen er tilbake etter et utfall|Power is back after an outage
+12|fail(ed)?pumpdown|Nedpumpingen ble ikke ferdig|Pumpdown did not finish
+13|externalevent|Ekstern hendelse|External event
+194|externalalarm|Ekstern alarm|External alarm
+15|alarmlimitctrlrcommfail|Ingen kontakt med tilleggsmodulen|No contact with the option module
+16|refrigcharge|For lite kuldemedium|Refrigerant charge low
+17|(master|slave\d)commerr|Ingen kontakt mellom maskinene|No contact between the machines
+22||Oljesumpen er for varm|Oil sump too hot
+24|econrefpress|Trykkføleren på economiseren er defekt|Economiser pressure sensor faulty
+25|econreftemp|Temperaturføleren på economiseren er defekt|Economiser temperature sensor faulty
+26||Feil på ekspansjonsventilen til economiseren|Economiser expansion valve fault
+28||Ingen kontakt med ventilmodulen til economiseren|No contact with the economiser valve module
+27|(dc)?fan(alm|fault)|Feil på viftene|Fan fault
+33,227|fancommalm|Ingen kontakt med viftene|No contact with the fans
+29/1||Feil på varmgassventilen|Hot gas bypass fault
+29/3,30/3,31/3,156|groundfault|mtrearthlkg|Jordfeil|Ground fault
+30/1||Ingen kontakt med energimåleren|No contact with the energy meter
+32|evapexvcommfail|exvcrtlrcomfail|Ingen kontakt med ekspansjonsventilen|No contact with the expansion valve
+34,127|lowpr(diffor\w*)?|(lopress|pres)ratio(low)?|For liten trykkforskjell over kompressoren|Too little pressure difference across the compressor
+35,105|multistartfail|didnotstart|Kompressoren starter ikke|The compressor does not start
+36|evapexvmtrfault|Feil på ekspansjonsventilen|Expansion valve fault
+37,134|highvfdcurrent|Frekvensomformeren trekker for mye strøm|Inverter current too high
+38||Føleren for vann inn i varmegjenvinneren er defekt|Heat recovery entering water sensor faulty
+39||Føleren for vann ut av varmegjenvinneren er defekt|Heat recovery leaving water sensor faulty
+40|switchboxtemphigh|Det er for varmt i el-skapet|The electrical cabinet is too hot
+41|switchboxsensfault|Temperaturføleren i el-skapet er defekt|Cabinet temperature sensor faulty
+42||Feil på avrimingsventilen|Defrost valve fault
+43||Fare for frost i varmegjenvinneren|Heat recovery close to freezing
+44||Temperaturene over varmegjenvinneren er byttet om|Heat recovery water temperatures are inverted
+45||Føleren for kuldemediet er defekt|Refrigerant sensor faulty
+46||Ingen kontakt med Smart Grid|No contact with Smart Grid
+47,48||Føleren på glykolkretsen er defekt|Glycol circuit sensor faulty
+49||Alarm fra glykolpumpa|Alarm from the glycol pump
+50||Ingen kontakt med glykolpumpa|No contact with the glycol pump
+51||Alarm på felles turtemperatur|Alarm on the common leaving water temperature
+52||Føleren for varmt tappevann er defekt|Hot water sensor faulty
+54||Føleren for frikjøling er defekt|Free cooling sensor faulty
+65|inhibitoatlow|outdoorairtemplow|For kaldt ute til å starte|Too cold outside to start
+66,67|(inhbtload|inhibit)condpress?hi|cond\drefpressureinhload|Kapasiteten holdes igjen av høyt kondensatortrykk|Capacity held back by high condenser pressure
+68,69|unloadcondpress?hi|cond\drefpressureunload|Kapasiteten tas ned av høyt kondensatortrykk|Capacity reduced by high condenser pressure
+70||Kondensatorpumpa går mot frost|Condenser pump runs against freezing
+71||Kondensatorpumpe 1 feilet, den andre er startet|Condenser pump 1 failed, the other was started
+72||Kondensatorpumpe 2 feilet, den andre er startet|Condenser pump 2 failed, the other was started
+73||Kapasiteten holdes igjen av varm trykkgass|Capacity held back by hot discharge gas
+74||Settpunktet forskyves ikke, føleren for vann inn er defekt|No setpoint reset, the entering water sensor is faulty
+75,76|(inhbtload|inhibit)evappress?low?|evaprefpressureinhload|Kapasiteten holdes igjen av lavt fordampertrykk|Capacity held back by low evaporator pressure
+77,78|unloadevappress?low|evaprefpressureunload|Kapasiteten tas ned av lavt fordampertrykk|Capacity reduced by low evaporator pressure
+79|unload(ampshi|currenthi)|currentunl|Kapasiteten tas ned av høy motorstrøm|Capacity reduced by high motor current
+80/1||Kapasiteten tas ned av varm trykkgass|Capacity reduced by hot discharge gas
+80/2||Fordamperpumpa går mot frost|Evaporator pump runs against freezing
+81||Fordamperpumpe 1 feilet, den andre er startet|Evaporator pump 1 failed, the other was started
+82||Fordamperpumpe 2 feilet, den andre er startet|Evaporator pump 2 failed, the other was started
+83||Maskinen melder et problem, årsaken står i displayet|The machine reports a problem, the cause is on its display
+84|holdampshi|currenthold|Kapasiteten holdes igjen av høy motorstrøm|Capacity held back by high motor current
+85||Korte spenningsfall|Short voltage dips
+86||Frikjølingen holdes igjen, ventilen står feil|Free cooling held back, valve in the wrong position
+94,242||For lavt vanntrykk etter pumpa|Water pressure after the pump too low
+20,208/1|igvpositionwarn|Ledeskovlene står ikke der de skal|Inlet guide vanes out of position
+96,97,98||Føleren i statoren er defekt|Stator temperature sensor faulty
+99||Føleren i motorspalten er defekt|Motor gap sensor faulty
+100||Føleren i motorhuset er defekt|Motor case sensor faulty
+101||Føleren ved rotorpumpa er defekt|Rotor pump sensor faulty
+102||Trykkføleren på trykksiden er defekt|Discharge pressure sensor faulty
+103|suctpresslow|For lavt sugetrykk|Suction pressure too low
+104|dischpresshigh|For høyt trykk etter kompressoren|Discharge pressure too high
+106|statortemphigh|Statoren er for varm|Stator too hot
+107|mtrgaptemphigh|Motorspalten er for varm|Motor gap too hot
+108|rtrpmpshtlow|For lite overhetning ved rotorpumpa|Rotor pump superheat too low
+109,219|surgetempalm|Kompressoren pulserer (surge)|Compressor surge
+110|motorspeedflt|Feil på turtallet til kompressoren|Compressor speed fault
+111|nocompstopalm|Kompressoren stoppet ikke|The compressor did not stop
+112|mbcfault|Feil på magnetlagrene|Magnetic bearing fault
+113|igvdriverflt|Feil på ledeskovlene|Inlet guide vane fault
+114|igvcalibflt|Ledeskovlene lot seg ikke kalibrere|Inlet guide vanes could not be calibrated
+115|enrelayoffflt|Startreleet er ute|Enable relay is off
+116|mbcmdbscomflt|Ingen kontakt med magnetlagrene|No contact with the magnetic bearings
+118|mbcorbiterror|Rotoren vandrer i magnetlagrene|The rotor wanders in its magnetic bearings
+119|primarypwrfail|Strømmen til kompressoren er borte|Power to the compressor is gone
+121||Trykkføleren på sugesiden er defekt|Suction pressure sensor faulty
+128|oatempsenfail|Uteføleren er defekt|Outdoor sensor faulty
+129,217|currenthi|For høy motorstrøm|Motor current too high
+131,218||For lav motorstrøm|Motor current too low
+132,133|(mtr|motor)protect|Motorvernet har løst ut|Motor protector tripped
+135|motortemphi|Kompressormotoren er for varm|Compressor motor too hot
+136|motort(emp)?(fail|sens)|Føleren i kompressormotoren er defekt|Compressor motor sensor faulty
+137|(main|mtr)phaseloss|En fase mangler|A phase is missing
+138||Feil fasefølge|Wrong phase sequence
+139|overvoltage|For høy spenning|Voltage too high
+140|undervoltage|For lav spenning|Voltage too low
+141,142|condpress?(fail|sen)|condpsenf|Trykkføleren på kondensatoren er defekt|Condenser pressure sensor faulty
+143|condflowloss|Vannstrømmen gjennom kondensatoren falt bort|Condenser water flow lost
+144,145|condpress?hi|highpress|For høyt kondensatortrykk|Condenser pressure too high
+146||Motoren trekker strøm mens kompressoren er av|Motor current while the compressor is off
+147|dischtemp(fail|sen)|Føleren for trykkgass er defekt|Discharge temperature sensor faulty
+148|dischtemphi|For varm trykkgass|Discharge gas too hot
+150|evap(flowloss|waterflow)|Vannstrømmen gjennom fordamperen falt bort|Evaporator water flow lost
+151,197,198|evaplvgwtemplow|evap\dfreezeprotect|Fare for frost i fordamperen|Evaporator close to freezing
+233|condlvgwtemplow|Fare for frost i kondensatoren|Condenser close to freezing
+152,153|evappress?low|lowevpr|For lavt fordampertrykk|Evaporator pressure too low
+154,155|evappress?(fail|sen)|evappsenf|Trykkføleren på fordamperen er defekt|Evaporator pressure sensor faulty
+157||For lavt løftetrykk|Lift pressure too low
+160,161|nbrrestarts|restartsalm|For mange omstarter, startsperret|Too many restarts, locked out
+165,166|mechpress?hi|Høytrykksvakten har løst ut|High pressure switch tripped
+186,187|mech(lopress|preslow)|Lavtrykksvakten har løst ut|Low pressure switch tripped
+167,179||For lavt oljetrykk|Oil pressure too low
+168||Oljen er for varm|Oil too hot
+169||Oljen er for kald|Oil too cold
+170,175||Temperaturføleren i oljen er defekt|Oil temperature sensor faulty
+171|oillevellow|For lavt oljenivå|Oil level too low
+172|oilfilterp(res)?hi|For høyt trykkfall over oljefilteret|Oil filter pressure drop too high
+173,174|oil(presfail|feedpsen)|Trykkføleren i oljen er defekt|Oil pressure sensor faulty
+237/2||Problem med ventilen til economiseren|Economiser valve problem
+238/2||Føleren for vann inn på economiseren er defekt|Economiser entering water sensor faulty
+238/3||Føleren for sugegass viser feil|Suction temperature sensor reads wrong
+240/1|oilfeedloss|Kompressoren får ikke olje|The compressor gets no oil
+176|phasevoltage|pvmgfp|Fasevakten har løst ut|Phase monitor tripped
+177|starterfault|Feil på motorstarteren|Motor starter fault
+178||Starteren gikk ikke over i full drift|The starter did not make its transition
+180||For lite underkjøling|Too little subcooling
+181,182||For høy overhetning på sugesiden|Suction superheat too high
+183|sucttemp(fail|sen)|Føleren for sugegass er defekt|Suction temperature sensor faulty
+184||Starten ble avbrutt, ledeskovlene sto feil|Start aborted, guide vanes out of position
+185||Feil på kompressoren|Compressor fault
+188|\w*boardoffline|cmpctrlrcomfail|Et av styrekortene svarer ikke|One of the controller boards does not answer
+189|(comp)?nopress?ch(gat)?start|Trykket endret seg ikke etter start|The pressure did not change after start
+190|(comp)?nopressstart|Ikke noe trykk ved start|No pressure at start
+191|slidepossenf|Føleren for sleidens stilling er defekt|Slide position sensor faulty
+192|emergencystop\w*|Nødstoppen er slått inn|Emergency stop is in
+193|evapwtempinverted|Temperaturene over fordamperen er byttet om|Evaporator water temperatures are inverted
+199|vfdfault|Feil på frekvensomformeren|Inverter fault
+200,209/1,216,232|vfd(temphi|ovrhtwarn|cardtemphi)|ctrlcardtmphi|Frekvensomformeren er for varm|Inverter too hot
+201,117|vfd(commfail|mdbscomflt)|Ingen kontakt med frekvensomformeren|No contact with the inverter
+206/3|gasleakage|Lekkasje av kuldemedium|Refrigerant leak
+212,214||Føleren for differansetrykk er defekt|Differential pressure sensor faulty
+213,215||For høyt trykkfall på vannsiden|Water pressure drop too high
+220,221||For lavt trykkfall på vannsiden|Water pressure drop too low
+222||Maskinen er ikke ferdig satt opp|The machine has not been set up
+224,225||Frikjølingsventilene står ikke der de skal|The free cooling valves are not where they should be
+231|tankwtsenf|Føleren i tanken er defekt|Tank sensor faulty
+240/3|wateroverheatalm|Vannet er for varmt|The water is too hot
+241||Alarm på varmt tappevann|Hot water alarm
+|dhwantilegalmev|Legionellaprogrammet melder fra|The legionella programme reports
+245||Kilden er for kald|The source is too cold
+|dischsheatlow|lowdischshalm|For lite overhetning i trykkgassen|Discharge superheat too low
+|shutdownalm|Stoppet av en feil|Stopped by a fault
+`;
+/* The air-cooled heat pumps keep their faults as words with a bit for each. What is the same fault as one above has the number of it. */
+const DAIKIN_BIT = {
+  u1: {7: 9, 10: 163, 11: 150, 12: 151, 14: 162, 15: ['Fordamperpumpa melder feil', 'Evaporator pump fault']}, u2: {1: 194, 2: 13, 14: 65, 15: 8}, u3: {0: 128, 1: 15, 15: 11},
+  u4: {0: ['Ingen kontakt med styringen for varmtvann', 'No contact with the hot water controller'], 1: ['Ingen kontakt med pumpa', 'No contact with the pump'], 2: 241, 3: ['Klokka er ikke stilt', 'The clock has not been set'], 4: ['Ingen kontakt med utedelen', 'No contact with the outdoor unit'],
+    5: ['Innedel og utedel hører ikke sammen', 'Indoor and outdoor unit do not match'], 6: ['Programmene i innedel og utedel passer ikke sammen', 'The programs of the indoor and outdoor unit do not match'], 7: 206, 8: ['Gassføleren er defekt', 'Gas sensor faulty'], 9: 231, 10: '240/3', 11: ['Legionellaprogrammet melder fra', 'The legionella programme reports'],
+    12: ['Ingen kontakt med ventilstyringen', 'No contact with the valve controller'], 13: ['Feil på avtrekksvifta', 'Extraction fan fault'], 14: 156, 15: 201},
+  u5: {0: ['Ingen kontakt med gassføleren i kompressorboksen', 'No contact with the leak detector in the compressor box'], 1: ['Ingen kontakt med gassføleren i hovedskapet', 'No contact with the leak detector in the main panel'], 2: ['Ingen kontakt med gassføleren i slaveskapet', 'No contact with the leak detector in the slave panel'], 3: 15},
+  k1: {0: 142, 1: 147, 4: 24, 5: 25, 6: 155, 10: 27, 11: 206, 13: 145, 14: 148}, k2: {0: 135, 2: 134, 6: ['For lite overhetning i trykkgassen', 'Discharge superheat too low'], 7: 153, 8: 127, 10: 166, 11: 190, 12: 189, 15: 12}, k3: {5: 183, 7: 201, 8: 199}, k4: {2: 33, 3: 199},
+};
+
 /* What the older and the newer Corrigo call alike. The newer has AI_, AO_ or DO_ in front of it. */
 const REGIN_FORAN = /^(?:Vent(?:Actual|Settings)\.(?:Cor|A|S)_|Cor_)/, REGIN_SUM = [/(^|_)SumAlarm(\(\d\))?$/, /(^|_)SumAlarm[ABC]$/], CORRIGO = [
   [/^OutDoorTemp$/i, {art: 'temp', sted: 'ute', rolle: 'pv'}], [/^IntakeAirTemp$/i, {art: 'temp', sted: 'inntak', rolle: 'pv'}], [/^SupplyAirTemp$/i, {art: 'temp', sted: 'tilluft', rolle: 'pv'}],
@@ -30,6 +326,18 @@ const REGIN_FORAN = /^(?:Vent(?:Actual|Settings)\.(?:Cor|A|S)_|Cor_)/, REGIN_SUM
   [/^(TimeForService|LowEfficiency|SupplyAir(Max|Min)Limit|(Max|Min)LimitSupplyTemp|ExtraControllercontollError|Deicingpress(ure)?Guard)$/i, {rolle: 'alarm'}],
 ];
 
+/* «keys|what stands in front|norsk|english|role,art=,sted=» to a list per key. SYS is the folder the unit's own settings lie in. */
+function lesHaler(t) {
+  const ut = new Map();
+  for (const l of t.trim().split('\n')) {
+    const [nk, foer, nb, en, mer] = l.split('|'), nye = {};
+    for (const m of (mer || '').split(',').filter(Boolean)) { const [k, v] = m.split('='); if (v === undefined) nye.rolle = k; else nye[k] = v; }
+    const under = foer ? new RegExp(foer.split(',').filter(Boolean).map((f) => (f === 'SYS' ? '(^|[._/])(system|iv\\d*)[._]$' : f)).join('|')) : null, naken = !!foer && foer.endsWith(',');
+    for (const k of nk.split(',')) { if (!ut.has(k)) ut.set(k, []); ut.get(k).push({under: naken && k !== 'ur' ? null : under, si: nb ? [nb, en] : null, nye}); }
+  }
+  return ut;
+}
+
 const SKJEMA_ORDBOK = {
 
   /* Two-letter component codes (TFM and what Norwegian plants use around it). */
@@ -44,7 +352,7 @@ const SKJEMA_ORDBOK = {
     IK: 'varmepumpe', IE: 'elkjel', IV: 'system', IB: 'kjel', IF: 'fjernvarme',
     OE: 'energimaaler', OF: 'energimaaler', OM: 'energimaaler',
     XZ: 'system', OU: 'system', OS: 'system', XS: 'system', XO: 'system', DI: 'system',
-    FO: 'omformer', UP: 'system', LZ: 'system', NT: 'tank', LI: 'varmekabel', ML: 'avgasser',
+    FO: 'omformer', UP: 'system', LZ: 'varmekabel', NT: 'tank', LI: 'varmekabel', ML: 'avgasser',
     // TF is a sensor in the way of writing before TFM. SI has an overheat thermostat and a fire thermostat, as an electric heater in a duct has.
     TF: 'temp', SI: 'varmebatteri',
   },
@@ -181,6 +489,8 @@ const SKJEMA_ORDBOK = {
   ],
   NAVNROLLE: [[/RelPos$/i, 'paadrag'], [/(SetPrc|SetPos)$/i, 'manuell']],
 
+  DAIKIN_FEIL, DAIKIN_BIT,
+
   /* A controller from a factory calls its points the same in every plant it is sent to, and among two thousand of them the twenty that are the
      plant are these. `merke` is what no other maker writes: three of them, and it is known who made it. Only then is the list looked in, and what
      is not in it is a setting, a limit or something worked out, and no part of the plant. A Corrigo stood with SAFLowSpeedPressure as what the
@@ -190,7 +500,10 @@ const SKJEMA_ORDBOK = {
      run, or whatever else tells that it is there. `over0` counts only when it reads more than nothing. `null0`: a 0 is an input with nothing on it.
      `type` is the kind of recovery it tells of, and `si` what it is when that is no part of a drawing. `volt`: the output is 0 to 10 V where the
      unit gives none, and `mb` that over Modbus the register is there whether the part is or not. `nest` is the next best: it counts where the
-     first one reads nothing, and `over` a state that is an alarm when it is above that number, which `al` is what to call. `foran` is what a list from the maker has in front of the name, `ogsaa` a second part the same point speaks for, and `sum` the alarms
+     first one reads nothing, and `over` a state that is an alarm when it is above that number, which `al` is what to call. `feil` is a number that
+     says which fault it is, `om` what the description has to say for the name to mean this, and `ellers` what it means when it does not. `maskin` is
+     a chiller or a heat pump, which has a drawing of its own. `kode` has the words for a state that is only a number, `enheter` what a bare number is counted in, and
+     `tom` is what a sensor that is not there reads. `foran` is what a list from the maker has in front of the name, `ogsaa` a second part the same point speaks for, and `sum` the alarms
      that stand whenever one of the others does, the widest first. */
   FABRIKK: {
     // Regin Corrigo with the older names, 2.x and 3.x. What it gives its valves and fans is volts on BACnet and per cent on Modbus, so the fans are read
@@ -230,6 +543,7 @@ const SKJEMA_ORDBOK = {
       [/^Supply air flow setpoint$/i, {art: 'mengde', sted: 'tilluft', rolle: 'sp'}], [/^Extract air flow setpoint$/i, {art: 'mengde', sted: 'avtrekk', rolle: 'sp'}], [/^(Outdoor air )?filter impurity$/i, {art: 'filter', sted: 'inntak', rolle: 'pv'}], [/^Extract air filter impurity$/i, {art: 'filter', sted: 'avtrekk', rolle: 'pv'}]]},
     // OJ Air2, the controller many build into their units. Exhausto sells it as EXcon. The names are from what OJ has written of it.
     oj: {navn: 'OJ Air2', null0: true, sum: [/^AlrActive$/], merke: /^(SWTC_|SW_(Out|Month)|HW2?_Frz|FCsupMtr|FCextMtr|ECsupMtr|BattEXC|Alr_Released|Ht2|FlwTmpCmp)/, liste: [
+      [/^DriftMode$/, {rolle: 'vender', si: ['Driftsmodus', 'Run mode'], kode: {100: ['lav hastighet', 'low speed'], 200: ['høy hastighet', 'high speed']}}],
       [/^OutDoorTemp$/, {art: 'temp', sted: 'ute', rolle: 'pv'}], [/^SupTemp$/, {art: 'temp', sted: 'tilluft', rolle: 'pv'}], [/^SupTempRegSet$/, {art: 'temp', sted: 'tilluft', rolle: 'sp'}], [/^ExtTemp$/, {art: 'temp', sted: 'avtrekk', rolle: 'pv'}], [/^ExtTempRegSet$/, {art: 'temp', sted: 'avtrekk', rolle: 'sp'}],
       [/^ExhaustTemp$/, {art: 'temp', sted: 'avkast', rolle: 'pv'}], [/^EfficiencyTemp$/, {art: 'temp', sted: 'ettergjenvinner', rolle: 'pv'}], [/^RoomTemp$/, {art: 'temp', sted: 'rom', rolle: 'pv'}],
       [/^HW1?_?BattTemp$/, {art: 'temp', sted: 'batteriretur', hvor: 'varmebatteri', rolle: 'pv'}], [/^HW2_?BattTemp$/, {art: 'temp', sted: 'batteriretur', hvor: 'ettervarme', rolle: 'pv'}],
@@ -289,9 +603,15 @@ const SKJEMA_ORDBOK = {
       [/^OUT INT HYDRAULIC POSTHEAT$/i, {art: 'ventil', hvor: 'varmebatteri', rolle: 'paadrag', volt: true, over0: true}], [/^OUT INT ELECT POSTHEAT$/i, {art: 'varmebatteri', hvor: 'varmebatteri', rolle: 'paadrag', valgfri: true}],
       [/^OUT EXT HYDRAULIC POSTHEAT$/i, {art: 'ventil', hvor: 'ettervarme', rolle: 'paadrag', volt: true, over0: true}], [/^OUT EXT ELECT POSTHEAT$/i, {art: 'varmebatteri', hvor: 'ettervarme', rolle: 'paadrag', valgfri: true}], [/^OUT EXT HYDRAULIC POSTCOOL/i, {art: 'ventil', hvor: 'kjolebatteri', rolle: 'paadrag', volt: true, over0: true}]]},
     // A chiller or heat pump from Carrier, or from Ciat. What is made is water, warm or cold, and it is drawn as the machine it is.
-    carrier: {navn: 'Carrier', maskin: true, merke: /^(GENUNIT_|PUMPSTAT_|LOADFACT_|ALARMRST_|MSTSLAVE_|GENCONF_)/, liste: [
-      [/^TEMP_LWT$/, {art: 'temp', sted: 'tur', rolle: 'pv'}], [/^GENUNIT_CTRL_PNT$/, {art: 'temp', sted: 'tur', rolle: 'sp'}], [/^TEMP_EWT$/, {art: 'temp', sted: 'retur', rolle: 'pv'}], [/^TEMP_OAT$/, {art: 'temp', sted: 'ute', rolle: 'pv'}], [/^PUMPSTAT_CL_WFLOW$/, {art: 'mengde', sted: 'tur', rolle: 'pv'}],
-      [/^PUMPSTAT_CL_PUMP_1$/, {art: 'pumpe', nr: 1, rolle: 'drift'}], [/^PUMPSTAT_CL_PUMP_2$/, {art: 'pumpe', nr: 2, rolle: 'drift', valgfri: true}], [/^GENUNIT_CAP_T$/, {art: 'varmepumpe', rolle: 'paadrag'}], [/^GENUNIT_CHIL_S_S$/, {art: 'varmepumpe', rolle: 'start'}]]},
+    carrier: {navn: 'Carrier', maskin: true, tom: -17.778, merke: /^(GENUNIT_|PUMPSTAT_|LOADFACT_|ALARMRST_|MSTSLAVE_|GENCONF_)/, sum: [/^GENUNIT_ALM$/, /^ALARMRST_ALM$/, /^ALARMRST_alarm_\dc$/],
+      enheter: [[/^LOADFACT_(delta_t|SH_[A-C])$/, 'K'], [/^(TEMP_\w+|GENUNIT_CTRL_(PNT|WT)(_rd|_wr)?|SETPOINT_[ch]sp\d|LOADFACT_(ctrl_avg|SUCT_T_[A-C])|DRV_CTRL_sct_sp_[a-c])$/, '°C'], [/^(PRESSURE_\w+|PUMPSTAT_CL_(WPIN|WPOUT|FILTR|WPMIN))$/, 'kPa'], [/^PUMPSTAT_CL_WFLOW$/, 'l/s'], [/^PUMPSTAT_CAPPOWER$/, 'kW'],
+        [/^(GENUNIT_(CAP[A-C]?_T|DEM_LIM(_rd|_wr)?)|OUTPUTS_EXVPos[A-C]|PUMPSTAT_CL_DvPos)$/, '%'], [/^RUNTIME_hr_/, 'h']], liste: [
+      [/^TEMP_LWT$/, {art: 'temp', sted: 'tur', rolle: 'pv'}], [/^GENUNIT_CTRL_PNT$/, {art: 'temp', sted: 'tur', rolle: 'sp'}], [/^TEMP_EWT$/, {art: 'temp', sted: 'retur', rolle: 'pv'}], [/^TEMP_OAT$/, {art: 'temp', sted: 'ute', rolle: 'pv'}], [/^PUMPSTAT_CL_WFLOW$/, {art: 'mengde', sted: 'tur', rolle: 'pv', si: ['Vannmengde gjennom maskinen', 'Water flow through the machine']}],
+      [/^PUMPSTAT_CL_PUMP_1$/, {art: 'pumpe', nr: 1, rolle: 'drift', si: ['Pumpe 1', 'Pump 1']}], [/^PUMPSTAT_CL_PUMP_2$/, {art: 'pumpe', nr: 2, rolle: 'drift', valgfri: true, si: ['Pumpe 2', 'Pump 2']}], ...CARRIER]},
+    // The MicroTech controller of a Daikin, water-cooled or air-cooled, by the longer names and by the newer ones.
+    daikin: {navn: 'Daikin', maskin: true, feilnavn: true, uten: /['._]/g, merke: /^(ActiveLvgWaterTarget|ActTempStp|ChillerCapacity|ActCapacity|ActiveCapacityLimit|ActCapacityLim|LvgEvapWaterTempUnit|EvapLvgWTemp|AVFaultAlarmCode|AVProblemAlarmCode|AVWarningAlarmCode)$/,
+      sum: [/^(AlarmDigitalOutput|AlarmOutput)$/, /^(Unit|C\d)[.']?ShutdownAlm$/, /^AV(Fault|Problem|Warning)Alarm$/],
+      enheter: [[/^(ChillerCapacity|ActCapacity|Act(ive)?CapacityLim(it)?|(Network)?CapacityLimit(Pct|Setpoint|Setpt)|C\dComp\d(RLA(Percent)?|ActCap(acity)?))$/, '%'], [/(OperHours|RunHours|RunHrs\d?|Comp\dHours)$/, 'h'], [/(WaterTarget|TempStp|TempSetpoint|WTemp|WaterTemp(Unit)?|SatRefTemp|SuctTemp|DischTemp|OutdoorAirTemp)$/, '°C']], liste: DAIKIN},
     // The energy valve and the energy meter of Belimo. No part of a drawing on its own, but a meter, and it says nowhere in words what it reads.
     belimo: {navn: 'Belimo', merke: /^\w+_UnitSel$/, liste: [
       [/^RelPos$/, {si: ['Stilling ventil', 'Valve position']}], [/^SpRel$/, {si: ['Settpunkt ventil', 'Valve setpoint']}], [/^AbsFlow_UnitSel$/, {si: ['Vannmengde', 'Water flow']}], [/^RelFlow$/, {si: ['Vannmengde i prosent', 'Water flow in per cent']}], [/^SpAbsFlow_UnitSel$/, {si: ['Settpunkt vannmengde', 'Water flow setpoint']}],
@@ -366,6 +686,129 @@ const SKJEMA_ORDBOK = {
     [/^(start|st|do|bo|s\d?|\w{2}_do|cmd|on)$/, 'start'],
     [/^(feil|al|alarm|err|error|fault|\w{2}_feil|\w+_al|\w+alarm|viftevakt|trykkvakt|frost\w*|qt_di|overopph\w*|branntermostat|overtemp\w*|overheat\w*|lekk\w*|leak\w*)$/, 'alarm'],
   ],
+
+  /* The signals a controller has under the same name in every building, said with words. Looked up by the end of the name; # is a number, and is put
+     back where the words have one. The second column is what has to stand in front: SpMin is the lowest supply temperature under the system, and the
+     lowest output under a fan. The last column is for what the name alone was read wrongly as. */
+  HALEORD: lesHaler(String.raw`
+x#|utek,kurve,rt\d{3}_u[._]$,_k[._]$|Knekkpunkt #, utetemperatur|Breakpoint #, outdoor temperature|innstilling
+y#|utek,kurve,rt\d{3}_u[._]$,_k[._]$|Knekkpunkt #, settpunkt|Breakpoint #, setpoint|innstilling
+rmin|utek,kurve|Laveste settpunkt fra kurven|Lowest setpoint from the curve|innstilling
+rmax|utek,kurve|Høyeste settpunkt fra kurven|Highest setpoint from the curve|innstilling
+rakt|utek,kurve,rt\d{3}_u[._]$|Utregnet settpunkt|Calculated setpoint|
+r_x_akt|utek,kurve|Utetemperaturen kurven bruker|Outdoor temperature the curve uses|
+offnatt|utek,kurve,kjolesp|Forskyvning om natta|Offset at night|innstilling
+offsett,offset|utek,kurve,kjolesp|Forskyvning av kurven|Offset of the curve|innstilling
+kainntak|SYS|||start,art=spjeld,sted=inntak,kode=KaInntak
+kaavtrekk|SYS|||start,art=spjeld,sted=avtrekk,kode=KaAvtrekk
+s|[._/]kainntak[._/]$|||start,art=spjeld,sted=inntak,kode=KaInntak
+s|[._/]kaavtrekk[._/]$|||start,art=spjeld,sted=avtrekk,kode=KaAvtrekk
+co2_sp|jv\d+[a-z]?[._/]$|Settpunkt CO2|CO2 setpoint|innstilling
+co2_sp||Settpunkt CO2|CO2 setpoint|
+nattkjol|SYS|Nattkjøling tillatt|Night cooling allowed|innstilling,hvor=
+kjolgjen|SYS|Kjølegjenvinning tillatt|Cooling recovery allowed|innstilling,hvor=
+sp_nk1|SYS|Nattkjøling, minste forskjell inne og ute|Night cooling, least difference indoors to outdoors|innstilling
+sp_nk2|SYS|Nattkjøling, hysterese|Night cooling, hysteresis|innstilling
+sp_nk_start|SYS|Nattkjøling, settpunkt rom|Night cooling, room setpoint|innstilling
+spmin|SYS|Laveste tilluftstemperatur|Lowest supply temperature|innstilling
+spmax|SYS|Høyeste tilluftstemperatur|Highest supply temperature|innstilling
+spmin|jv\d+|Laveste pådrag vifte|Lowest fan output|innstilling
+spmax|jv\d+|Høyeste pådrag vifte|Highest fan output|innstilling
+spfast|SYS|Fast tilluftstemperatur|Fixed supply temperature|innstilling
+spavtrekk|SYS|Ønsket avtrekkstemperatur|Wanted extract temperature|
+aktsptill,spakttill|SYS|Gjeldende settpunkt tilluft|Supply setpoint in force|sp
+sysvendersd|SYS|Systemvender SD|System switch, BMS|vender
+systavle|SYS|Systemvender i tavla|System switch on the panel|vender
+systemfeil||Systemfeil|System fault|alarm
+modus,ymod|SYS|Valgt regulering|Chosen control|vender
+aktmodus,yaktmod|SYS|Regulering nå|Control now|annet
+sputeveksel|SYS|Utegrense for utekompensering|Outdoor limit for weather compensation|innstilling
+sputelav|SYS|Utegrense for lav hastighet|Outdoor limit for low speed|innstilling
+maks_vinkel|SYS|Største spjeldåpning|Largest damper opening|
+akt_optimizer|SYS|Optimizer, signal nå|Optimizer, signal now|
+sfp||SFP-faktor|Specific fan power|
+ur,schedonoff,shedonoff|onoff,|Tidsprogram, drift|Schedule, running|annet
+ur,schedlavhoy,shedlavhoy|lavhoy,|Tidsprogram, høy hastighet|Schedule, high speed|annet
+ur,schedns,shedns|sc?hedns,|Tidsprogram, nattsenking|Schedule, night setback|annet
+ur|lokalt|Lokalt ur i bruk|Local schedule in use|annet
+ur||Tidsprogram|Schedule|annet
+rem|onoff|Ur fra SD, drift|BMS schedule, running|annet
+rem|lavhoy|Ur fra SD, høy hastighet|BMS schedule, high speed|annet
+rem|sc?hedns|Ur fra SD, nattsenking|BMS schedule, night setback|annet
+rem|sc?hed,[._]ur(_\w+)?[._]$|Ur fra SD|BMS schedule|annet
+hb,heartbeat||Livstegn fra SD for urstyring|Heartbeat from the BMS for its schedules|annet
+reboot||Start undersentralen på nytt|Restart the controller|annet
+bk#_com||Kommunikasjonsfeil, busskobler #|Communication fault, coupler #|alarm
+comfault||Kommunikasjonsfeil|Communication fault|alarm
+com|xz\d+[._]$|Kommunikasjonsfeil|Communication fault|alarm
+qe#||Elektrisk vern|Electrical protection|alarm
+qh#,qh#_#||Lekkasjevakt|Leak guard|alarm
+xs#||Bryter|Switch|
+modul_#_error||Feil på modul #|Fault on module #|alarm
+rp|rd\d+[._]$|||pv
+sp_natt,sp_na,b_natt||Settpunkt natt|Night setpoint|innstilling
+b_spar,sp_spar||Settpunkt sparing|Economy setpoint|innstilling
+dz_dag||Dødsone dag|Dead zone by day|innstilling
+dz_natt||Dødsone natt|Dead zone at night|innstilling
+dz_spar||Dødsone sparing|Dead zone, economy|innstilling
+splav||Settpunkt lav|Low setpoint|innstilling
+sphoy||Settpunkt høy|High setpoint|innstilling
+lys_afors||Lys, forsinkelse av|Light, delay off|innstilling
+sp_sb||Settpunkt standby|Standby setpoint|innstilling
+rb_fors||Bevegelse, forsinkelse|Motion, delay|innstilling
+sputestart,sp_utetemp||Utetemperatur for start|Outdoor temperature for start|innstilling
+sputehyst||Utetemperatur, hysterese for stopp|Outdoor temperature, hysteresis for stop|innstilling
+sputelimit1||Utetemperatur for 50 %|Outdoor temperature for 50 %|innstilling
+sputelimit2||Utetemperatur for 100 %|Outdoor temperature for 100 %|innstilling
+rt_uteblokk||Kjøling sperret under utetemperatur|Cooling blocked below outdoor temperature|innstilling
+ll_virkningsgrad||Grense for lav virkningsgrad|Limit for low efficiency|innstilling
+frikj_akt,frikj_aktiv||Frikjøling aktiv|Free cooling active|
+sp_tid|xs6\d\d|Overtid, varighet|Overtime, duration|innstilling
+start|xs6\d\d|Overtid, start|Overtime, start|
+aktdag||Forbruk i dag|Use today|annet
+fordag||Forbruk i går|Use yesterday|annet
+aktuke||Forbruk denne uka|Use this week|annet
+foruke||Forbruk forrige uke|Use last week|annet
+aktmnd||Forbruk denne måneden|Use this month|annet
+formnd||Forbruk forrige måned|Use last month|annet
+aktaar,aktår||Forbruk i år|Use this year|annet
+foraar,forår||Forbruk i fjor|Use last year|annet
+total|forbruk,m[aå]ler,r?fb?\d,[oe][em]\d|Forbruk totalt|Total use|
+preset|forbruk,m[aå]ler,r?fb?\d,oe\d|Startverdi for telleren|Start value of the counter|innstilling
+reset|forbruk,m[aå]ler,r?fb?\d,oe\d|Nullstill telleren|Reset the counter|innstilling
+sumwatt,watttot||Effekt|Power|
+wattl#||Effekt L#|Power L#|
+sumvar,vartot||Reaktiv effekt|Reactive power|
+var_l#,varl#||Reaktiv effekt L#|Reactive power L#|
+sumva,vatot||Tilsynelatende effekt|Apparent power|
+va_l#||Tilsynelatende effekt L#|Apparent power L#|
+voltl#_n||Spenning L# til N|Voltage L# to N|
+voltl#_l#||Spenning L# til L#|Voltage L# to L#|
+ampl#||Strøm L#|Current L#|
+kwhl#||Energi L#|Energy L#|
+kwhtot||Energi totalt|Total energy|
+kvarhtot||Reaktiv energi totalt|Total reactive energy|
+cosphil#||Effektfaktor L#|Power factor L#|
+cosphisum||Effektfaktor|Power factor|
+hz||Frekvens|Frequency|
+rmin|reg,pid,optimi|Regulator, laveste pådrag|Controller, lowest output|innstilling
+rmax|reg,pid,optimi|Regulator, høyeste pådrag|Controller, highest output|innstilling
+rp|reg,pid,optimi|Regulator, forsterkning|Controller, gain|innstilling
+ri|reg,pid,optimi|Regulator, integrasjonstid|Controller, integral time|innstilling
+rd|reg,pid,optimi|Regulator, derivasjonstid|Controller, derivative time|innstilling
+invers|reg,pid,optimi|Regulator, snudd virkning|Controller, reversed action|innstilling
+sp[#]|mp_?bus|Spjeld #, settpunkt|Damper #, setpoint|
+pos[#]|mp_?bus|Spjeld #, stilling|Damper #, position|
+m3h[#]|mp_?bus|Spjeld #, luftmengde|Damper #, air flow|
+err[#]|mp_?bus|Spjeld #, feil|Damper #, fault|
+nom[#]|mp_?bus|Spjeld #, nominell luftmengde|Damper #, nominal air flow|innstilling
+akt_min[#]|mp_?bus|Spjeld #, minste luftmengde|Damper #, lowest air flow|innstilling
+akt_max[#]|mp_?bus|Spjeld #, største luftmengde|Damper #, highest air flow|innstilling
+cpu||CPU-bruk|CPU use|annet
+disk||Diskbruk|Disk use|annet
+memtot||Minnebruk|Memory use|annet
+memprog||Minnebruk, programmet|Memory use, the program|annet
+`),
 
   /* The same, from the description, for names with no tail to read. */
   ROLLE: [

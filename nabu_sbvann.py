@@ -11,6 +11,7 @@ import copy
 import re
 import xml.etree.ElementTree as ET
 
+import nabu_ur
 from nabu_sbanlegg import Anlegg, K, System, _kursord, _retur, kurser
 from nabu_sbmal import INC, MOD, Side, _bytt, _felt_her, _lerret, _logg, _mal, _mellom, _skriv, _tekst, _ur, boks, felles_p, flytt, inkl, kloss, kort_nr, linje, rader
 
@@ -623,7 +624,7 @@ def _ledig(side: Side, nede: bool, slutt: float) -> float | None:
 
 
 # --------------------------------------------------------------------------- the cards under the picture
-def _vannkort(side: Side, ks: list[Kurs], hoved: System, klynge: list[System]) -> None:
+def _vannkort(side: Side, ks: list[Kurs], hoved: System, klynge: list[System], spec: dict) -> None:
     """The cards, the time programs and the logs, one for each thing that has it."""
     v = Side("varme", hoved.base)
     nr = kort_nr(hoved)
@@ -660,8 +661,13 @@ def _vannkort(side: Side, ks: list[Kurs], hoved: System, klynge: list[System]) -
     ur = _mellom(v, "Tidprogram", "Logger")[0]
     tid = [(q.navn[2], q) for q in ks if q.tur and (q.tur.p("K_UR", "K_Offnatt", "UR") or q.s.k.get(("04", q.tur.komp + "_UR")))]
     urer = []
-    for i, (navn, _) in enumerate(tid):
-        urer.append(_ur(ur, f"{navn}-UR", i + 1))
+    lest = [nabu_ur.statsbyggs(spec, s) for s in klynge]
+    if all(l_ is None for l_ in lest):
+        for i, (navn, _) in enumerate(tid):
+            urer.append(_ur(ur, f"{navn}-UR", i + 1))
+    for u in (u for l_ in lest for u in l_ or []):
+        q = next((q for q in ks if any(k and re.search(rf"(^|[_.]){k.komp}(?![A-Z0-9])", u["rest"]) for k in (q.tur, q.pumpe, q.ventil, q.ret))), None)      # the circuit whose sensor, pump or valve it is named after
+        urer.append(_ur(ur, f"{q.navn[2]}-UR" if q else "Drifts-UR" if u["hva"] == "drift" else u["beskr"] or "Tids-UR", 0, side.sti(u["o"])))
     mal = _mellom(v, "Logger", "")[0]
     logger = []
     if st.regulert or st.tur:

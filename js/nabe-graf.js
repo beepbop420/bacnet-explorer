@@ -1,9 +1,8 @@
-/* NABE - pointing at a curve.
+/* NABE - pointing at a controller's own trend log.
 
-   Both curves - the live trend in the inspector and a controller's own
-   trend log - answer the pointer: a hairline drops to the nearest sample,
-   a dot sits on it, and a label says when and what. The label stays on
-   the side of the line away from the edge, so it never runs off the panel.
+   A hairline drops to the nearest sample, a dot sits on it, and a label
+   says when and what. The label stays on the side of the line away from
+   the edge, so it never runs off the panel.
    Loaded after app.js and shares its globals. */
 'use strict';
 
@@ -16,18 +15,10 @@
   const lokal = () => (SPRAAK === 'en' ? 'en-GB' : 'nb-NO');
   const tall = (v) => { const n = Number(v); return Number.isFinite(n) ? visTall(n) : String(v); };
 
-  // The samples behind a curve: [time text, value] for each point drawn.
-  function punkter(svg) {
-    if (svg.dataset.kilde === 'logg') {
-      const enhet = (S.tlData && S.tlData.unit) || '';
-      return (S.tlPunkter || []).map(r => { const t = new Date(String(r.ts || '').replace(' ', 'T')); return [isFinite(t) ? t.toLocaleString(lokal(), {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : String(r.ts || ''), `${tall(r.value)} ${enhet}`.trim()]; });
-    }
-    const p = S.pointIndex && S.pointIndex.get(S.selected);
-    const enhet = (p && p.unit_symbol) || '';
-    const tider = S.selHistT || [];
-    return S.selHist.filter(v => typeof v === 'number').map((v, i) => [
-      tider[i] ? new Date(tider[i]).toLocaleTimeString(lokal(), {hour: '2-digit', minute: '2-digit', second: '2-digit'}) : '',
-      `${tall(v)} ${enhet}`.trim()]);
+  // The samples behind the curve: [time text, value] for each point drawn.
+  function punkter() {
+    const enhet = (S.tlData && S.tlData.unit) || '';
+    return (S.tlPunkter || []).map((r) => { const t = new Date(String(r.ts || '').replace(' ', 'T')); return [isFinite(t) ? t.toLocaleString(lokal(), {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : String(r.ts || ''), `${tall(r.value)} ${enhet}`.trim()]; });
   }
 
   function rydd(svg) {
@@ -38,7 +29,7 @@
   document.addEventListener('pointermove', (e) => {
     const svg = e.target.closest && e.target.closest('svg.trend[data-kilde]');
     if (!svg) { if (!lapp.hidden) document.querySelectorAll('svg.trend').forEach(rydd); return; }
-    const pts = punkter(svg);
+    const pts = punkter();
     const linje = svg.querySelector('polyline');
     if (pts.length < 2 || !linje) return;
     const r = svg.getBoundingClientRect();

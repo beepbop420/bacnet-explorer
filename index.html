@@ -283,6 +283,9 @@
           <button id="preBtn" class="sett-rad bryter" role="switch">Forhåndsles enheter
             <small>Leser de andre enhetene i bakgrunnen etter et skann</small>
             <span id="preState" class="menu-state"></span></button>
+          <button id="folgBtn" class="sett-rad bryter" role="switch">Følg med i bakgrunnen
+            <small>Leser rolig videre når vinduet ligger bak de andre, så du kan spole tilbake til det som skjedde</small>
+            <span id="folgState" class="menu-state"></span></button>
           <button id="rescanBtn" class="sett-rad bryter" role="switch">Overvåk nettet
             <small>Søker jevnlig etter enheter som faller inn og ut</small>
             <span id="rescanState" class="menu-state"></span></button>
@@ -339,13 +342,13 @@
     </div>
   </div>
 
-  <div id="zoomOverlay" class="zoom-overlay" role="dialog" aria-modal="true" hidden>
+  <div id="zoomOverlay" class="zoom-overlay" role="dialog" aria-modal="true" aria-labelledby="zoomName" hidden>
     <div class="zoom-card">
       <button id="zoomClose" class="zoom-x" title="Lukk (Esc)" aria-label="Lukk">✕</button>
       <div id="zoomName" class="zoom-name"></div>
       <div id="zoomDesc" class="zoom-desc"></div>
       <div id="zoomVal" class="zoom-val">–</div>
-      <div id="zoomMeta" class="zoom-meta"></div>
+      <p id="zoomFakta" class="zoom-fakta"></p>
       <div id="zoomKurve" class="zoom-kurve"></div>
     </div>
   </div>
@@ -499,7 +502,7 @@
       </div>
       <div id="selBar" class="selbar" role="toolbar" hidden>
         <span id="selCount" class="selbar-count" title="Ctrl-klikk for enkeltrader, Shift for område, Ctrl+A for alle">0 valgt</span>
-        <button id="selPin" class="btn"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.800l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z"/></svg>Fest</button>
+        <button id="selPin" class="btn"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate(40 12 12)"><path d="M9.600 4.600h4.800M10.400 4.600l-.5 5.600-2.600 3.200h9.400l-2.600-3.200-.5-5.600M12 13.400v6.200"/></g></svg>Fest</button>
         <button id="selCopy" class="btn"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="12" height="12" rx="2.5"/><path d="M15.500 8.500V6A2.500 2.500 0 0 0 13 3.500H6A2.500 2.500 0 0 0 3.500 6v7A2.500 2.500 0 0 0 6 15.500h2.500"/></svg>Kopier</button>
         <button id="selCov" class="btn" title="Sett COV-inkrement på de markerte analoge punktene" hidden><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18h4.500v-5H13V8h4.500V4"/></svg>COV-inkrement…</button>
         <span class="selbar-skriv" hidden><select id="selPri" class="field" title="Prioritet som frigis"></select><button id="selRel" class="btn" title="Skriv Null til valgt prioritet på alle markerte punkter"><svg class="strek" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.500" y="10.500" width="15" height="10" rx="2.500"/><path d="M8 10.500V7.500a4 4 0 0 1 7.700-1.500"/></svg>Frigi</button></span>
@@ -509,8 +512,7 @@
 
     <div class="splitter" data-pane="side" title="Dra for å endre bredde, dobbeltklikk for å nullstille"></div>
 
-    <aside class="pane pane-side">
-      <div class="pane-head">Inspektør</div>
+    <aside class="pane pane-side" aria-label="Valgt punkt">
       <div id="inspector" class="pane-body">
         <div class="empty">Velg et punkt</div>
       </div>
@@ -587,10 +589,12 @@
 <script src="/js/nabu-bygg.js"></script>
 <script src="/js/nabu-rortegning.js"></script>
 <script src="/js/nabu-stasjon.js"></script>
+<script src="/js/nabu-levende.js"></script>
 <script src="/js/nabu-palett.js"></script>
 <script src="/js/nabu-koblinger.js"></script>
 <script src="/js/nabu-klar.js"></script>
 <script src="/js/nabo-flate.js"></script>
+<script src="/js/nabu-planles.js"></script>
 <script src="/js/nabo-plan.js"></script>
 <script src="/js/nabe-peker.js"></script>
 <script src="/js/nabe-pekere.js"></script>
@@ -643,6 +647,8 @@
 <script src="/js/nabe-orientering.js"></script>
 <script src="/js/nabe-lesing.js"></script>
 <script src="/js/nabe-tegning.js"></script>
+<script src="/js/nabe-maskin.js"></script>
+<script src="/js/nabe-klemmer.js"></script>
 <script src="/js/nabe-skjema.js"></script>
 <script src="/js/nabe-moderne.js"></script>
 <script src="/js/nabe-kurve.js"></script>
@@ -652,6 +658,8 @@
 <script src="/js/nabe-folg.js"></script>
 <script src="/js/nabe-gata.js"></script>
 <script src="/js/nabe-kart.js"></script>
+<script src="/js/nabe-tid.js"></script>
+<script src="/js/nabe-tingen.js"></script>
 <script src="/js/nabe-lete.js"></script>
 <script src="/js/nabe-syn.js"></script>
 <script src="/js/nabe-raad.js"></script>

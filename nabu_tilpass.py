@@ -21,7 +21,7 @@ import nabu_modul as nm
 
 INC, KOMP = "Include", "Komponentbilder"
 _ROLLE = {
-    "UT": r"AU|AO|C|Aur|P[aå]a?drag|Gn|Out|Utg",
+    "UT": r"AU|AO|C|Aur|P[aå]a?drag|Gn|Out|Utg|RelPerf",
     "MODUS": r"Auto|AM|KMD|HOA|Vender|Modus|Sw",
     "MAN": r"Manuell|MAN|Man|ManVerdi",
     "START": r"DO|Start|S|BO|Cmd|Kommando|St",
@@ -39,6 +39,7 @@ _LIKE = (
     ("Utekomp_rAkt", "SPK", "SP_Akt", "Utekomp_SPK"), ("Utekomp_Offsett", "Utekomp_Offset", "Utekomp_OffSett"), ("Err", "Feil", "A", "Alarm", "KomErr", "COM"),
 )
 _PRE = r"(SB|JP|JV|LX|LR|LV|LK|QT|XS|SM)"
+_DATA = re.compile(r"Data[_/](?=\w)")                                  # the structure the signals came out of, not a part of what they are
 
 
 @functools.lru_cache(maxsize=512)
@@ -73,6 +74,11 @@ def finn(navn: str, har: set[str] | dict, hint: str = "") -> str | None:
     lav = {h.lower(): h for h in har}
     if navn.lower() in lav:
         return lav[navn.lower()]
+    for h in sorted(har):
+        if _DATA.match(h) and _DATA.sub("", h, count=1) == navn:
+            return h
+    if m := re.fullmatch(r"Au([AB])", navn):                          # the speed of the one pump of two, as the bus says it
+        return next((h for h in sorted(har) if re.fullmatch(rf"(?:Agg|Pumpe|JP)_?{m[1]}[_/](?:RelPerf|P[aå]a?drag|Speed|Hastighet|AU|AO|C)", h, re.I)), None)
     for g in _LIKE:
         if navn == g[0]:
             for a in g[1:]:
@@ -82,7 +88,7 @@ def finn(navn: str, har: set[str] | dict, hint: str = "") -> str | None:
     if rolle is None:
         return None
     vil = pre or hint
-    kand = {h: _del(h) for h in har}
+    kand = {h: _del(_DATA.sub("", h, count=1) if _DATA.match(h) else h) for h in har}
     for r in (rolle, *_ELLERS.get(rolle, ())):
         for h, (p, q) in sorted(kand.items()):
             if q == r and p and p == vil:
@@ -95,18 +101,79 @@ def finn(navn: str, har: set[str] | dict, hint: str = "") -> str | None:
     return None
 
 
+_BLOKK = re.compile(r"[ \t]*<(Picture|BoundLabel|Label|ImageButton)\b[^>]*?(?:/>|>.*?</\1>)\r?\n?", re.S)
+_LEST = re.compile(r'<(?!ToolTip|Popup|Action)\w*Binding\b[^>]*?\bord="\$\((\w+)\)(?:/([^"|]*))?"[^>]*?(?:/>|>(.*?)</\w*Binding>)', re.S)
+
+
+def _lyver(blokk: str) -> set[tuple[str, str]]:
+    """The signals a widget says something untrue without: the yellow hand that only a value can hide, the lamp of a start signal, the words the
+    module has standing there until a value comes. The symbol of a valve or a motor is true whether it has a signal or not."""
+    hode = blokk[:blokk.index(">")]
+    ut = set()
+    for m in _LEST.finditer(blokk):
+        if 'degradeBehavior="hide"' not in m[0][:m[0].index(">")]:
+            gir = set(re.findall(r'<\w+ name="(visible|image|text)"', m[3] or ""))
+            if ("visible" in gir and re.search(r'\b(image|text)="(?!null")[^"]', hode)) or ("image" in gir and re.search(r'\bimage="[^"]*/symbols/box/', hode)) or ("text" in gir and re.search(r'\btext="[^"]*[^"\s]', hode)):
+                ut.add((m[1], m[2] or ""))
+    return ut
+
+
+@functools.lru_cache(maxsize=512)
+def _uten(x: str) -> frozenset:
+    """{(variable, name)} a picture can not be without, or it says something that is not so."""
+    return frozenset(q for m in _BLOKK.finditer(x) for q in _lyver(m[0]))
+
+
+# The yellow hand of the module goes away at state 3, where the Beckhoff programs have their Auto. Others count differently.
+_HAAND = re.compile(r'(map="baja:Boolean )3=false;(?:[\d,]+=true;)?default=true;|(map="gx:Image )3=;default=([^";]*hand_yellow[^";]*);')
+_VENDER = re.compile(r'<(\w*Binding)\b[^>]*?\bord="\$\((\w+)\)(?:/([^"|]*))?"(?:[^>]*[^/>])?>(.*?)</\1>', re.S)
+
+
+@functools.lru_cache(maxsize=512)
+def _hender(x: str) -> frozenset:
+    """{(variable, name)} of the switches a picture shows a hand for."""
+    return frozenset((m[2], m[3] or "") for m in _VENDER.finditer(x) if _HAAND.search(m[4]))
+
+
+def _med_auto(x: str, auto: dict[tuple[str, str], str]) -> str:
+    """The hands of a picture with the states that mean Auto on the switch they look at, and never a hand where the switch has no Auto."""
+    def ny(m: re.Match) -> str:
+        n = auto.get((m[2], m[3] or ""))
+        if n is None:
+            return m[0]
+        return _HAAND.sub(lambda h: (f"{h[1]}{n or 3}=false;default={'true' if n else 'false'};" if h[1] else f"{h[2]}{n or 3}=;default={h[3] if n else 'null'};"), m[0])
+    return _VENDER.sub(ny, x)
+
+
+def autotilstander(punkter) -> dict[str, str]:
+    """{path: "1" or "1,4", or "" for a switch with no Auto} for the switches where Auto is something else than 3; (path, [(number, words)])."""
+    ut = {}
+    for sti, tilst in punkter:
+        if len(tilst) > 1:
+            n = ",".join(str(i) for i, t in tilst if re.match(r"auto", t, re.I))
+            if n != "3":
+                ut[sti] = n
+    return ut
+
+
 class Bibliotek:
     """The adapted copies of one package: {file inside the plant's folder: xml}, one per picture and set of names."""
 
-    def __init__(self, mappe: str):
-        self.mappe, self.filer, self._sett = mappe, {}, {}
+    def __init__(self, mappe: str, auto: dict[str, str] | None = None):
+        self.mappe, self.filer, self._sett, self.auto = mappe, {}, {}, auto or {}
 
-    def fil(self, sti: str, bytt: dict[tuple[str, str], str], slags: str) -> str:
-        """The ord of a copy of module picture `sti` where the names in `bytt` are exchanged."""
-        nok = (sti, tuple(sorted(bytt.items())))
+    def fil(self, sti: str, bytt: dict[tuple[str, str], str], slags: str, borte: frozenset = frozenset(), xml: str | None = None,
+            auto: dict[tuple[str, str], str] | None = None) -> str:
+        """The ord of a copy of module picture `sti` where the names in `bytt` are exchanged, and what would say something untrue without the
+        signals in `borte` is taken out. With `xml` it is a picture that came with the page, `sti` is its place in the plant's folder."""
+        nok = (sti, tuple(sorted(bytt.items())), tuple(sorted(borte)), tuple(sorted((auto or {}).items())))
         if nok in self._sett:
             return self._sett[nok]
-        x = nk.modul_fil(sti) or ""
+        x = nk.modul_fil(sti) or "" if xml is None else xml
+        if auto:
+            x = _med_auto(x, auto)
+        if borte:
+            x = _BLOKK.sub(lambda m: "" if _lyver(m[0]) & borte else m[0], x)
         for (var, fra), til in sorted(bytt.items(), key=lambda i: -len(i[0][1])):
             if var:
                 x = re.sub(rf"(\$\({var}\)/){re.escape(fra)}(?=[|\"<]|/set)", lambda m: m.group(1) + til, x)
@@ -116,9 +183,14 @@ class Bibliotek:
         navn = sti.rsplit("/", 1)[-1][:-3]
         n = 1 + sum(1 for f in self.filer if re.match(rf"{slags}/{re.escape(navn)}(_\d+)?\.px$", f))
         f = f"{slags}/{navn}{'' if n == 1 else f'_{n}'}.px"
-        ord_mod = "module://" + nk.modulnavn() + "/" + sti
+        ord_mod = "module://" + nk.modulnavn() + "/" + sti if xml is None else sti
         les = ", ".join(f"{b} for {a}" for (_, a), b in sorted(bytt.items()))
-        x = re.sub(r"(<px\b)", lambda m: f"<!-- NABU: kopi av {ord_mod}. Leser {les}, for det er det punktene heter her. -->\n" + m.group(1), x, count=1)
+        hva = [f"Leser {les}, for det er det punktene heter her."] if bytt else []
+        if borte:
+            hva.append(f"Uten {', '.join(sorted({b or a for a, b in borte}))}, som ikke finnes her.")
+        if auto:
+            hva.append(f"Auto er tilstand {', '.join(sorted({n for n in auto.values() if n}))} her." if any(auto.values()) else "Venderen har ingen Auto her.")
+        x = re.sub(r"(<px\b)", lambda m: f"<!-- NABU: kopi av {ord_mod}. {' '.join(hva)} -->\n" + m.group(1), x, count=1)
         self.filer[f] = x
         self._sett[nok] = f"file:^{self.mappe}/{f}"
         return self._sett[nok]
@@ -138,13 +210,13 @@ class Bibliotek:
         return self._sett[nok]
 
 
-def _bytter(sti: str, mappe_for, har_i) -> dict[tuple[str, str], str]:
-    """{(variable, name asked for): the name that is there} for one picture; mappe_for(variable) -> (folder, hint)."""
+def _bytter(leser: tuple[tuple[str, str], ...], mappe_for, har_i) -> dict[tuple[str, str], str]:
+    """{(variable, name asked for): the name that is there} for a picture that reads `leser`; mappe_for(variable) -> (folder, hint)."""
     ut = {}
     spurt: dict[str, set[str]] = {}
-    for var, slot in behov(sti):
+    for var, slot in leser:
         spurt.setdefault(var, set()).add(slot)
-    for var, slot in behov(sti):
+    for var, slot in leser:
         m = mappe_for(var)
         if not m:
             continue
@@ -161,36 +233,60 @@ def _bytter(sti: str, mappe_for, har_i) -> dict[tuple[str, str], str]:
 _INC = re.compile(r'<PxInclude\b[^>]*?>')
 
 
-def side(xml: str, base: str, kjente: set[str], bib: Bibliotek) -> str:
-    """A page with every include that asks for missing names pointed at a copy that asks for the right ones."""
-    @functools.lru_cache(maxsize=None)
-    def har_i(mappe: str) -> frozenset:
-        n = len(mappe) + 1
-        return frozenset(o[n:] for o in _under(mappe))
+_TRE: list[tuple[set, int, dict[str, list[str]], dict[str, frozenset]]] = []
 
-    barn: dict[str, list[str]] = {}
+
+def _treet(kjente: set[str]) -> tuple[dict[str, list[str]], dict[str, frozenset]]:
+    """What lies in each folder, and what has been asked about it. Every page of a plant asks about the same set of paths."""
+    for k, n, barn, husk in _TRE:
+        if k is kjente and n == len(kjente):
+            return barn, husk
+    barn, husk = {}, {}
     for o in kjente:
         barn.setdefault(o.rsplit("/", 1)[0], []).append(o)
+    _TRE.insert(0, (kjente, len(kjente), barn, husk))
+    del _TRE[2:]
+    return barn, husk
 
-    def _under(mappe: str) -> list[str]:
-        ut, ko = [], [mappe]
-        while ko:
-            for b in barn.get(ko.pop(), ()):
-                ut.append(b)
-                ko.append(b)
-        return ut
+
+_EGET = {"out", "status", "enabled", "facets", "fallback", "proxyExt", "Alarm", "Logg", "description"}               # what every point has under it
+
+
+def side(xml: str, base: str, kjente: set[str], bib: Bibliotek, egne: dict[str, str] | None = None) -> str:
+    """A page with every include that asks for missing names pointed at a copy that asks for the right ones. `egne` are the pictures that came
+    with the page, {place in the plant's folder: xml}: they were made for another plant's names, and are looked at the same way."""
+    barn, husk = _treet(kjente)
+    foran = f"file:^{bib.mappe}/"
+
+    def har_i(mappe: str) -> frozenset:
+        if mappe not in husk:
+            n, ut, ko = len(mappe) + 1, [], [mappe]
+            while ko:
+                for b in barn.get(ko.pop(), ()):
+                    ut.append(b[n:])
+                    ko.append(b)
+            husk[mappe] = frozenset(ut)
+        return husk[mappe]
 
     def bytt(m: re.Match) -> str:
         t = m.group(0)
         o = re.search(r'\bord="(?:local:\|)?module://\w+/(px/[^"]+\.px)"', t)
         v = re.search(r'\bvariables="([^"]*)"', t)
+        eget = None
+        if not o and egne and (o := re.search(rf'\bord="{re.escape(foran)}([^"]+\.px)"', t)):
+            eget = egne.get(o.group(1))
+            if eget is None or "NABU: kopi av" in eget:
+                return t
         if not o or not v:
             return t
-        vars_ = {}
+        x = nk.modul_fil(o.group(1)) or "" if eget is None else eget
+        vars_, tomme = {}, set()
         for d in v.group(1).split("|"):
             k, _, s = d.partition("=")
             p = nm._dec(s[2:]) if s.startswith("s:") else ""
             p = re.sub(r"\|view:.*$", "", p.replace("station:|", ""))
+            if p in ("", "slot:NA"):
+                tomme.add(k)
             if p.startswith("slot:") and p != "slot:NA":
                 p = p[5:]
                 vars_[k] = posixpath.normpath(p if p.startswith("/") else base + "/" + p)
@@ -201,10 +297,14 @@ def side(xml: str, base: str, kjente: set[str], bib: Bibliotek) -> str:
                 return None
             h = re.search(r"(SB|JP|JV|LX)\d*$", var) or re.match(r"(SB|JP|JV|LX|LR|LV)", nm._dec(f.rsplit("/", 1)[-1]))
             return f, h.group(1) if h else ""
-        b = _bytter(o.group(1), mappe_for, har_i)
-        if not b:
+        b = _bytter(behov(o.group(1)) if eget is None else behov_xml(eget), mappe_for, har_i)
+        # not said at all, a point or a folder that is not there, or a folder without this one in it
+        borte = frozenset((k, s) for k, s in _uten(x) if (k, s) not in b and (k in tomme or k in vars_ and "/points/" in vars_[k] and (
+            vars_[k] not in kjente and vars_[k].rpartition("/")[0] not in kjente or vars_[k] not in kjente and vars_[k].rsplit("/", 1)[-1] not in _EGET or vars_[k] in kjente and s and s not in har_i(vars_[k]))))
+        auto = {(k, s): bib.auto[p] for k, s in _hender(x) if k in vars_ and (p := vars_[k] + (f"/{b.get((k, s), s)}" if s else "")) in bib.auto} if bib.auto else {}
+        if not b and not borte and not auto:
             return t
-        ny = bib.fil(o.group(1), b, INC)
+        ny = bib.fil(o.group(1), b, INC, borte, eget, auto)
         return re.sub(r'\bord="[^"]*"', lambda _: f'ord="{ny}"', t, count=1)
     return _INC.sub(bytt, xml)
 
@@ -306,7 +406,7 @@ def rydd(xml: str, base: str, kjente: set[str]) -> str:
             dode = [x for x in b if x.get("ord") in ords]
             for x in dode:
                 c.remove(x)
-            if dode and len(dode) == len(b) and not any(c.get(k) for k in _FAST):
+            if dode and len(dode) == len(b) and (not any(c.get(k) for k in _FAST) or any(y.get("name") == "visible" for x in dode for y in x)):
                 e.remove(c)
                 continue
             if dode and any(x.tag in ("ActionBinding", "ValueBinding", "BoundLabelBinding") for x in dode) and all(x.tag in ("ToolTipBinding", "PopupBinding") for x in b if x not in dode) and c.tag == "ImageButton":
@@ -324,7 +424,7 @@ def visning(fil: str, mappenavn: str, har: set[str], bib: Bibliotek) -> str:
         return fil
     sti = fil.split("/", 3)[-1]
     h = re.match(r"(SB|JP|JV|LX|LR|LV)", mappenavn)
-    b = _bytter(sti, lambda var: ("", h.group(1) if h else "") if not var else None, lambda _: har)
+    b = _bytter(behov(sti), lambda var: ("", h.group(1) if h else "") if not var else None, lambda _: har)
     return bib.fil(sti, b, KOMP) if b else fil
 
 

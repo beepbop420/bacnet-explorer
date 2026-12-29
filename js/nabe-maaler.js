@@ -107,7 +107,7 @@
   }
   // Which meter a point belongs to when that is only said last in its name or its description.
   const nummer = (p) => { const o = omvendt(p); return o && o.nr ? o.nr : ''; };
-  const maalere = (ips) => S.devices.filter((d) => !ips || ips.has(d.address)).flatMap(avEnhet);
+  const maalere = (ips) => S.devices.filter((d) => (!ips || ips.has(d.address)) && !erTvilling(d)).flatMap(avEnhet);
 
   /* ------------------------------------------------------------ the counter */
   const ML = new Map();                       // key -> {v, kw, t}: what was counted, at what rate it goes on, and when that was
@@ -120,7 +120,7 @@
   function snurr() {
     if (document.hidden) return;
     for (const rot of document.querySelectorAll('.ml-cifre')) {
-      const g = ML.get(rot.dataset.ml); if (!g) continue; const v = Math.max(0, g.v + Math.min(120, (performance.now() - g.t) / 1000) * g.kw / 3600), c = [...rot.querySelectorAll('i')], s = String(Math.floor(v * 10 + 1e-6)).padStart(c.length, '0').slice(-c.length); let ledende = true;
+      const g = ML.get(rot.dataset.ml); if (!g) continue; const v = Math.max(0, g.v + (iFortid() ? 0 : Math.min(120, (performance.now() - g.t) / 1000)) * g.kw / 3600), c = [...rot.querySelectorAll('i')], s = String(Math.floor(v * 10 + 1e-6)).padStart(c.length, '0').slice(-c.length); let ledende = true;
       c.forEach((e, i) => {
         const n = +s[i], f = e._d === undefined ? 0 : e._d; if (n || i >= c.length - 2) ledende = false; e.classList.toggle('null', ledende); if (e._d === n) return; e._d = n;
         if (f === 9 && n === 0) { e.style.setProperty('--d', 10); setTimeout(() => { if (e._d !== 0) return; e.classList.add('hopp'); e.style.setProperty('--d', 0); void e.offsetWidth; e.classList.remove('hopp'); }, 700); } else e.style.setProperty('--d', n);
@@ -173,11 +173,11 @@
     const sett = new Set(); return l.sort((a, b) => b[0] - a[0]).filter(([s, p]) => { const k = (p.description || p.name || '').toLowerCase(); if (s < 6 || sett.has(k)) return false; sett.add(k); return true; }).slice(0, n).map(([, p]) => p);
   }
   function andre(ips, dekket, lukket) {
-    const l = S.devices.filter((d) => (!ips || ips.has(d.address)) && (S.cache[d.address] || []).length && !dekket.has(d.address)); if (!l.length) return '';
+    const l = S.devices.filter((d) => (!ips || ips.has(d.address)) && (S.cache[d.address] || []).length && !dekket.has(d.address) && !erTvilling(d)); if (!l.length) return '';
     return `<div class="hj-gruppe${lukket ? ' lukket' : ''}"><div class="hj-ghode"><button type="button" class="hj-gt" data-grupper="andre" aria-expanded="${!lukket}"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg><span>${T('Andre enheter', 'Other devices')}</span><small>${l.length}</small></button></div>${lukket ? '' : `<div class="ov-gitter hj-gitter">${l.map((d, i) => {
-      const pts = S.cache[d.address], R = window.nabeRegister, raa = R ? pts.filter((p) => R.raa(p) || R.raaKnx(p)) : [], v = raa.length > pts.length / 2 ? [] : verdier(pts), v0 = v[0] && typeof v[0].value === 'number' ? v[0] : null, g = gruppeFor(d);
+      const pts = S.cache[d.address], KL = window.nabeKlemmer, skinne = KL && KL.er(pts), R = window.nabeRegister, raa = R ? pts.filter((p) => R.raa(p) || R.raaKnx(p)) : [], v = skinne || raa.length > pts.length / 2 ? [] : verdier(pts), v0 = v[0] && typeof v[0].value === 'number' ? v[0] : null, g = gruppeFor(d);
       const hva = raa.length > pts.length / 2 ? (d.protocol === 'knx' ? T(`${pts.length} adresser hørt på bussen, ingen har navn ennå. Importer ETS-lista, eller gi dem navn selv.`, `${pts.length} addresses heard on the bus, none has a name yet. Import the ETS list, or name them yourself.`) : T(`${pts.length} registre svarer, ingen har navn ennå. NABE har forslag til hva de kan være.`, `${pts.length} registers answer, none has a name yet. NABE has ideas about what they may be.`)) : '';
-      return `<button type="button" class="hj-kort an-kort${borte(d.address) ? ' stille' : ''}" style="--i:${Math.min(i, 12)}" data-enhet="${esc(d.address)}"><span class="hj-topp"><b>${esc(navnPaaEnhet(d))}</b></span><span class="hj-navn">${esc([g.label, `${pts.length} ${pts.length === 1 ? T('punkt', 'point') : T('punkter', 'points')}`].filter(Boolean).join(', '))}</span>${v0 ? `<span class="hj-hoved"><i>${esc(v0.description || v0.name)}</i><b class="hj-tall">${esc(visTall(v0.value, 1))}<small>${esc(v0.unit_symbol || '')}</small></b></span>` : ''}${v.slice(v0 ? 1 : 0).map((p) => `<span class="ov-rad"><i>${esc(p.description || p.name)}</i><b>${esc(fmtVal(p.value).t)}${p.unit_symbol ? ' ' + esc(p.unit_symbol) : ''}</b></span>`).join('')}${hva ? `<span class="an-hva">${esc(hva)}</span>` : ''}</button>`;
+      return `<button type="button" class="hj-kort an-kort${borte(d.address) ? ' stille' : ''}" style="--i:${Math.min(i, 12)}" data-enhet="${esc(d.address)}"><span class="hj-topp"><b>${esc(navnPaaEnhet(d))}</b></span><span class="hj-navn">${esc([g.label, skinne ? '' : `${pts.length} ${pts.length === 1 ? T('punkt', 'point') : T('punkter', 'points')}`].filter(Boolean).join(', '))}</span>${skinne ? `${KL.har(pts) ? KL.mini(pts) : ''}<span class="an-hva">${esc(KL.linje(pts))}</span>${KL.galt(pts).slice(0, 2).map((p) => `<span class="an-galt"><i class="bjelle" aria-hidden="true"></i>${esc(KL.sier(p))}</span>`).join('')}` : ''}${v0 ? `<span class="hj-hoved"><i>${esc(v0.description || v0.name)}</i><b class="hj-tall">${esc(visTall(v0.value, 1))}<small>${esc(v0.unit_symbol || '')}</small></b></span>` : ''}${v.slice(v0 ? 1 : 0).map((p) => `<span class="ov-rad"><i>${esc(p.description || p.name)}</i><b>${esc(verdiOrd(p))}</b></span>`).join('')}${hva ? `<span class="an-hva">${esc(hva)}</span>` : ''}</button>`;
     }).join('')}</div>`}</div>`;
   }
 

@@ -104,6 +104,10 @@
     const p = protAv(d);
     if (p === 'knx') return {k: 'knx', t: T('KNX-gateway', 'KNX gateway')};
     if (p === 'mbus') return {k: 'energi', t: d.model_name || T('Måler', 'Meter')};
+    if (p === 'modbus' && window.nabeMbHjelp && window.nabeMbHjelp.erKobler(d.address)) return {k: 'kobler', t: T('Busskobler', 'Bus coupler')};
+    // What the points say it is comes before what the name lets one guess.
+    const f = window.nabeTolk.fabrikkSlag((S.cache[d.address] || []).find((q) => q && q._fab));
+    if (f) return {k: f === 'maskin' ? 'kjoler' : f, t: f === 'maskin' ? hvaDenEr(d) || T('Kjøle- eller varmepumpe', 'Chiller or heat pump') : f === 'energi' ? T('Energi eller ventil', 'Energy or valve') : T('Ventilasjonsaggregat', 'Air handling unit')};
     const navn = [d.object_name, d.model_name, d.description].filter(Boolean).join(' ');
     if (/^\d+\.\d+\.\d+\.\d+$/.test(d.object_name || '')) return p === 'modbus' ? {k: 'modul', t: T('Modbus-enhet', 'Modbus device')} : {k: 'regulator', t: T('Regulator', 'Controller')};
     for (const [k, re, t] of SLAG) if (re.test(navn)) return {k, t: T(t[0], t[1])};
@@ -126,6 +130,7 @@
     sentral: '<rect x="2.5" y="3" width="11" height="4" rx="1"/><rect x="2.5" y="9" width="11" height="4" rx="1"/><path d="M5 5h.01M5 11h.01"/>',
     rom: '<rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M2.5 7h11"/><circle cx="8" cy="10" r="1"/>',
     knx: '<path d="M2.5 8 8 3l5.5 5"/><path d="M4 7.2V13h8V7.2"/>',
+    kobler: '<rect x="2" y="3" width="4.200" height="10" rx="1"/><path d="M8 3v10M10.700 3v10M13.400 3v10M3.500 10h1.200"/>',
     modul: '<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M5 6.5h6M5 9.5h4"/>',
     regulator: '<rect x="4.5" y="4.5" width="7" height="7" rx="1"/><path d="M6.5 2.5v2M9.5 2.5v2M6.5 11.5v2M9.5 11.5v2M2.5 6.5h2M2.5 9.5h2M11.5 6.5h2M11.5 9.5h2"/>',
     pc: '<rect x="2.5" y="3" width="11" height="7.5" rx="1"/><path d="M5.5 13h5M8 10.5V13"/>',
@@ -161,7 +166,7 @@
 
   function sted(st) {
     const omr = stedKey(st.key);
-    st.dev = st.lastet ? (S.devices || []).filter(d => omr.includes(d._range)) : [];
+    st.dev = st.lastet ? (S.devices || []).filter(d => omr.includes(d._range) && !erTvilling(d)) : [];           // a machine that answers on two buses is one machine, with one window
     st.per = Object.fromEntries(PROT.map((p) => [p, []]));
     st.tell = {ok: 0, alarm: 0, feil: 0, over: 0, stille: 0};
     for (const d of st.dev) {
@@ -194,7 +199,7 @@
     const sys = anleggene().filter((k) => k.ip === d.address), galt = pts ? pts.filter((q) => flaggKlasse(q)).slice(0, 4).map((q) => [q.description || q.name, '', hasFlag(q, 'in-alarm') ? 'alarm' : 'feil']) : [];
     const linjer = [...galt, ...sys.sort((a, b) => (b.alarm - a.alarm) || (b.haand - a.haand) || String(a.id).localeCompare(String(b.id), 'no', {numeric: true})).slice(0, 9).map((k) => [[k.id, k.navn].filter(Boolean).join(' '), k.hoved ? `${visTall(k.hoved.v, 1)} °C` : k.drift ? (k.gaar ? T('i drift', 'running') : T('står', 'stopped')) : '', k.alarm ? 'alarm' : k.haand ? 'over' : ''])];
     const stat = teltTekst(d, c);
-    return {id: d.address, navn: enhNavn(d) || kort0(d.address), kort: kortnavn(d), nr: p === 'mbus' || p === 'modbus' ? '#' + String(d.unit ?? '').slice(-4) : ipSuff(d), adr: kort0(d.address), lev: levAv(d) || slag(d).t, farge: FARGEN[g.color] || g.color || '#9aa6c0', prot: p, kt, stille: taus, nyss: kt === 'borte' && KT.tid === null && !!KO && KO.naa() - ((KO.tilstand.enheter[d.address] || {}).siden || 0) < 150, ukjent: KT.tid !== null && st === 'ukjent', feil: s === 'feil', over: s === 'over', alarm: d._alm,
+    return {id: d.address, navn: enhNavn(d) || kort0(d.address), kort: kortnavn(d), nr: p === 'mbus' || (p === 'modbus' && S.devices.some((x) => x !== d && x.protocol === 'modbus' && x.ip === d.ip)) ? '#' + String(d.unit ?? '').slice(-4) : ipSuff(d), adr: kort0(d.address), lev: levAv(d) || slag(d).t, farge: FARGEN[g.color] || g.color || '#9aa6c0', prot: p, kt, stille: taus, nyss: kt === 'borte' && KT.tid === null && !!KO && KO.naa() - ((KO.tilstand.enheter[d.address] || {}).siden || 0) < 150, ukjent: KT.tid !== null && st === 'ukjent', feil: s === 'feil', over: s === 'over', alarm: d._alm,
       tekst: kt && KT.tid === null && KO ? KO.linje(d.address) : taus ? T('svarer ikke', 'does not answer') : pts ? stat || `${pts.length} ${T('punkter', 'points')}` : T('ikke lest ennå', 'not read yet'), mer: sys.map((k) => k.id).join(' '), linjer,
       gruppe: nett ? 'n' + nett.nett : p, nettId: nett ? String(nett.nett) : '', gruppenavn: nett ? (mstp ? `MS/TP ${nett.nett}` : `${T('Nett', 'Network')} ${nett.nett}`) : PROT_NAVN[p], rang: p === 'bacnet' ? (nett ? 1 : 0) : PROT_RANG[p] + 1};
   }
@@ -281,7 +286,7 @@
      minutes past three is seen, not looked up. */
   function foer(adr) { const s = KT.hist && KT.hist.enheter[adr], t = s ? s[Math.max(0, Math.min(s.length - 1, KT.tid))] : '0'; return {1: 'ok', 2: 'ustabil', 3: 'borte'}[t] || 'ukjent'; }
   async function hentHistorie() {
-    try { const r = await (await fetch(`/api/kontakt/historie?min=${KT.spenn}`, {cache: 'no-store'})).json(); if (r.status !== 'done' || lag.hidden) return; const foerN = KT.hist && KT.hist.slutt; if (KT.tid !== null && foerN && KT.hist.n === r.n) KT.tid -= Math.round((r.slutt - foerN) / 60); KT.hist = r; if (KT.tid !== null && KT.tid < 0) KT.tid = 0; tidTegn(); } catch { /* the line stands as it was */ }
+    try { const r = await (await fetch(`/api/kontakt/historie?min=${KT.spenn}`, {cache: 'no-store'})).json(); if (r.status !== 'done' || lag.hidden) return; const foerN = KT.hist && KT.hist.slutt; if (KT.tid !== null && foerN && KT.hist.n === r.n) KT.tid -= Math.round((r.slutt - foerN) / 60); KT.hist = r; if (KT.tid !== null && KT.tid < 0) KT.tid = 0; const da = fraTid(); if (KT.tid === null && da !== null) { KT.tid = da; tidTegn(); tegn(); } else tidTegn(); } catch { /* the line stands as it was */ }
   }
   function tidTegn() {
     const el = $('tpTidBane'), H = KT.hist; if (!el || !H) return;
@@ -302,7 +307,10 @@
     $('tpTidHva').textContent = KT.tid === null ? '' : borte.length ? (borte.length === 1 ? T(`${KO.navnAv(borte[0])} svarte ikke`, `${KO.navnAv(borte[0])} did not answer`) : T(`${borte.length} svarte ikke`, `${borte.length} did not answer`)) : ust.length ? T(`${ust.length} ustabil${ust.length === 1 ? '' : 'e'}`, `${ust.length} unsteady`) : Object.values(H.enheter).some((s) => s[i] !== '0') ? T('alle svarte', 'all answered') : T('NABE fulgte ikke med da', 'NABE was not watching then');
     $('tpTidFra').textContent = KO.kl(H.slutt - (H.n - 1) * 60); $('tpTidBane').setAttribute('aria-valuenow', String(i)); $('tpTidBane').setAttribute('aria-valuemax', String(H.n - 1)); $('tpTidBane').setAttribute('aria-valuetext', `${$('tpTidNaa').textContent} ${$('tpTidHva').textContent}`);
   }
-  function tidTil(i) { const H = KT.hist; if (!H) return; const n = i === null || i >= H.n - 1 ? null : Math.max(0, Math.round(i)); if (n === KT.tid) return; KT.tid = n; tidMerk(); tegn(); }
+  function tidTil(i) { const H = KT.hist; if (!H) return; const n = i === null || i >= H.n - 1 ? null : Math.max(0, Math.round(i)); if (n === KT.tid) return; KT.tid = n; tidMerk(); tegn(); tilTid(n); }
+  /* There is one time in the whole program (nabe-tid.js). Turned back here, the plant behind the map is turned back with it, and stands there when the map is closed. */
+  const tilTid = (n) => { const H = KT.hist, A = window.nabeTid; if (!A || !H) return; if (n === null) A.fraKart(null); else A.fraKart(H.slutt - (H.n - 1 - n) * 60); };
+  function fraTid() { const H = KT.hist, A = window.nabeTid; if (!H || !A || A.t === null) return null; const i = Math.round(H.n - 1 - (H.slutt - A.t) / 60); return i >= H.n - 1 ? H.n - 2 : Math.max(0, i); }
   function tidFelt() {
     const el = $('tpTidBane'); let drar = false; const fra = (e) => { const r = el.getBoundingClientRect(); tidTil((e.clientX - r.left) / r.width * KT.hist.n - .5); };
     el.addEventListener('pointerdown', (e) => { if (!KT.hist) return; stopp(); drar = true; el.setPointerCapture(e.pointerId); fra(e); });
@@ -400,7 +408,7 @@
       <div class="kt-stripe" data-stripe="${esc(d.address)}" data-levende="${esc(d.address)}"></div>
       <table class="tp-d-tab"><tbody>
         ${rad(T('Adresse', 'Address'), `<code>${esc(adr)}</code>`)}
-        ${rad(T('Protokoll', 'Protocol'), `<span class="tp-prot p-${p}"><i></i>${PROT_NAVN[p]}</span>`)}
+        ${rad(T('Protokoll', 'Protocol'), `<span class="tp-prot p-${p}"><i></i>${PROT_NAVN[p]}</span>${p === 'bacnet' && S.devices.some((x) => x.ip === String(d.address).split(':')[0] && erTvilling(x)) ? ` <span class="tp-prot p-modbus"><i></i>${PROT_NAVN.modbus}</span>` : ''}`)}
         ${rad(T('Leverandør', 'Vendor'), g.label ? esc(g.label) + (g.grunn ? ` <small>(${esc(g.grunn)})</small>` : '') : '')}
         ${rad(T('Modell', 'Model'), esc(d.model_name || ''))}
         ${rad(T('Instans', 'Instance'), d.instance !== undefined && p === 'bacnet' ? esc(String(d.instance)) : '')}
@@ -606,7 +614,7 @@
     else if (t === 't-60' || t === 't-1440') { stopp(); KT.spenn = +t.slice(2); KT.tid = null; KT.hist = null; lag.querySelectorAll('.tp-tid .tp-visning button').forEach((b) => b.setAttribute('aria-pressed', String(b === n))); tegn(); hentHistorie(); }
     else if (t === 'z-pluss') G.zoom(1.5); else if (t === 'z-minus') G.zoom(1 / 1.5); else if (t === 'z-fit') G.tilpass();
     else if (t === 'ruter') velg('r:' + n.dataset.ruter, true);
-    else if (t === 'anleggsside') { lukk(); $('brandLink').click(); if (window.nabeHjem && new Set(S.devices.map((d) => d._range)).size > 1) { window.nabeHjem.tilstand.anlegg = n.dataset.key.split(' ')[0]; window.nabeHjem.oppdater(); } }
+    else if (t === 'anleggsside') { lukk(); window.nabeHjem.tilSted(n.dataset.key.split(' ')[0]); }
     else if (t === 'skann') leggTil(n.dataset.key, n.dataset.modus);
     else if (t === 'fjern') { const omr = n.dataset.key.split(' '), l = S.devices.filter(d => omr.includes(d._range)); velg(''); fjernEnheter(l, T(`Anlegget er lukket, ${l.length} ${l.length === 1 ? 'enhet' : 'enheter'}`, `The plant is closed, ${l.length} ${l.length === 1 ? 'device' : 'devices'}`), () => { if (!lag.hidden) tegn(); }); }
     else if (t === 'aapne-e') aapneEnhet(n.dataset.adr);
@@ -626,7 +634,7 @@
     if (e.key === 'Escape') {
       if (skriver && e.target.value) return;
       e.stopPropagation(); e.preventDefault();
-      if (KT.tid !== null) { stopp(); tidTil(null); return; }
+      stopp();                                                               // the time stays turned back, for the plant behind the map stands there too
       if (KT.valgt.startsWith('e:')) { const h = KT.data.hus.find((x) => x.enheter.some((y) => y.id === KT.valgt.slice(2))); velg(h ? 's:' + h.key : ''); } else if (KT.valgt) velg(''); else lukkVei();
       return;
     }
@@ -653,7 +661,8 @@
     if (!KT.data || !KT.data.hus.length || (!KT.sett && !vei)) window.nabeGata.paaNytt();
     tegn({folg: vei}); KT.sett = true;
     $('tpGate').focus({preventScroll: true});
-    KT.tid = null; hentHistorie(); clearInterval(KT.histT); KT.histT = setInterval(() => { if (!lag.hidden && !document.hidden) hentHistorie(); }, 20000);
+    KT.tid = null; if (window.nabeTid && window.nabeTid.t !== null && Date.now() / 1000 - window.nabeTid.t > 3500) KT.spenn = 1440;
+    hentHistorie(); clearInterval(KT.histT); KT.histT = setInterval(() => { if (!lag.hidden && !document.hidden) hentHistorie(); }, 20000);
     // The routers are asked for once, the first time the picture is opened, unless a scan has already done it
     if (!S.rutere && S.connected && S.devices.length && typeof visRutere === 'function') visRutere().then(() => { if (!lag.hidden) { tegn(); detalj(); } });
     clearInterval(KT.timer);
@@ -688,6 +697,6 @@
   // The language was switched while the page is open: build it again in the new language
   window.nabeKartSprak = () => { if (!lag.hidden) { const v = KT.valgt; skjelett(); tegn(); if (v) velg(v); } };
   if (window.nabeKontakt) window.nabeKontakt.lytt(() => { if (!lag.hidden && KT.tid === null && KT.data) { tegn(); detalj(); } });
-  window.nabeKart = {visProblem: (x) => { if (!x) return; velg(x.hva === 'enhet' ? 'e:' + x.id : x.hva === 'kort' ? 'k:' + x.id : 's:' + (husFor(x.gruppe || x.id) || '')); }, finn, hent, gateData, tilstandNaa: KT, steder, ip0, leggTil, lastNavn, sted, levAv, protAv, tilstand, slag, kortListe: () => KT.kort, STAT_TXT, ruterData};
+  window.nabeKart = {aapent: () => !lag.hidden, visProblem: (x) => { if (!x) return; velg(x.hva === 'enhet' ? 'e:' + x.id : x.hva === 'kort' ? 'k:' + x.id : 's:' + (husFor(x.gruppe || x.id) || '')); }, finn, hent, gateData, tilstandNaa: KT, steder, ip0, leggTil, lastNavn, sted, levAv, protAv, tilstand, slag, kortListe: () => KT.kort, STAT_TXT, ruterData};
   if ($('kartBtn')) $('kartBtn').onclick = () => { closeMenus(); window.aapneKart(); };
 })();

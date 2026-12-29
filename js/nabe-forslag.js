@@ -411,7 +411,8 @@
     try { avvik = settpunktAvvik(S.cache); } catch { /* none */ }
     const urimelig = [], tips = [];
     const fulgte = new Set((S.watch || []).map((w) => w.ip + '|' + w.objid));
-    for (const d of S.devices || []) {
+    const enheter = (S.devices || []).filter((d) => !erTvilling(d));
+    for (const d of enheter) {
       for (const p of S.cache[d.address] || []) {
         if (typeof rarGrunn === 'function' && rarGrunn(p)) urimelig.push({ip: d.address, objid: p.objid, navn: p.name || p.objid, verdi: verdiTekst(p), grunn: rarGrunn(p)});
         else if (/^binary-(output|value)$/.test(p.type || '') && PUMPE.test(`${p.name || ''} ${p.description || ''}`) && !fulgte.has(d.address + '|' + p.objid)) tips.push({ip: d.address, objid: p.objid, navn: p.name || p.objid});
@@ -420,7 +421,7 @@
     // Room controllers with a valve behind them that nobody follows yet
     const virkningTips = [];
     if (!virkning.length && window.nabePendling) {
-      for (const d of S.devices || []) {
+      for (const d of enheter) {
         for (const p of S.cache[d.address] || []) {
           if (virkningTips.length >= 25) break;
           if (p.type !== 'analog-input' || !/(?:^|[^A-Za-z0-9])RT\d{2,4}(?!\d)/i.test(p.name || '') || fulgte.has(d.address + '|' + p.objid)) continue;

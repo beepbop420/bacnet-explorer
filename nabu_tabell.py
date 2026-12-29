@@ -430,7 +430,8 @@ def _ti(d: float, mest: float) -> float:
 
 
 # the name of a row that says where it is: the building in front, or the controller when the tag has no building
-_TEKN_STED = {"slotPathLC4": "%parent.parent.parent.parent.displayName%.%parent.parent.parent.displayName%.%parent.parent.displayName%-%parent.displayName%_%displayName%",
+_TEKN_STED = {"slotPathLN": "%displayName%",
+              "slotPathLC4": "%parent.parent.parent.parent.displayName%.%parent.parent.parent.displayName%.%parent.parent.displayName%-%parent.displayName%_%displayName%",
               "slotPathLD4": "%parent.parent.parent.parent.displayName%.%parent.parent.parent.displayName%.%parent.parent.displayName%-%displayName%",
               "slotPathLK4": "%parent.parent.parent.parent.displayName%.%parent.parent.parent.displayName%.%parent.parent.displayName%-%parent.displayName%",
               "slotPathLUC": "%parent.device.displayName%  %parent.displayName%_%displayName%", "slotPathLUD": "%parent.device.displayName%  %displayName%",
@@ -1055,6 +1056,60 @@ def _tekn_var(d: list[str], o: str, a: str, sted: str = "", steder: tuple[str, .
 
 
 # --------------------------------------------------------------------------- the floor plans
+def _lerret(p: list[tuple[float, float]], merke: float) -> float:
+    """How wide a floor plan has to be for the marks to stand clear of each other: from 1600 on a small floor to 2900 on a dense one. One in ten
+    may stand closer, for two rooms on one number do."""
+    naer = sorted(min(max(abs(a[0] - b[0]), abs(a[1] - b[1])) for j, b in enumerate(p) if j != i) for i, a in enumerate(p)) if len(p) > 1 else [1.0]
+    d = max(naer[len(naer) // 10], 1e-4)
+    return float(min(2900, max(1600, -(-(merke + 6) / d // 100) * 100)))
+
+
+def _gi_plass(p: list[list], bw: float, bh: float, w: float, h: float) -> None:
+    """Marks that lie on each other are moved apart, the shortest way and never more than half a mark: each is still in its room."""
+    fra = [(q[0], q[1]) for q in p]
+    for _ in range(40):
+        rort = False
+        for i, a in enumerate(p):
+            for b in p[i + 1:]:
+                ox, oy = bw + 2 - abs(b[0] - a[0]), bh + 2 - abs(b[1] - a[1])
+                if ox <= 0.5 or oy <= 0.5:
+                    continue
+                n = 0 if ox <= oy else 1
+                s = (ox, oy)[n] / 2 * (1 if b[n] >= a[n] else -1)
+                a[n] -= s
+                b[n] += s
+                rort = True
+        for q, (x, y) in zip(p, fra):
+            q[0], q[1] = min(max(q[0], x - bw / 2, bw / 2), x + bw / 2, w - bw / 2), min(max(q[1], y - bh / 2, bh / 2), y + bh / 2, h - bh / 2)
+        if not rort:
+            break
+
+
+def _navnebredde(s: str) -> float:
+    """Roughly how wide a room's name is in the mark: bold Tahoma, 14 points."""
+    return sum(0.64 if c.isdigit() or c.isupper() or c == "_" else 0.35 if c in "ijlt.,-' " else 0.57 for c in s) * 14 * 4 / 3
+
+
+def _planmerke(rad: str, bw: float, slag: str) -> str:
+    """The user's room mark, wider where the rooms have long names. The colour behind the temperature says how far it is from the setpoint, and
+    is not there for a room without one, nor where it is the air that stands in the mark. The bar for the radiator hides where there is none, and
+    the one for CO2 gets the scale it has in the user's room table: on 0 to 100 it is full in every room, always."""
+    if slag != "luft":
+        rad = re.sub(r'(<Bargraph\b(?![^>]*\bmin=)[^>]*)(>\s*<ValueBinding ord="\$\((?:slotPath\)/RY|RY\))")', r'\1 min="400.0" max="700.0"\2', rad)
+    if slag:
+        rad = re.sub(r"[ \t]*<SpectrumBinding\b[^>]*/>\r?\n?", "", rad)
+    rad = re.sub(r'(<ValueBinding ord="\$\((?:slotPath\)/SB_Gn|SB_Gn\))")(?! degrade)', r'\1 degradeBehavior="hide"', rad)
+    vs = re.search(r'viewSize="([\d.]+),([\d.]+)"', rad)
+    if not vs or bw <= float(vs[1]):
+        return rad
+    gml = float(vs[1])
+
+    def plass(m: re.Match) -> str:
+        x, y, w, h = (float(q) for q in m[1].split(","))
+        return f'layout="0.0,{y:.1f},{bw:.1f},{h:.1f}"' if w == gml else f'layout="{x + (bw - gml) / 2:.1f},{y:.1f},{w:.1f},{h:.1f}"'
+    return re.sub(r'layout="([\d.]+,[\d.]+,[\d.]+,[\d.]+)"', plass, rad).replace(vs[0], f'viewSize="{bw:.1f},{float(vs[2]):.1f}"', 1)
+
+
 def planbilde(spec: dict, an: dict, pl: dict, nr_: int):
     """A floor plan with the user's room mark on each room: the drawing scales with the window, and a click on a mark
     opens the room. The user put the marks where they are; here they become coordinates."""
@@ -1071,25 +1126,36 @@ def planbilde(spec: dict, an: dict, pl: dict, nr_: int):
     if len(raa) > 12_000_000:
         return None
     ext = {"png": "png", "jpeg": "jpg", "jpg": "jpg", "svg+xml": "svg"}[m.group(1)]
-    liste = {r.kode: r for r in rom(spec, an)}
-    B = 1600.0
-    H = round(B * max(float(pl.get("h") or 700), 1) / max(float(pl.get("w") or 1000), 1))
-    fil = re.sub(r"[^\w\-]", "_", str(pl.get("navn") or f"Plan_{nr_}")) or f"Plan_{nr_}"
-    mappe, std = nx._mappe_for(spec), _er_standard(list(liste.values()))
+    alle = rom(spec, an)
+    liste = {r.kode: r for r in reversed(alle)} | {f"{r.bygg}|{r.kode}": r for r in alle}          # two buildings can have a room 101 each
+    satt = [(r, float(mk["x"]), float(mk["y"])) for mk in pl.get("markorer") or [] if (r := liste.get(str(mk.get("rom"))))]
+    if not satt:
+        return None
     vs = re.search(r'viewSize="([\d.]+),([\d.]+)"', rad)
     bw, bh = (float(vs.group(1)), float(vs.group(2))) if vs else (60.0, 60.0)
+    forhold = max(float(pl.get("h") or 700), 1) / max(float(pl.get("w") or 1000), 1)
+    skrevet = {r.mappe: nm._dec(r.mappe.rsplit("/", 1)[-1]) for r in alle}                         # what the mark says: the name of the room's folder
+    bred = float(min(120, max([-(-_navnebredde(t) // 10) * 10 for t in skrevet.values()] + [bw])))
+    lang = {o for o, t in skrevet.items() if _navnebredde(t) > bw}
+    B = _lerret([(x, y * forhold) for _, x, y in satt], bred if any(r.mappe in lang for r, *_ in satt) else bw)
+    H = float(round(B * forhold))
+    punkt = [[x * B, y * H] for _, x, y in satt]
+    _gi_plass(punkt, bw, bh, B, H)
+    fil = re.sub(r"[^\w\-]", "_", str(pl.get("navn") or f"Plan_{nr_}")) or f"Plan_{nr_}"
+    mappe, std = nx._mappe_for(spec), _er_standard(alle) and all(r.har("RT_WSP") for r in alle if r.har("RT"))
     kol = tuple(sorted(set(re.findall(r"\$\(slotPath\)/(\w+)", rad))))
-    merker, ords = [], []
-    for mk in pl.get("markorer") or []:
-        r = liste.get(str(mk.get("rom")))
-        if not r:
-            continue
-        x, y = float(mk["x"]) * B - bw / 2, float(mk["y"]) * H - bh / 2
-        v = [("slotPath", _var(r.mappe))] + ([] if std else [(n, _var(r.sign.get(n))) for n in kol])
-        merker += [f"    <!-- {r.kode} -->", f'    <PxInclude layout="{x:.1f},{y:.1f},{bw:.1f},{bh:.1f}" ord="file:^{mappe}/Planbilder/plan_rom.px" variables={quoteattr("|".join(f"{a}={b}" for a, b in v))}/>']
+    merker, ords, slag = [], [], {}
+    for (r, *_), (x, y) in zip(satt, punkt):
+        b = bred if r.mappe in lang else bw
+        x, y = x - b / 2, y - bh / 2
+        luft = [] if r.har("RT", "RY") else [r.sign[n] for l in (("SQ4_FLOW", "SK4_FLOW", "SQ5_FLOW", "SK5_FLOW"), ("SQ4_POS", "SK4_POS", "SQ5_POS", "SK5_POS", "SQ_Gn")) for n in [next((q for q in l if q in r.sign), None)] if n]
+        har = dict(zip(("RT", "RY"), luft)) if luft else dict(r.sign, RT_WSP=next((r.sign[n] for n in ("RT_WSP", "RT_SP", "RT_SP_ADJ") if n in r.sign), None))
+        form = "luft" if luft else "" if har.get("RT_WSP") else "enkel"
+        v = [("slotPath", _var(r.mappe))] + ([] if std and not form else [(n, _var(har.get(n))) for n in kol])
+        navn_ = "plan_rom" + (f"_{form}" if form else "") + ("_bred" if b > bw else "") + ".px"
+        slag[f"Planbilder/{navn_}"] = (b, form)
+        merker += [f"    <!-- {r.kode} -->", f'    <PxInclude layout="{x:.1f},{y:.1f},{b:.1f},{bh:.1f}" ord="file:^{mappe}/Planbilder/{navn_}" variables={quoteattr("|".join(f"{a}={b}" for a, b in v))}/>']
         ords += list(r.sign.values())
-    if not merker:
-        return None
     tittel = str(pl.get("navn") or f"Plan {nr_}").replace("_", " ")
     xml = "\n".join(['<?xml version="1.0" encoding="UTF-8"?>', "<!-- Niagara Presentation XML -->", '<px version="1.0" media="hx:HxPxMedia">', "<import>",
                      *(f'  <module name="{q}"/>' for q in ("baja", "bajaui", "converters", "gx", "jxBrowser", "kitPx", "vykonPro", "workbench")), "</import>", "<content>", "<EdgePane>",
@@ -1097,8 +1163,8 @@ def planbilde(spec: dict, an: dict, pl: dict, nr_: int):
                      f'        <BoundLabel layout="0.0,0.0,1300.0,50.0" text={quoteattr(tittel + " | Romregulering")} font="bold 30.0pt Tahoma" foreground="#404040" halign="left" valign="bottom" wordWrapEnabled="true" padding="0.0 0.0 0.0 10.0"/>',
                      "      </CanvasPane>", "    </ResponsivePane>", "  </FlowPane>", f'  <CanvasPane name="center" viewSize="{B:.1f},{H:.1f}" scale="fit" minScaleFactor="0.5" maxScaleFactor="2.5">',
                      f'    <Picture layout="0.0,0.0,{B:.1f},{H:.1f}" image="file:^{mappe}/Planbilder/{fil}.{ext}" scale="fitRatio"/>', *merker, "  </CanvasPane>", "</EdgePane>", "</content>", "</px>", ""])
-    rad2 = rad if std else re.sub(r"\$\(slotPath\)/(\w+)", r"$(\1)", rad)
-    t = _side(tittel, xml, {"Planbilder/plan_rom.px": rad2}, None, ords, fil, int(H + 100), int(B))
+    egne = re.sub(r"\$\(slotPath\)/(\w+)", r"$(\1)", rad)
+    t = _side(tittel, xml, {n: _planmerke(rad if std and not form else egne, b, form) for n, (b, form) in slag.items()}, None, ords, fil, int(H + 100), int(B))
     t.kilde = "mal:planbilder"
     t.filer = {f"Planbilder/{fil}.{ext}": raa}
     return t

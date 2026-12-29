@@ -17,6 +17,7 @@
     : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(kropp)})).json();
   const felt = (id, navn, verdi, hjelp = '') => `<label class="rd-rad"><span>${navn}</span><input class="field" id="${id}" value="${esc(String(verdi ?? ''))}" spellcheck="false">${hjelp ? `<small>${hjelp}</small>` : ''}</label>`;
 
+  let foer = null;                    // what stood in the fields when they were opened
   async function aapne() {
     const p = S.pointIndex.get(S.selected), dev = S.activeDev;
     if (!p || !dev) return;
@@ -37,12 +38,13 @@
           : `${felt('rdEnhet', T('Enhet', 'Unit'), p.unit_symbol || '', T('°C, %, Pa, m3/h, kW …', '°C, %, Pa, m3/h, kW …'))}
              ${felt('rdSkala', T('Skala', 'Scale'), d.scale ?? 1, T('Verdien ganges med dette. 0,1 for en temperatur som ligger som 215 i registeret.', 'The value is multiplied by this. 0.1 for a temperature that is 215 in the register.'))}
              ${felt('rdOffset', T('Forskyvning', 'Offset'), d.offset ?? 0)}
-             <label class="rd-rad"><span>${T('Type', 'Type')}</span><select class="field" id="rdType">${typer}</select></label>
-             <label class="rd-rad"><span>${T('Ordrekkefølge', 'Word order')}</span><select class="field" id="rdOrden">${ordrer}</select></label>`}
+             ${p.klemme ? '' : `<label class="rd-rad"><span>${T('Type', 'Type')}</span><select class="field" id="rdType">${typer}</select></label>
+             <label class="rd-rad"><span>${T('Ordrekkefølge', 'Word order')}</span><select class="field" id="rdOrden">${ordrer}</select></label>`}`}
         <div class="sp-meta" id="rdMelding"></div>
         <div class="op-knapper"><button type="button" class="btn" data-rd="avbryt">${T('Avbryt', 'Cancel')}</button><button type="button" class="btn primary" data-rd="lagre">${T('Lagre', 'Save')}</button></div>
       </div></div>`;
     lag.hidden = false;
+    foer = knx ? null : {name: $('rdNavn').value, description: $('rdBeskr').value, unit: $('rdEnhet').value};
     $('rdNavn').focus();
     $('rdNavn').select();
   }
@@ -53,7 +55,9 @@
     const knx = dev.protocol === 'knx';
     const num = (id) => parseFloat(String($(id).value).replace(',', '.'));
     const felter = knx ? {name: $('rdNavn').value, description: $('rdBeskr').value, dpt: $('rdDpt').value}
-      : {name: $('rdNavn').value, description: $('rdBeskr').value, unit: $('rdEnhet').value, scale: num('rdSkala'), offset: num('rdOffset'), type: $('rdType').value, order: $('rdOrden').value};
+      : {name: $('rdNavn').value, description: $('rdBeskr').value, unit: $('rdEnhet').value, scale: num('rdSkala'), offset: num('rdOffset'), ...($('rdType') ? {type: $('rdType').value, order: $('rdOrden').value} : {})};
+    // Only what was changed is kept: a description that was left alone goes on following the language of the page.
+    if (!knx && foer) for (const [k, v] of Object.entries(foer)) if (felter[k] === v) delete felter[k];
     const r = await api2(knx ? '/api/knx/punkt' : '/api/modbus/punkt', {address: dev.address, objid: p.objid, felter});
     if (r.status !== 'done') { $('rdMelding').textContent = r.error || T('Fikk ikke lagret', 'Could not save'); return; }
     lag.hidden = true;
@@ -79,9 +83,9 @@
     if (!tittel || tittel.querySelector('.rd-knapp')) return;
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'btn rd-knapp';
-    b.textContent = T('Rediger', 'Edit');
-    b.title = T('Endre navn, beskrivelse, enhet og skala for dette punktet', 'Change the name, description, unit and scale of this point');
+    b.className = 'cp rd-knapp';
+    b.textContent = '✎';
+    b.title = T('Rediger navn, beskrivelse, enhet og skala', 'Edit the name, description, unit and scale'); b.setAttribute('aria-label', b.title);
     b.onclick = aapne;
     tittel.append(b);
   }

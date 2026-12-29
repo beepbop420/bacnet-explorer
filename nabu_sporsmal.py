@@ -3,6 +3,7 @@
 NABU guesses from names and descriptions, and most plants answer for themselves. Where a guess decides how a picture is
 drawn and the words are not clear, the person who knows the plant is asked, one question at a time, with the guess marked.
 An answer is a choice like any other: {path in the choices: value}, kept with the rest and changed the same way.
+A question NABU knows the usual answer to is quiet: it stands among the settings of the station and waits for nobody.
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ def finn(spec: dict, an: dict, tegninger: dict) -> list[dict]:
     if any(".Plan_" in x[2] for x in spec.get("_lest") or ()):
         import nabu_tagg
         nr = nabu_tagg.romsystem(spec)
-        ut.append({"id": "romsystem", "tekst": "Hvilket system ligger rommene under?", "tekstEn": "Which system are the rooms under?",
+        ut.append({"id": "romsystem", "stille": True, "tekst": "Hvilket system ligger rommene under?", "tekstEn": "Which system are the rooms under?",
                    "hjelp": "Taggene har bare plan og rom, som 05.30. Rommene får sin egen mappe per plan under systemet du velger.", "hjelpEn": "The tags only have floor and room, like 05.30. The rooms get a folder per floor under the system you choose.",
                    "forslag": nr, "valg": [_valg(n, n, n, {"romsystem": n}) for n in ("563", "564")]})
     # ---- systems whose part in the heating picture is not clear

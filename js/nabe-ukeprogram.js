@@ -102,7 +102,7 @@ function schedNow(p) {
   const uke = p.weekly;
   if (!Array.isArray(uke) || !uke.length) return null;
 
-  const klokke = deviceNow();
+  const klokke = deviceNow(p._adr);
   // BACnet weekly-schedule index 0 is Monday; JS getDay() has Sunday at 0.
   let dag = (klokke.getDay() + 6) % 7;
   const min = klokke.getHours() * 60 + klokke.getMinutes();
@@ -143,9 +143,10 @@ function schedNow(p) {
    directly would freeze "now" at that moment. clock-drift is the offset that
    was measured against this PC, and that offset stays true as time passes -
    so apply it to the current time instead. Falls back to this PC's clock when
-   the device never answered local-date/local-time. */
-function deviceNow() {
-  const dev = (!$('schOverlay').hidden && S.urDev) || S.activeDev || {};
+   the device never answered local-date/local-time. With an address it is that
+   device's clock, and not the one of the device that happens to be open. */
+function deviceNow(adr) {
+  const dev = adr ? {address: adr} : (!$('schOverlay').hidden && S.urDev) || S.activeDev || {};
   const id = (S.identity || {})[dev.address] || {};
   const drift = id['clock-drift'];
   return typeof drift === 'number' ? new Date(Date.now() + drift * 1000) : new Date();
@@ -158,7 +159,7 @@ function schedTekst(p) {
   if (!st.til) return T('hele uka', 'all week');
   const naar = st.dagerFram === 0 ? st.til
              : st.dagerFram === 1 ? T('i morgen ', 'tomorrow ') + st.til
-             : schedDag((deviceNow().getDay() + 6 + st.dagerFram) % 7) + ' ' + st.til;
+             : schedDag((deviceNow(p._adr).getDay() + 6 + st.dagerFram) % 7) + ' ' + st.til;
   // Two states: that it changes says what it changes to.
   const to = [st.verdi, st.nesteVerdi].every(v => v === true || v === false || v === 'active' || v === 'inactive');
   return `${T('til', 'until')} ${naar}${to ? '' : T(', så ', ', then ') + urOrd(p._adr ? p : {...p, _adr: S.activeDev && S.activeDev.address}, st.nesteVerdi).toLowerCase()}`;
@@ -190,11 +191,12 @@ function urSkala(s) {
     return Math.max(0, trinn.indexOf(x)) / (trinn.length - 1);
   };
 }
-/* What a value is called: by the point the schedule runs when that has words for its states, else on and off, else as it stands. */
+/* What a value is called: by the point the schedule runs when that has words for its states, else on and off, else as it stands.
+   A plain on is nobody's state number one: only a point that is on or off itself has words for it. */
 function urOrd(s, v) {
   if (v === null || v === undefined) return T('Slipper', 'Releases');
-  const n = urTall(v), pkt = (S.cache || {})[s._adr] || [];
-  const mal = (s.styrer || []).filter(r => r.enhet === null || r.enhet === undefined).map(r => pkt.find(p => p.objid === r.objid)).find(p => p && Array.isArray(p.state_text) && p.state_text.length);
+  const n = urTall(v), pkt = (S.cache || {})[s._adr] || [], avPaa = typeof v !== 'number' && !Number.isFinite(Number(v));
+  const mal = (s.styrer || []).filter(r => r.enhet === null || r.enhet === undefined).map(r => pkt.find(p => p.objid === r.objid)).find(p => p && Array.isArray(p.state_text) && p.state_text.length && (!avPaa || /^binary/.test(p.type)));
   const t = mal && n !== null ? mal.state_text[/^binary/.test(mal.type) ? n : n - 1] : '';
   if (t) return t;
   if (['true', 'false', 'active', 'inactive'].includes(String(v).toLowerCase())) return n ? T('På', 'On') : T('Av', 'Off');
@@ -236,7 +238,7 @@ function urNaaTekst(s) {
 }
 /* Seven strips, Monday first: the week in the side pane. */
 function urUkeListe(s) {
-  const n = deviceNow(), idag = (n.getDay() + 6) % 7, min = n.getHours() * 60 + n.getMinutes(), lys = urSkala(s);
+  const n = deviceNow(s._adr), idag = (n.getDay() + 6) % 7, min = n.getHours() * 60 + n.getMinutes(), lys = urSkala(s);
   return `<div class="ur-uke">${(s.weekly || []).map((d, i) => `<div class="ur-uke-d${i === idag ? ' i-dag' : ''}" title="${esc(`${schedDag(i)}: ${urDagTekst(s, d.entries, lys)}`)}"><span>${schedDag(i)}</span>${urStripe(s, d.entries, i === idag ? min : null, lys)}</div>`).join('')}
     <div class="ur-uke-akse"><span></span><span>${[0, 6, 12, 18, 24].map(h => `<i style="left:${h / .24}%">${String(h).padStart(2, '0')}</i>`).join('')}</span></div></div>`;
 }
@@ -259,7 +261,7 @@ function snapMin(m) {
 }
 
 function renderWeekGrid(sch, ny) {
-  const lys = urSkala(sch), n = deviceNow(), idag = (n.getDay() + 6) % 7, naa = n.getHours() * 60 + n.getMinutes(), kanRedigere = !S.readOnly;
+  const lys = urSkala(sch), n = deviceNow(sch._adr), idag = (n.getDay() + 6) % 7, naa = n.getHours() * 60 + n.getMinutes(), kanRedigere = !S.readOnly;
   const cols = (sch.weekly || []).map((day, i) => {
     const entries = (day.entries || []).slice().sort((a, b) => timeToMin(a.time) - timeToMin(b.time));
     const blocks = spansFromEntries(entries).map(sp => {
@@ -855,7 +857,7 @@ function tegnUrListe(filter) {
     }
     const delt = s._dev && (s.name || '').startsWith(s._dev) ? (s.name || '').slice(s._dev.length).replace(/^[._\-\s]+/, '') : '';
     const navn = delt || s.name || s.objid;
-    const n = deviceNow(), idag = (n.getDay() + 6) % 7, dag = ((s.weekly || [])[idag] || {}).entries || [];
+    const n = deviceNow(s._adr), idag = (n.getDay() + 6) % 7, dag = ((s.weekly || [])[idag] || {}).entries || [];
     html += `<button class="sch-tab${i === S.urValgt ? ' sel' : ''}" data-i="${i}" title="${esc(`${s.name || s.objid}, ${s._dev}, ${s.objid}. ${T('I dag', 'Today')}: ${urDagTekst(s, dag)}`)}"><span class="st-navn">${esc(navn)}</span><em>${s.entry_count === 0 ? T('tomt', 'empty') : esc(urOrd(s, s.value).toLowerCase())}</em>${urStripe(s, dag, n.getHours() * 60 + n.getMinutes())}</button>`;
   }
   html += `<div class="sch-fot">${leser ? T(`Leser ${leser} enheter til…`, `Reading ${leser} more devices…`)
@@ -867,7 +869,7 @@ function tegnUrListe(filter) {
 
 async function openSchedules(velgObjid, velgAdr, tvang) {
   if (typeof velgObjid !== 'string') velgObjid = null;
-  if (!S.devices.length) { toast(T('Skann et anlegg først', 'Scan a site first'), true); return; }
+  if (!S.devices.length) { toast(T('Skann et anlegg først', 'Scan a plant first')); return; }
   $('schOverlay').hidden = false;
   S.urModus = loadPrefs().urModus === 'en' && S.activeDev ? 'en' : 'alle';
   // Two choices above the list, made once.

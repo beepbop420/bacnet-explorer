@@ -13,6 +13,7 @@ _ROMDEL = r"(?:S[QKB]|R[TYHBMP]|LC|OU|JV|KA)\d{1,3}"
 # Rom 05-30, Rom 05-44A, Rom U2-08, Rom U1-VS-01, Rom 10-43.1, and what follows: til 45, og 08, midt
 _I_TEKST = re.compile(r"\brom\s+(U\d|\d{2})-((?:[A-Z]{2}-)?\d{2}[A-Z]?(?:\.\d)?)(?![\d-])((?:\s+(?:til|og)\s+\d+)|(?:\s+(?:oest|øst|vest|nord|soer|sør|midt|hoeyre|høyre|venstre)\b))?", re.I)
 _I_TAGG = re.compile(r"(?:^|\.)(U\d|[012]\d)\.((?:[A-Z]{2}\.)?\d{2}[A-Z]?)((?:[._](?:til|og)[._]\d+)|(?:\.(?:oest|øst|vest|nord|soer|sør|midt|hoeyre|høyre|venstre)))?(?=\.)", re.I)
+_SAGT_ROM = re.compile(r"(?:^|[._])[a-z]?Rom[._]?(?:U\d|\d{2})[._](?:[A-Z]{2}[._])?\d{2}[A-Z]?[._]", re.I)
 _BUSS = re.compile(r"^(?:MSTP|MS_?TP|BUS|LON|TRUNK)[ _-]?\d*\.(?=[1-9]\d{2})", re.I)
 _SIDE = {"oest": "øst", "soer": "sør", "hoeyre": "høyre"}
 
@@ -155,19 +156,27 @@ def _aggregater(spec: dict, enheter: list[dict]) -> tuple[list[dict], list[dict]
     said to be a guess."""
     import nabu_gold
     import nabu_laert
+    import nabu_maskin
     v = {k: x for k, x in ((spec.get("valg") or {}).get("aggregat") or {}).items() if isinstance(x, dict)}
     slag = [nabu_gold.kjenn(e.get("rader", [])) for e in enheter]
     laert = {i: q for i, e in enumerate(enheter) if not slag[i] and (q := nabu_laert.finn(e))}
+    # a heat pump or a chiller goes where one was put before, when that was in a system. Else NABE knows it by the maker's names
+    mask = {i: m for i, e in enumerate(enheter) if not slag[i] and (m := nabu_maskin.kjenn(e))}
     for i in list(laert):
-        if (v.get(str(enheter[i].get("navn") or "")) or {}).get("laert") is not False:
+        if (v.get(str(enheter[i].get("navn") or "")) or {}).get("laert") is not False and (i not in mask or nabu_laert.under_system(laert[i])):
             slag[i] = "laert"
+    for i in mask:
+        if not slag[i]:
+            slag[i] = "maskin"
+            laert.pop(i, None)
     enheter = [e if slag[i] or i in laert else nabu_laert.rett(e) for i, e in enumerate(enheter)]
     if not any(slag) and not laert:
         return enheter, []
     ut, info, tatt = list(enheter), [], set()
     nr: dict[int, tuple[str, str, bool]] = {}
+    stedet = nabu_maskin.nummerer(enheter, mask, v)
     for i, e in enumerate(enheter):
-        if not slag[i] or i in laert and not nabu_laert.under_system(laert[i]):
+        if not slag[i] or i in mask or i in laert and not nabu_laert.under_system(laert[i]):
             continue
         eget = v.get(str(e.get("navn") or "")) or {}
         m = re.fullmatch(r"\s*(3[1-7]\d)\D?(\d{2,3})\s*", str(eget.get("system") or ""))
@@ -180,7 +189,7 @@ def _aggregater(spec: dict, enheter: list[dict]) -> tuple[list[dict], list[dict]
             nr[i] = (*funnet, False)
     n = 1
     for i in range(len(enheter)):
-        if slag[i] and i not in nr and not (i in laert and not nabu_laert.under_system(laert[i])):
+        if slag[i] and i not in nr and i not in mask and not (i in laert and not nabu_laert.under_system(laert[i])):
             while ("360", f"{n:03d}") in tatt:
                 n += 1
             tatt.add(("360", f"{n:03d}"))
@@ -188,6 +197,20 @@ def _aggregater(spec: dict, enheter: list[dict]) -> tuple[list[dict], list[dict]
     for i in (i for i in range(len(enheter)) if slag[i] or i in laert):
         sy, nummer, gjettet = nr.get(i, ("", "", False))
         e = enheter[i]
+        if i in mask:
+            sy, nummer, kode, gjettet = stedet[i]
+            alle = (v.get(str(e.get("navn") or "")) or {}).get("alle") is True
+            if i in laert:
+                rader, uten = nabu_laert.plasser(e.get("rader", []), laert[i], sy, nummer, alle)
+                for f in rader:
+                    f.extend([""] * (39 - len(f)))
+                    f[37] = kode
+            else:
+                rader, uten = nabu_maskin.plasser(e.get("rader", []), mask[i], sy, nummer, kode, alle)
+            ut[i] = dict(e, rader=rader, maskin=mask[i])
+            info.append({"navn": str(e.get("navn") or "Enhet"), "slag": f"{mask[i]['lev']} {nabu_maskin.navn(mask[i]).lower()}".strip(), "fra": laert[i]["bygg"].replace("_", " ") if i in laert else "", "system": f"{sy}.{nummer}.{kode}", "gjettet": gjettet,
+                         "med": len(rader), "av": len(rader) + uten, "alle": alle, "raa": True, "maskin": True} | ({"laert": True} if i in laert else {}))
+            continue
         if not slag[i]:                                    # the user wants this one the way its tags say
             info.append({"navn": str(e.get("navn") or "Enhet"), "slag": laert[i]["produkt"], "fra": laert[i]["bygg"].replace("_", " "), "system": "", "gjettet": False, "med": len(e.get("rader", [])), "av": len(e.get("rader", [])), "alle": True, "raa": False, "laert": False})
             continue
@@ -250,7 +273,8 @@ def les_om(spec: dict) -> tuple[dict, list[tuple[str, str, str, str]]]:
                 tagger[j] = f"{m.group(1)}.Utekomp_{m.group(2)}"
         # rooms by floor, when there are enough of them to be a habit and not a coincidence
         funnet = [rom_i(t, _beskr(f)) for t, f in zip(tagger, rader)]
-        if sum(x is not None for x in funnet) >= 20:
+        # Rom.02.11.SQ401 says the word itself, and then three signals are as good as twenty
+        if sum(x is not None for x in funnet) >= 20 or sum(x is not None and bool(_SAGT_ROM.search(t)) for x, t in zip(funnet, tagger)) >= 3:
             forste: dict[str, set] = {}
             for x in funnet:
                 if x:
@@ -273,6 +297,8 @@ def les_om(spec: dict) -> tuple[dict, list[tuple[str, str, str, str]]]:
         _navnloese(rader, tagger)
         _dobbel(rader, tagger)
 
+    for e, l in zip(enheter, alle):
+        _delte_vifter(e.get("rader", []), l)
     for l in alle:                                                          # 360.010.Avtrekk.JV501.Start: the fan says itself which side it is on
         har = set(l)
         for j, t in enumerate(l):
@@ -290,6 +316,48 @@ def les_om(spec: dict) -> tuple[dict, list[tuple[str, str, str, str]]]:
             rader.append(f)
         ut.append(dict(e, rader=rader))
     return (dict(spec, enheter=ut), endret) if endret else (spec, [])
+
+
+_TIL = re.compile(r"(?:^|[._])(?:TV|Tv|TILL?|Till?|Tilluft|SF|SA|Supply)(?=[A-ZÆØÅ._]|$)[._]?")
+_FRA = re.compile(r"(?:^|[._])(?:AV|Av|AVTR?|Avtr?|Avtrekk|EF|EA|Extract|Exhaust)(?=[A-ZÆØÅ._]|$)[._]?")
+
+
+def _delte_vifter(rader: list, tagger: list[str]) -> None:
+    """360.041.JV400_500.JV_TvStart and .JV_AvStart: one folder for the two fans of a unit. Each gets a folder of its own, the
+    way every other plant has it, and so its own place in the picture. What belongs to neither, the CO2 in the extract air and
+    its setpoint, is put beside them."""
+    mapper: dict[str, list[tuple[int, str, str, str]]] = {}
+    for j, t in enumerate(tagger):
+        if m := re.match(r"((?:.*\.)?36\d\.\d{2,3})\.(JV|JW|LF)(4\d{0,2})[._/-](?:JV|JW|LF)?(5\d{0,2})[._](?=\D)(.+)", t):
+            if m[3][1:] == m[4][1:]:
+                mapper.setdefault(f"{m[1]}.{m[2]}{m[3]}|{m[1]}.{m[2]}{m[4]}", []).append((j, m[5], m[1], m[2]))
+    har = set(tagger)
+    for navn, l in mapper.items():
+        sider = {}
+        for j, hale, hode, pre in l:
+            ord_ = _beskr(rader[j])
+            til, fra = _TIL.search(hale), _FRA.search(hale)
+            if not til and not fra:
+                til, fra = re.search(r"tilluft|supply", ord_, re.I), re.search(r"avtrekk|fraluft|extract|exhaust", ord_, re.I)
+                vifte = re.search(r"vifte|\bfan\b", ord_, re.I)
+                sider[j] = (0 if til and not fra else 1 if fra and not til else None, None if vifte else "-", hale)
+            else:
+                m = til or fra
+                rest = re.sub(rf"^{pre}[._]?|[._]$", "", (hale[:m.start()] + "." + hale[m.end():]).strip("._")).strip("._")
+                sider[j] = (0 if til else 1, None, rest or hale)
+        if {s for s, felles, _ in sider.values() if not felles} != {0, 1}:           # it takes one of each to say that they are two
+            continue
+        for j, hale, hode, pre in l:
+            side, felles, rest = sider[j]
+            if side is not None and not felles:
+                ny = f"{navn.split('|')[side]}.{rest}"
+            elif g := re.fullmatch(r"(?:(SP|Sp)[._])?(CO2|Co2|co2)(?:[._](SP|Sp))?", hale):
+                ny = f"{hode}.CO2" + ("_SP" if g[1] or g[3] else "")
+            else:
+                continue
+            if ny not in har:
+                har.add(ny)
+                tagger[j] = ny
 
 
 _SDKODE = re.compile(r"^SD(\d)([0T])\s+(?=\S)")

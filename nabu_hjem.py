@@ -42,7 +42,36 @@ def _bygg_av(base: str) -> str:
     d = [nm._dec(x) for x in base.split("/points/", 1)[-1].split("/")]
     i = next((i for i, x in enumerate(d) if re.match(r"[A-Z]?\d{2,3}(_\d+)?$", x)), 0)
     pre = nm.sted_tekst(d[:i])
-    return f"Bygg {pre}" if re.fullmatch(r"[A-ZÆØÅ/]{1,4}", pre) else pre
+    return f"Bygg {pre}" if re.fullmatch(r"[A-ZÆØÅ/]{1,4}", pre) else "" if re.fullmatch(r"\d[\d ]{3,}", pre) else pre          # the number of the building in a register serves nobody
+
+
+_STEDSORD = re.compile(r"\b(Blokk|Bygg|Fl[øo]y|Plan|Etasje|Etg|Sone|Del|Seksjon)[ _.]?([A-ZÆØÅ]{1,2}|U?\d{1,2})(?![A-Za-zÆØÅæøå\d])", re.I)
+_SAKSORD = re.compile(r"(?:vent|varm|kj[øo]l|kuld|energi|aggregat|anlegg|teknisk|rom|m[åa]l|under|automa|tavle|bacnet|modbus|server|gateway|router|controller|kontroller|device|enhet|sentral|hoved|beckhoff|regin|siemens|schneider|"
+                      r"honeywell|swegon|systemair|daikin|carrier|corrigo|climatix|desigo|deos|wago|trend|distech|tridium|niagara|plc|pls|bms|sd|test|heat|pump|chill|cool|air|fan|unit|system|floor|main|panel|sprinkler|sanit|lys|snø)", re.I)
+
+
+def _omrade(navn: str, alle: tuple[str, ...] = ()) -> str:
+    """What the name of a controller says of where it belongs: Møtesenter out of 434_003_Møtesenter, Fløy B out of Kontor_GR_2B_07_Fløy_B.
+    A word for what the thing is says nothing of that, and neither does one that half the controllers have."""
+    t = nm._dec(navn).replace("_", " ")
+    if m := _STEDSORD.search(t):
+        return f"{m[1][:1].upper()}{m[1][1:].lower()} {m[2].upper()}"
+    if m := re.search(r"(?<![\w.])(U?\d{1,2})\.? ?(?:etasje|etg)\b", t, re.I):
+        return f"{m[1].upper()}. etasje"
+    if not re.search(r"\d{3}|[+=]", t):                                  # Heat pump is a name, and not a place
+        return ""
+    deler = lambda x: [w for w in re.split(r"[^A-Za-zÆØÅæøå]+", re.sub(r"\S*\d\S*", " ", nm._dec(x).replace("_", " "))) if len(w) > 3]
+    felles = {w.lower() for a in alle if a != navn for w in deler(a)}
+    return " ".join(w for w in deler(navn) if not _SAKSORD.match(w) and w.lower() not in felles)
+
+
+def _alle_enh(spec: dict) -> tuple[str, ...]:
+    return tuple(str(e.get("navn") or "") for e in spec.get("enheter", []))
+
+
+def _staar(spec: dict, navn: str) -> str:
+    """Where the controller says itself that it stands, when it has been told."""
+    return next((str(e.get("sted") or "") for e in spec.get("enheter", []) if (e.get("navn") or "Enhet").strip() == navn), "")
 
 
 def _celle(o: str | None) -> str:
@@ -69,7 +98,7 @@ def _vent_rader(spec: dict, an: dict, sider: dict) -> list[list[tuple]]:
             r = nabu_inc.roller(a.x.plant, d.o, a.x.beskr)
             return _celle(r.get("C") or r.get("S") or r.get("D"))
         til = next((d for d in a.til if d.er("temperatur")), None)
-        ut.append([(80, "lnk", (a.nr, nx._lenke(spec, side)), "left"), (200, "txt", (a.x.v.get("betjener") or _bygg_av(a.x.base) or _tavle(a.enhetnavn)), "left", a.enhetnavn), (70, "val", ut_(a.vifte_til), "right"), (70, "val", ut_(a.vifte_av), "right"),
+        ut.append([(80, "lnk", (a.nr, nx._lenke(spec, side)), "left"), (200, "txt", (a.x.v.get("betjener") or _bygg_av(a.x.base) or _omrade(a.enhetnavn, _alle_enh(spec)) or _tavle(a.enhetnavn)), "left", a.enhetnavn), (70, "val", ut_(a.vifte_til), "right"), (70, "val", ut_(a.vifte_av), "right"),
                    (70, "val", ut_(a.kjol), "right"), (70, "val", ut_(a.gjenvinner), "right"), (70, "val", ut_(a.varme or a.el), "right"),
                    (70, "val", _celle(til.o if til and til.enkel else None), "right"), (70, "sp", _celle(a.settpunkt(til)) if til and a.settpunkt(til) else "", "right")])
     return _skilt_ad(ut)
@@ -125,7 +154,20 @@ def _sentral_rader(an: dict, spec: dict, typer: tuple[str, ...]) -> list[list[tu
             navn = "" if x.navn in ("Hovedstokk", "Hovedkurs") else x.navn
             ut.append([(80, "lnk", (x.nr, nx._lenke(spec, sd["side"])), "left"), (200, "txt", ", ".join(t for t in (b, navn) if t) or x.navn, "left"), (70, "val", _celle(f("RT401")), "right"), (70, "val", _celle(f("RT501")), "right")])
             ut[-1][1] = (*ut[-1][1], (x.s["enheter"] or [""])[0])
-    return _skilt_ad(ut)
+    return _skilt_ad(ut + _maskinrader(an, spec, typer))
+
+
+def _maskinrader(an: dict, spec: dict, typer: tuple[str, ...]) -> list[list[tuple]]:
+    """The heat pumps and chillers with their own controls, each under its number, with the water out of it and into it."""
+    import nabu_maskin
+    import nabu_px as nx
+    ut = []
+    for s in an["systemer"]:
+        q = nabu_maskin.kilde(spec, s) if s.get("maskin") and s["system"] in typer else None
+        side_ = (spec.get("_sentral_sys") or {}).get(s["id"])
+        if q and side_:
+            ut.append([(80, "lnk", (s["id"].split(" ")[0], nx._lenke(spec, side_)), "left"), (200, "txt", f"{q['navn']} {q['kode']}", "left", s["enheter"][0]), (70, "val", _celle(q["ut"]), "right"), (70, "val", _celle(q["inn"]), "right")])
+    return ut
 
 
 def side(spec: dict, an: dict, sider: dict):
@@ -198,7 +240,7 @@ def _type(e: dict, valg: str | None, beckhoff: bool) -> str:
 
 
 def _tavle(navn: str) -> str:
-    """GR.1A.04 from Skole_GR_1A_04_Blokk_A, 434.001 from Hall_434001_1OU001: the panel, short enough for the icon."""
+    """GR.2B.07 from Kontor_GR_2B_07_Fløy_B, 434.001 from Hall_434001_1OU001: the panel, short enough for the icon."""
     m = re.search(r"(?<!\d)(43\d)[._]?(\d{3})(?!\d)", navn)
     if m:
         return f"{m.group(1)}.{m.group(2)}"
@@ -214,8 +256,12 @@ def topologi(spec: dict, an: dict):
         return None
     ekstra = {e.get("navn"): e for e in spec.get("enheter", [])}
     beck = bool(re.search(r"\b(JV|SB)\d+ ?\.", " ".join(str(f[3]) for e in spec.get("enheter", [])[:4] for f in e.get("rader", [])[:300])))
-    innh = {}
+    innh, maskiner = {}, {}
     for s in an["systemer"]:
+        if s.get("maskin"):
+            import nabu_maskin
+            if q := nabu_maskin.kilde(spec, s):
+                maskiner[s["enheter"][0]] = (q["kode"], q["navn"])
         for dev in s["enheter"]:
             if re.fullmatch(r"[1-9]\d\d", s["system"]):
                 innh.setdefault(dev, set()).add(s["nummer"])
@@ -254,7 +300,7 @@ def topologi(spec: dict, an: dict):
                 ekstra_filer[f"Include/{f}"] = re.sub(r'viewSize="150\.0,', f'viewSize="{150 + mer:.1f},', re.sub(r'layout="(20\.0),([\d.]+),130\.0,', lambda g: f'layout="{g.group(1)},{g.group(2)},{130 + mer:.1f},', xml_))
                 kilde_ = f"file:^{nx._mappe_for(spec)}/Include/{f}"
             ut.append(f'<PxInclude layout="{x:.1f},{y + 40:.1f},{150 + mer:.1f},{h:.1f}" ord="{kilde_}" variables={quoteattr(var_)}>'
-                      f'<String name="{a}" value={quoteattr(_tavle(e["navn"]))}/><String name="{b}" value={quoteattr(", ".join(sorted(innh.get(e["navn"], ()))[:4]))}/></PxInclude>')
+                      f'<String name="{a}" value={quoteattr(maskiner[e["navn"]][0] if e["navn"] in maskiner else _tavle(e["navn"]))}/><String name="{b}" value={quoteattr(maskiner[e["navn"]][1] if e["navn"] in maskiner else ", ".join(sorted(innh.get(e["navn"], ()))[:4]))}/></PxInclude>')
         if r + 1 < len(rader):
             ut.append(f'<Line {pen} geom="30.0,{y:.1f} 30.0,{y + h_ + 60:.1f}"/>')
         y += h_ + 60
@@ -448,7 +494,7 @@ def hodetekst(spec: dict, an: dict, t, kilder: dict[str, int] | None = None) -> 
     v = spec.get("valg") or {}
     x, e = (v.get("sys") or {}).get(s["id"]) or {}, (s["enheter"] or [""])[0]
     u = (v.get("enhet") or {}).get(e) or {}
-    vet = {"Betjener": x.get("betjener") or _bygg_av(getattr(t, "base", None) or ""), "Kapasitet": x.get("kapasitet"), "Plassering": u.get("plassering"), "Tavle": u.get("tavle") or _tavle(e)}
+    vet = {"Betjener": x.get("betjener") or _bygg_av(getattr(t, "base", None) or "") or _omrade(e, _alle_enh(spec)), "Kapasitet": x.get("kapasitet"), "Plassering": u.get("plassering") or _staar(spec, e), "Tavle": u.get("tavle") or _tavle(e)}
     xml = _HODE.sub(lambda m: m.group(0) if vet[m.group(1)] else "", xml)
 
     def en(m: re.Match) -> str:
@@ -472,7 +518,7 @@ def stedslotter(spec: dict, an: dict, sider: dict):
         b = nabu_modul.system_base(spec, s) if s["system"] != "-" else None
         if b and b in egne:
             x, e = ((v.get("sys") or {}).get(s["id"]) or {}), (s["enheter"] or [""])[0]
-            alle = {"Betjener": x.get("betjener") or _bygg_av(b) or (e.replace("_", " ") if nr_.count(s["id"].split(" ")[0]) > 1 else ""), "Kapasitet": x.get("kapasitet") or "", "Plassering": enh(e).get("plassering") or "", "Tavle": enh(e).get("tavle") or _tavle(e)}
+            alle = {"Betjener": x.get("betjener") or _bygg_av(b) or _omrade(e, _alle_enh(spec)) or (e.replace("_", " ") if nr_.count(s["id"].split(" ")[0]) > 1 else ""), "Kapasitet": x.get("kapasitet") or "", "Plassering": enh(e).get("plassering") or _staar(spec, e), "Tavle": enh(e).get("tavle") or _tavle(e)}
             spor = {"Betjener", *re.findall(r"%(Betjener|Plassering|Tavle|Kapasitet)%", getattr(egne[b], "xml", None) or "")}          # what this page asks the folder itself for
             ut[b] = {k: t for k, t in alle.items() if k in spor}
     for r in nabu_tabell.rom(spec, an):
@@ -483,7 +529,7 @@ def stedslotter(spec: dict, an: dict, sider: dict):
             ut.setdefault(q["mappe"], {})["Betjener"] = q["tekst"]
     for e in an["enheter"]:
         x = enh(e["navn"])
-        ut[nx._enhet_ord(spec, e["navn"])[5:]] = {"Plassering": x.get("plassering") or "", "Tavle": x.get("tavle") or _tavle(e["navn"])}
+        ut[nx._enhet_ord(spec, e["navn"])[5:]] = {"Plassering": x.get("plassering") or _staar(spec, e["navn"]), "Tavle": x.get("tavle") or _tavle(e["navn"])}
     return ut
 
 

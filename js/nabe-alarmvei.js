@@ -166,9 +166,13 @@
     const ps = poster(S.devices, null);
     const n = (id) => { const p = ps.find((x) => x.id === id); return p ? Number((p.tittel.match(/^\d+/) || [0])[0]) : 0; };
     const dod = n('alarmvei-tom') + n('alarmvei-mangler');
+    // Asked under another plant is not asked here: with one more network in the list, «ok» would have been said of devices nobody had asked.
+    const bac = S.devices.filter(erBacnet), sett = bac.filter((d) => CACHE.has(nokkelFor(d.address))).length;
+    if (!kjorer && bac.length && !sett) { chip.hidden = true; return; }
     chip.hidden = false;
     chip.classList.toggle('dod', dod > 0);
     if (kjorer) { chip.textContent = T(`Alarmveier ${ferdig}/${totalt}`, `Alarm routes ${ferdig}/${totalt}`); chip.title = T('NABE leser hvor alarmene går, en enhet av gangen', 'NABE is reading where the alarms go, one device at a time'); return; }
+    if (!dod && sett < bac.length) { chip.textContent = T(`Alarmveier ${sett}/${bac.length}`, `Alarm routes ${sett}/${bac.length}`); chip.title = T('NABE har lest hvor alarmene går på disse enhetene, og tar resten straks', 'NABE has read where the alarms go on these devices, and takes the rest in a moment'); return; }
     chip.textContent = dod ? T(`Alarmveier, ${dod} uten vei`, `Alarm routes, ${dod} with no way out`)
       : feilet ? T(`Alarmveier, ${feilet} svarte ikke`, `Alarm routes, ${feilet} did not answer`) : T('Alarmveier ok', 'Alarm routes ok');
     chip.title = dod ? T('Alarmer som blir reist, men ikke sendt til noen. Åpner forslagene.', 'Alarms that are raised but sent to no one. Opens the suggestions.')
@@ -185,7 +189,12 @@
   }
   lyttere.push(() => { if (!kjorer && totalt && ferdig >= totalt) si(); });
 
-  window.nabeAlarmvei = {analyserEnhet, poster, kontroller, fremdrift, grunnlag, pa: (f) => { lyttere.push(f); },
+  /* Does the controller report an alarm for this object by itself? Nothing is said of one that has not been asked, or did not answer. */
+  function melder(ip, objid) {
+    const c = CACHE.get(nokkelFor(ip)); if (!c || c.feil || c.status !== 'done' || c.punkter_lest === false) return null;
+    const k = (c.kilder || {})[objid]; return !!k && !(Array.isArray(k.paa) && !k.paa.length);
+  }
+  window.nabeAlarmvei = {melder, svart: () => [...CACHE.values()].filter((c) => c.status === 'done').length, analyserEnhet, poster, kontroller, fremdrift, grunnlag, pa: (f) => { lyttere.push(f); },
     tilbakestill: () => { CACHE.clear(); kjorer = null; ferdig = totalt = feilet = 0; tegnChip(); }, settInn: (ip, svar) => { CACHE.set(nokkelFor(ip), svar); tegnChip(); }};
   if (typeof etter === 'function') etter('anSammenlign', () => { setTimeout(() => { kontroller(); }, 4000); });
   setInterval(() => { if (!document.hidden && totalt && (feilet || ferdig < totalt)) kontroller(); }, 60000);

@@ -24,13 +24,15 @@ BASE = 15.0                       # seconds between two looks at the same device
 TAKT = 3.0                        # requests a second at the most, for all of them together
 BUNT = 36                         # points in one request
 BEHOV = 45.0                      # seconds after somebody last asked before the round stands still
+BEHOV_ROLIG = 200.0               # the same, for a window that lies behind the others: the browser lets it ask once a minute
+ROLIG = 4                         # and then there is this much longer between two looks, and as much fewer questions
 MAKS_PUNKT = 1500                 # points of one device
 BORTE_MAKS = 60                   # alarms that have gone again, kept to be told of
 BORTE_ALDER = 12 * 3600.0
 
 
 class _Enhet:
-    __slots__ = ("navn", "gruppe", "instans", "punkter", "ord", "alarm", "summer", "stille", "mistro", "verdi", "flagg", "nr", "lest", "forsok", "bom", "brukt", "spurt", "inne", "ganger", "hendelser")
+    __slots__ = ("navn", "gruppe", "instans", "punkter", "ord", "alarm", "summer", "stille", "mistro", "tvilling", "verdi", "flagg", "nr", "lest", "forsok", "bom", "brukt", "spurt", "inne", "ganger", "hendelser")
 
     def __init__(self) -> None:
         self.navn, self.gruppe, self.instans = "", "", None  # type: str, str, Optional[int]
@@ -40,6 +42,7 @@ class _Enhet:
         self.summer: Dict[str, int] = {}                 # those that stand whenever one of the others does, the widest at 0
         self.stille: Dict[str, List[Any]] = {}           # point -> when a flag on it says nothing (stilleRegel in js/nabe-tolk.js)
         self.mistro = False                              # it flags whatever is switched on
+        self.tvilling = False                            # the same machine on another bus: only what somebody looked at there, and it is counted once
         self.verdi: Dict[str, Any] = {}
         self.flagg: Dict[str, List[str]] = {}
         self.nr: Dict[str, int] = {}                     # point -> the number of its last change
@@ -58,6 +61,8 @@ class Folg:
         self.enheter: Dict[str, _Enhet] = {}
         self.nr = 0
         self.spurt = 0.0
+        self.sovner = 0.0                                # when a window nobody looks at last asked,
+        self.rolig = False                               # and whether that is the only one there is
         self.ledig = 0.0                                 # when there is room for the next one
         self.borte: Deque[Dict[str, Any]] = collections.deque(maxlen=BORTE_MAKS)
 
@@ -82,7 +87,7 @@ class Folg:
             e.alarm = {str(o): str(v) for o, v in (d.get("alarm") or {}).items() if o in er}
             e.summer = {str(o): int(n) for o, n in (d.get("summer") or {}).items() if o in er}
             e.stille = {str(o): list(r) for o, r in (d.get("stille") or {}).items() if o in er and r}
-            e.mistro = bool(d.get("mistro"))
+            e.mistro, e.tvilling = bool(d.get("mistro")), bool(d.get("tvilling"))
             # What was taken for an alarm until it was seen that the plant flags whatever is switched on. It has not cleared, for it never was one.
             for o in [o for o in e.inne if self._stille(e, o) and not (o in e.alarm and self._staar(e, o, e.alarm[o]))]:
                 e.inne.pop(o)
@@ -105,7 +110,9 @@ class Folg:
 
     # ------------------------------------------------------------ whose turn it is
     def trengs(self, naa: float) -> bool:
-        return naa - self.spurt < BEHOV
+        vaken = naa - self.spurt < BEHOV
+        self.rolig = not vaken
+        return vaken or naa - self.sovner < BEHOV_ROLIG
 
     @staticmethod
     def _kostnad(e: _Enhet) -> int:
@@ -113,7 +120,8 @@ class Folg:
 
     def runde(self) -> float:
         """Seconds the whole round takes. The larger the plant, the longer between two looks at the same device."""
-        return max(BASE, sum(self._kostnad(e) for e in self.enheter.values()) / TAKT)
+        r = max(BASE, sum(self._kostnad(e) for e in self.enheter.values()) / TAKT)
+        return r * ROLIG if self.rolig else r
 
     def mellom(self, e: _Enhet, runde: float) -> float:
         # A slow one is left alone for longer, and one that does not answer for longer and longer.
@@ -222,9 +230,14 @@ class Folg:
         return n
 
     # ------------------------------------------------------------ what is told
-    def endret(self, etter: int, naa: float) -> Dict[str, Any]:
-        """What has changed since the number `etter`, for the page that has the points already. Asking is what keeps the round going."""
-        self.spurt = naa
+    def endret(self, etter: int, naa: float, rolig: bool = False) -> Dict[str, Any]:
+        """What has changed since the number `etter`, for the page that has the points already. Asking is what keeps the round going. `rolig`:
+        nobody is looking, and it goes slowly on only so that what happens meanwhile is known."""
+        if rolig:
+            self.sovner = naa
+        else:
+            self.spurt = naa
+            self.rolig = False
         verdier: Dict[str, Dict[str, Any]] = {}
         for adr, e in self.enheter.items():
             nye = {o: [e.verdi.get(o), e.flagg.get(o)] for o, n in e.nr.items() if n > etter}
@@ -242,7 +255,7 @@ class Folg:
         staar = [{"address": a, "objid": o, **e.ord.get(o, {}), "siden": x["siden"], "etter": x["etter"], "ganger": e.ganger.get(o, 1), "value": e.verdi.get(o), "status": e.flagg.get(o) or [],
                   **{k: x[k] for k in ("tilstand", "ukvittert", "kom") if x.get(k)}} for a, e in self.enheter.items() for o, x in e.inne.items()]
         return {"nr": self.nr, "runde": round(self.runde(), 1), "alarmer": staar, "borte": [{**self.enheter[b["address"]].ord.get(b["objid"], {}), **b} for b in reversed(self.borte)],
-                "enheter": [{"address": a, "navn": e.navn, "gruppe": e.gruppe, "instans": e.instans, "mistro": e.mistro, "lest": round(e.lest, 1) if e.lest else None, "bom": e.bom, "alarm": len(e.inne), "vakter": len(e.alarm)} for a, e in self.enheter.items()]}
+                "enheter": [{"address": a, "navn": e.navn, "gruppe": e.gruppe, "instans": e.instans, "mistro": e.mistro, "lest": round(e.lest, 1) if e.lest else None, "bom": e.bom, "alarm": len(e.inne), "vakter": len(e.alarm)} for a, e in self.enheter.items() if not e.tvilling]}
 
 
 # ------------------------------------------------------------ where is it

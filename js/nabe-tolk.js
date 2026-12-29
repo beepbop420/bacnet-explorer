@@ -106,7 +106,7 @@
     if (!sys && !romNavn && beskr && (m = /(?<![A-Za-z0-9])([A-Z]{2}\d{3})-(\d{2}\.\d{1,3}[a-z]?)(?![0-9])/.exec(String(beskr)))) {
       romNavn = m[2]; n = n + ' ' + m[1];
     }
-    const reK = /(?<![A-Za-z0-9])([A-Z]{2})(\d{2,4})(?![0-9])/g;
+    const reK = /(?<![A-Za-z0-9])(?:FB)?([A-Z]{2})(\d{2,4})(?![0-9])/g;          // FBOE01 is what the program calls the block of OE01
     reK.lastIndex = etterSys;
     let valgt = null;
     while ((m = reK.exec(n))) {
@@ -163,15 +163,30 @@
   const fnavn = (p) => p.fnavn || p.name || '';      // the maker of the unit can have given a point a name of his own, and the program in it still calls it by the old one
   const FABRIKKER = Object.entries(O.FABRIKK), FABRIKK_AV = new WeakMap(), ET_MERKE = new RegExp(FABRIKKER.map(([, f]) => f.merke.source).join('|'), 'i');
   function fabrikkAv(punkter) {
-    if (!punkter) return ''; const h = FABRIKK_AV.get(punkter); if (h && h[0] === punkter.length) return h[1];
+    if (!punkter) return ''; const h = FABRIKK_AV.get(punkter); if (h && h[0] === punkter.length && !h[2]) return h[1];
     const n = {}; let hvem = ''; ut: for (const p of punkter) if (p && ET_MERKE.test(fnavn(p))) for (const [k, f] of FABRIKKER) if (f.merke.test(fnavn(p)) && (n[k] = (n[k] || 0) + 1) >= 3) { hvem = k; break ut; }
     for (const p of punkter) if (p && (p._fab || '') !== hvem) { if (hvem) p._fab = hvem; else delete p._fab; }
     const sum = hvem && O.FABRIKK[hvem].sum; if (sum) for (const p of punkter) { const i = p ? sum.findIndex((r) => r.test(fnavn(p))) : -1; if (i >= 0) SUM_AV.set(p, {l: punkter, i}); }
     // An output of 0 to 10 V that says nothing of what it is counted in: 2.9 was taken for three per cent
     if (hvem && O.FABRIKK[hvem].liste.some(([, x]) => x.volt)) for (const p of punkter) if (p && !p.unit_symbol && !p.modbus && String(p.type).startsWith('analog') && (fabrikknavn(p) || {}).volt) { p.unit_symbol = 'V'; p.units = 'volts'; }
-    if (hvem === 'belimo') valgtEnhet(punkter);
-    FABRIKK_AV.set(punkter, [punkter.length, hvem]); return hvem;
+    if (hvem === 'belimo') valgtEnhet(punkter); else if (hvem === 'daikin') { rettTekster(punkter); medEnhet(punkter, O.FABRIKK.daikin, punkter.some((p) => p && p.unit_symbol === '°C')); } else if (hvem === 'carrier') telles(punkter);
+    // The names are up before the values, from the last visit, and what is settled by a value is settled again when they have come.
+    FABRIKK_AV.set(punkter, [punkter.length, hvem, punkter.some((p) => p && p.unread)]); return hvem;
   }
+  /* What a Carrier counts in. It gives bare numbers, its manual has the units, and it can be set to American ones. That it is not set so is seen on
+     a sensor that is not there, which reads 0 °F, and on the refrigerant: only in kPa is the pressure so many times the temperature. */
+  const naer = (a, b) => typeof a === 'number' && Math.abs(a - b) < .01;
+  function telles(punkter) {
+    const F = O.FABRIKK.carrier, v = (n) => { const p = punkter.find((q) => q && fnavn(q) === n); return p && typeof p.value === 'number' ? p.value : null; };
+    const metrisk = punkter.some((p) => p && /^TEMP_/.test(fnavn(p)) && naer(p.value, F.tom)) || ['A', 'B', 'C'].some((b) => { const t = v(`TEMP_SCT_${b}`), q = v(`PRESSURE_DP_${b}`); return t !== null && q !== null && q - 100 > 12 * Math.abs(t); });
+    medEnhet(punkter, F, metrisk);
+  }
+  // A number without a unit gets the one it is counted in. Hours and per cent are the same everywhere, the rest only when the machine is known to be metric.
+  function medEnhet(punkter, F, metrisk) {
+    for (const p of punkter) if (p && !p.unit_symbol && String(p.type).startsWith('analog')) { const n = F.uten ? fnavn(p).replace(F.uten, '') : fnavn(p), [, u] = F.enheter.find(([r]) => r.test(n)) || []; if (u && (metrisk || u === '%' || u === 'h')) { p.unit_symbol = u; if (u === '°C') p.units = 'degrees-celsius'; } }
+  }
+  // A sensor that is not there.
+  const tomt = (p) => { const F = p && p._fab ? O.FABRIKK[p._fab] : null; return !!F && F.tom !== undefined && p.unit_symbol === '°C' && naer(p.value, F.tom); };
   /* What a Belimo counts in is chosen when it is put in, and stands in points of its own, as a number from a list: UnitSelFlow 5 is litres an hour. */
   const VALGT_ENHET = [[/^(Sp)?AbsFlow(DeltaT)?_|^V(min|max|nom)_/, 'Flow', ['m³/s', 'm³/h', 'l/s', 'l/min', 'l/h', 'gpm', 'cfm']], [/Power_|^P(max|nom)_/, 'Power', ['W', 'kW', 'MW', 'BTU/h', 'kBTU/h', 'ton']], [/Energy_/, 'Energy', ['J', 'kJ', 'MJ', 'GJ', 'Wh', 'kWh', 'MWh', 'BTU', 'kBTU', 'ton h']],
     [/^Volume_/, 'Volume', ['m³', 'l', 'gal', 'ft³']], [/^(T\d|Sens1Temp)_/, 'Temperature', ['°C', 'K', '°F']]], I_PROSENT = /^(Rel(Pos|Flow|Power|DiffPressure)|SpRel|SpAnalog|V(min|max)|Pmax|GlycolConcentration)$/;
@@ -182,8 +197,52 @@
       const u = x ? x[2][(valg[x[1]] || 0) - 1] : I_PROSENT.test(n) ? '%' : /DeltaT_UnitSel$/.test(n) && valg.DeltaT === 1 ? 'K' : ''; if (!u) continue; p.unit_symbol = u; if (u === '°C') p.units = 'degrees-celsius';
     }
   }
+  const fabrikk = (p) => (O.FABRIKK[p && p._fab] || {}).navn || '';
+  const fabrikkSlag = (p) => { const f = O.FABRIKK[p && p._fab]; return !f ? '' : f.maskin ? 'maskin' : p._fab === 'belimo' ? 'energi' : 'aggregat'; };
+  const FNAVN = new Map();                         // the lists are long, and the same few hundred names are asked for again and again
   function fabrikknavn(p) {
-    const f = O.FABRIKK[p._fab], r = String(fnavn(p)).trim(), n = f && f.foran ? r.replace(f.foran, '') : r; return f && n.length < 72 ? slaa(f.liste, f.uten ? n.replace(f.uten, '') : n) : null;
+    const f = O.FABRIKK[p._fab]; if (!f) return null;
+    const r = String(fnavn(p)).trim(), nk = `${p._fab}|${r}`; let h = FNAVN.get(nk);
+    if (h === undefined) { const n0 = f.foran ? r.replace(f.foran, '') : r, n = f.uten ? n0.replace(f.uten, '') : n0; if (FNAVN.size > 20000) FNAVN.clear(); FNAVN.set(nk, h = n0.length < 72 ? slaa(f.liste, n) || (f.feilnavn ? feilnavn(n) : null) : null); }
+    return !h ? null : h.om && !h.om.test(p.description || '') && !(h.objekt && p.objid === h.objekt) ? h.ellers || null : h.bryter && !String(p.type || '').startsWith('binary') ? null : h;
+  }
+  /* ---- the fault a machine tells of as a number
+     A Daikin packs four things into one: which fault it is, in which circuit, in which compressor, and whether it is a warning, holds the machine
+     back or has stopped it. The air-cooled ones have words with a bit for each fault instead, and some have an object for each. It is called the
+     same in all three: C1.Comp2.OFFMotorTempHi is the motor of compressor 2 in circuit 1. */
+  const FEILNR = new Map(), FEILNAVN = [];
+  for (const l of O.DAIKIN_FEIL.trim().split('\n')) { const d = l.split('|'), en = d.pop(), nb = d.pop(), nr = d.shift(), re = d.join('|'); for (const n of nr.split(',')) if (n) FEILNR.set(n, [nb, en]); if (re) FEILNAVN.push([new RegExp(`^(${re})$`), [nb, en]]); }
+  const feilNr = (n, alvor) => FEILNR.get(`${n}/${alvor}`) || FEILNR.get(String(n)) || (alvor ? null : FEILNR.get(`${n}/3`) || FEILNR.get(`${n}/1`) || null);
+  const iKrets = ([nb, en], krets, komp) => Object.assign([`${nb}${krets ? `, krets ${krets}` : ''}${komp ? `, kompressor ${komp}` : ''}`, `${en}${krets ? `, circuit ${krets}` : ''}${komp ? `, compressor ${komp}` : ''}`], {krets: +krets || 0});
+  function feilnavn(n) {
+    const m = /^(?:unit|c(\d)(?:(?:comp|cmp|co)(\d))?)?(?:off)?(.+)$/.exec(n.toLowerCase()), ord = m && slaa(FEILNAVN, m[3]); if (!ord) return null;
+    const al = iKrets(ord, m[1], m[2]); return {rolle: 'alarm', al, si: al, bryter: true, ...(m[1] ? {krets: +m[1]} : {})};
+  }
+  /* What stands in such a number now, each fault with its words. What the lists of the maker do not agree on is said as the number it is. */
+  function maskinfeil(p) {
+    const f = p && p._fab && fabrikknavn(p), v = p && p.value; if (!f || !f.feil || typeof v !== 'number' || !(v >= 1)) return [];
+    const en = (nr, alvor, krets, komp) => { const ord = feilNr(nr, alvor), kort = nr === 188; return ord ? iKrets(ord, kort ? 0 : krets, kort ? 0 : komp) : Object.assign(iKrets([`Feil ${nr}`, `Fault ${nr}`], krets, komp).map((s, i) => s + [', se displayet på maskinen', ', see the display of the machine'][i]), {krets}); };
+    if (f.feil === 'kode') return [en(v >> 8, v & 3 || f.alvor, v >> 5 & 7, v >> 2 & 7)];
+    if (f.feil === 'nummer') return [en(v, f.alvor, 0, 0)];
+    const bit = O.DAIKIN_BIT[f.feil] || {}; return Array.from({length: 16}, (_, i) => i).filter((i) => v >> i & 1).map((i) => { const h = bit[i], ord = Array.isArray(h) ? h : h ? FEILNR.get(String(h)) || feilNr(h, 0) : null; return ord ? iKrets(ord, f.krets || 0, 0) : iKrets([`Ukjent feil, bit ${i}`, `Unknown fault, bit ${i}`], f.krets || 0, 0); });
+  }
+  /* The same for whoever has to look the number up without us, a page in a station: every fault such a point can tell of. A packed number is `kode`,
+     where the fault stands from the eighth bit and up and the circuit from the fifth. `bit` has one bit for each. */
+  function feilliste(p) {
+    const f = p && p._fab && fabrikknavn(p); if (!f || !f.feil) return null; const k = T(0, 1);
+    if (f.feil === 'kode' || f.feil === 'nummer') return {slag: f.feil, navn: `${p._fab}${f.alvor || 0}`, liste: [...new Set([...FEILNR.keys()].map((n) => parseInt(n, 10)))].sort((a, b) => a - b).map((n) => [n, (feilNr(n, f.alvor) || feilNr(n, 0) || [])[k]]).filter(([, t]) => t)};
+    return {slag: 'bit', navn: `${p._fab}-${f.feil}`, liste: Object.entries(O.DAIKIN_BIT[f.feil] || {}).map(([i, h]) => [+i, ((Array.isArray(h) ? h : FEILNR.get(String(h)) || feilNr(h, 0)) || [])[k]]).filter(([, t]) => t)};
+  }
+  /* Two lists in a Daikin that are not what they say. A circuit has four states, and one row of machines has a «Start» put in between them, so that
+     a circuit that had run for hours said Start. And the units of the display are turned round. The lists of the maker have it right, and what
+     the machine wrote itself is kept, to be told of. */
+  function rettTekster(punkter) {
+    const sett = (p, ny) => { p.tekst_selv = p.state_text; p.state_text = ny; };
+    for (const p of punkter) {
+      const st = p && Array.isArray(p.state_text) ? p.state_text.map((s) => String(s ?? '').trim().toLowerCase()) : null; if (!st || !String(p.type).startsWith('multi')) continue;
+      if (/^C\d['._]?State$/.test(fnavn(p)) && st.slice(0, 5).join() === 'off,preopen,start,run,pumpdown') sett(p, ['Off', 'Preopen', 'Run', 'Pumpdown']);
+      else if (fnavn(p) === 'Units' && st.join() === 'english,metric' && p.value === 1 && punkter.some((q) => q && q.unit_symbol === '°C')) sett(p, ['Metric', 'English']);
+    }
   }
   /* Where a point of a factory-made unit stands when they are all to be read down: the parts from the intake and in, then what is set, and last the
      alarms that are off, which on a GOLD are five hundred and eighty-five. null for all other units. */
@@ -199,15 +258,33 @@
      when the name does. Kept per point: the page is drawn again every few seconds with thousands of them. */
   const TOLKET = new WeakMap();
   function tolkPunkt(p) {
-    const n = `${p.name}\u0001${p.description}\u0001${p.type}\u0001${p.units || p.unit}\u0001${p._rom || ''}\u0001${p._fab || ''}\u0001${p.fnavn || ''}`;
+    const n = `${p.name}\u0001${p.description}\u0001${p.type}\u0001${p.units || p.unit}\u0001${p._rom || ''}\u0001${p._fab || ''}\u0001${p.fnavn || ''}\u0001${p.levende ? 1 : ''}`;
     let h = TOLKET.get(p);
-    if (!h || h.n !== n) { h = {n, x: tolkPunktNytt(p)}; TOLKET.set(p, h); }
+    if (!h || h.n !== n) { h = {n, x: tolkPunktNytt(p)}; if (!h.x.fast && !p.til) haleord(p, h.x); if (statuspunkt(p)) Object.assign(h.x, {art: 'system', rolle: 'drift', rom: '', si: ['Driftsstatus', 'Running status']}); TOLKET.set(p, h); }
     return {...h.x};
+  }
+  const siste = (n) => kamel(String(n || '').trim().split(/[.\/]/).pop()).trim().toLowerCase();
+  const FEILHALE = /(^|[\s_])(alarm|larm|alm|al|feil|fault|error|utl(ø|oe|o)st)$/, FEILTEKST = /\b(over|under|avvik fra)\b.*\balarmgrense|brann(termostat|sentral|signal|varsl)|r[øo]yk brann|brann r[øo]yk|motortermostat|termokontakt|\bfire (alarm|alm)\b|n[øo]dstopp|emergency stop|\bdefekt\b|\b(er|is) (tapt|lost)\b|\bsnubl|frostalarm|frost ?fare|batteridrift|on battery|\b(h[øo]yt?|lavt?|kritisk|high|low) (niv[åa]|trykk|level|pressure)(?![a-zæøå])/;
+  /* «s36041.SYSTEM.SpUteLav» has no part and no code, and is called the same in every building this controller comes to. Found by the end of the
+     name, first as it stands and then with # for its numbers; the end is all of the last piece, or what is left of it after a «_». */
+  function haleord(p, x) {
+    const n = String(p.name || '').trim(), i0 = Math.max(n.lastIndexOf('.'), n.lastIndexOf('/')) + 1;
+    for (let i = i0; i < n.length;) {
+      const hale = n.slice(i).toLowerCase(), l = O.HALEORD.get(hale) || O.HALEORD.get(hale.replace(/(?<!m)\d+/g, '#')), t = l && l.find((q) => !q.under || q.under.test(n.slice(0, i).toLowerCase()));
+      if (t) {
+        const nr = hale.match(/(?<!m)\d+/g) || [];
+        if (t.si) x.si = t.si.map((s) => { let k = 0; return s.replace(/#/g, () => nr[k++] ?? ''); });
+        if (!x.rom) Object.assign(x, t.nye);
+        return;
+      }
+      const j = n.indexOf('_', i); if (j < 0) return; i = j + 1;
+    }
   }
   function tolkPunktNytt(p) {
     // A name the factory has given says all there is to say. A guard that is read as a number is the pressure over the filter.
     const f = p._fab && fabrikknavn(p);
     if (f) return {p, sys: '', bygg: '', rom: '', kode: '', under: '', art: f.art || '', rolle: f.art === 'filter' && String(p.type).startsWith('analog') ? 'pv' : f.rolle || 'annet', sted: f.sted || '', hvor: f.hvor || '', beskr: String(p.description || ''), maalt: '', spr: false, ord: kamel(p.name || '').toLowerCase(), enhet: String(p.units || p.unit || '').toLowerCase(), fast: f};
+    if (p.til) p = {...p, description: ''};          // a channel of a coupler that has been told which sensor it is: the drawing belongs to the controller
     const t = tolkNavn(p.name, p.description);
     if (!t.rom && !t.kode && p._rom) t.rom = p._rom;
     if (t.knx) {
@@ -242,7 +319,7 @@
     let rolle = haleRen ? slaa(O.HALE, haleRen) : null;
     if (!rolle) rolle = slaa(O.ROLLE, ord);
     if (!rolle && t.kode && haleRen) rolle = 'annet';
-    const type = String(p.type || '');
+    const type = grunntype(p.type);
 
     // What kind of thing: the code, corrected by the words where the code is used for several things.
     let art = t.under ? O.KODE[t.under] : (t.bokstav ? O.KODE[t.bokstav] : null);
@@ -291,6 +368,12 @@
         : type.startsWith('binary') ? (art === 'filter' || art === 'royk' || art === 'frost' ? 'alarm' : 'drift')
         : type === 'analog-value' ? 'pv' : 'annet';
     }
+    /* A yes or a no that names a fault is an alarm, whatever else the words are about: «Virkningsgrad.Alarm» is no efficiency, «temperatur under settpunkt
+       alarmgrense» no limit to be set, and a fire thermostat runs nothing. An output is left out: that one tells somebody else. */
+    if (/^binary-(input|value)/.test(type) && rolle !== 'alarm' && !OM_ALARM.test(ord) && (FEILHALE.test(siste(p.name)) || (FEILTEKST.test(ord) && (rolle !== 'manuell' || /frost/.test(ord))))) rolle = 'alarm';
+    // What comes in is where something stands, and never a command to it.
+    if (type === 'binary-input' && rolle === 'start' && !slaa(O.HALE, haleRen)) rolle = 'drift';
+    if (/^(loop|characterstring|date|time|bitstring|octetstring|life-safety|access-door|load-control|channel|staging|command)/.test(type)) rolle = 'annet';
     if (rolle === 'pv' && type.startsWith('binary') && !(t.rom && art === 'bevegelse')) rolle = art === 'filter' || art === 'royk' ? 'alarm' : 'drift';
     if (rolle === 'pv' && ['vifte', 'ventil', 'spjeld', 'pumpe', 'gjenvinner'].includes(art) && /percent|%/.test(enhet)) rolle = 'paadrag';
     if (rolle === 'pv' && ['vav', 'spjeld', 'ventil', 'vifte'].includes(art) && /posisjon|position|pådrag/.test(b)) rolle = 'paadrag';
@@ -300,6 +383,9 @@
     if (type === 'analog-input' && maalt && ['start', 'drift', 'vender'].includes(rolle)) rolle = 'pv';
     // A number cannot be a run state or a switch. Without a code to say otherwise it is a setting.
     if (!t.kode && type.startsWith('analog') && ['start', 'drift', 'vender'].includes(rolle)) rolle = 'annet';
+
+    // Of the settings of a room the one that says «settpunkt» and nothing more is what the room is to hold.
+    if (t.rom && !t.kode && rolle === 'innstilling' && ['temp', 'co2', 'lux'].includes(art) && /sett?.?punkt|set.?point|[øo]nsket|b[øo]rverdi/.test(ord) && !/hyst|grense|limit|\bmin|\bma[xk]|offset|forskyv|juster|adjust|d[øo]db|dead|natt|night|ferie|holiday|borte|unocc|\beco|spare|standby|frost/.test(ord)) rolle = 'sp';
 
     // Where: the words, then what the number usually means.
     let sted = slaa(O.STED, ord) || t.sted;
@@ -365,9 +451,112 @@
   const paa = (p) => !!p && (p.value === 'active' || p.value === true || p.value === 1 || (typeof p.value === 'number' && p.value > 0.5 && !String(p.type).startsWith('multi')));
   // Samme desimaltegn som på kortene: komma på norsk, punktum på engelsk.
   const des = (s) => T(String(s).replace('.', ','), String(s)).replace(/^-(?=0([.,]0*)?$)/, '').replace(/^-/, '\u2212');
+  /* A channel on a bus coupler with no number to give, and what the terminal says about it. One that had a sensor on it, and has it no longer,
+     says what it read the last time. */
+  const KANAL = {'no-sensor': ['ingen føler', 'no sensor'], 'shorted-loop': ['kortsluttet', 'short circuit'], 'open-loop': ['åpen krets', 'open loop'], 'register-access': ['registermodus', 'register mode'], 'unreliable-other': ['melder feil', 'reports a fault']};
+  const kanalOrd = (p) => (tomt(p) ? T('ikke i bruk', 'not in use') : p && p.klemme && (p.value === null || p.value === undefined) && !p.unread && KANAL[p.reliability] ? KANAL[p.reliability][T(0, 1)] : '');
+  const varSist = (p) => (p && Array.isArray(p.mistet) && typeof p.mistet[0] === 'number' ? T(`sist ${des(p.mistet[0].toFixed(1))} ${p.unit_symbol || ''} ${klokka(p.mistet[1] * 1000)}`, `last ${des(p.mistet[0].toFixed(1))} ${p.unit_symbol || ''} at ${klokka(p.mistet[1] * 1000)}`) : '');
+  // What a device says is wrong with a point, in the words BACnet has for it.
+  const FEILORD = {
+    'no-sensor': ['ingen føler', 'no sensor'], 'over-range': ['over området', 'over range'],
+    'under-range': ['under området', 'under range'], 'open-loop': ['åpen sløyfe', 'open loop'],
+    'shorted-loop': ['kortsluttet', 'shorted loop'], 'no-output': ['ingen utgang', 'no output'],
+    'unreliable-other': ['upålitelig', 'unreliable'], 'process-error': ['prosessfeil', 'process error'],
+    'multi-state-fault': ['tilstandsfeil', 'multi-state fault'], 'configuration-error': ['konfigurasjonsfeil', 'configuration error'],
+    'communication-failure': ['kommunikasjonsfeil', 'communication failure'], 'member-fault': ['feil på medlem', 'member fault'],
+    'monitored-object-fault': ['feil på overvåket objekt', 'monitored object fault'], 'tripped': ['utløst', 'tripped'],
+    'lamp-failure': ['lampefeil', 'lamp failure'], 'activation-failure': ['aktiveringsfeil', 'activation failure'],
+  };
+  /* Why a point is flagged as faulty, where the device has said it. On a channel that stands in the place of the value, and here is what it was. */
+  function feilOrd(p) {
+    const r = p && p.reliability; if (!r || r === 'no-fault-detected' || !(p.status || []).includes('fault')) return '';
+    return p.klemme ? varSist(p) : FEILORD[r] ? T(...FEILORD[r]) : String(r).replace(/-/g, ' ');
+  }
+  /* A fault kept as a number, in words: «ingen» at nought, and else what it is. Nothing for every other point. */
+  const feiltall = (p) => { const f = p && p._fab ? fabrikknavn(p) : null; return f && f.feil && typeof p.value === 'number' ? maskinfeil(p).map((o) => o[T(0, 1)]).join('; ') || T('ingen', 'none') : ''; };
+  /* The same for a state that is only a number: a Carrier says 7 when it defrosts. Both, or whichever of them it is, for the tables and the drawings. */
+  const kodeOrd = (p) => { const f = p && p._fab && typeof p.value === 'number' ? fabrikknavn(p) : null; return (f && f.kode && !tilstander(p).length && f.kode[p.value]) || null; };
+  const tallOrd = (p) => { if (!p) return ''; if (!p._fab) { const s = driftsstatus(p); return s ? s.ord : ''; } const k = kodeOrd(p); return k ? k[T(0, 1)] : feiltall(p); };
+  /* The status of a ventilation unit, the way the start block of a much used Beckhoff library gives it: one number with who is in charge in the lowest bits
+     and what was chosen in bits 8 to 11. It is sent as a REAL, and a big number has lost its lowest bits there. Held against 172 readings from real plants it
+     agrees with the start command in every one. Nought says nothing: half of the units that answered so were running. The block also writes what it is doing
+     into its own description, which the server hands over as `levende`: the text, when it was read, and the number it was read together with. */
+  const STATUSNAVN = /(^|[._ ])(system|iv\d{1,3})[._]status([._]kv)?$/i;
+  const statuspunkt = (p) => !!p && p.type === 'analog-value' && !p.unit_symbol && (STATUSNAVN.test(p.name || '') || (!!p.levende && /status/i.test(p.name || '')));
+  const MODUS = {0: ['Av', 'Off'], 1: ['På', 'On'], 2: ['Auto', 'Auto'], 5: ['Høy', 'High']};
+  const HVEM = [[['tavlevender', 'panel switch'], ['Tavlevenderen bestemmer', 'The switch on the panel decides']], [['systemfeil', 'system fault'], ['Stoppet på flekken av en systemfeil', 'Stopped at once by a system fault']],
+    [['systemvender', 'system switch'], ['Systemvenderen bestemmer', 'The system switch decides']], [['stoppsignal', 'stop signal'], ['Stoppet av et stoppsignal', 'Stopped by a stop signal']],
+    [['ekstern start', 'external start'], ['Startet av et signal utenfra', 'Started by a signal from outside']], [['SD-ur', 'BMS schedule'], ['Følger uret i SD-anlegget', 'Follows the schedule of the BMS']],
+    [['eget ur', 'own schedule'], ['Følger uret i undersentralen', 'Follows the schedule in the controller']], [['nattkjøling', 'night cooling'], ['Nattkjølingen styrer', 'Night cooling is in charge']]];
+  const HOLDER_PAA = [[/^normal drift/i, true, ['Normal drift', 'Normal operation']], [/^venter p/i, false, ['Klar, venter på start', 'Ready, waiting to start']], [/^kritisk stopp/i, false, ['Kritisk stopp', 'Critical stop']], [/^stoppet pga/i, false, ['Stoppet av systemfeil', 'Stopped by a system fault']],
+    [/^start.*avtrekks?.?spjeld/i, true, ['Starter, åpner avtrekksspjeldet', 'Starting, opens the extract damper']], [/^start.*(inntak|tilluft)s?.?spjeld/i, true, ['Starter, åpner inntaksspjeldet', 'Starting, opens the intake damper']], [/^start.*spjeld/i, true, ['Starter, åpner spjeldene', 'Starting, opens the dampers']],
+    [/^start.*(vgv|forvarm)/i, true, ['Starter, varmer opp gjenvinneren', 'Starting, warms up the recovery']], [/^start.*vifte/i, true, ['Starter tilluftsviften', 'Starts the supply fan']], [/^startsekvens/i, true, ['Starter', 'Starting']],
+    [/^stopp.*nedkj/i, false, ['Stopper, kjøler ned batteriet', 'Stopping, cools down the coil']], [/^stopp.*vift/i, false, ['Stopper viftene', 'Stops the fans']], [/^stoppsekvens/i, false, ['Stopper', 'Stopping']]];
+  function driftsstatus(p) {
+    const v = p && p.value; if (typeof v !== 'number' || !statuspunkt(p)) return null;
+    const i = T(0, 1), nr = Number.isInteger(v) && v > 0 && v < 4294967296 && Math.floor(v / 8192) % 2 === 0 ? Math.floor(v / 256) % 16 : -1, m = MODUS[nr], hvem = m && v < 16777216 ? HVEM[v % 8] : null, stans = !!hvem && v % 8 === 1;
+    const s = {ord: !m ? '' : stans ? T('Stoppet av systemfeil', 'Stopped by a system fault') : m[i] + (hvem ? `, ${hvem[0][i]}` : ''), hvem: hvem && !stans ? hvem[1][i] : '', gaar: m ? nr > 0 && !stans : null, nivaa: !m ? null : !nr || stans ? 0 : nr === 5 ? 2 : 1, stans, sier: ''};
+    const [tekst, naar, ved] = p.levende || []; if (!tekst || (typeof ved === 'number' && ved !== v)) return s;
+    // How far the start has come is not told by the number, so that is true for a moment only.
+    const r = tekst.replace(/^\s*\d\s+/, ''), h = HOLDER_PAA.find(([re]) => re.test(r)), fersk = Date.now() / 1000 - naar < 20; if (!h || (m && !fersk && /sekvens/i.test(r))) return s;
+    const f = (/<\s*([^>]*)>/.exec(r) || [])[1] || '', sek = fersk && /:\s*(\d+)\s*sek/i.exec(r);
+    const fart = /nattkj/i.test(f) ? T('nattkjøling', 'night cooling') : /lav begr/i.test(f) ? T('lav, for kaldt ute til høy', 'low, too cold outside for high') : /lav/i.test(f) ? T('lav', 'low') : /h\S{0,2}\s?y/i.test(f) ? T('høy', 'high') : '';
+    s.ord = h[2][i] + (fart ? `, ${fart}` : '') + (sek && +sek[1] ? `, ${+sek[1]} s` : ''); s.gaar = h[1]; s.stans = /^(kritisk|stoppet)/i.test(r); s.sier = r;
+    // «Critical stop» says that it has stopped, and not why. The other one says both.
+    s.hvem = /^kritisk/i.test(r) ? HVEM[1][1][i] : s.stans ? '' : s.hvem;
+    return s;
+  }
+  /* What a whole system says of itself in one point: the status of a start block, or the run mode of a unit that came with its controls. Null when it has
+     none, or says nothing. */
+  const EGENMODUS = /^(driftsmodus|driftsstatus|driftstilstand|run mode|run state)$/i;
+  function systemstatus(l) {
+    const lest = (p) => !p.unread && p.value !== null && p.value !== undefined;
+    for (const p of l) if (statuspunkt(p) && lest(p)) { const s = driftsstatus(p); if (s && s.ord) return {p, ...s}; }
+    for (const p of l) if (p._fab && lest(p) && [p.description, ...(p.sagt || [])].some((t) => EGENMODUS.test(String(t || '').trim()))) {
+      const ord = verdi(p); if (/^\p{L}/u.test(ord)) return {p, ord: ord.charAt(0).toUpperCase() + ord.slice(1), hvem: '', gaar: null, stans: /alarm|feil|fault|brann|\bfire\b|røyk|smoke/i.test(ord), sier: ''};
+    }
+    return null;
+  }
+  /* What a terminal on a bus coupler is called: what is printed on it, or how many channels it has each way where that is all there is to know. */
+  function klemmeNavn(kan) {
+    if (kan[0] && kan[0].klemme[2]) return kan[0].klemme[2];
+    const n = (t) => kan.filter((p) => p.type === t).length;
+    return [[n('binary-input'), T('inn', 'in')], [n('binary-output'), T('ut', 'out')]].filter(([a]) => a).map(([a, o]) => `${a} ${o}`).join(', ');
+  }
+  /* What kind of value the rarer objects hold, said with one of the nine common types: a meter is read, a counter and a big number are values, light is
+     run. A loop and a text are neither, and are never taken for the part they are named after. */
+  const GRUNN = {'accumulator': 'analog-input', 'pulse-converter': 'analog-input', 'large-analog-value': 'analog-value', 'integer-value': 'analog-value', 'positive-integer-value': 'analog-value',
+    'lighting-output': 'analog-output', 'binary-lighting-output': 'binary-output'};
+  const grunntype = (t) => GRUNN[t] || String(t || '');
+  /* The states the standard has words of its own for: light, doors, fire detectors. */
+  const ORDVERDI = {
+    'binary-lighting-output': {off: ['av', 'off'], on: ['på', 'on'], warn: ['varsler', 'warning'], 'warn-off': ['varsler, så av', 'warning, then off'], 'warn-relinquish': ['varsler, så frigitt', 'warning, then released'], stop: ['stoppet', 'stopped']},
+    'access-door': {lock: ['låst', 'locked'], unlock: ['ulåst', 'unlocked'], 'pulse-unlock': ['ulåst et øyeblikk', 'unlocked for a moment'], 'extended-pulse-unlock': ['ulåst en stund', 'unlocked for a while']},
+    'load-control': {'shed-inactive': ['ingen utkobling', 'no shedding'], 'shed-request-pending': ['utkobling bestilt', 'shedding requested'], 'shed-compliant': ['koblet ut som bedt om', 'shedding as asked'], 'shed-non-compliant': ['klarer ikke utkoblingen', 'can not shed as asked']},
+    'life-safety': {quiet: ['normal', 'normal'], 'pre-alarm': ['forvarsel', 'pre-alarm'], alarm: ['alarm', 'alarm'], fault: ['feil', 'fault'], 'fault-pre-alarm': ['feil og forvarsel', 'fault and pre-alarm'], 'fault-alarm': ['feil og alarm', 'fault and alarm'],
+      'not-ready': ['ikke klar', 'not ready'], active: ['aktiv', 'active'], tamper: ['sabotasje', 'tamper'], 'test-alarm': ['prøvealarm', 'test alarm'], 'test-active': ['prøves', 'under test'], 'test-fault': ['prøvefeil', 'test fault'], 'test-fault-alarm': ['prøvefeil og alarm', 'test fault and alarm'],
+      holdup: ['overfall', 'hold-up'], duress: ['tvang', 'duress'], 'tamper-alarm': ['sabotasjealarm', 'tamper alarm'], abnormal: ['unormal', 'abnormal'], 'emergency-power': ['nødstrøm', 'emergency power'], delayed: ['forsinket', 'delayed'], blocked: ['sperret', 'blocked'],
+      'local-alarm': ['lokal alarm', 'local alarm'], 'general-alarm': ['stor alarm', 'general alarm'], supervisory: ['tilsyn', 'supervisory'], 'test-supervisory': ['prøver tilsyn', 'testing supervisory']},
+  };
+  /* A damper with a signal of its own is open or closed, and that is what the plants themselves write on it. «På» does not say which. */
+  function spjeldOrd(p) {
+    if (!/^binary-(output|value)$/.test(p.type || '') || (Array.isArray(p.state_text) && p.state_text.some((t) => t && !/^(true|false)$/i.test(t)))) return '';
+    const x = tolkPunkt(p); return x.art === 'spjeld' && x.rolle === 'start' && !x.rom ? (p.value === 'active' ? T('åpent', 'open') : T('stengt', 'closed')) : '';
+  }
+  function ordVerdi(p) {
+    const v = p && p.value; if (typeof v !== 'string') return '';
+    const t = String(p.type || ''), o = (ORDVERDI[t] || (t.startsWith('life-safety') ? ORDVERDI['life-safety'] : {}))[v]; if (o) return T(...o); if (v === 'active' || v === 'inactive') return spjeldOrd(p);
+    if (/^(date|time)/.test(t)) { if (/^[*:\- ]+$/.test(v)) return T('ikke satt', 'not set'); return datoOrd(v) || v; }
+    return t === 'characterstring-value' && !v.trim() ? T('tom', 'empty') : '';
+  }
+  /* A date the way a machine writes it, 2026-12-28 21:40, the way people write it. */
+  function datoOrd(v) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)(?:[T ](\d\d:\d\d(?::\d\d)?))?$/.exec(v); if (!m || +m[2] < 1 || +m[2] > 12) return '';
+    return T(`${+m[3]}.${+m[2]}.${m[1]}`, `${+m[3]} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m[2] - 1]} ${m[1]}`) + (m[4] ? T(' kl. ', ' ') + m[4] : '');
+  }
   function verdi(p) {
     if (!p) return '';
-    const v = p.value;
+    const v = p.value; if ((v === null && p.klemme) || tomt(p)) return kanalOrd(p) || '–'; const mf = tallOrd(p) || ordVerdi(p); if (mf) return mf;
     if (v === 'active' || v === 'inactive') {
       const st = Array.isArray(p.state_text) ? p.state_text[v === 'active' ? 1 : 0] : null;
       // A PLC that never wrote state texts answers TRUE and FALSE: said as on and off like everything else.
@@ -375,9 +564,10 @@
     }
     if (String(p.type).startsWith('multi') && typeof v === 'number') return (v ? tilstander(p)[v - 1] : p.tekst0) || (p.alarmkode && !v ? T('ingen', 'none') : String(v));
     if (v === null || v === undefined) return '–';
+    if (v === true || v === false) return v ? T('på', 'on') : T('av', 'off');          // a schedule that switches something
     const u = p.unit_symbol || p.unit || '';
     // A temperature has one decimal, always: 21,0 beside 22,5. 462 ppm, 71 Pa and 64 % have none. A small air flow, 0.04 m³/s, would be nought with one.
-    const a = Math.abs(v), tall = typeof v === 'number' ? des(/^(°C|K)$/.test(u) ? v.toFixed(1) : a >= 100 || (a >= 10 && /^(%|Pa|ppm|lux)$/.test(u)) ? v.toFixed(0) : a > 0 && a < 1 && u !== '%' ? String(+v.toFixed(2)) : v.toFixed(1).replace(/\.0$/, '')) : String(v);
+    const a = Math.abs(v), tall = typeof v === 'number' ? des(/^(°C|K)$/.test(u) ? v.toFixed(1) : a >= 100 || (a >= 10 && /^(%|Pa|ppm|lux)$/.test(u)) ? v.toFixed(0) : a > 0 && a < 1 && u !== '%' ? String(+v.toFixed(2)) : v.toFixed(1).replace(/\.0$/, '')) : datoOrd(String(v)) || String(v);
     // 185 047 kWh: from ten thousand and up it is read in threes.
     return (typeof v === 'number' && a >= 10000 ? tall.replace(/\B(?=(\d{3})+(?!\d))/g, '\u202f') : tall) + (u ? ' ' + u : '');
   }
@@ -400,26 +590,35 @@
      it goes, nothing is claimed, and what is shown is what it reads.
      The whole program asks here, by way of hasFlag: the table, the device list, the home, the drawings and the side panel mean the same points. */
   const GREIT = /^\s*(ok\b|okay|normal|ingen|ikke|klar|i orden|healthy|good|no\b|not\b|nei\b|uten)/i;
-  const OM_ALARM = /\b(resett?|resetting|kvitt\w*|ack|acknowledge\w*|enabled?|disabled?|inhibit\w*|mute\w*|suppress\w*|test|simul\w*|blokker\w*|tillat\w*|calibrat\w*|kalibrer\w*)\b|(alarm|feil|al)[\s_]?(sperr|block)|(sperr\w*|block\w*)\s+(av\s+|of\s+)?alarm/;
-  const SIKKERT = /alarm|feil|fail|fault|(?<![a-z])err|over\s?heat|overopphet|\blekk|\bleak|\bal\b|utl[øo]st|tripp?e?d?\b|fare\b|brudd|overload|overbelast|kortslut|frakoblet|defect|malfunction|\bfrost\b/, NOKKEL = /(?<!\d)([01])\s*=\s*(?:feil|fault|alarm|error|utl[øo]st|brudd)/i, SIER_ALARM = /alarm|feil|fail|fault|error|utl[øo]st|tripped|brudd/i;
+  const OM_ALARM = /\b(resett?|resetting|rst|kvitt\w*|ack|acknowledge\w*|enabled?|disabled?|inhibit\w*|mute\w*|suppress\w*|test|simul\w*|blokker\w*|tillat\w*|calibrat\w*|kalibrer\w*)\b|(alarm|feil|al)[\s_]?(sperr|block)|(sperr\w*|block\w*)\s+(av\s+|of\s+)?alarm/;
+  const SIKKERT = /alarm|feil|fail|fault|(?<![a-z])err|over\s?heat|overopphet|\blekk|\bleak|\bal\b|utl[øo]st|tripp?e?d?\b|fare\b|brudd|overload|overbelast|kortslut|frakoblet|defe[ck]t|\balm\b|malfunction|\bfrost\b/, NOKKEL = /(?<!\d)([01])\s*=\s*(?:feil|fault|alarm|error|utl[øo]st|brudd)/i, SIER_ALARM = /alarm|\blarm|feil|\bfel\b|fail|fault|error|utl[øo]st|tripped|brudd|st[öo]rung/i;
+  // «NoAlarm», «No_Fault», «Alarm off» and «Ej utløst» have the word in them, and say that it is not so.
+  const IKKE_ALARM = /^\s*(no|not|non|ingen|inget|inga|ikke|ej|uten|utan|keine?)(\b|\s*(in\s*)?(alarm|larm|feil|fel|fail|fault|err|trip|utl))|\b(off|av|inactive|inaktiv|normal|ok|okay|no|nei|nej|false|cleared|0)\s*$/i;
+  const sierAlarm = (t) => SIER_ALARM.test(t) && !IKKE_ALARM.test(t);
   /* Some keep the fault as a number: nought when all is well, and else which fault it is. SQ402.Err, Err[3] on a bus of dampers, AlarmKode in a
      pump. A number that counts faults, or says how long one is to last, is another matter, and so is one with a unit to it. */
   const TALLALARM = /(?<![a-z])(err|error|feil|fault|alarm|(feil|alarm|fault|error) ?(kode|code)|(feil|fault|alarm) ?word\d*)( sd\w?)?$/, IKKE_TALLALARM = /antall|\bant\b|count|sum\b|\brst|reset|delay|\btid|time|limit|grense|diff|\bsp|setp|max|min|level|speed|hastighet|kvitt|ack/;
   // A factory-made unit has an input for every sensor that can be bought with it, and calls it a fault that the ones nobody bought are not there.
   const TILVALG = /\b(room|hw ?2|add on|ph|cw|exh?aust|ex out)\b.* sens ?err/;
   // Asked for every point in every list, so the answer is kept with the point, for as long as it is called the same: the words can come after the point.
+  // The guard over a filter and the smoke detector are off when all is well: so it was for every one of 254 on thirteen plants. A frost guard is as
+  // often on, and there nobody can say.
+  const VET_VEIEN = /^(QD|RY)\d/;
   const ALARMPUNKT = new WeakMap();
   function alarmslag(p) {
     let h = ALARMPUNKT.get(p);
     if (!h || h.navn !== p.name || h.beskr !== p.description || h.fab !== p._fab) {
+      // A coupler knows which way round its own state goes, and says it. Nothing else on it is an alarm: what is wired to it, it does not know.
+      if (p.varsel || p.klemme) { ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, fab: p._fab, er: !!p.varsel, tall: false, sikkert: !!p.varsel, varsel: p.varsel}); return h; }
+      const kf = p._fab && fabrikknavn(p); if (kf && kf.rolle === 'alarm' && (kf.feil || kf.kode || kf.bryter)) { ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, fab: p._fab, er: true, tall: !!(kf.feil || kf.kode), sikkert: true}); return h; }
       const fra = p._fab && String(p.type || '').startsWith('multi') ? (fabrikknavn(p) || {}).over : 0; if (fra) { ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, fab: p._fab, er: true, tall: true, fra, sikkert: true}); return h; }
       if (p.alarmkode) { ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, fab: p._fab, er: true, tall: true, sikkert: true}); return h; }
       if (/^(analog|integer|positive|large)/.test(p.type || '')) {
         const n = String(p.name || ''), siste = /err|feil|fault|alarm/i.test(n) && /^(|no-units)$/i.test(p.unit_symbol || p.units || p.unit || '') ? kamel(n.split(/[.\/]/).pop().replace(/\[\d+\]$/, '')).trim().toLowerCase() : '', kjent = p._fab && fabrikknavn(p), er = !!siste && TALLALARM.test(siste) && !IKKE_TALLALARM.test(siste) && !(kjent && kjent.rolle !== 'alarm');
         ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, fab: p._fab, er, tall: er, sikkert: er}); return h;
       }
-      const x = String(p.type || '').startsWith('binary') ? tolkPunkt(p) : null, ord = x ? `${x.ord} ${kamel(String(p.description || '')).toLowerCase()}` : '', er = !!x && x.rolle === 'alarm' && (/\balarm \d{1,3}:\d{1,3}\b/.test(ord) || !OM_ALARM.test(ord));
-      ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, fab: p._fab, er, tall: false, sikkert: er && (SIKKERT.test(ord) || !!x.fast) && !TILVALG.test(ord)});
+      const x = String(p.type || '').startsWith('binary') ? tolkPunkt(p) : null, ord = x ? `${x.ord} ${kamel(String(p.description || '')).toLowerCase()}${x.si ? ' ' + x.si[0].toLowerCase() : ''}` : '', er = !!x && x.rolle === 'alarm' && (/\balarm \d{1,3}:\d{1,3}\b/.test(ord) || !OM_ALARM.test(ord));
+      ALARMPUNKT.set(p, h = {navn: p.name, beskr: p.description, fab: p._fab, er, tall: false, sikkert: er && (SIKKERT.test(ord) || !!x.fast || VET_VEIEN.test(x.kode || '')) && !TILVALG.test(ord)});
     }
     return h;
   }
@@ -427,17 +626,16 @@
   // true and false where it is known, null where only the plant knows which way the contact goes.
   function standVed(p, v) {
     if (!p || (typeof v !== 'number' && v !== 'active' && v !== 'inactive')) return null;
-    const h = alarmslag(p); if (!h.er) return null;
+    const h = alarmslag(p); if (!h.er) return null; if (h.varsel) return v === h.varsel;
     if (h.tall) return typeof v === 'number' ? v > (h.fra || 0) : null;
     if (typeof v === 'number') return null;
     // «0=feil 1=ok»: the key stands in the name, and it can go either way.
     const nk = NOKKEL.exec(`${p.name} ${p.description || ''}`); if (nk) return (v === 'active') === (nk[1] === '1');
-    const t = Array.isArray(p.state_text) && p.state_text.length > 1 ? p.state_text.map(String) : null;
+    const t = Array.isArray(p.state_text) && p.state_text.length > 1 ? p.state_text.map((x) => kamel(x ?? '')) : null;
     if (t) {
-      const naa = t[v === 'active' ? 1 : 0], ellers = t[v === 'active' ? 0 : 1];
-      if (GREIT.test(naa) && !GREIT.test(ellers)) return false;
-      if (SIER_ALARM.test(naa) && !GREIT.test(naa)) return true;
-      if (GREIT.test(ellers) && !GREIT.test(naa)) return true;
+      const naa = t[v === 'active' ? 1 : 0], ellers = t[v === 'active' ? 0 : 1], sier = sierAlarm(naa);
+      if (sier !== sierAlarm(ellers)) return sier;          // one of the two says alarm, and that is the one, whichever way round the contact goes
+      if (GREIT.test(naa) !== GREIT.test(ellers)) return GREIT.test(ellers);
     }
     return h.sikkert ? v === 'active' : null;
   }
@@ -469,6 +667,8 @@
       let s = 0; const type = String(p.type || '');
       if (/^(binary|multi)/.test(type) && !p.mbus && !erAlarmpunkt(p)) {
         const x = tolkPunkt(p), ord = ` ${x.ord} ${kamel(String(p.name || ''))} ${kamel(String(p.description || ''))} `.toLowerCase();
+        // The list of a chiller says which of its points are alarms. That a compressor runs is none, whatever it is flagged with.
+        if (x.fast && (O.FABRIKK[p._fab] || {}).maskin) { VANLIG.set(p, h = {navn: p.name, beskr: p.description, fab: p._fab, s: 1}); return 1; }
         const siste = kamel(String(p.name || '').split(/[.\/]/).pop()).trim().toLowerCase();
         if (ALLTID.test(siste) || NAAR_PAA.test(siste)) s = ALLTID.test(siste) ? 1 : 4;
         else if (!FARE.test(ord) && !['filter', 'royk', 'frost', 'stengeventil', 'ekspansjon'].includes(x.art) && !SIKKERT.test(ord)) s = DAGLIG.test(ord) || ['lys', 'bevegelse', 'persienne'].includes(x.art) ? 1 : SOM_GAAR.test(ord) ? 3 : 2;
@@ -477,6 +677,9 @@
     }
     return h.s;
   }
+  /* Out of service, and nobody has taken it out. A Daikin has that flag on its own run hours, its starts and its settings from the day it is started,
+     on every machine alike, and it stood as eight points to go and look at. On what it measures and does the flag is as serious as anywhere. */
+  const uteFraFabrikk = (p) => { const F = p && p._fab && O.FABRIKK[p._fab]; if (!F || !F.maskin || !(p.status || []).includes('out-of-service')) return false; const f = fabrikknavn(p); return !!f && (['timer', 'starter', 'innstilling'].includes(f.rolle)); };
   // The start command and the run signal of one part, told of each other by whoever has put the part together.
   // `bevis` answers whether something else about the part shows that it runs all the same.
   const settPar = (start, drift, bevis) => { if (start && drift) { const h = {start, drift, bevis: bevis || (() => false)}; PAR.set(start, h); PAR.set(drift, h); } };
@@ -512,7 +715,10 @@
   function alarmNavn(p, hel) {
     // The unit says which alarm it is by a number, and the number has words: they are the alarm.
     if (p.alarmkode && p.value > 0) return tilstander(p)[p.value - 1] || `Alarm ${p.value}`;
-    const fast = p._fab && (fabrikknavn(p) || {}).al; if (fast) return fast[T(0, 1)];
+    const mf = p._fab ? maskinfeil(p) : []; if (mf.length) return mf.map((o) => o[T(0, 1)]).join('; ');
+    const ff = p._fab ? fabrikknavn(p) : null; if (ff && ff.al) return ff.al[T(0, 1)] + (ff.nummer && p.value > 0 ? ` ${p.value}` : '');
+    // A pressure that has reached one of its limits: the object is named after the limit, and the flag is on that one.
+    const paGrensa = p._fab && (O.FABRIKK[p._fab] || {}).feilnavn && String(p.type).startsWith('analog') ? feilnavn(String(fnavn(p)).replace(O.FABRIKK[p._fab].uten, '')) : null; if (paGrensa) return paGrensa.al[T(0, 1)];
     const n = alarmordene(p, hel); return alarmslag(p).tall && p.value > 0 && /(nummer|number|kode|code|nr\.?)$/i.test(n) ? `${n} ${verdi(p)}` : n;
   }
   function alarmordene(p, hel) {
@@ -539,9 +745,12 @@
   const medium = (x, sys) => { const s = String(x.sys || sys || ''); return /^36/.test(s) ? 'luft' : /^3[1257]/.test(s) ? 'vann' : LUFT.includes(x.art) ? 'luft' : ''; };
   const MAALERDEL = [[/^mv ?1\b|energ|kwh|mwh/, ['energi', 'energy']], [/^mv ?2\b|effekt|power|watt|^k?w\b/, ['effekt', 'power']], [/^mv ?3\b|volum/, ['volum', 'volume']], [/^mv ?4\b|flow|mengde/, ['vannmengde', 'flow']],
     [/^mv ?6\b|retur|return|temp ?r/, ['returtemperatur', 'return temperature']], [/^mv ?5\b|\btur|flow temp|temp ?f/, ['turtemperatur', 'flow temperature']], [/^mv ?7\b|diff|\bdt\b/, ['temperaturforskjell', 'temperature difference']], [/volt|spenning|^l ?\d ?[ln]/, ['spenning', 'voltage']], [/amp|str[oø]m|^a ?\d\b/, ['strøm', 'current']]];
+  // Which of them it is, is told by what it is counted in. The word «energimåler» is in all of their names, and says nothing about it.
+  const MAALERENHET = [[/^([kmg]?wh|gj|mj|kcal)$/, ['energi', 'energy']], [/^[km]?w$/, ['effekt', 'power']], [/^(m[³3]|l|dm[³3])\/(h|s|min|t)$/, ['vannmengde', 'flow']], [/^(m[³3]|l)$/, ['volum', 'volume']], [/^k?v$/, ['spenning', 'voltage']], [/^k?a$/, ['strøm', 'current']]];
+  const maalerDel = (x) => slaa(MAALERENHET, String((x.p && x.p.unit_symbol) || x.enhet || '').toLowerCase().trim()) || slaa(MAALERDEL, x.ord.replace(/(energi|varme|kjøle|strøm|vann|el)?-?m[åa]a?ler|(energy|heat|power|electricity|water)? ?meter/g, ' ').trim());
   const VAKTER = ['lys', 'bevegelse', 'vindu', 'persienne', 'frost', 'royk'], MAALES = ['temp', 'trykk', 'difftrykk', 'mengde', 'fukt', 'co2', 'lux'];
   function sagt(x, plass = '', sys = '') {
-    const K = O.KALT, i = T(0, 1); let art = x.art, rolle = x.rolle; if (x.p && x.p.sagt) return x.p.sagt[i]; if (x.fast && x.fast.si) return x.fast.si[i]; if (!K[art] || !(x.kode || x.under || x.rom || x.fast)) return '';
+    const K = O.KALT, i = T(0, 1); let art = x.art, rolle = x.rolle; if (x.p && x.p.sagt) return x.p.sagt[i]; if (x.fast && x.fast.si) return x.fast.si[i]; if (x.si) { const r = x.rom && !x.kode && x.si[0] !== 'Driftsstatus' ? (/\d/.test(x.rom) ? T('rom ', 'room ') + x.rom : x.rom.replace(/_/g, ' ')) : ''; return r ? `${x.si[i]}, ${r}` : x.si[i]; } if (!K[art] || !(x.kode || x.under || x.rom || x.fast)) return '';
     // «01-212 varme pådrag» is said in words already.
     if (!x.kode && !x.fast && x.p && (x.p.knx || /\s[a-zæøå]{4,}/i.test(x.p.name || ''))) return '';
     const maales = MAALES.includes(art);
@@ -558,7 +767,7 @@
     // What is said about the part by the tail, where that is more than «feil».
     if (rolle === 'virkningsgrad') { art = 'gjenvinner'; n = K[art][i]; hvor = ''; } else if (rolle === 'alarm' && art !== 'frost' && /^frost/.test(x.ord)) { art = 'frost'; n = T('frostfare', 'frost warning'); }
     // A meter counts one thing and reads four: which of them it is.
-    if (art === 'energimaaler' && ['pv', 'annet'].includes(rolle)) { const m = slaa(MAALERDEL, x.ord.trim()); if (m) n = `${n}, ${m[i]}`; rolle = 'pv'; }
+    if (art === 'energimaaler' && ['pv', 'annet'].includes(rolle)) { const m = maalerDel(x); if (m) n = `${n}, ${m[i]}`; rolle = 'pv'; }
     if (VAKTER.includes(art) && ['pv', 'alarm', 'drift', 'start'].includes(rolle)) rolle = 'pv';
     if (['ventil', 'spjeld', 'vav', 'radiator', 'varmebatteri', 'kjolebatteri'].includes(art) && rolle === 'drift') rolle = 'pv';
     // The number alone does not tell the intake from the supply: it is on that side, and that is all. Far too hot for air, it is not even that.
@@ -582,6 +791,10 @@
   function sokeord(x, plass = '', sys = '') { const o = sokeordene(x, plass, sys), e = x.p && x.p.sagt; return e ? `${o || ' '}${e.join(' ').toLowerCase().replace(/[,.()]/g, '')} ` : o; }
   function sokeordene(x, plass = '', sys = '') {
     if (x.fast && x.fast.si) return ` ${x.fast.si.join(' ').toLowerCase().replace(/,/g, '')} `;
+    if (x.si) return `${ordene(x, plass, sys) || ' '}${x.si.join(' ').toLowerCase().replace(/,/g, '')} `;
+    return ordene(x, plass, sys);
+  }
+  function ordene(x, plass, sys) {
     const med = medium(x, sys), nr = /^[45]$/.test(x.sted);
     const steder = plass ? [plass] : nr ? (!HAR_STED.includes(x.art) ? [] : med ? [SIDE[med][x.sted]] : [SIDE.luft[x.sted], SIDE.vann[x.sted]]) : x.sted ? [x.sted] : [];
     if (x.rom && !steder.includes('rom')) steder.push('rom');
@@ -603,10 +816,18 @@
 
   /* Does it run? Where the plant sends back that it does, that is the answer. A start command is what it has been asked to do: three pumps
      that stood in fault were told of as «3 of 3 running». What the two states are called has the last word on which way round it goes. */
-  const STAAR_ORD = /^(av|off|stopp?(et|ped)?|står|ikke|nei|no|not|inaktiv|inactive|idle|false)\b/i, GAAR_ORD = /^(på|on|i drift|drift|går|run|running|start(et|ed)?|ja|yes|aktiv|active|true)\b/i;
+  // «PumpOffRequest», «Vifte går», «NotRunning» and «Från»: the word can have what it is about in front of it. \b knows nothing of æ, ø and å, so the end is looked for by itself.
+  const STAAR_ORD = /^(\S+ )?(av|off|från|avslått|stopp?(et|ped)?|stannat|står|ikke|ej|ingen|nei|nej|no|not|inaktiv|inactive|idle|false|disabled?)(?![\wæøå])/i;
+  const GAAR_ORD = /^((\S+ )?(på|on|till|påslått|drift|går|run|running|start(et|ed)?|ja|yes|aktiv|active|true|enabled?)|flow|strømning)(?![\wæøå])/i;
+  /* The words for on and off stand the wrong way round: inactive is called «På». A contact that is measured can be closed while nothing is
+     wrong, and is called so on purpose. On what the controller itself switches it is a slip, and there the signal is what counts. Except
+     where the point is there to stop something: a fire stop that is active is «Stopp», and says so. */
+  const ORD_PAA = /^(p[åa]|on|start(et|ed)?|drift|går|run(ning)?|aktiv|active|ja|yes|1|true)$/i, ORD_AV = /^(av|off|stopp?(et|ped)?|står|inaktiv|inactive|nei|no|0|false)$/i;
+  const STOPPER = /stopp|stop|sperr|blokker|forrigl|inhib|disab|n[øo]d|emerg|brann|fire|utkobl|frakobl|interlock/i;
+  const snudd = (p) => !!p && /^binary-(output|value)$/.test(p.type || '') && !STOPPER.test(`${p.name || ''} ${p.description || ''}`) && Array.isArray(p.state_text) && p.state_text.length === 2 && ORD_PAA.test(String(p.state_text[0] ?? '').trim()) && ORD_AV.test(String(p.state_text[1] ?? '').trim());
   function meldtDrift(p) {
-    if (!p || p.unread || p.value === null || p.value === undefined) return null;
-    const t = tilstander(p), i = p.value === 'active' ? 1 : p.value === 'inactive' ? 0 : typeof p.value === 'number' && String(p.type).startsWith('multi') ? p.value - 1 : -1, ord = i >= 0 ? String(t[i] || '').trim() : '';
+    if (!p || p.unread || p.value === null || p.value === undefined) return null; if (statuspunkt(p)) return (driftsstatus(p) || {gaar: null}).gaar; if (snudd(p)) return paa(p);
+    const t = tilstander(p), i = p.value === 'active' ? 1 : p.value === 'inactive' ? 0 : typeof p.value === 'number' && String(p.type).startsWith('multi') ? p.value - 1 : -1, ord = i >= 0 ? kamel(t[i] || '').trim() : '';
     return STAAR_ORD.test(ord) ? false : GAAR_ORD.test(ord) ? true : paa(p);
   }
 
@@ -733,7 +954,7 @@
   }
   const sidenTekst = (siden, etter) => (!siden ? '' : etter && siden - etter > 150000 ? `${T('etter', 'after')} ${klokka(etter)}` : `${T('siden', 'since')} ${klokka(siden)}`);
 
-  window.nabeTolk = {andel, plassIListe, sumTrinn, bareSum, slaa, kamel, statens, MAALT, utenNett, tolkNavn, tolkPunkt, TOM_TILSTAND, tilstander, paa, des, verdi, venderSier, haandPunkt, erAlarmpunkt, alarmstand, staarIAlarm, alarmVed, dagligSlag, settPar, vanligFlagg, stilleRegel, flaggBok, alarmNavn, fabrikkAv, sagt, sokeord, meldtDrift, nyttRom, iRommet, romFerdig, romKalt, husAv, romTall, romAvvik, romSpjeld, romMengde, romVindu, folkVed, romFolk, naboer, klokka, sidenTekst};
+  window.nabeTolk = {snudd, driftsstatus, statuspunkt, systemstatus, andel, plassIListe, sumTrinn, bareSum, slaa, kamel, statens, MAALT, utenNett, maskinfeil, feilliste, feiltall, kodeOrd, tallOrd, fabrikk, fabrikkSlag, fabrikknavn, tolkNavn, tolkPunkt, TOM_TILSTAND, tilstander, paa, des, datoOrd, ordVerdi, grunntype, verdi, kanalOrd, varSist, feilOrd, klemmeNavn, venderSier, haandPunkt, erAlarmpunkt, alarmstand, staarIAlarm, alarmVed, dagligSlag, settPar, vanligFlagg, uteFraFabrikk, stilleRegel, flaggBok, alarmNavn, fabrikkAv, sagt, sokeord, meldtDrift, nyttRom, iRommet, romFerdig, romKalt, husAv, romTall, romAvvik, romSpjeld, romMengde, romVindu, folkVed, romFolk, naboer, klokka, sidenTekst};
 })();
 // Asked for by name all over the program.
 const {tilstander, TOM_TILSTAND} = window.nabeTolk;

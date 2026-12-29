@@ -112,6 +112,15 @@ def gjelder(spec: dict) -> bool:
     return andel(spec) >= 0.4
 
 
+def _enhetsnavn(e: dict) -> str:
+    return (e.get("navn") or "Enhet").strip() or "Enhet"
+
+
+def merkede(spec: dict) -> set[str]:
+    """In a plant where the others are named another way: the controllers that carry the marks."""
+    return {_enhetsnavn(e) for e in spec.get("enheter") or [] if isinstance(e, dict) and andel({"enheter": [e]}) >= 0.4}
+
+
 # --------------------------------------------------------------------------- the tags the engine knows
 class _Koder:
     """One classic code per component of a system, and never the same for two."""
@@ -168,9 +177,11 @@ def _ellers(tag: str) -> list[str]:
 
 
 class Kart:
-    """The plant with the tags the engine knows, and the way back."""
+    """The plant with the tags the engine knows, and the way back. With `bare` only those controllers carry the marks, and
+    the rest of the plant is left as it is."""
 
-    def __init__(self, spec: dict):
+    def __init__(self, spec: dict, bare: set[str] | None = None):
+        self.bare = bare
         self.koder = _Koder()
         self.plass: dict[str, tuple[list[str], str]] = {}        # row key -> (folders and slot, the mark on the thing)
         self.v2r: dict[str, str] = {}
@@ -178,9 +189,12 @@ class Kart:
         self.under: dict[str, str] = {}                           # RT601_PV -> $301/RTC01/PV, for the includes that look inside a room
         self.tatt: dict[str, str] = {}
         enheter = []
-        syst = self._systemer(spec)
+        syst = self._systemer(dict(spec, enheter=[e for e in spec.get("enheter") or [] if self.har(_enhetsnavn(e))]))
         for e in spec.get("enheter") or []:
-            navn, rader = (e.get("navn") or "Enhet").strip() or "Enhet", []
+            navn, rader = _enhetsnavn(e), []
+            if not self.har(navn):
+                enheter.append(e)
+                continue
             tekster: dict[tuple, str] = {}
             for f in e.get("rader") or []:
                 if (m := les(f[3])) and m["komp"]:
@@ -196,8 +210,16 @@ class Kart:
                 f[35] = nokkel
                 rader.append(f)
             enheter.append(dict(e, rader=rader))
-        v = dict(spec.get("valg") or {}, oppsett="stasjon", oppsettValgt=True)
+        v = dict(spec.get("valg") or {}, **({"oppsett": "stasjon", "oppsettValgt": True} if self.hele else {}))
         self.spec = dict(spec, enheter=enheter, valg=v, _kart=self)
+
+    @property
+    def hele(self) -> bool:
+        """The whole plant is theirs, and not just one of its controllers."""
+        return self.bare is None
+
+    def har(self, enhet: str) -> bool:
+        return self.bare is None or enhet in self.bare
 
     @staticmethod
     def _systemer(spec: dict) -> dict[tuple, str]:
@@ -302,7 +324,43 @@ class Kart:
             return "=s:" + nm._esc_var(self._ord(nm._dec(m[1]), vbase, rbase))
         x = re.sub(r"\b(ord|hyperlink|value)=\"([^\"]*)\"", attr, xml)
         x = re.sub(r"=s:((?:station\$3a\$7c)?slot\$3a[^|\"]*)", vari, x)
-        return self.inni(x)
+        return self.inni(self.merket(x))
+
+    @staticmethod
+    def merket(xml: str) -> str:
+        """A sensor of theirs is a folder with MV in it, and an include that shows the name of the point would call every one of
+        them MV. The free includes take the name as a text: the mark on the thing."""
+        import nabu_inc
+        import nabu_modul as nm
+
+        def en(m: re.Match) -> str:
+            kort, v = m["fil"], dict(q.partition("=")[::2] for q in html.unescape(m["vars"]).split("|"))
+            o = nm._dec(v.get("slotPath", "")[2:])
+            d = o.rstrip("/").split("/")
+            if len(d) < 3 or not re.fullmatch(r"[A-ZÆØÅ]{1,4}\d?", nm._dec(d[-1])) or not re.fullmatch(r"[A-ZÆØÅ]{2,4}\d{1,3}", nm._dec(d[-2])):
+                return m[0]
+            merke, na, sp = nm._dec(d[-2]), "s:" + nm._esc_var("slot:NA"), v.get("slotPathSp") or ""
+            if kort in ("sensor/inc_O", "sensor/inc_N", "sensor/inc_V", "sensor/inc_H", "sensor/inc_vegg_H"):
+                til = "freeTag/include/sensor/" + {"O": "up", "N": "down", "V": "left", "H": "right", "vegg_H": "right_wall_outside"}[kort[11:]] + ".px"
+                ny = {"slotPathPV": v["slotPath"], "slotPathSPK": sp if len(sp) > 2 else na, "slotPathSP": na, "slotPathA": na, "slotPathUteKomp": na}
+                flytt = nabu_inc._flytt(f"beckhoff/TC2/include/{kort}.px", til)
+            elif kort == "digital/inc_O":
+                til, ny = "freeTag/include/sensor/up_digital.px", {"slotPathA": v["slotPath"], "slotPathService": na}
+                flytt = (60.0, 50.0, 0.0, 40.0)
+            elif kort == "sensor/inc_delta_hori_airfilter_up":
+                til = "freeTag/include/sensor/delta/hori_filter_up.px"
+                ny = {"slotPathMV": v["slotPath"], "slotPathKV": na, "slotPathSP": na, "slotPathSPK": sp if len(sp) > 2 else na, "slotPathPopup": v["slotPath"]}
+                flytt = (100.0, 100.0, -5.0, -10.0)
+            else:
+                return m[0]
+            if not nabu_inc.nk.modul_fil("px/" + til):
+                return m[0]
+            plass = m["plass"]
+            if flytt and plass:
+                x, y, *_ = (float(q) for q in plass.split(","))
+                plass = f"{x + flytt[2]:.1f},{y + flytt[3]:.1f},{flytt[0]:.1f},{flytt[1]:.1f}"
+            return f'<PxInclude layout="{plass}" ord="module://{m["modul"]}/px/{til}" variables="{html.escape("|".join(f"{k}={q}" for k, q in ny.items()), quote=True)}"><String name="Tag" value="{html.escape(merke, quote=True)}"/></PxInclude>'
+        return re.sub(r'<PxInclude\b(?=[^>]*\blayout="(?P<plass>[^"]*)")(?=[^>]*\bord="module://(?P<modul>\w+)/px/beckhoff/TC2/include/(?P<fil>[\w/]+)\.px")(?=[^>]*\bvariables="(?P<vars>[^"]*)")[^>]*/>', en, xml)
 
     def inni(self, xml: str) -> str:
         """An include that looks inside a room for RT601_PV finds it under 01 as RTC01/PV."""
@@ -350,8 +408,11 @@ class Kart:
 
 
 def start(spec: dict) -> Kart | None:
-    """The plant read, when it is one of theirs."""
-    return Kart(spec) if gjelder(spec) else None
+    """The plant read, when it is one of theirs, or when some of its controllers are."""
+    if gjelder(spec):
+        return Kart(spec)
+    bare = merkede(spec)
+    return Kart(spec, bare) if bare else None
 
 
 # --------------------------------------------------------------------------- what the bog needs besides

@@ -17,7 +17,7 @@
 
   async function tell() {
     const key = typeof asNokkel === 'function' ? asNokkel() : '';
-    if (!key || !S.devices || !S.devices.length || typeof window.forslagNaa !== 'function') return;
+    if (!key || !S.devices || !S.devices.length || typeof window.forslagNaa !== 'function' || iFortid()) return;
     if (key.split(' ').every((r) => r.startsWith('127.'))) return;         // the simulator is not a plant to come back to
     await Promise.all([window.nabeArbeid && window.nabeArbeid.last(), window.nabeLaer && window.nabeLaer.last()]);
     const d = window.forslagNaa();

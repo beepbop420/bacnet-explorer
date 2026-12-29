@@ -26,7 +26,7 @@
   // The parts are put together as soon as a device is read, for a start command is judged by the run signal beside it. The front page asks for the same, and it is kept.
   etter('cachePoints', (_r, ip, punkter) => { til = 0; const d = S.devices.find((x) => x.address === ip); if (d && window.nabeSkjema && punkter && punkter.length) window.nabeSkjema.systemeneI(punkter, d.object_name); });
   // The ordinary signals that are flagged, for those who are to be told of it: [{ip, l}].
-  const vanlige = (ips) => S.devices.filter((d) => S.cache[d.address] && (!ips || ips.has(d.address))).map((d) => ({ip: d.address, l: S.cache[d.address].filter((p) => (p.status || []).includes('in-alarm') && !hasFlag(p, 'in-alarm'))})).filter((x) => x.l.length);
+  const vanlige = (ips) => S.devices.filter((d) => S.cache[d.address] && !erTvilling(d) && (!ips || ips.has(d.address))).map((d) => ({ip: d.address, l: S.cache[d.address].filter((p) => (p.status || []).includes('in-alarm') && !hasFlag(p, 'in-alarm'))})).filter((x) => x.l.length);
   window.nabeFlagg = {mistro, vanlige};
 
   async function oppdater() {
@@ -37,17 +37,17 @@
     const ider = [...new Set([...flagget, ...synlige])].slice(0, 250);
     if (!ider.length) return;
     const d = await api('/api/device/flagg', {address: ip, objids: ider});
-    if (!d || d.status !== 'done' || !S.activeDev || S.activeDev.address !== ip) return;
+    if (!d || d.status !== 'done' || !S.activeDev || S.activeDev.address !== ip || iFortid()) return;
     let endret = 0;
     for (const [objid, f] of Object.entries(d.flagg || {})) {
       const p = S.pointIndex.get(objid);
       // A flag that could not be read says nothing: it is never taken as "cleared".
       if (!p || !f.lest) continue;
+      p.status_lest = true;
       const grunn = (x) => [x.reliability, x.event_state, x.alarm_value].join('|');
       const nytt = f.status.join(','), gammelt = (p.status || []).join(',');
       if (nytt !== gammelt || (f.status.length && grunn(f) !== grunn(p))) {
         p.status = f.status;
-        p.status_lest = true;
         p.reliability = f.reliability;
         p.event_state = f.event_state;
         p.alarm_value = f.alarm_value;
@@ -64,7 +64,7 @@
   }
 
   etter('pollTick', async () => {
-    if (!S.live || !S.activeDev || !erBacnet(S.activeDev) || opptatt || Date.now() - sist < 20000) return;      // flags are a BACnet thing
+    if (!S.live || !S.activeDev || !erBacnet(S.activeDev) || opptatt || iFortid() || Date.now() - sist < 20000) return;      // flags are a BACnet thing
     opptatt = true;
     sist = Date.now();
     try { await oppdater(); } catch { /* the next round tries again */ } finally { opptatt = false; }

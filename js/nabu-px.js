@@ -25,12 +25,14 @@ const PX = (() => {
   const flex = (a) => ({left: 'flex-start', top: 'flex-start', right: 'flex-end', bottom: 'flex-end', fill: 'stretch'}[a] || 'center');
 
   /* A brush: a colour name, a hex, or linearGradient( angle(270.0) stop(0% a) stop(100% b) ). */
+  /* Niagara writes how see-through a colour is first (#aarrggbb), a page last. */
+  const kulor = (s) => String(s || '').trim().replace(/^#([\da-f]{2})([\da-f]{6})$/i, '#$2$1');
   function pensel(s) {
     s = (s || '').trim();
     if (!s || s === 'null') return null;
-    if (!/^(linear|radial)Gradient\(/.test(s)) return {css: s};
+    if (!/^(linear|radial)Gradient\(/.test(s)) return {css: kulor(s)};
     const v = /angle\((-?[\d.]+)\)/.exec(s);
-    const stopp = [...s.matchAll(/stop\(\s*([\d.]+)%\s+([^)]+?)\s*\)/g)].map(m => [Number(m[1]), m[2]]);
+    const stopp = [...s.matchAll(/stop\(\s*([\d.]+)%\s+([^)]+?)\s*\)/g)].map(m => [Number(m[1]), kulor(m[2])]);
     const vinkel = v ? Number(v[1]) : 0;
     return {vinkel, stopp, css: `linear-gradient(${90 - vinkel}deg, ${stopp.map(([p, c]) => `${c} ${p}%`).join(', ')})`};
   }
@@ -73,7 +75,8 @@ const PX = (() => {
         ute.push(o);
       }
       if (ute.length) {
-        const svar = await hent(ute);
+        let svar = null; try { svar = await hent(ute); } catch { /* said where the contact is watched */ }
+        if (!svar) return;                                                    // nobody answered: that is not the same as a part that does not exist
         for (const o of ute) {
           const s = svar[o];
           if (s && s.px) { const d = parse(s.px); lager.xml.set(o, d); if (d) samleOrd(d, neste); }
@@ -97,6 +100,8 @@ const PX = (() => {
     if (!c.has(m[1])) c.set(m[1], parse(filer[m[1]]));
     return c.get(m[1]);
   }
+  /* A page by its ord, whether it lies in the module or goes with the plant. */
+  const dok = (o, filer) => lager.xml.get(o) || filDok(o, filer);
   function bildeFor(o, filer) {
     o = nokkel(o);
     if (!o || o === 'null') return null;
@@ -127,7 +132,7 @@ const PX = (() => {
     for (const d of o.split('/')) { if (!d || d === '.') continue; if (d === '..') deler.pop(); else deler.push(d); }
     const abs = '/' + deler.join('/');
     const p = ctx.plante.punkt[abs];
-    return {ord, abs, view, set, punkt: p, finnes: !!p || ctx.plante.mapper.has(abs) || !!(ctx.plante.steder || {})[abs]};
+    return {ord, abs, view, set, punkt: p, finnes: !!p || ctx.plante.mapper.has(abs) || !!(ctx.plante.steder || {})[abs] || !!(ctx.plante.ur && ctx.plante.ur(abs))};
   }
   function bformat(fmt, r, ctx) {
     // the parts of a Niagara format that a picture uses; what only the station knows stays empty
@@ -153,11 +158,13 @@ const PX = (() => {
         const t = (ctx.plante.merke || {})[(r.abs || '').split('/points/')[1]] || '', d = /^\+?([^=]*)=([^.-]*)\.?([^-]*)-?(.*)$/.exec(t);
         return !t ? '' : m[1] === 'Merke' ? t : d ? {Bygg: d[1], Hovedsystem: d[2], Undersystem: d[3], Komponent: d[4]}[m[1]] : '';
       }
+      if ((m = /^(?:device\.)?config\.deviceObject\.(vendorName|modelName)$/.exec(rest))) return (ctx.plante.laget && ctx.plante.laget('/' + sti.join('/').split('/points')[0])[m[1]]) || '';
       if (rest === 'device.displayName') return dek(sti.join('/').split('/points')[0].split('/').pop() || '');
       if (rest === 'nmDescription') return (r.punkt && (r.punkt.nm || r.punkt.b)) || '';
       if (rest === 'description') return (r.punkt && r.punkt.b) || '';
       if (/^(out(\.value)?|\.)$/.test(rest)) { const v = r.abs ? ctx.plante.verdi(r.abs) : null; ctx.verdiSett = true; if (v) ctx.levende = true; return v ? v.tekst : '–'; }
       if (/^out\.status$/.test(rest)) return '';
+      if (/^next(Value|Time)\./.test(rest) && ctx.plante.urOrd) return ctx.plante.urOrd(r.abs, rest) || '–';
       return '';
     }).replace(/\\n/g, '\n').replace(/[ \t]+$/gm, '');
   }
@@ -170,6 +177,7 @@ const PX = (() => {
     switch (k.tagName) {
       case 'ObjectToString': return bformat(ctx.sub(k.getAttribute('format') ?? '%out%'), r, ctx);           // format="" is a square with no text in it
       case 'IBooleanToSimple': {
+        if (!v && navn === 'visible' && /\/hand_/.test(k.parentNode?.parentNode?.getAttribute?.('image') || '')) return 'false';      // not read yet, and nobody knows of a hand
         const paa = v ? !!(v.bool ?? v.tall) : false;
         const t = barn('trueValue'), f = barn('falseValue');
         if (navn === 'visible' && t === undefined && f === undefined) return String(paa);
@@ -185,6 +193,7 @@ const PX = (() => {
           // not read yet: what only shows out of the ordinary (the hand for manual) is not there when all is well
           if (navn === 'visible') { const f = par.find(([a, b]) => a !== 'default' && b === 'false'); return f ? 'false' : std; }
           if (/\/hand_/.test(std || '')) return '';
+          if (navn === 'text') return '–';
           return par[0] && k.tagName === 'INumericToSimple' ? par[0][1] : std;
         }
         for (const [a, b] of par) {
@@ -198,16 +207,25 @@ const PX = (() => {
       default: return undefined;
     }
   }
+  const tallPaa = (x, ctx) => { const r = losOrd(ctx.sub(x.getAttribute('ord') || ''), ctx), v = r.abs && ctx.plante.verdi(r.abs); return v ? Number(v.tall ?? v.enum) : NaN; };
+  /* A brush that follows a number: one colour below the setpoint, another above it. Without a setpoint nobody can say which, and the brush is left alone. */
+  function skala(e, sp, ctx) {
+    const x = tallPaa(sp, ctx), sett = e.querySelector('SpectrumSetpointBinding'), m = sett ? tallPaa(sett, ctx) : Number(sp.getAttribute('setpoint') ?? NaN), halv = Number(sp.getAttribute('extent') || 100) / 2;
+    if (isNaN(x) || isNaN(m)) return undefined;
+    const del = Math.max(-1, Math.min(1, (x - m) / (halv || 1)));
+    return `color-mix(in srgb, ${kulor(sp.getAttribute(del < 0 ? 'lowColor' : 'highColor'))} ${Math.round(Math.abs(del) * 100)}%, ${kulor(sp.getAttribute('midColor'))})`;
+  }
   function bind(e, ctx) {
     const ut = {vis: e.getAttribute('visible') !== 'false', klikk: [], tips: '', ord: ''};
     for (const b of e.children) {
       if (!/Binding$/.test(b.tagName)) continue;
       const raa = ctx.sub(b.getAttribute('ord') || ''), r = losOrd(raa, ctx);
       const borte = !raa || (!r.ute && !r.finnes);
+      if (/^Spectrum/.test(b.tagName)) { const f = b.tagName === 'SpectrumBinding' && skala(e, b, ctx), n = b.getAttribute('widgetProperty'); if (f && n) ut[n] = f; if (r.abs && !r.finnes) ut.brutt = r.abs; continue; }          // a colour is not what the part shows
       const skjul = b.getAttribute('degradeBehavior') === 'hide' || (b.tagName === 'EnhancedHyperlinkBinding' && !raa);       // a button that leads nowhere lets the grey one under it be seen
       if (borte && skjul) { ut.gjemt = true; continue; }
       if (skjul && !borte && !/ToolTip|Popup/.test(b.tagName)) ut.vis = true;
-      if (b.tagName === 'ToolTipBinding') { if (!ut.tips) ut.tips = bformat(ctx.sub(b.getAttribute('toolTip') || ''), r, ctx).replace(/%/g, ''); continue; }
+      if (b.tagName === 'ToolTipBinding') { if (!ut.tips && !borte) ut.tips = bformat(ctx.sub(b.getAttribute('toolTip') || ''), r, ctx).replace(/%/g, ''); continue; }
       if (/Popup|Hyperlink/.test(b.tagName)) { ut.klikk.push({art: /Popup/.test(b.tagName) ? 'popup' : 'lenke', r, raa}); if (r.abs && !ut.ord) ut.ord = r.abs; continue; }
       if (b.tagName === 'ActionBinding') { ut.klikk.push({art: 'sett', r, raa}); if (r.abs) ut.ord = r.abs; continue; }
       if (r.abs) { ut.ord = r.abs; ut.binder = true; if (!r.finnes) ut.brutt = r.abs; }
@@ -216,6 +234,7 @@ const PX = (() => {
         const t = bformat(b.getAttribute('hyperlinkFormat') || '', r, ctx), m = /^(?:station:\|)?slot:/.test(t) ? losOrd(t, ctx) : r;
         if (m.abs) ut.klikk.push({art: 'lenke', r: m, raa: t});
       }
+      if (borte) continue;                                       // what does not exist is not turned into a picture or a word: the station leaves the widget as it is
       for (const k of b.children) {
         const navn = k.getAttribute('name'); if (!navn) continue;
         const v = omregn(k, r, ctx);
@@ -241,7 +260,7 @@ const PX = (() => {
     if (knapp && e.getAttribute('buttonStyle') === 'toolBar') { p[1] += 8; p[3] += 8; }      // the station's theme keeps 8 on each side of the text in a tool button
     const bg = pensel(a('background')); if (bg) st.background = bg.css;
     const ramme = /^\s*([\d.]+)\s+(\w+)\s+(\S+)/.exec(e.getAttribute('border') || '');
-    if (ramme && ramme[2] !== 'none' && ramme[3] !== 'null') st.boxShadow = `inset 0 0 0 ${ramme[1]}px ${ramme[3]}`;
+    if (ramme && ramme[2] !== 'none' && ramme[3] !== 'null') st.boxShadow = `inset 0 0 0 ${ramme[1]}px ${kulor(ramme[3])}`;
     const inn = elem('span', 'nx-inn'); inn.style.margin = p.map(x => x + 'px').join(' ');
     const bilde = bildeFor(a('image') || (knapp ? a('normal') : ''), ctx.filer);
     let tekst = a('text') ?? '';
@@ -442,22 +461,28 @@ const PX = (() => {
     const d = elem('div', 'nx-graf'), n = tall(e.getAttribute('preferredSize'));
     d.style.height = (n[1] || 300) + 'px';
     const farger = ['#1e90ff', '#ff8c00', '#2e9e4f', '#c0392b', '#8e6bbf', '#7f8c8d', '#e3b341', '#16a3a3'];
-    const navn = [...e.querySelectorAll('WbViewBinding')].map(b => losOrd(ctx.sub(b.getAttribute('ord')), ctx)).filter(r => r.abs && r.finnes)
-      .map(r => { const s = r.abs.split('/').filter(Boolean).map(dek); return (r.punkt && r.punkt.b) || s.slice(-2).join(' '); });
+    const r_ = [...e.querySelectorAll('WbViewBinding')].map(b => losOrd(ctx.sub(b.getAttribute('ord')), ctx)).filter(r => r.abs && r.finnes);
+    const navn = r_.map(r => { const s = r.abs.split('/').filter(Boolean).map(dek); return (r.punkt && r.punkt.b) || s.slice(-2).join(' '); });
+    d.nxSer = r_.map((r, i) => ({abs: r.abs, farge: farger[i % farger.length]}));                         // for whoever has seen what they have been
     const t = elem('b'); t.textContent = [...e.children].find(c => c.getAttribute('name') === 'title')?.getAttribute('value') || ''; d.appendChild(t);
     const s = document.createElementNS(SVGNS, 'svg'); s.setAttribute('preserveAspectRatio', 'none'); s.setAttribute('viewBox', '0 0 100 100');
     for (let i = 0; i <= 5; i++) { const l = document.createElementNS(SVGNS, 'line'); l.setAttribute('x1', 0); l.setAttribute('x2', 100); l.setAttribute('y1', i * 20); l.setAttribute('y2', i * 20); s.appendChild(l); }
-    d.appendChild(s);
+    const f = elem('div', 'nx-graf-felt'); f.appendChild(s); d.appendChild(f);
     const l = elem('div', 'nx-graf-navn');
     navn.forEach((x, i) => { const r = elem('span'); const m = elem('i'); m.style.background = farger[i % farger.length]; r.append(m, document.createTextNode(x)); l.appendChild(r); });
     d.append(l, kommentar(navn.length ? T('Kurvene tegnes av loggene i stasjonen', 'The curves are drawn from the histories in the station') : T('Ingen logger er koblet til', 'No histories are bound')));
     return d;
   }
   function dagsplan(e, ctx) {
+    // Today, from midnight to midnight: the hours it is on in the colour the page gives them, and what it is now over them.
     const d = elem('div', 'nx-dag'), topp = elem('div', 'nx-dag-tid'), r = elem('div', 'nx-dag-timer');
-    topp.textContent = T('Hentes fra tidsplanen i stasjonen', 'Comes from the schedule in the station');
+    const b = [...e.children].find(c => c.tagName === 'WbViewBinding'), o = b ? losOrd(ctx.sub(b.getAttribute('ord')), ctx) : {}, u = o.abs && ctx.plante.urDag ? ctx.plante.urDag(o.abs) : null;
+    topp.textContent = u ? u.tekst : T('Hentes fra tidsplanen i stasjonen', 'Comes from the schedule in the station');
+    const f = pensel(e.getAttribute('foreground')); if (f) { topp.style.background = f.css; d.style.setProperty('--nx-dag', f.css); }
     for (let t = 0; t < 24; t++) { const s = elem('span'); s.textContent = t; r.appendChild(s); }
+    for (const x of u ? u.deler : []) { const i = elem('i'); i.style.left = x.fra / 14.4 + '%'; i.style.width = (x.til - x.fra) / 14.4 + '%'; i.style.opacity = x.lys; i.title = x.ord; r.appendChild(i); }
     d.append(topp, r);
+    if (o.abs) { d.dataset.ord = o.abs; d.nxKlikk = {art: 'popup', r: o, raa: o.ord}; d.classList.add('nx-klikk'); }
     return d;
   }
 
@@ -533,19 +558,14 @@ const PX = (() => {
       case 'Bargraph': {
         const b = bind(e, ctx), d = elem('div', 'nx-soyle');
         // the value, the ends of the scale and the colour can each come from a point of its own
-        const tallPaa = (x) => { const r = losOrd(ctx.sub(x.getAttribute('ord') || ''), ctx), v = r.abs && ctx.plante.verdi(r.abs); return v ? Number(v.tall ?? v.enum) : NaN; };
-        const fra = (navn) => { const x = [...e.querySelectorAll('ValueBinding')].find(q => q.querySelector(`[name="${navn}"]`)); return x ? tallPaa(x) : NaN; };
+        const fra = (navn) => { const x = [...e.querySelectorAll('ValueBinding')].find(q => q.querySelector(`[name="${navn}"]`)); return x ? tallPaa(x, ctx) : NaN; };
         const n = fra('value'), eller = (x, y) => isNaN(x) ? y : x;
         const a = eller(fra('min'), Number(e.getAttribute('min') || 0)), z = eller(fra('max'), Number(e.getAttribute('max') || 100));
         const flate = pensel(e.getAttribute('background')); d.style.background = flate ? flate.css : e.getAttribute('background') === 'null' ? 'transparent' : '#ececec';
-        let farge = (pensel(e.getAttribute('fill')) || {css: '#404040'}).css;
-        const sp = e.querySelector('SpectrumBinding[widgetProperty="fill"]');
-        if (sp) {
-          const x = tallPaa(sp), sett = e.querySelector('SpectrumSetpointBinding'), m = sett ? tallPaa(sett) : Number(sp.getAttribute('setpoint')), halv = Number(sp.getAttribute('extent') || 100) / 2;
-          if (!isNaN(x) && !isNaN(m)) { const del = Math.max(-1, Math.min(1, (x - m) / (halv || 1))); farge = `color-mix(in srgb, ${sp.getAttribute(del < 0 ? 'lowColor' : 'highColor')} ${Math.round(Math.abs(del) * 100)}%, ${sp.getAttribute('midColor')})`; }
-        }
+        const farge = b.fill || (pensel(e.getAttribute('fill')) || {css: '#404040'}).css, staar = e.getAttribute('orientation') !== 'horizontal';          // a bar stands unless something else is said
+        d.classList.toggle('staar', staar);
         if (isNaN(n) && flate) d.style.background = '#ececec';                 // no value yet: an empty bar, not a full one
-        if (!isNaN(n)) { const i = elem('i'); i.style.cssText = `display:block;height:100%;width:${Math.max(0, Math.min(100, (n - a) / (z - a || 1) * 100))}%;background:${farge}`; d.appendChild(i); }
+        if (!isNaN(n)) { const i = elem('i'); i.style.cssText = `${staar ? 'height' : 'width'}:${Math.max(0, Math.min(100, (n - a) / (z - a || 1) * 100))}%;background:${farge}`; d.appendChild(i); }
         if (!b.vis) d.style.display = 'none';
         return ferdig(d, b, e, ctx) || d;
       }
@@ -582,5 +602,5 @@ const PX = (() => {
     return d;
   }
 
-  return {vis, forbered, parse, dek, tall, losOrd, bildeFor, lager, pensel};
+  return {vis, forbered, parse, dek, tall, losOrd, bildeFor, dok, lager, pensel};
 })();

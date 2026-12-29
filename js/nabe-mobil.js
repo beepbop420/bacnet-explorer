@@ -303,6 +303,7 @@
       inn = `${koblet}<div class="lk-blokk">${veiviser(d)}</div>
         <div class="lk-blokk"><div class="lk-etikett">${T('Hva telefonen får lov til', 'What the phone may do')}</div>
           <label class="mb-valg"><input type="checkbox" data-mb="skriv" ${d.skriv ? 'checked' : ''}> <span>${T('Tillat skriving fra mobil', 'Allow writing from the phone')}</span></label>
+          ${d.skriv ? `<label class="mb-valg"><input type="checkbox" data-mb="varig" ${d.varig ? 'checked' : ''}> <span>${T('Også å sette punkter fast', 'Also to set points for good')}</span></label>` : ''}
           <label class="mb-valg"><span>${T('Slipp alt automatisk etter', 'Release everything after')}</span>
             <select data-mb="maks">${[5, 10, 15, 30, 60].map(m => `<option value="${m}"${m === d.maks_min ? ' selected' : ''}>${m} min</option>`).join('')}</select></label>
           <div class="lk-liten">${T('Prioritet 8 eller svakere. Telefonen kan alltid slippe. Fra PC-en ser du alt under Overstyrt.', 'Priority 8 or weaker. The phone can always release. From the PC you see everything under Overridden.')}</div></div>
@@ -359,7 +360,7 @@
           tegn();
           const h = await post(paa ? '/api/mobil/hotspot/paa' : '/api/mobil/hotspot/av');
           if (h.status === 'done' && h.mobil) { MB.data = h.mobil; dia(paa ? 'hotspotPaa' : 'hotspotAv'); }
-          else MB.data = Object.assign({}, MB.data, {hotspotVenter: false, hotspotFeil: h.error || T('Noe gikk galt.', 'Something went wrong.')});
+          else MB.data = Object.assign({}, MB.data, {hotspotVenter: false, hotspotFeil: h.error || T('Windows gjorde det ikke, og sa ikke hvorfor. Hotspoten står også i Windows, under Innstillinger og Nettverk.', 'Windows did not do it, and did not say why. The hotspot is in Windows too, under Settings and Network.')});
           r = null;
         }
       }
@@ -415,6 +416,8 @@
       if (el.checked && !await nabeBekreft(T('Slå på skriving fra mobil? Telefonen kan da sette verdier i anlegget (prioritet 8, slippes automatisk).', 'Allow writing from the phone? The phone can then set values in the plant (priority 8, released automatically).'))) { el.checked = false; return; }
       MB.data = await post('/api/mobil/skriv', {tillat: el.checked});
       if (el.checked) dia('mobilSkrivPaa');
+    } else if (el.dataset.mb === 'varig') {
+      MB.data = await post('/api/mobil/skriv', {tillat: true, varig: el.checked});
     } else if (el.dataset.mb === 'par-lan') {
       MB.data = await post('/api/mobil/par/lan', {tillat: el.checked});
     } else if (el.dataset.mb === 'maks') {

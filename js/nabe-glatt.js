@@ -48,11 +48,10 @@
     el._glRaf = requestAnimationFrame(steg);
   }
   /* ---------------------------------------------------------- curves
-     Smoothed without overshoot (monotone cubic), and the last shape bends over into the new one. Only the three places that
-     have curves are watched. */
-  const KURVE = '.trend-wrap polyline,.trend-wrap polygon,.spark polyline,.zoom-kurve polyline,.zoom-kurve polygon';
-  // Enough points to be round where it is drawn: the small ones are a few hundred pixels wide, the large display is the whole screen.
-  const M = (el) => (el.closest('.zoom-kurve') ? 260 : 72);
+     Smoothed without overshoot (monotone cubic), and the last shape bends over into the new one. Only the places that
+     have such curves are watched. */
+  const KURVE = '.spark polyline';
+  const M = 72;                                                              // points enough to be round where it is drawn: they are a few hundred pixels wide
   const punkter = (s) => String(s || '').trim().split(/\s+/).map((p) => p.split(',').map(Number)).filter((a) => a.length === 2 && isFinite(a[0]) && isFinite(a[1]));
   function monoton(p) {
     const n = p.length, dx = [], dy = [], m = [], t = new Array(n);
@@ -76,7 +75,7 @@
     if (mid.length < 2) return null;
     const x0 = mid[0][0], x1 = mid[mid.length - 1][0];
     if (x1 - x0 < 1e-6) return null;
-    const f = monoton(mid), n = M(el);
+    const f = monoton(mid), n = M;
     return {nye, x0, x1, ys: Array.from({length: n}, (_, i) => f(x0 + (x1 - x0) * i / (n - 1)))};
   }
   function skriv(el, u, ys) {
@@ -111,7 +110,7 @@
       for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(KURVE)) flyt(n); n.querySelectorAll(KURVE).forEach(flyt); }
     }
   });
-  for (const id of ['inspector', 'watchList', 'skjemaWrap', 'zoomKurve']) {
+  for (const id of ['watchList', 'skjemaWrap']) {
     const e = document.getElementById(id);
     if (e) { kurver.observe(e, {subtree: true, childList: true, attributes: true, attributeFilter: ['points']}); e.querySelectorAll(KURVE).forEach(flyt); }
   }

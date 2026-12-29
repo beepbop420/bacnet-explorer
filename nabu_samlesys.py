@@ -22,6 +22,7 @@ import xml.etree.ElementTree as ET
 
 import nabu_inc
 import nabu_kilder as nk
+import nabu_maskin
 import nabu_modul as nm
 import nabu_regler as nr
 
@@ -293,7 +294,12 @@ KOL = 150.0
 
 def bredde(q: dict) -> float:
     """How much room one source takes along the line: more where something hangs on its return."""
-    return KOL + (80 if q["ret"] or q.get("ventil") or q["pumpe"] and re.match(r"JP5\d\d", nm._dec(q["pumpe"].rsplit("/", 1)[-1])) else 0)
+    return KOL + (80 if q["ret"] or q.get("inn") or q.get("ventil") or q["pumpe"] and re.match(r"JP5\d\d", nm._dec(q["pumpe"].rsplit("/", 1)[-1])) else 0)
+
+
+def har_foler(q: dict) -> bool:
+    """Whether the supply of a source has a sensor, whose name takes room to the left of it."""
+    return bool(q["foler"] or q.get("ut"))
 
 
 def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> tuple[list[ET.Element], float, float]:
@@ -313,7 +319,7 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
     def pil(x, y, retn):
         return ET.Element("Picture", {"layout": f"{x - 10:.1f},{y - 10:.1f},20.0,20.0", "image": f"module://{nk.modulnavn()}/symbols/arrow/small_{'red' if d['typ'] == '320' else 'blue'}_{retn}.svg", "scale": "fitRatio"})
     x, bunn = 70.0, yret + 250
-    if d["kilder"] and d["kilder"][0]["foler"]:
+    if d["kilder"] and har_foler(d["kilder"][0]):
         x += 20                                                       # room for the name of the first sensor
     d["start"] = x + 20
     # what they are, on one line under them all: under the value of a boiler where there is one, and its warning that it is not in auto
@@ -332,7 +338,9 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
         if q["slag"] == "kompressor" and not {"S", "D"} & set(r) and (fjern := nabu_inc.annet_sted(x_.plant, q["o"])):
             r = {**nabu_inc._roller_av(fjern, q["o"], x_.beskr), **r}
         b.funnet.update(p for p in r.values())
-        if q["slag"] == "kompressor":
+        if q.get("maskin") and (el := nabu_maskin.symbol(q, x + 10, yret + 172, b.ord, d.setdefault("ekstra", {}))):
+            ut += [*el, _tekst(x - 25, ynavn, 140, q["navn"])]
+        elif q["slag"] == "kompressor":
             ut += nr.lag_del("kompressor", q["kode"], x + 10, yret + 172, r, q["o"] if q["o"] in x_.plant.kjent else r.get("S") or r.get("A") or q["o"], b.ord)
             ut.append(_tekst(x - 25, ynavn, 140, q["navn"]))
         elif q["slag"] == "torrkjoler":
@@ -360,8 +368,12 @@ def kildedel(d: dict, b, ytur: float, yret: float, farger: tuple[str, str]) -> t
             ut.append(pil(xt, yret + 125, "down" if dumper else "up"))
         if q["foler"]:
             inc("sensor/inc_V.px", xt - 90, yret + 30, 90, 60, q["foler"])
+        elif q.get("ut"):
+            ut += nabu_maskin.vannfoler(q["ut"], xt - 90, yret + 30, "ut", b.ord, d.setdefault("ekstra", {}))
         if q["ret"]:
             inc("sensor/inc_H.px", xr, yret + 30, 90, 60, q["ret"])
+        elif q.get("inn"):
+            ut += nabu_maskin.vannfoler(q["inn"], xr, yret + 30, "inn", b.ord, d.setdefault("ekstra", {}))
         if q.get("ventil"):
             inc("valve/inc_2_V_H.px", xr - 20, yret + 95, 90, 60, q["ventil"])
         elif not i_retur:

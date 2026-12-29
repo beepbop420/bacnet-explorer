@@ -23,7 +23,7 @@
   function dupNavn() {
     if (document.body.classList.contains('skanner')) return;
     const per = new Map();
-    for (const d of S.devices) if (d.object_name) per.set(d.object_name, (per.get(d.object_name) || 0) + 1);
+    for (const d of S.devices) if (d.object_name && erBacnet(d)) per.set(d.object_name, (per.get(d.object_name) || 0) + 1);
     for (const [navn, n] of per) {
       if (n < 3) continue;
       sier('raad:dup:' + navn,

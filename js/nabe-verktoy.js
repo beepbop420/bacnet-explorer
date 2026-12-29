@@ -93,6 +93,10 @@ const VAR_TYPE = {
   'binary-input': 3, 'binary-output': 4, 'binary-value': 5,
   'multi-state-input': 13, 'multi-state-output': 14, 'multi-state-value': 19,
 };
+/* Counters, loops and whole numbers are points as good as any, and have the standard's own numbers. The Variabel file has only ever held the nine above:
+   the old generator leaves the rest out of the EDE it is given. So these are tagged like the others and go everywhere but there. */
+const VAR_FLER = {'loop': 12, 'accumulator': 23, 'pulse-converter': 24, 'integer-value': 45, 'large-analog-value': 46, 'positive-integer-value': 48, 'lighting-output': 54};
+const varIFila = (t) => Object.values(VAR_TYPE).includes(t), varTall = (t) => t <= 2 || Object.values(VAR_FLER).includes(t);
 
 function varEnhet(units) {
   if (!units || typeof units !== 'string' || units === 'no-units') return 'null';
@@ -129,7 +133,7 @@ function varUtenSd(tekst) {
    overridden when you left" is the thing worth knowing before you go back. */
 function huskBesok() {
   const k = tagNokkel();
-  if (!k) return;
+  if (!k || iFortid()) return;
   let over = 0, feil = 0, enheter = 0;
   for (const d of S.devices) {
     const pts = S.cache[d.address];

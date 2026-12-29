@@ -139,6 +139,7 @@ async function laasBytt(el) {
     try { sessionStorage.setItem('nabo_bog_token', d.token); } catch { /* */ }
     for (const i of el.querySelectorAll('[data-laas]')) i.value = '';
     si(T('Byttet. Den gamle åpner ikke lenger noe på denne maskinen.', 'Changed. The old one opens nothing on this machine any more.'));
+    const klar = document.querySelector('#bogInn .bog-flate-klar'); if (klar) nkStatus(klar);
     return;
   }
   const f = d && d.feil;

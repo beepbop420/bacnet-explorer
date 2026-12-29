@@ -39,8 +39,10 @@
       const r = await (await fetch(`/api/kontakt?etter=${Math.max(0, K.nr)}`, {cache: 'no-store'})).json();
       if (r.status !== 'done') return;
       if (K.sendt && !Object.keys(r.enheter).length) K.sendt = '';               // the server has started again and follows nobody
-      K.enheter = r.enheter; K.samlet = r.samlet; K.ujevne = r.ujevne || []; K.t = r.t; K.forskjell = r.t - Date.now() / 1000;
+      if (K.nu) Object.assign(K.nu, {enheter: r.enheter, samlet: r.samlet, ujevne: r.ujevne || []}); else { K.enheter = r.enheter; K.samlet = r.samlet; K.ujevne = r.ujevne || []; }
+      K.t = r.t; K.forskjell = r.t - Date.now() / 1000;
       const nye = r.logg || [], foerste = K.nr < 0; K.logg = K.logg.concat(nye).slice(-400); if (nye.length) K.nr = nye[nye.length - 1].nr; else if (foerste) K.nr = 0;
+      if (K.nu) return;
       si(foerste ? [] : nye); merk();
       for (const f of K.lyttere) { try { f(K); } catch { /* one that listens badly does not stop the others */ } }
     } catch { /* the next round tries again */ } finally { holder = 0; }
@@ -86,12 +88,19 @@
     if (!f || f.i !== b) sagtOm.set(adr, {i: b, t}); return ANDEL[b][1]();
   }
   const ORD = {borte: () => T('svarer ikke', 'does not answer'), ustabil: () => T('ustabil', 'unsteady'), treg: () => T('svarer tregt', 'answers slowly')};
+  /* Who answered then, while the plant stands as it was (nabe-tid.js): only the state, for that is all that was kept. null is now. */
+  function fortid(da) {
+    if (da) { K.nu = K.nu || {enheter: K.enheter, samlet: K.samlet, ujevne: K.ujevne}; K.enheter = da; K.samlet = []; K.ujevne = []; } else if (K.nu) { Object.assign(K, K.nu); K.nu = null; }
+    merk();
+  }
   /* One device in one line: what it is, and what that is built on. */
   function linje(adr) {
-    const e = K.enheter[adr]; if (!e || !ORD[e.s]) return '';
+    const e = K.enheter[adr]; if (!e || !ORD[e.s]) return ''; if (e.da && e.s !== 'borte') return ORD[e.s]();
     if (e.s === 'borte') return `${T('har ikke svart siden', 'has not answered since')} ${kl(e.siden)}${ANNET[e.annet] ? `, ${ANNET[e.annet]} ${T('svarer', 'answers')}` : e.annet === 'ping' ? T(', svarer på ping', ', answers a ping') : ''}`;
     if (e.s === 'treg') return T(`svarer tregt, ${Math.round(e.ms)} ms mot vanlig ${Math.round(e.normal)}`, `answers slowly, ${Math.round(e.ms)} ms against its usual ${Math.round(e.normal)}`);
-    return e.tap > 1 ? `${ORD.ustabil()}, ${andel(adr, e)}` : T(`ustabil, falt ut ${e.fall} ganger`, `unsteady, dropped out ${e.fall} times`);
+    // What it does in general says nothing about right now, when it has not been heard for a while.
+    if (e.sist && naa() - e.sist > 40) return `${ORD.ustabil()}, ${T('stille siden', 'silent since')} ${kl(e.sist)}`;
+    return e.tap > 1 ? `${ORD.ustabil()}, ${andel(adr, e)}` : e.fall > 1 ? T(`ustabil, falt ut ${e.fall} ganger`, `unsteady, dropped out ${e.fall} times`) : e.mist ? T(`ustabil, mistet svar ${kl(e.mist)}`, `unsteady, lost answers at ${kl(e.mist)}`) : ORD.ustabil();
   }
 
   /* NABE says it when it happens, a few seconds after, so that twenty-eight going at once is one sentence. */
@@ -148,5 +157,5 @@
 
   // Where to look for the one that is gone. When it went with others, it is what they have in common that is said.
   const raad = (adr) => { const x = (K.enheter[adr] || {}).s === 'borte' && K.samlet.find((y) => y.enheter && y.enheter.includes(adr)); return x ? problem(x).raad : ''; };
-  window.nabeKontakt = {hent, stedAv, stedNavn, linje, problem, ujevnt, gammelt, raad, tegn, varighet, kl, naa, stripe, navnAv, stand: (adr) => (K.enheter[adr] || {}).s || 'ukjent', borte: (adr) => (K.enheter[adr] || {}).s === 'borte', lytt: (f) => { K.lyttere.add(f); return () => K.lyttere.delete(f); }, tilstand: K};
+  window.nabeKontakt = {hent, fortid, stedAv, stedNavn, linje, problem, ujevnt, gammelt, raad, tegn, varighet, kl, naa, stripe, navnAv, stand: (adr) => (K.enheter[adr] || {}).s || 'ukjent', borte: (adr) => (K.enheter[adr] || {}).s === 'borte', lytt: (f) => { K.lyttere.add(f); return () => K.lyttere.delete(f); }, tilstand: K};
 })();

@@ -99,8 +99,16 @@ _OBJ = {
     13: ("multiStateInput", "Enum", "Unsigned", False),
     14: ("multiStateOutput", "Enum", "Unsigned", True),
     19: ("multiStateValue", "Enum", "Unsigned", None),
+    # Rarer ones. Where the kind of number is not known for certain it is left out: Niagara asks the device for it itself.
+    12: ("loop", "Numeric", "REAL", False),
+    23: ("accumulator", "Numeric", "Unsigned", False),
+    24: ("pulseConverter", "Numeric", "REAL", False),
+    45: ("integerValue", "Numeric", None, None),
+    46: ("largeAnalogValue", "Numeric", None, None),
+    48: ("positiveIntegerValue", "Numeric", "Unsigned", None),
+    54: ("lightingOutput", "Numeric", "REAL", True),
 }
-_MODUL = {"b": "baja", "bac": "bacnet", "c": "control", "a": "alarm", "h": "history"}
+_MODUL = {"b": "baja", "bac": "bacnet", "c": "control", "a": "alarm", "h": "history", "d": "driver"}
 
 STANDARD = {"punkttype": "standard", "beskrivelseTyped": True, "ekstra": [], "device": "bac:BacnetDevice",
             "tuning": "", "pref": {}}
@@ -225,13 +233,54 @@ def _prefikser(rot: N, hon_modul: str | None) -> None:
 
 
 # ------------------------------------------------------------ row parsing ---
+def _grense(s: str) -> str:
+    """The limits of one point: "0.5" is an upper one alone, "10|30" both, and either side of the bar may be empty. What is no number is none."""
+    l = [t if re.fullmatch(r"-?\d+(?:\.\d+)?", t := x.strip()) else "" for x in str(s or "").replace(",", ".").rpartition("|")[::2]]
+    if all(l) and float(l[0]) > float(l[1]):
+        l.reverse()
+    return "|".join(l) if l[0] else l[1]
+
+
+def grensene(r: dict, v: dict) -> tuple[float | None, float | None]:
+    """(lower, upper) of the alarm that goes by limits: the point's own, or the wide ones that tell of a broken sensor."""
+    if not r["grense"]:
+        return float(v["alarmLav"]), float(v["alarmHoy"])
+    lav, _, hoy = r["grense"].rpartition("|")
+    return float(lav) if lav else None, float(hoy) if hoy else None
+
+
 def _rad(f: list[str]) -> dict:
     f = list(f) + [""] * (34 - len(f))
     try: typ = int(f[4])
     except (TypeError, ValueError): typ = -1
     return {"anlegg": f[1], "enhet": f[2], "sti": f[3], "type": typ, "inst": f[5], "verdi": f[6],
             "enh": f[7], "des": f[8], "tilst": f[9], "beskr": f[10], "trend": f[11],
-            "klasse": f[12], "alarmTekst": f[13], "alarmKilde": f[14], "navn": f[30], "fysisk": f[34] if len(f) > 34 else ""}
+            "klasse": f[12], "alarmTekst": f[13], "alarmKilde": f[14], "navn": f[30], "fysisk": f[34] if len(f) > 34 else "", "egen": str(f[36]) if len(f) > 36 else "",
+            "maskin": str(f[37]) if len(f) > 37 else "", "grense": _grense(f[38]) if len(f) > 38 else "", "meldt": str(f[39]) if len(f) > 39 else "", "selv": str(f[40]) if len(f) > 40 else "",
+            "skala": float(m.group(1)) if (m := re.fullmatch(r"skala=(\d+(?:\.\d+)?(?:e-?\d+)?)", str(f[32]))) else 1.0}
+
+
+def loggslag(art: str, r: dict, v: dict) -> str:
+    """How a point is logged: "fast" at an interval, "skifte" when it changes, or "" not at all."""
+    if not (v["logg"] == "alle" or (v["logg"] == "trend" and bool(r["trend"]))):
+        return ""
+    return "skifte" if art != "Numeric" and (v["loggDigital"] == "skifte" or str(r["trend"]).lower().startswith("cov")) else "fast"
+
+
+def alarmvei(art: str, r: dict, v: dict, tilst: list[tuple[int, str]]) -> str:
+    """How the station comes to hear of an alarm: it "folger" the controller's own, goes by the "verdi", by "grenser", or by the words of the "trinn".
+    "ingen" is a point with a class and nothing to go by, and "" one that is not to have an alarm.
+    The controller knows its own limits, delays and which way a contact goes. Where it reports the alarm itself the station follows it, as in the plants
+    delivered. "1" is known to, "0" is known not to, and nothing is not known: a fault signal then goes by its value."""
+    if v["alarm"] != "merket" or str(r["klasse"]).strip() in ("", "0"):
+        return ""
+    feil_ = feiltrinn(tilst) if art == "Enum" else None
+    folg = r["meldt"] == "1" or r["meldt"] != "0" and (v["alarmAnalog"] == "meldt" if art == "Numeric" else art == "Enum" and not feil_)
+    if folg and not r["grense"] and not (art == "Numeric" and v["alarmAnalog"] == "hopp"):
+        return "folger"
+    if art == "Numeric":
+        return "grenser" if r["grense"] or v["alarmAnalog"] == "grenser" else "ingen"
+    return "verdi" if art == "Boolean" else "trinn" if feil_ else "ingen"
 
 
 def _tilstander(s: str) -> list[tuple[int, str]]:
@@ -242,16 +291,52 @@ def _tilstander(s: str) -> list[tuple[int, str]]:
     return ut
 
 
+_FEILORD = re.compile(r"\b(?:alarm|feil(?!fri)|utl[øo]st|n[øo]dstopp|fault|fail(?:ed|ure)?\b|error|trip(?:ped)?\b)", re.I)
+_FEILFRI = re.compile(r"\b(?:ingen|ikke|uten|no|not?)\b|\b(?:av|off|deaktivert|disabled)$", re.I)
+
+
+def feiltrinn(tilst: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """The states that are a fault, by their words. None when they all are, or when no word says so."""
+    l = [(i, t) for i, t in tilst if _FEILORD.search(t) and not _FEILFRI.search(t)]
+    return l if len(l) < len(tilst) else []
+
+
+def trinnliste(tilst: list[tuple[int, str]]) -> str:
+    """The states as Niagara keeps them: each is a name, so a digit in front is escaped (100% is $3100$25), and two with the
+    same word get a full stop after the second, which is what Niagara does itself. It refuses a list that breaks either."""
+    ut, navn, nr = [], set(), set()
+    for i, t in tilst:
+        t = t or str(i)
+        if i in nr:
+            continue
+        while t in navn:
+            t += "."
+        navn.add(t)
+        nr.add(i)
+        ut.append(f"{slot(t)}={i}")
+    return "{" + ",".join(ut) + "}"
+
+
 def vanlig_tekst(art: str, navn: str, beskr: str, alarm: bool) -> list[tuple[int, str]]:
     """The state texts a point gets when the device has none: what the plants write, by what the point is."""
     t, n = (beskr or "").lower(), (navn or "").lower()
     if art == "Boolean":
+        if re.search(r"\bkvitter|tilbakestill|\breset\b", t):                         # the button for a fault is not a fault
+            return [(0, "Normal"), (1, "Reset")]
         if re.search(r"feil\b", t) or re.search(r"feil$", n):
             return [(0, "Normal"), (1, "Feil")]
-        if alarm or re.search(r"alarm|utl[øo]st|frostfare|frostvakt|lekkasje|avvik", t):
+        if re.search(r"frostfare|frostvakt|r[øo]yk(?:vakt|detektor|varsler)", t):
             return [(0, "Normal"), (1, "Alarm")]
+        if re.search(r"(?:filter|trykk|str[øo]mnings|flow|temperatur|niv[åa])vakt|pressostat|termostat", t):          # guards: what the plants write on them, class or not
+            return [(0, "Normal"), (1, "Feil")]
+        if alarm or re.search(r"alarm|utl[øo]st|lekkasje|avvik", t):
+            return [(0, "Normal"), (1, "Alarm")]
+        if re.search(r"driftssignal|driftsindik|driftsmelding|\bi drift\b|^drift\b|\bdrift$", t) and not re.search(r"vender|start|stopp", t):
+            return [(0, "Stoppet"), (1, "Drift")]
         if re.search(r"endebryter|\b[åa]pen\b|\b[åa]pent\b", t):
             return [(0, "Stengt"), (1, "Åpen")]
+        if re.fullmatch(r"ka_?(inntak|avtrekk)", n) or re.search(r"\bspjeld (inntak|avtrekk)\b|\b(inntaks|avtrekks|avkast)spjeld\b", t) and not re.search(r"vender|manuel", t):
+            return [(0, "Stengt"), (1, "Åpent")]
         return [(0, "Av"), (1, "På")]
     if art == "Enum" and (re.search(r"vender|auto\W+manuell|manuell\W+auto", t) or re.search(r"(^|_)(am|auto|hoa)$", n)):
         return [(1, "Av"), (2, "Manuell"), (3, "Auto")]
@@ -273,12 +358,13 @@ VALG_STANDARD = {
     "skrivbare": "alle",              # alle | utganger | ingen   (what becomes Writable)
     "logg": "trend",                  # trend | alle | ingen
     "loggIntervall": 300,             # seconds, when the row has none
+    "loggDigital": "skifte",          # skifte | fast   (on/off and steps are written down when they change, or at the same pace as the measurements)
     "loggKapasitet": 210240,
     "loggPrefiks": "",
     "visninger": True,               # px views on points, components and systems
     "systemVisninger": None,         # station path of a system folder -> the page drawn for it (filled in by NABU)
     "alarm": "merket",                # merket | ingen
-    "alarmAnalog": "hopp",            # hopp | grenser
+    "alarmAnalog": "meldt",           # meldt | grenser | hopp   (a measurement is in alarm when the controller says so, outside the limits as well, or never)
     "alarmLav": -40.0, "alarmHoy": 100.0,
     "alarmForsinkelse": 5, "alarmTilbake": 1,
     "alarmKlasseMal": "{bygg}_Pri_{n}",
@@ -542,6 +628,21 @@ def rene_tekster(x):
     return x
 
 
+_ORD_PAA = re.compile(r"p[åa]|on|start(?:et|ed)?|drift|går|run(?:ning)?|aktiv|active|ja|yes|1|true", re.I)
+_ORD_AV = re.compile(r"av|off|stopp?(?:et|ped)?|står|inaktiv|inactive|nei|no|0|false", re.I)
+
+
+_STOPPER = re.compile(r"stopp|stop|sperr|blokker|forrigl|inhib|disab|n[øo]d|emerg|brann|fire|utkobl|frakobl|interlock", re.I)
+
+
+def snudde_ord(typ: str, tilst: str, navn: str = "") -> str:
+    """The same words the right way round, where an output or a value of the controller's calls 0 on and 1 off. "" where they stand as they should.
+    A contact that is measured may be closed while nothing is wrong, so there the words are left alone, and so they are on what is there to stop
+    something: a fire stop that is active is «Stopp»."""
+    t = dict(_tilstander(tilst)) if str(typ) in ("4", "5") and not _STOPPER.search(navn) else {}
+    return f"0={t[1]}|1={t[0]}" if set(t) == {0, 1} and _ORD_PAA.fullmatch(t[0]) and _ORD_AV.fullmatch(t[1]) else ""
+
+
 def vask(spec: dict) -> dict:
     """The list as it may come from a hand-made file, made into what the rest can count on: text in every cell, a name, a
     number that can be a BACnet object. What cannot be a point is left out, and said (rapport feil)."""
@@ -585,7 +686,13 @@ def vask(spec: dict) -> dict:
     for k in ("bilder", "bare", "slotOverstyr", "forsyning", "enhet", "svar", "endringer", "romnavn", "henger", "linje"):
         if k in v and v[k] is None:
             v.pop(k)
-    return dict(spec, enheter=ut, valg=v, anlegg=_celle(spec.get("anlegg")).strip(), _vasket=feil)
+    snudd = []
+    for f in (f for e in ut for f in e["rader"]):
+        if rett := snudde_ord(f[4], f[9], f"{f[3]} {f[10]}"):
+            snudd.append(f[3])
+            if v.get("byttOrd") is True:
+                f[9] = rett
+    return dict(spec, enheter=ut, valg=v, anlegg=_celle(spec.get("anlegg")).strip(), _vasket=feil, _snudd=snudd)
 
 
 def bygg_bog(spec: dict) -> tuple[bytes, dict]:
@@ -608,7 +715,7 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
     rot = N("root", "b:UnrestrictedFolder")
     bygg = (v["bygg"] or "").strip()
     rapport: dict = {"enheter": [], "punkter": 0, "logger": 0, "alarmer": 0, "skrivbare": 0, "ukjenteEnheter": {},
-                     "alarmklasser": {}, "navnekonflikt": [], "hoppetAlarm": 0, "utenTekst": 0, "lange": 0,
+                     "alarmklasser": {}, "navnekonflikt": [], "hoppetAlarm": 0, "hoppetTrinn": 0, "alarmUsikker": 0, "selvAlarm": 0, "selvLogg": 0, "utenTekst": 0, "ordValgt": {}, "lange": 0,
                      "dobbelObjekt": [], "mapper": 0, "forhandsvisning": [], "feil": list(spec["_vasket"])}
     ytre = rot
     if (v["samlemappe"] or "").strip():
@@ -617,6 +724,7 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
     navnebruk: set[str] = set()
     for e in spec.get("enheter", []):
         enavn = (e.get("navn") or "Enhet").strip() or "Enhet"
+        kart_ = v["_kart"] if v["_kart"] and v["_kart"].har(enavn) else None        # one controller of a mixed plant may carry their marks alone
         rader = [_rad(f) for f in e.get("rader", [])]
         if not rader:
             continue
@@ -632,10 +740,12 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
             N("toOffnormalText", "b:Format", "%lexicon(driver:pingFail)%"),
             N("toNormalText", "b:Format", "%lexicon(driver:pingSuccess)%"))
         dev.add(info)
-        if v["enhetsId"] and e.get("instans") not in (None, "", 0):
-            dev.barn.insert(0, N("objectId", "bac:BacnetObjectIdentifier", f"device:{int(e['instans'])}"))
         pts = tre.h(N("points", "bac:BacnetPointDeviceExt"))
         dev.add(pts)
+        # The id of a device is a property of its device object. Niagara clears the address whenever a device is copied, and looks it up again by this id
+        if v["enhetsId"] and e.get("instans") not in (None, "", 0):
+            dev.add(tre.h(N("config", "bac:BacnetConfigDeviceExt")).add(tre.h(N("deviceObject", "bac:BacnetDeviceObject")).add(
+                N("objectId", "bac:BacnetObjectIdentifier", f"device:{int(e['instans'])}"))))
         mappe: dict[tuple, N] = {(): pts}
         mappe_beskr: dict[tuple, str] = {}
         brukt: dict[tuple, set] = {}
@@ -721,30 +831,41 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                 nul = next((t for i, t in tilst if i == 0), "")
                 en = next((t for i, t in tilst if i == 1), "")
                 if not (nul or en):
-                    rapport["utenTekst"] += 1
                     (_, nul), (_, en) = vanlig_tekst(art, punkt, r["beskr"], bool(r["klasse"]))
+                    rapport["ordValgt"][f"{nul}/{en}"] = rapport["ordValgt"].get(f"{nul}/{en}", 0) + 1
                 fac = f"trueText=s:{fts(en or 'true')}|falseText=s:{fts(nul or 'false')}"
                 vfac = fac
             else:
                 if not tilst:
-                    rapport["utenTekst"] += 1
-                    tilst = vanlig_tekst(art, punkt, r["beskr"], bool(r["klasse"])) or [(1, "Verdi 1"), (2, "Verdi 2")]
-                fac = "range=E:{" + ",".join(f"{fts(t)}={i}" for i, t in tilst) + "}"
+                    if tilst := vanlig_tekst(art, punkt, r["beskr"], bool(r["klasse"])):
+                        ord_ = "/".join(t_ for _, t_ in tilst)
+                        rapport["ordValgt"][ord_] = rapport["ordValgt"].get(ord_, 0) + 1
+                    else:
+                        rapport["utenTekst"] += 1
+                        tilst = [(1, "Verdi 1"), (2, "Verdi 2")]
+                fac = "range=E:" + trinnliste(tilst)
                 vfac = fac
+            # With this one the station follows the alarm, the fault and the override the controller itself has on the point. It has to stand here:
+            # the same word among the facets of the device is not read (docBacnet, "Expanding polling to report more data")
+            fac = vfac = fac + "|statusFlags=b:true"
             pt.add(N("facets", "b:Facets", fac))
             if sk:
                 rapport["skrivbare"] += 1
             px = tre.h(N("proxyExt", f"bac:Bacnet{art}ProxyExt"))
             px.add(N("deviceFacets", "b:Facets", "priPV=b:true|statusFlags=b:true" if sk else "statusFlags=b:true"))
+            if r["skala"] not in (0.0, 1.0):                      # a counter gives the bare count: the station shows it as the device means it
+                px.add(N("conversion", "d:LinearConversion", f"{r['skala']!r};0.0"))
             if prof.get("tuning"):
                 px.add(N("tuningPolicyName", None, prof["tuning"]))
-            px.add(N("objectId", "bac:BacnetObjectIdentifier", f"{obj}:{int(float(r['inst'] or 0))}"),
-                   N("dataType", None, dtype))
+            px.add(N("objectId", "bac:BacnetObjectIdentifier", f"{obj}:{int(float(r['inst'] or 0))}"))
+            if dtype:
+                px.add(N("dataType", None, dtype))
             pt.add(px)
             beskr = trygg_tekst(r["beskr"] or r["navn"] or punkt)
             if nokkel:
                 mappe_beskr[nokkel] = (mappe_beskr.get(nokkel, "") + " " + beskr.lower())[:2000]
-            pt.add(N("description", "b:String" if prof.get("beskrivelseTyped", True) else None, beskr))
+            # what the device says stands as it is. The words NABE has read out of a bare tag are for the pages
+            pt.add(N("description", "b:String" if prof.get("beskrivelseTyped", True) else None, trygg_tekst(r["egen"]) if r["egen"] else beskr))
             ekstra_ = list(prof.get("ekstra", []))
             if v["visninger"] and "nmDescription" not in ekstra_:
                 ekstra_.append("nmDescription")                  # the list pages and popups show this one
@@ -753,16 +874,17 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                     pt.add(N("nmDescription", "b:String", vis_tekst(beskr)))
                 elif ex == "btgPath":
                     pt.add(N("btgPath", "b:String", r["sti"], f="r"))
-            if v["_kart"]:                                        # what the Statsbygg includes show, instead of the names of the slots
+            if kart_:                                             # what the Statsbygg includes show, instead of the names of the slots
                 import nabu_statsbygg
                 for tn_, tv_ in nabu_statsbygg.tfm(r["sti"], r["fysisk"]).items():
                     pt.add(N(tn_, "b:String", trygg_tekst(tv_)))
             # history
-            logg = v["logg"] == "alle" or (v["logg"] == "trend" and bool(r["trend"]))
+            logg = loggslag(art, r, v)
             if logg:
                 ms = _ms(r["trend"], int(v["loggIntervall"]) * 1000)
                 hn = {"Numeric": ("Numeric", "Double"), "Boolean": ("Boolean", "Boolean"), "Enum": ("Enum", "DynamicEnum")}[art]
-                he = tre.h(N("Logg", f"h:{hn[0]}IntervalHistoryExt"))
+                cov = logg == "skifte"
+                he = tre.h(N("Logg", f"h:{hn[0]}{'Cov' if cov else 'Interval'}HistoryExt"))
                 he.add(N("enabled", None, "true"))
                 kjede = []
                 for dyp in range(len(mapper) + 1):
@@ -777,22 +899,36 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                        N("recordType", "b:TypeSpec", f"history:{hn[0]}TrendRecord"),
                        N("schema", "h:HistorySchema", f"timestamp,baja:AbsTime;trendFlags,history:TrendFlags;status,baja:Status;value,baja:{hn[1]}"),
                        N("capacity", "h:Capacity", f"1:{int(v['loggKapasitet'])}"),
-                       N("interval", "h:CollectionInterval", f"false:{ms}"),
+                       *([] if cov else [N("interval", "h:CollectionInterval", f"false:{ms}")]),
                        N("valueFacets", "b:Facets", vfac))
-                he.add(N("interval", "b:RelTime", str(ms)))
+                if not cov:
+                    he.add(N("interval", "b:RelTime", str(ms)))
                 pt.add(he)
                 rapport["logger"] += 1
+                rapport["selvLogg"] += "l" in r["selv"]
             # alarm
-            if v["alarm"] == "merket" and str(r["klasse"]).strip() not in ("", "0"):
-                kl = str(r["klasse"]).strip()
-                algo = None
-                if art == "Boolean":
+            if vei := alarmvei(art, r, v, tilst):
+                kl, algo = str(r["klasse"]).strip(), None
+                if vei == "folger":
+                    algo = tre.h(N("offnormalAlgorithm", "a:StatusAlgorithm")).add(N("alarmValues", "b:Status", "8"))
+                    rapport["alarmUsikker"] += r["meldt"] != "1"
+                elif vei == "verdi":
                     algo = tre.h(N("offnormalAlgorithm", "a:BooleanChangeOfStateAlgorithm"))
-                elif art == "Numeric" and v["alarmAnalog"] == "grenser":
-                    algo = tre.h(N("offnormalAlgorithm", "a:OutOfRangeAlgorithm")).add(
-                        N("highLimit", None, repr(float(v["alarmHoy"]))), N("lowLimit", None, repr(float(v["alarmLav"]))))
+                elif vei == "grenser":
+                    # a limit alarms when it is switched on, and Niagara has both of them off to begin with. A fault number has one: more than none
+                    lav_, hoy_ = grensene(r, v)
+                    algo, paa_ = tre.h(N("offnormalAlgorithm", "a:OutOfRangeAlgorithm")), []
+                    if hoy_ is not None:
+                        algo.add(N("highLimit", None, repr(hoy_)))
+                        paa_.append(N("highLimitEnable", None, "true"))
+                    if lav_ is not None:
+                        algo.add(N("lowLimit", None, repr(lav_)))
+                        paa_.insert(0, N("lowLimitEnable", None, "true"))
+                    algo.add(N("limitEnable", "a:LimitEnable").add(*paa_))
+                elif vei == "trinn":
+                    algo = tre.h(N("offnormalAlgorithm", "a:EnumChangeOfStateAlgorithm")).add(N("alarmValues", "b:EnumRange", trinnliste(feiltrinn(tilst))))
                 if algo is None:
-                    rapport["hoppetAlarm"] += 1
+                    rapport["hoppetAlarm" if art == "Numeric" else "hoppetTrinn"] += 1
                 else:
                     kn = (v["alarmKlasseMal"] or "{bygg}_Pri_{n}").replace("{bygg}", bygg or (spec.get("anlegg") or "") or r["anlegg"] or "Anlegg").replace("{n}", kl)
                     kn = slot(kn)
@@ -808,11 +944,12 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                            N("alarmClass", None, kn))
                     pt.add(al)
                     rapport["alarmer"] += 1
+                    rapport["selvAlarm"] += "a" in r["selv"]
             if v["visninger"]:
                 digital = art in ("Boolean", "Enum")
                 grunn = f"{_modul_vis()}/point/{'digital' if digital else 'analog'}"
                 fire = {"Punktbilde": f"{grunn}.px", "PunktbildeAlarm": f"{grunn}Alarm.px", "PunktbildeTrendTabell": f"{grunn}TrendTable.px", "PunktbildeSettings": f"{grunn}Settings.px"}
-                if v["_kart"]:
+                if kart_:
                     fire = {k_: _sb_vis(x_) for k_, x_ in nabu_statsbygg.PUNKT.items()}
                 har_alarm = any(b_.n == "Alarm" for b_ in pt.barn)
                 pt.add(_pxview("Punktbilde", fire["Punktbilde"]))
@@ -834,7 +971,7 @@ def _bygg(spec: dict, lag_fil: bool) -> tuple[bytes, dict]:
                 if not any(b_.n == n_ for b_ in node_.barn):
                     node_.add(N(n_, "b:String", trygg_tekst(t_)))
         if v["visninger"]:
-            rapport.setdefault("visninger", {}).update(_legg_visninger(mappe, slotsti, mappe_beskr, v.get("systemVisninger") or {}, v.get("_bibliotek"), v["_kart"], v["_flerevis"]))
+            rapport.setdefault("visninger", {}).update(_legg_visninger(mappe, slotsti, mappe_beskr, v.get("systemVisninger") or {}, v.get("_bibliotek"), kart_, v["_flerevis"]))
         if v["_sbbog"]:
             _knappemapper(tre, mappe, "/Drivers/" + slotsti, v["_sbbog"])
         # displayNames, as one NameMap in each folder that has children whose slot name differs
@@ -884,6 +1021,22 @@ def _zip(data: str) -> bytes:
 def pakk(rot: N) -> bytes:
     """A tree as a bog file of its own."""
     return _zip(_xml_av(rot))
+
+
+def alarmklasser(navn, mappe: str = "") -> bytes:
+    """The alarm classes the points ask for, for the AlarmService. The number a name ends in is the priority.
+    mappe: a folder around them, where the pages of the plant look for it."""
+    tre, rot = Tre(), N("", "b:UnrestrictedFolder")
+    inn = rot
+    if mappe:
+        inn = tre.h(N(mappe, "a:AlarmClassFolder"))
+        rot.add(inn)
+    for n in sorted(navn):
+        k = tre.h(N(n, "a:AlarmClass"))
+        if (m := re.search(r"(?<![\d$])(\d{1,3})$", n)) and 0 < int(m[1]) < 256:
+            k.add(N("priority", "a:AlarmPriorities", "".join(f"{x}={int(m[1])};" for x in ("toOffnormal", "toFault", "toNormal", "toAlert"))))
+        inn.add(k)
+    return pakk(rot) if navn else b""
 
 
 # ------------------------------------------------------------- validation ---

@@ -88,6 +88,7 @@ body.skrullet .nav-tittel{opacity:1}
 .seksjon{margin:24px 20px 8px;font-size:14px;color:var(--fg3)}
 button.seksjon.gr{display:flex;align-items:center;gap:8px;width:calc(100% - 40px);margin-top:13px;margin-bottom:-3px;background:none;border:0;padding:11px 0;text-align:left;font:inherit;font-size:13px;color:var(--fg2);cursor:pointer}
 button.seksjon.gr b{font-weight:600;color:var(--fg)}
+button.seksjon.gr em{display:block;margin-top:4px;font-style:normal;font-size:15px;color:var(--fg)} button.seksjon.gr em.a{color:var(--err)} button.seksjon.gr em span{display:block;margin-top:1px;font-size:12.5px;color:var(--fg3)}
 button.seksjon.gr small{margin-left:auto;font-size:12px;color:var(--fg3);font-variant-numeric:tabular-nums}
 button.seksjon.gr i{width:7px;height:7px;border-right:1.5px solid var(--fg3);border-bottom:1.5px solid var(--fg3);transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s;flex:none}
 button.seksjon.gr[aria-expanded="false"] i{transform:rotate(-45deg)}
@@ -133,6 +134,11 @@ button.celle:active{background:var(--hev)}
   -webkit-mask:var(--li) center/contain no-repeat;mask:var(--li) center/contain no-repeat;-webkit-mask-source-type:luminance;mask-mode:luminance}
 .lev-logo{font:500 12px/1 var(--sans);color:var(--fg3);white-space:nowrap}
 .cv{margin-left:auto;color:var(--fg);font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:16px;padding-left:8px;max-width:46%;overflow:hidden;text-overflow:ellipsis}
+.ct2 b{font-weight:500;color:var(--fg)}
+/* What a machine says of its fault is a sentence. It gets a line of its own under the name, and is never cut. */
+.celle.lang{display:grid;grid-template-columns:26px minmax(0,1fr) auto;column-gap:12px;row-gap:3px;padding-top:10px;padding-bottom:11px}
+.celle.lang .ik{grid-row:1/3} .celle.lang .cv{grid-column:2;grid-row:2;max-width:none;margin:0;padding:0;white-space:normal;text-wrap:pretty} .celle.lang .chev{grid-column:3;grid-row:1/3}
+.cv small.uten{margin:0}
 .cv small{font-size:13px;font-weight:400;color:var(--fg3);margin-left:3px}
 .chev{width:8px;height:14px;color:var(--fg3);flex:none;margin-left:2px}
 .celle input,.celle select{margin-left:auto;background:none;border:0;text-align:right;color:var(--tint);font-size:17px;max-width:62%;-webkit-appearance:none;appearance:none;padding:6px 0}
@@ -151,7 +157,8 @@ button.celle:active{background:var(--hev)}
 .w-verdi.lang{font-size:25px}.w-verdi.lang2{font-size:19px;letter-spacing:0}
 .stor-tittel + .gate + .widgets{margin-top:14px}
 .w-enhet{font-size:12px;color:var(--fg3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.widget.gammel .w-verdi{color:var(--fg3)}
+.widget.gammel .w-verdi,.verdi-stor.gammel{color:var(--fg3)}
+.verdi-taus{margin:0 24px 14px;text-align:center;font-size:15px;line-height:1.4;color:var(--fg)}
 
 /* ---- tomme tilstander */
 .tom{text-align:center;padding:56px 32px 30px;color:var(--fg2)}
@@ -193,6 +200,8 @@ button.celle:active{background:var(--hev)}
 .ark-tittel small{display:block;font-size:12px;font-weight:400;color:var(--fg2)}
 .ark-kropp{padding-bottom:6px}
 .verdi-stor{text-align:center;font-size:58px;line-height:1.05;font-weight:600;letter-spacing:-.02em;padding:0 20px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;margin:14px 0 6px}
+.verdi-stor.lang{font-size:38px;line-height:1.12}
+.verdi-stor.setning{font-size:24px;line-height:1.26;letter-spacing:0;padding:0 28px;overflow-wrap:break-word;text-wrap:balance;margin:18px 0 10px}
 .verdi-stor small{font-size:24px;font-weight:500;color:var(--fg2);margin-left:4px;letter-spacing:0}
 .verdi-alarm{display:flex;align-items:center;justify-content:center;gap:8px;margin:0 24px 12px;font-size:15px;font-weight:500}
 .verdi-besk{text-align:center;font-size:15px;color:var(--fg2);margin:0 24px 2px}
@@ -396,12 +405,13 @@ const NAAL = `<svg class="nal" viewBox="0 0 24 24" fill="none" stroke="currentCo
 const IKON_OPPDATER = SVG('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>');
 const ANSIKT = '<svg class="ansikt" viewBox="0 0 64 64" aria-hidden="true"><rect x="10" y="20" width="44" height="34" rx="11" fill="var(--fg)"/><circle cx="25" cy="37" r="4" fill="var(--bg)"/><circle cx="39" cy="37" r="4" fill="var(--bg)"/><path d="M26 46h12" stroke="var(--bg)" stroke-width="3" stroke-linecap="round"/><path d="M32 20v-8" stroke="var(--fg)" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="9" r="3.5" fill="var(--tint)"/></svg>';
 const TYPE_KORT = {'analog-input': 'AI', 'analog-output': 'AO', 'analog-value': 'AV', 'binary-input': 'BI', 'binary-output': 'BO', 'binary-value': 'BV',
-  'multi-state-input': 'MI', 'multi-state-output': 'MO', 'multi-state-value': 'MV'};
+  'multi-state-input': 'MI', 'multi-state-output': 'MO', 'multi-state-value': 'MV', 'accumulator': 'ACC', 'loop': 'LP', 'integer-value': 'IV', 'positive-integer-value': 'PIV', 'large-analog-value': 'LAV',
+  'characterstring-value': 'CSV', 'lighting-output': 'LO', 'binary-lighting-output': 'BLO', 'pulse-converter': 'PC'};
 const typeKort = t => TYPE_KORT[t] || String(t || '?').slice(0, 2).toUpperCase();
 /* Koden for alarm og trend foran beskrivelsen er til SD-anlegget, ikke til den som leser. */
 const utenKode = (t) => String(t || '').replace(/^SD\d[0-9A-Z]\s+/, '').trim();
 // En lang tagg deles der den selv er delt, og ikke midt i RTA01.
-const bryt = (t) => esc(t).replace(/[_./-](?=\w)/g, '$&<wbr>');
+const bryt = (t) => esc(t).replace(/([a-zæøå\d])(?=[A-ZÆØÅ][a-zæøå])/g, '$1<wbr>').replace(/[_./-](?=\w)/g, '$&<wbr>');
 // Det enheten sier selv, og ellers det som står i taggen: A_360_001_RT50 er avtrekkstemperaturen, enten noen har skrevet det eller ikke.
 const omPunkt = (p) => utenKode(p.description) || TK.sagt(TK.tolkPunkt(p));
 /* I alarm betyr det samme her som på PC-en. Noen regulatorer flagger alt som er slått på, og det er ingen alarm: har PC-en funnet ut det om
@@ -670,17 +680,21 @@ function teg() {
 /* ------------------------------------------------------------------ verdier */
 const tallTekst = (t) => (NO ? String(t).replace('.', ',') : String(t)).replace(/^-/, '\u2212');
 /* Et punkt slik fila som tolker dem vil ha det. Herfra kommer de både fra lista til enheten og fra det som er festet eller åpnet. */
-const somPunkt = (p, v) => ({objid: p.objid, name: p.name, type: p.type || String(p.objid || '').split(',')[0], description: p.beskrivelse ?? p.description, state_text: p.tilstander || p.state_text, unit_symbol: p.sym ?? p.unit_symbol, units: p.units, status: p.status, _rom: p._rom, _fab: p._fab, sagt: p.sagt, fnavn: p.fnavn, alarmkode: p.alarmkode, tekst0: p.tekst0, value: v});
+const somPunkt = (p, v) => ({objid: p.objid, name: p.name, type: p.type || String(p.objid || '').split(',')[0], description: p.beskrivelse ?? p.description, state_text: p.tilstander || p.state_text, unit_symbol: p.sym ?? p.unit_symbol, units: p.units, status: p.status, _rom: p._rom, _fab: p._fab, sagt: p.sagt, fnavn: p.fnavn, alarmkode: p.alarmkode, tekst0: p.tekst0, klemme: p.klemme, varsel: p.varsel, reliability: p.reliability, mistet: p.mistet, levende: ((S.tekster || {})[p.address] || {})[p.objid] || p.levende, value: v});
 /* Verdien slik den står på PC-en: samme ord for tilstandene og like mange desimaler. Enheten står for seg, litt mindre. */
 function fmt(v, p) {
-  if (v == null || v === '') return '–';
+  if (v == null || v === '') return TK.kanalOrd(somPunkt(p || {}, null)) || '–';
   if (typeof v === 'object') return '?';
   const q = somPunkt(p || {}, v), u = q.unit_symbol || '', t = TK.verdi({...q, unit_symbol: u});
   const s = u && t.endsWith(' ' + u) ? t.slice(0, -u.length - 1) : t;
   return s === T('på', 'on') || s === T('av', 'off') ? s[0].toUpperCase() + s.slice(1) : s;
 }
 const sym = p => p.unit_symbol || '';
-const cvHtml = (p) => `${esc(fmt(p.value, p))}<small>${esc(sym(p))}</small>`;
+// A channel on a bus coupler with nothing on it says so, in the place of the value.
+const cvHtml = (p) => { const o = TK.kanalOrd(p); return o ? `<small class="uten">${esc(o)}</small>` : `${esc(fmt(p.value, p))}<small>${esc(sym(p))}</small>`; };
+const feilTekst = (p) => (!(p.status || []).includes('fault') ? '' : TK.feilOrd(p) || (p.klemme ? '' : T('melder feil', 'reports a fault')));
+// Only BACnet is written to. The others are read.
+const bareLest = (a) => /^(mb|mr|ms|kx|mu):/.test(String(a || ''));
 const pinNokkel = p => p.address + '|' + p.objid;
 const erFestet = p => S.pins.some(x => pinNokkel(x) === pinNokkel(p));
 
@@ -726,7 +740,9 @@ function oppdaterVerdier() {
     const el = w.querySelector('.w-verdi'), t = fmt(v, p);
     const ny = (TK.staarIAlarm(somPunkt(p, v)) ? BJELLE + ' ' : '') + esc(t) + `<small>${esc(p.sym || '')}</small>`;
     if (el.innerHTML !== ny) { el.innerHTML = ny; el.className = 'w-verdi' + lengde(t, p.sym); }
-    w.classList.toggle('gammel', !!gammel);
+    const taus = S.taus[p.address] ? T(`Stille siden ${TK.klokka(S.taus[p.address])}`, `Silent since ${TK.klokka(S.taus[p.address])}`) : '', u = w.querySelector('.w-enhet'), hvor = taus || (utenKode(p.beskrivelse) ? p.name || p.objid : p.enhet || p.address);
+    if (u.textContent !== hvor) u.textContent = hvor;
+    w.classList.toggle('gammel', !!gammel || !!taus);
   });
 }
 
@@ -759,6 +775,16 @@ async function proevNaa() {
 document.addEventListener('visibilitychange', () => { if (!document.hidden) proevNaa(); });
 window.addEventListener('online', () => proevNaa());
 
+/* Hvem som har sluttet å svare, og siden når. Om dem som er åpne på PC-en vet den det, og om de andre får den merke det når den spør. */
+S.taus = {};
+const tausOrd = (a) => (!S.taus[a] ? '' : T(`Har ikke svart siden ${TK.klokka(S.taus[a])}`, `Has not answered since ${TK.klokka(S.taus[a])}`));
+function visTaus() {
+  const sett = (el, t) => { if (el) { if (el.textContent !== t) el.textContent = t; el.hidden = !t; } }, her = S.enhet ? tausOrd(S.enhet.address) : '';
+  sett($('enhTaus'), her && `${her}. ${T('Det som står her, er fra før det.', 'What stands here is from before that.')}`);
+  sett($('arkTaus'), S.apent ? tausOrd(S.apent.address) : '');
+  if ($('arkVerdi') && S.apent) $('arkVerdi').classList.toggle('gammel', !!S.taus[S.apent.address]);
+}
+
 /* Radene som er på skjermen akkurat nå. Resten av lista leses når du ruller til den. */
 function synligeRader() {
   const ut = [], h = window.innerHeight;
@@ -770,15 +796,21 @@ function synligeRader() {
 function oppdaterRader() {
   for (const e of document.querySelectorAll('[data-pv]')) {
     const [a, o] = e.dataset.pv.split('|'), v = (S.vals[a] || {})[o], p = S.rader.get(e.dataset.pv);
-    if (!p || v === undefined || v === null || v === p.value) continue;
-    p.value = v;
+    const g = p && p.klemme ? ((S.grunner || {})[a] || {})[o] : null, nyG = !!p && !!p.klemme && v !== undefined && (g ? g.r : undefined) !== p.reliability;
+    if (!p || v === undefined || (v === null && !p.klemme) || (v === p.value && !nyG && !p.levende)) continue;
+    p.value = v; if (p.klemme) { p.reliability = g ? g.r : undefined; p.status = g && g.f ? ['fault'] : []; p.mistet = g ? g.sist : undefined; }
     if (e.dataset.rom !== undefined) continue;                       // et rom sier mer enn én verdi, og tegnes for seg
+    if (e.dataset.st) { const [h, a_] = stOrd(p); if (e.innerHTML !== h) e.innerHTML = h; e.classList.toggle('a', a_); continue; }
     const ny = cvHtml(p); if (e.innerHTML !== ny) e.innerHTML = ny;
+    if (e.closest('.med-ikon')) e.closest('.celle').classList.toggle('lang', langVerdi(p));
     const ik = e.closest('.celle').querySelector('.ik'); if (ik) { const t = ikHtml(p); if (ik.innerHTML !== t) ik.innerHTML = t; }
+    if (nyG) { const u = e.closest('.celle').querySelector('.ct2'), d = S.enhet; if (u && d) u.innerHTML = omRad(p, d, false); }
   }
   for (const e of document.querySelectorAll('[data-romrad]')) { const r = S.rommene && S.rommene.get(e.dataset.romrad); if (r) { const [under, verdi] = romOrd(r); e.querySelector('.ct2').textContent = under; const c = e.querySelector('.cv'); if (c.innerHTML !== verdi) c.innerHTML = verdi; } }
 }
 S.rader = new Map();
+/* What a system says that it is doing, and who decides, under its name. In the list it is one of forty. */
+const stOrd = (p) => { const s = TK.systemstatus([p]); return s ? [`${esc(s.ord)}${s.hvem ? `<span>${esc(s.hvem)}</span>` : ''}`, !!s.stans] : ['', false]; };
 const ikHtml = (p) => (erIAlarm(p) ? BJELLE : typeKort(p.type));
 
 async function pollEn() {
@@ -793,10 +825,16 @@ async function pollEn() {
     const r = await api('/api/poll', {targets: Object.fromEntries(adr.map(a => [a, [...new Set(mal[a])]])), cov: false});
     if (r.status === 'done') {
       for (const a of Object.keys(r.values || {})) S.vals[a] = Object.assign(S.vals[a] || {}, r.values[a]);
+      // What a ventilation unit says that it is doing, in words of its own.
+      for (const [a, t] of Object.entries(r.tekster || {})) { S.tekster = {...S.tekster, [a]: {...(S.tekster || {})[a], ...t}}; if (S.enhet && S.enhet.address === a) for (const p of S.punkter) if (t[p.objid]) p.levende = t[p.objid]; }
+      // Only the rows on the screen are asked for, so what is known of the others is kept.
+      for (const [a, ny] of Object.entries(r.grunner || {})) { const g = (S.grunner = S.grunner || {})[a] = (S.grunner[a] || {}); for (const o of Object.keys(r.values[a] || {})) { if (ny[o]) g[o] = ny[o]; else delete g[o]; } }
       S.tid = Date.now();
+      for (const a of adr) { const t = (r.taus || {})[a]; if (t) S.taus[a] = t * 1000 + Date.now() - r.ts * 1000; else delete S.taus[a]; }
       if (S.tab === 'verdier') oppdaterVerdier();
       oppdaterRader();
       if (S.apent) oppdaterArkVerdi();
+      visTaus();
     }
   } catch {}
 }
@@ -818,6 +856,8 @@ async function lastAlarmer() {
   if (r.status !== 'done') return;
   const foer = S.al;
   S.al = {...r, sett: new Set(r.alarmer.map((a) => `${a.address}|${a.objid}`)), hentet: Date.now(), skjev: Date.now() - r.t * 1000};
+  for (const e of r.enheter) { if (e.svar === 'borte') S.taus[e.address] = S.taus[e.address] || lokalTid(e.svar_siden || r.t); else delete S.taus[e.address]; }
+  visTaus();
   const n = r.alarmer.length, m = $('antAl');
   if (m) { m.hidden = !n; m.textContent = n > 99 ? '99+' : n; }
   document.title = n ? `${n} ${T('i alarm', 'in alarm')}, NABE` : 'NABE';
@@ -942,7 +982,7 @@ function tegEnhetListe(ny) {
   const naa = new Map(S.al.enheter.map(e => [e.address, e]));
   const celle = (d) => {
     const e = naa.get(d.address), stille = e && e.svar === 'borte';
-    return `<button class="celle med-ikon" data-snar="${esc(d.address)}" data-inst="${esc(d.instans ?? '')}">${CHIP}<span class="ct"><span class="ct1">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</span><span class="ct2">${stille ? esc(`${T('Har ikke svart', 'Has not answered')}${e.svar_siden ? ` ${T('siden', 'since')} ${TK.klokka(lokalTid(e.svar_siden))}` : ''}, `) : ''}${esc(stille ? adrTekst(d.address) : adrLinje(d))}${d.vendor && !stille ? ', ' + (typeof levLogo === 'function' ? levLogo(d.vendor) : esc(d.vendor)) : ''}</span>${systemTagger(d.systemer)}</span>${e && e.alarm ? `<span class="cv ant-al" aria-label="${esc(antall(e.alarm, T('i alarm', 'in alarm'), T('i alarm', 'in alarm')))}">${BJELLE}${e.alarm}</span>` : ''}${CHEV}</button>`;
+    return `<button class="celle med-ikon" data-snar="${esc(d.address)}" data-inst="${esc(d.instans ?? '')}" data-navn="${esc(d.navn)}">${CHIP}<span class="ct"><span class="ct1">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</span><span class="ct2">${stille ? esc(`${T('Har ikke svart', 'Has not answered')}${e.svar_siden ? ` ${T('siden', 'since')} ${TK.klokka(lokalTid(e.svar_siden))}` : ''}, `) : ''}${esc(stille ? adrTekst(d.address) : adrLinje(d))}${d.vendor && !stille ? ', ' + (typeof levLogo === 'function' ? levLogo(d.vendor) : esc(d.vendor)) : ''}</span>${systemTagger(d.systemer)}</span>${e && e.alarm ? `<span class="cv ant-al" aria-label="${esc(antall(e.alarm, T('i alarm', 'in alarm'), T('i alarm', 'in alarm')))}">${BJELLE}${e.alarm}</span>` : ''}${CHEV}</button>`;
   };
   const passer = (d) => !q || (d.navn + ' ' + d.address + ' ' + d.vendor + ' ' + d.anlegg).toLowerCase().includes(q);
   // Bygget som er åpent på PC-en først, med alle enhetene sine. De andre ligger lukket under: en igangkjøring er ett bygg om gangen.
@@ -973,7 +1013,7 @@ function tegEnhetListe(ny) {
     const p = e.target.closest('button[data-o]');
     if (p) { const x = S.rader.get(p.dataset.o); if (x) apneArk(lagPunkt(x, {address: x.address, navn: x.enhet, instans: x.instans})); return; }
     const sn = e.target.closest('[data-snar]');
-    if (sn) { const e2 = naa.get(sn.dataset.snar), d = finnEnhet({address: sn.dataset.snar, instans: sn.dataset.inst === '' ? null : +sn.dataset.inst, navn: e2 ? e2.navn : sn.dataset.snar}); if (d) apneEnhet(e2 ? {...d, navn: e2.navn || d.navn, suffiks: ''} : d); }
+    if (sn) { const e2 = naa.get(sn.dataset.snar), d = finnEnhet({address: sn.dataset.snar, instans: sn.dataset.inst === '' ? null : +sn.dataset.inst, navn: (e2 && e2.navn) || sn.dataset.navn || sn.dataset.snar}); if (d) apneEnhet(e2 ? {...d, navn: e2.navn || d.navn, suffiks: ''} : d); }
   };
 }
 
@@ -1054,11 +1094,12 @@ function tegPunkter() {
   navTilstand(d.navn, TITLER().enheter);
   const detaljSys = [...new Set(S.punkter.map(sysNr).map(sysSlag).filter(Boolean))].sort();
   m.innerHTML = `<h1 class="stor-tittel">${esc(d.navn)}${d.suffiks ? ` <small class="suff">${esc(d.suffiks)}</small>` : ''}</h1><div class="stor-under">${esc(adrLinje(d))}${d.vendor ? ', ' + (typeof levLogo === 'function' ? levLogo(d.vendor) : esc(d.vendor)) : ''}</div>
-    ${systemTagger(detaljSys.length ? detaljSys : d.systemer)}
+    ${systemTagger(detaljSys.length ? detaljSys : d.systemer)}<div class="merknad" id="enhTaus" hidden></div>
     <div class="sok">${SOK_IKON}<input type="search" id="pq" placeholder="${T('Søk i enheten', 'Search the device')}" value="${esc(S.pFilter)}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${T('Søk punkt', 'Search point')}">${SOK_TOM()}</div>
     <div class="seg" id="seg"></div>
     <div class="grlinje"><span id="antPkt"></span><label><span>${T('etter', 'by')} <b id="grNavn"></b></span><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.6l3 3 3-3"/></svg><select id="grSel" aria-label="${T('Samlet etter', 'Gathered by')}">${GRUPPER().map(([k, t]) => `<option value="${k}"${(S.gruppe || 'system') === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>
     <div id="punktListe"></div>`;
+  visTaus();
   $('grSel').onchange = e => { S.gruppe = e.target.value; tegPunktListe(true); };
   $('pq').oninput = e => { S.pFilter = e.target.value; tegPunktListe(false); pollSnart(); };
   $('seg').onclick = e => { const ty = e.target.closest('[data-ty]'); if (!ty) return; S.typer = ty.dataset.ty; document.querySelectorAll('#seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ty === S.typer))); segTommel($('seg')); tegPunktListe(true); pollSnart(); };
@@ -1081,11 +1122,14 @@ function tegSeg() {
 }
 
 /* En rad for ett punkt. Bokstavene foran sier hva slags punkt det er, og en bjelle står der når det er i alarm. */
+// What a point is, and before that what is wrong with it.
+const langVerdi = (p) => String(TK.kanalOrd(p) || fmt(p.value, p)).length > 13;
+const omRad = (p, d, medEnhet) => { const f = feilTekst(p); return `${erFestet({address: d.address, objid: p.objid}) ? NAAL : ''}${f ? `<b>${esc(f)}</b>, ` : ''}${esc([omPunkt(p) || p.objid.replace(',', ' '), medEnhet ? d.navn : ''].filter(Boolean).join(', '))}`; };
 function punktRad(p, d, medEnhet) {
   const k = d.address + '|' + p.objid, festet = erFestet({address: d.address, objid: p.objid});
   S.rader.set(k, p);
-  return sveipRad(`data-o="${esc(k)}"`, `<button class="celle med-ikon${medEnhet ? ' med-enhet' : ''}" data-o="${esc(k)}"><span class="ik">${ikHtml(p)}</span>
-    <span class="ct"><span class="ct1">${bryt(p.name || p.objid)}</span><span class="ct2">${festet ? NAAL : ''}${esc([omPunkt(p) || p.objid.replace(',', ' '), medEnhet ? d.navn : ''].filter(Boolean).join(', '))}</span></span>
+  return sveipRad(`data-o="${esc(k)}"`, `<button class="celle med-ikon${langVerdi(p) ? ' lang' : ''}${medEnhet ? ' med-enhet' : ''}" data-o="${esc(k)}"><span class="ik">${ikHtml(p)}</span>
+    <span class="ct"><span class="ct1">${bryt(p.name || p.objid)}</span><span class="ct2">${omRad(p, d, medEnhet)}</span></span>
     <span class="cv" data-pv="${esc(k)}">${cvHtml(p)}</span>${CHEV}</button>`, [[festet ? 'losne' : 'fest', festet ? T('Løsne', 'Unpin') : T('Fest', 'Pin'), festet ? 'losne' : 'fest']]);
 }
 
@@ -1122,7 +1166,8 @@ function tegPunktListe(ny) {
     rom.forEach(TK.romFerdig);
   }
   S.rommene = rom; S.husene = new Set([...rom.values()].map(r => TK.husAv(r.sys)));
-  const nokkel = (p) => { if (gr === 'type') return TYPEGRUPPE.pad.includes(p.type) ? '1' : '2'; const f = gr === 'system' ? TK.plassIListe(p) : null; if (f) return erIAlarm(p) ? 'f0' : 'f' + f[0]; const x = TK.tolkPunkt(p); return x.rom && ord.length + (S.typer !== 'alle') ? 'r' + x.rom : x.sys ? 's' + x.sys : 'å'; };
+  const kobler = S.punkter.some((p) => p.klemme);          // a bus coupler: its terminals, in the order they stand on the rail
+  const nokkel = (p) => { if (gr === 'system' && p.klemme) return 'k' + p.klemme[0]; if (gr === 'type') return TYPEGRUPPE.pad.includes(p.type) ? '1' : '2'; const f = gr === 'system' ? TK.plassIListe(p) : null; if (f) return erIAlarm(p) ? 'f0' : 'f' + f[0]; const x = TK.tolkPunkt(p); return x.rom && ord.length + (S.typer !== 'alle') ? 'r' + x.rom : x.sys ? 's' + x.sys : 'å'; };
   const deler = new Map();
   if (gr === 'ingen') deler.set('', resten); else for (const p of resten) { const k = nokkel(p); if (!deler.has(k)) deler.set(k, []); deler.get(k).push(p); }
   const rekke = [...deler].sort((a, b) => (a[0] === 'å') - (b[0] === 'å') || (a[0][0] === 'r') - (b[0][0] === 'r') || tall(a[0], b[0]));
@@ -1133,11 +1178,13 @@ function tegPunktListe(ny) {
   if (!ord.length && S.typer === 'alle' && !S.foldet.has(id) && rekke.length > 5 && resten.length > 70) for (const [k, ps] of rekke) if (!ps.some(erIAlarm)) S.lukket.add('p:' + id + k);
   if (!ord.length && S.typer === 'alle' && !S.foldet.has(id) && deler.has('f3')) S.lukket.add('p:' + id + 'f3');
   S.foldet.add(id);
-  const FAB = {f0: T('I alarm', 'In alarm'), f1: T('Aggregatet', 'The unit'), f2: T('Innstillinger og annet', 'Settings and the rest'), f3: T('Alarmer som ikke står', 'Alarms that are off')};
-  const tittel = (k) => (FAB[k] ? FAB[k] : gr === 'type' ? (k === '1' ? T('Pådrag', 'Outputs') : T('Målinger', 'Inputs')) : k === 'å' ? T('Annet', 'Other') : k[0] === 'r' ? `<b>${T('Rom', 'Room')} ${esc(k.slice(1))}</b>` : sysTittel(k.slice(1)));
+  const FAB = {f0: T('I alarm', 'In alarm'), f1: {maskin: T('Maskinen', 'The machine'), energi: T('Ventilen', 'The valve')}[TK.fabrikkSlag(S.punkter.find((p) => p && p._fab))] || T('Aggregatet', 'The unit'), f2: T('Innstillinger og annet', 'Settings and the rest'), f3: T('Alarmer som ikke står', 'Alarms that are off')};
+  const tittel = (k) => (FAB[k] ? FAB[k] : /^k\d/.test(k) ? `<b>${T('Klemme', 'Terminal')} ${esc(k.slice(1))}</b>, ${esc(TK.klemmeNavn(S.punkter.filter((p) => p.klemme && String(p.klemme[0]) === k.slice(1))))}` : k === 'å' && kobler ? T('Kobleren', 'The coupler') : gr === 'type' ? (k === '1' ? T('Pådrag', 'Outputs') : T('Målinger', 'Inputs')) : k === 'å' ? T('Annet', 'Other') : k[0] === 'r' ? `<b>${T('Rom', 'Room')} ${esc(k.slice(1))}</b>` : sysTittel(k.slice(1)));
+  const stP = new Map(); if (gr === 'system') { for (const p of S.punkter) if (TK.statuspunkt(p)) { const k = 's' + TK.tolkPunkt(p).sys; if (!stP.has(k)) stP.set(k, p); } if (deler.has('f1') && TK.fabrikkSlag(S.punkter.find((p) => p && p._fab)) === 'aggregat') { const s = TK.systemstatus(S.punkter); if (s) stP.set('f1', s.p); } }
+  const stLinje = (k) => { const p = stP.get(k); if (!p) return ''; const nk = `${d.address}|${p.objid}`, [h, a] = stOrd(p); S.rader.set(nk, p); return `<em data-pv="${esc(nk)}" data-st="1"${a ? ' class="a"' : ''}>${h}</em>`; };
   let igjen = 300;
   const kort = (ps) => { const v = ps.slice(0, igjen); igjen -= v.length; return v.length ? `<div class="liste${ny ? ' ny' : ''}">${v.map(p => punktRad(p, d)).join('')}</div>` : ''; };
-  const punktene = rekke.length > 1 ? rekke.map(([k, ps]) => { const apen = ord.length > 0 || S.typer !== 'alle' || !S.lukket.has('p:' + id + k); return seksjonHode('p:' + id + k, tittel(k), ps.length, apen) + (apen ? kort(ps) : ''); }).join('') : rekke.length ? kort(rekke[0][1]) : '';
+  const punktene = rekke.length > 1 ? rekke.map(([k, ps]) => { const apen = ord.length > 0 || S.typer !== 'alle' || !S.lukket.has('p:' + id + k); return seksjonHode('p:' + id + k, tittel(k) + stLinje(k), ps.length, apen) + (apen ? kort(ps) : ''); }).join('') : rekke.length ? kort(rekke[0][1]) : '';
   const rommene = rom.size ? `<div class="seksjon">${antall(rom.size, T('rom', 'room'), T('rom', 'rooms'))}</div><div class="liste${ny ? ' ny' : ''}">${[...rom.values()].sort((a, b) => tall(a.rom, b.rom)).slice(0, 200).map(romRad).join('')}</div>` : '';
   const iRom = [...rom.values()].reduce((n, r) => n + r.n, 0);
   el.innerHTML = l.length ? (iRom > resten.length ? rommene + punktene : punktene + rommene) + (igjen <= 0 ? `<div class="liste-fot" style="margin-top:0">${T('Det er flere. Søk for å snevre inn.', 'There are more. Search to narrow it down.')}</div>` : '')
@@ -1153,7 +1200,7 @@ function tegPunktListe(ny) {
 }
 
 const lagPunkt = (p, d) => ({address: d.address, enhet: d.navn, instans: d.instans, objid: p.objid, type: p.type, name: p.name, beskrivelse: p.description,
-  _rom: p._rom, _fab: p._fab, sagt: p.sagt, fnavn: p.fnavn, alarmkode: p.alarmkode, tekst0: p.tekst0, sym: sym(p), skrivbar: !!p.writable, tilstander: p.state_text || null, status: p.status, verdi: p.value, enhetPunkter: S.enhet && d.address === S.enhet.address ? S.punkter : []});
+  _rom: p._rom, _fab: p._fab, sagt: p.sagt, fnavn: p.fnavn, alarmkode: p.alarmkode, tekst0: p.tekst0, sym: sym(p), skrivbar: !!p.writable && !TK.statuspunkt(p), tilstander: p.state_text || null, status: p.status, klemme: p.klemme, varsel: p.varsel, reliability: p.reliability, mistet: p.mistet, levende: p.levende, verdi: p.value, enhetPunkter: S.enhet && d.address === S.enhet.address ? S.punkter : []});
 
 /* ---------------------------------------------------------------- overstyrt */
 async function lastMine() {
@@ -1237,7 +1284,7 @@ function ctxMeny(w) {
   klone.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
   const lukk = (fn) => { lag.classList.add('ctx-lukker'); setTimeout(() => { lag.remove(); if (fn) fn(); }, 150); };
   const punkter = [[T('Åpne', 'Open'), 'aapne', () => apneArk(p)], [T('Løsne fra Verdier', 'Unpin from Values'), 'losne', () => { festPunkt(p); tegVerdier(); }]];
-  if (kanSkriveNaa() && (p.skrivbar || TYPEGRUPPE.pad.includes(p.type))) punkter.push([T('Slipp prioritet 8', 'Release priority 8'), 'laas', async () => { await slipp(p.address, p.objid, 8); lastMine(); }]);
+  if (kanSkriveNaa() && !TK.statuspunkt(somPunkt(p)) && (p.skrivbar || TYPEGRUPPE.pad.includes(p.type))) punkter.push([T('Slipp prioritet 8', 'Release priority 8'), 'laas', async () => { await slipp(p.address, p.objid, 8); lastMine(); }]);
   const meny = document.createElement('div');
   meny.className = 'ctx-meny';
   meny.innerHTML = punkter.map(([tekst, ik], i) => `<button data-i="${i}">${esc(tekst)}${IKON_MENY[ik]}</button>`).join('');
@@ -1291,11 +1338,14 @@ function bekreft(tekst, knapp, o = {}) {
 function oppdaterArkVerdi() {
   const el = $('arkVerdi'), p = S.apent;
   if (!el || !p) return;
-  const v = (S.vals[p.address] || {})[p.objid], naa = v === undefined || v === null ? p.verdi : v, ny = esc(fmt(naa, p)) + `<small>${esc(p.sym || '')}</small>`;
+  const v = (S.vals[p.address] || {})[p.objid], naa = v === undefined || (v === null && !p.klemme) ? p.verdi : v, ny = esc(fmt(naa, p)) + `<small>${esc(naa === null && p.klemme ? '' : p.sym || '')}</small>`;
   if (el.innerHTML !== ny) el.innerHTML = ny;
+  // A number is read across the room, a sentence is read
+  const ordene = String(fmt(naa, p)).split(/\s+/), lengst = Math.max(...ordene.map((o) => o.length)), hele = ordene.join(' ').length; el.className = 'verdi-stor' + (hele > 22 || lengst > 14 ? ' setning' : hele > 9 ? ' lang' : '');
   document.querySelectorAll('#arkInn [data-n]').forEach(b => b.setAttribute('aria-current', String(Number(b.dataset.n) === naa)));
   const seg = document.querySelector('#arkInn .seg [data-b]'); if (seg && !document.querySelector(`#arkInn [data-b="${naa}"][aria-pressed="true"]`)) { document.querySelectorAll('#arkInn [data-b]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.b === naa))); segTommel(seg.parentElement); }
   arkAlarm();
+  visTaus();
   tegSpor(naa);
 }
 /* Står punktet i alarm nå, etter verdien som nettopp ble lest? Siden når kommer fra PC-en, som har fulgt med. */
@@ -1347,7 +1397,8 @@ function tegSpor(v) {
   // Myk gjennom punktene, og aldri over eller under det som er målt.
   const q = spor.punkter.map(([t, y]) => [(t - t0) / dt * 300, 23 - (y - midt) / d * 40]), n = q.length, sk = q.slice(1).map((z, i) => (z[1] - q[i][1]) / (z[0] - q[i][0] || 1e-6));
   const m = q.map((_, i) => (i === 0 ? sk[0] : i === n - 1 ? sk[n - 2] : sk[i - 1] * sk[i] <= 0 ? 0 : 2 / (1 / sk[i - 1] + 1 / sk[i])));
-  const vei = `M${q[0][0].toFixed(1)} ${q[0][1].toFixed(1)}` + q.slice(1).map((z, i) => { const h = (z[0] - q[i][0]) / 3; return `C${(q[i][0] + h).toFixed(1)} ${(q[i][1] + m[i] * h).toFixed(1)} ${(z[0] - h).toFixed(1)} ${(z[1] - m[i + 1] * h).toFixed(1)} ${z[0].toFixed(1)} ${z[1].toFixed(1)}`; }).join('');
+  // Det noen har satt, hopper. Det går ikke gradvis dit.
+  const vei = `M${q[0][0].toFixed(1)} ${q[0][1].toFixed(1)}` + (TK.tolkPunkt({...p, description: p.beskrivelse}).rolle === 'sp' ? q.slice(1).map((z) => `H${z[0].toFixed(1)}V${z[1].toFixed(1)}`).join('') : q.slice(1).map((z, i) => { const h = (z[0] - q[i][0]) / 3; return `C${(q[i][0] + h).toFixed(1)} ${(q[i][1] + m[i] * h).toFixed(1)} ${(z[0] - h).toFixed(1)} ${(z[1] - m[i + 1] * h).toFixed(1)} ${z[0].toFixed(1)} ${z[1].toFixed(1)}`; }).join(''));
   const s = Math.round(dt / 1000);
   el.innerHTML = `<svg viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true"><path d="${vei}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>
     <div><span>${s < 120 ? s + ' s' : Math.round(s / 60) + ' min'}</span><span>${lo === hi ? T('uendret', 'unchanged') : esc(fmt(lo)) + ' – ' + esc(fmt(hi)) + ' ' + esc(p.sym || '')}</span></div>`;
@@ -1355,7 +1406,7 @@ function tegSpor(v) {
 
 /* 21,5 og 21.5 er det samme tallet. Er det ikke et tall hele veien, er det ikke et tall: parseFloat stoppet ved kommaet og leste 21. */
 const lesTall = (s) => { const t = String(s ?? '').replace(/\s/g, '').replace(/\u2212/g, '-').replace(',', '.'); return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN; };
-const erAnalog = t => t === 'analog-output' || t === 'analog-value';
+const erAnalog = t => ['analog-output', 'analog-value', 'large-analog-value', 'lighting-output'].includes(t);
 const erBinaer = t => t === 'binary-output' || t === 'binary-value';
 const arkHode = (venstre, tittel, under, hoyre) => `<div class="grabber"></div><div class="ark-hode"><div>${venstre}</div><div class="ark-tittel">${esc(tittel)}${under ? `<small>${esc(under)}</small>` : ''}</div><div style="text-align:right">${hoyre}</div></div>`;
 
@@ -1363,7 +1414,7 @@ function apneArk(p, retning) {
   S.apent = p; S.arkMed = [];
   S.test = null;
   const festet = erFestet(p);
-  const kanSkrive = p.skrivbar || TYPEGRUPPE.pad.includes(p.type);
+  const kanSkrive = !bareLest(p.address) && !TK.statuspunkt(somPunkt(p)) && (p.skrivbar || TYPEGRUPPE.pad.includes(p.type)) && !/^(characterstring|binary-lighting)/.test(p.type);      // a text is written at the PC
   let skriv = '';
   // Har du overstyrt punktet, skal det kunne slippes herfra også når skriving er av.
   const holder = S.mine.some(o => o.address === p.address && o.objid === p.objid);
@@ -1380,7 +1431,7 @@ function apneArk(p, retning) {
         <div class="liste"><label class="celle"><span>${T('Verdi', 'Value')}</span><input id="skrivV" type="text" inputmode="decimal" autocomplete="off" placeholder="${T('Skriv et tall', 'Enter a number')}"></label></div>
         <button class="knapp-stor" id="settP">${T('Sett', 'Set')}</button>`;
     } else if (erBinaer(p.type)) {
-      const [av, paa] = p.tilstander && p.tilstander.length === 2 ? p.tilstander : [T('Av', 'Off'), T('På', 'On')];
+      const [av, paa] = p.tilstander && p.tilstander.length === 2 ? (TK.snudd(somPunkt(p)) ? [`${p.tilstander[0]} (0)`, `${p.tilstander[1]} (1)`] : p.tilstander) : ['inactive', 'active'].map((v, i) => { const o = TK.ordVerdi({...somPunkt(p), value: v}); return o ? o[0].toUpperCase() + o.slice(1) : i ? T('På', 'On') : T('Av', 'Off'); });
       inn = `<div class="seg" style="margin-top:0"><button data-b="inactive" aria-pressed="false">${esc(av)}</button><button data-b="active" aria-pressed="false">${esc(paa)}</button></div>`;
     } else if (p.tilstander && p.tilstander.length) {
       inn = `<div class="liste">${p.tilstander.map((t, i) => `<button type="button" class="celle" data-n="${i + 1}"><span class="ct"><span class="ct1">${esc(t || i + 1)}</span></span><svg class="hak" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.6 4.6L19 7.5"/></svg></button>`).join('')}</div>`;
@@ -1388,8 +1439,10 @@ function apneArk(p, retning) {
       inn = `<div class="liste"><label class="celle"><span>${T('Verdi', 'Value')}</span><input id="skrivV" type="number" inputmode="numeric" step="1" placeholder="${T('Skriv et tall', 'Enter a number')}"></label></div>
         <button class="knapp-stor" id="settP">${T('Sett', 'Set')}</button>`;
     }
-    skriv = `<div class="seksjon">${T('Sett verdi', 'Set value')}</div>${inn}
-      <div class="liste-fot" style="margin-top:-6px">${T('Prioritet 8. Slippes av seg selv etter ' + S.maks + ' min, også hvis du mister dekning.', 'Priority 8. Released automatically after ' + S.maks + ' min, even if you lose coverage.')}</div>
+    // For how long. The PC decides whether the phone may set a point and leave it.
+    S.fastNaa = false;
+    skriv = `<div class="seksjon">${T('Sett verdi', 'Set value')}</div>${S.fast ? `<div class="seg" id="maateV" style="margin-top:0"><button data-maate="0" aria-pressed="true">${T(`I ${S.maks} minutter`, `For ${S.maks} minutes`)}</button><button data-maate="1" aria-pressed="false">${T('Fast', 'For good')}</button></div>` : ''}${inn}
+      <div class="liste-fot" id="maateFot" style="margin-top:-6px">${maateFot()}</div>
       <button class="knapp-stor lys" id="slippP">${T('Slipp', 'Release')}</button>`;
     // 0, 50 og 100 er prosent. Et settpunkt i grader skal aldri settes til 100 for å se hva som skjer.
     if (p.sym === '%' || (!p.sym && (p.type === 'analog-output' || (p.type === 'analog-value' && TK.tolkPunkt(somPunkt(p, null)).rolle === 'paadrag')))) {
@@ -1406,7 +1459,7 @@ function apneArk(p, retning) {
   const fra = S.arkFra[S.arkFra.length - 1], iEnheten = S.tab === 'enheter' && S.enhet && S.enhet.address === p.address;
   $('arkInn').innerHTML = arkHode(fra ? `<button class="nav-tilbake" id="arkTilbake" aria-label="${T('Tilbake', 'Back')}"><svg viewBox="0 0 11 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 1.5 2 9.5l7.5 8"/></svg><span>${T('Tilbake', 'Back')}</span></button>` : `<button class="tekstknapp" id="festP">${festet ? T('Løsne', 'Unpin') : T('Fest', 'Pin')}</button>`, p.name || p.objid, p.enhet || p.address,
       `<button class="tekstknapp fet" id="lukkP">${T('Ferdig', 'Done')}</button>`)
-    + `<div class="ark-kropp" id="arkKropp"><div class="verdi-stor" id="arkVerdi"></div><div class="verdi-alarm" id="arkAlarm" hidden></div><div class="spor" id="arkSpor"></div>${omPunkt({...p, description: p.beskrivelse}) ? `<div class="verdi-besk">${esc(omPunkt({...p, description: p.beskrivelse}))}</div>` : ''}<div class="verdi-under">${esc(/^(mb|mr|ms|kx|mu):/.test(p.address) ? adrTekst(p.address) : p.objid.replace(',', ' '))}</div>${skriv}<div id="arkSamme"></div>
+    + `<div class="ark-kropp" id="arkKropp"><div class="verdi-stor" id="arkVerdi"></div><div class="verdi-alarm" id="arkAlarm" hidden></div><div class="verdi-taus" id="arkTaus" hidden></div><div class="spor" id="arkSpor"></div>${omPunkt({...p, description: p.beskrivelse}) ? `<div class="verdi-besk">${esc(omPunkt({...p, description: p.beskrivelse}))}</div>` : ''}<div class="verdi-under">${esc(/^(mb|mr|ms|kx|mu):/.test(p.address) ? adrTekst(p.address) : p.objid.replace(',', ' '))}</div>${skriv}<div id="arkSamme"></div>
       ${iEnheten ? '' : `<button class="knapp-stor lys" id="tilEnhet">${T('Åpne enheten', 'Open the device')}</button>`}${fra ? `<button class="knapp-stor lys" id="festP">${festet ? T('Løsne fra Verdier', 'Unpin from Values') : T('Fest til Verdier', 'Pin to Values')}</button>` : ''}</div>`;
   $('ark').hidden = false;
   $('arkInn').scrollTop = 0;                  // et ark som er skjult kan ikke rulles: gjort før det kom fram, sto det rullet ned slik det forrige ble forlatt
@@ -1421,7 +1474,11 @@ function apneArk(p, retning) {
     if (S.tab !== 'enheter') { S.enhet = null; bytteTab('enheter', 'fram'); }
     if (d) apneEnhet({...d, navn: (e && e.navn) || d.navn || p.enhet}, x.rom || x.sys || '');
   };
-  segTommel($('hurtig'), false);
+  segTommel($('hurtig'), false); segTommel($('maateV'), false);
+  document.querySelectorAll('[data-maate]').forEach(b => b.onclick = () => {
+    S.fastNaa = b.dataset.maate === '1'; document.querySelectorAll('[data-maate]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    segTommel($('maateV')); $('maateFot').textContent = maateFot();
+  });
   $('lukkP').onclick = lukkArk;
   $('festP').onclick = () => {
     const ny = festPunkt(p);
@@ -1446,6 +1503,8 @@ function apneArk(p, retning) {
   if ($('provP')) $('provP').onclick = () => provSvar(p);
 }
 
+const maateFot = () => S.fastNaa ? T('Verdien blir stående. Du trenger ikke slippe den.', 'The value stays. There is nothing to release.')
+  : T('Prioritet 8. Slippes av seg selv etter ' + S.maks + ' min, også hvis du mister dekning.', 'Priority 8. Released automatically after ' + S.maks + ' min, even if you lose coverage.');
 function likhet(p, q) {
   const a = (p.name || '').toLowerCase().replace(/[^a-z0-9æøå]/g, ''), b = (q.name || '').toLowerCase().replace(/[^a-z0-9æøå]/g, '');
   let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
@@ -1454,14 +1513,14 @@ function likhet(p, q) {
 
 async function skrivVerdi(p, v) {
   const naa = (S.vals[p.address] || {})[p.objid];
-  const vtxt = typeof v === 'string' ? fmt(v) : v;
+  const vtxt = typeof v === 'string' ? fmt(v) : p.tilstander && p.tilstander[v - 1] && !erAnalog(p.type) ? p.tilstander[v - 1] : tallTekst(v), fast = !!S.fastNaa;
   if (!await bekreft('', T('Skriv', 'Write'), {tittel: T('Skriver til anlegget', 'Writing to the plant'), under: (p.name || p.objid) + ', ' + p.address,
     naa: fmt(naa) + (p.sym ? ' ' + p.sym : ''), ny: vtxt + (p.sym ? ' ' + p.sym : ''),
-    chips: [T('Prioritet 8', 'Priority 8'), T('Slippes automatisk etter ' + S.maks + ' min', 'Released automatically after ' + S.maks + ' min')],
+    chips: fast ? [T('Blir stående', 'Stays')] : [T('Prioritet 8', 'Priority 8'), T('Slippes automatisk etter ' + S.maks + ' min', 'Released automatically after ' + S.maks + ' min')],
     advarsel: T('Dette endrer et anlegg i drift.', 'This changes a plant in operation.')})) return;
-  const r = await api('/api/write', {address: p.address, objid: p.objid, value: v, priority: 8, auto_release_min: S.maks});
+  const r = await api('/api/write', fast ? {address: p.address, objid: p.objid, value: v, varig: true} : {address: p.address, objid: p.objid, value: v, priority: 8, auto_release_min: S.maks});
   hapt(r.status === 'done' ? 14 : [50, 40, 50]);
-  toast(r.status === 'done' ? T('Satt. Slippes om ' + (r.auto_release_min || S.maks) + ' min, selv om du glemmer det.', 'Set. Released in ' + (r.auto_release_min || S.maks) + ' min, even if you forget.') : (r.error || T('Feilet', 'Failed')));
+  toast(r.status === 'done' && fast ? T('Satt. Den blir stående.', 'Set. It stays.') : r.status === 'done' ? T('Satt. Slippes om ' + (r.auto_release_min || S.maks) + ' min, selv om du glemmer det.', 'Set. Released in ' + (r.auto_release_min || S.maks) + ' min, even if you forget.') : (r.error || T('Feilet', 'Failed')));
   lastMine(); pollVerdier();
 }
 
@@ -1768,7 +1827,7 @@ async function status() {
     S.readonly = !!r.enabled;
     const m = await hentMedFrist('/m/me', {}, 10000).then(x => x.json()).catch(() => ({}));
     if (m.ok) {
-      S.skriv = !!m.skriv; S.maks = m.maks_min || 10;
+      S.skriv = !!m.skriv; S.fast = !!m.varig; S.maks = m.maks_min || 10;
       const foer = (S.aktiv || {}).address;
       S.aktiv = m.aktiv || null;
       // Byttet enhet på PC-en: snarveien følger med mens lista står oppe

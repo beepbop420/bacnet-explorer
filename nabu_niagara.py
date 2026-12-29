@@ -90,13 +90,14 @@ def ressurser(ords: list[str]) -> dict:
 
 
 def plante(spec: dict, an: dict) -> dict:
-    """Every point by its station path, as short as it can be sent: {path: [device, object, description, art]}, and the
-    folders. The page finds the value by device and object in what NABE has read."""
+    """Every point by its station path, as short as it can be sent: {path: [device, object, description, art, shown description, words, decimals,
+    alarm class, how it is logged, what of the two NABU has decided]}, and the folders. The page finds the value by device and object in what NABE has read."""
     import nabo_bog as nb
     import nabu_modul as nm
     import nabu_px as nx
     punkt: dict[str, list] = {}
     mapper: set[str] = set()
+    v = nb._valg(spec.get("valg"))
     for s in an["systemer"]:
         for k in s["komp"].values():
             for p in k["punkter"]:
@@ -111,6 +112,21 @@ def plante(spec: dict, an: dict) -> dict:
                         punkt[o] = (punkt[o] + [""])[:5] + ["|".join(f"{i}={x}" for i, x in t)]
                 elif p["art"] != "num":                                # what the list says goes before what the controller says: the bog gets it from there
                     punkt[o] = (punkt[o] + [""])[:5] + [p["tekst"]]
+                else:                                                  # and a number has the decimals the bog gives it
+                    d = str(p.get("des") or "0")
+                    punkt[o] = (punkt[o] + ["", ""])[:6] + [int(d) if d.isdigit() else 0]
+                art, r_ = {"num": "Numeric", "bool": "Boolean"}.get(p["art"], "Enum"), p.get("rad")
+                if r_ and p["art"] in ("num", "bool", "enum"):
+                    ord_ = punkt[o][5] if p["art"] == "enum" and len(punkt[o]) > 5 else ""
+                    vei, lo = nb.alarmvei(art, r_, v, nb._tilstander(ord_)), nb.loggslag(art, r_, v)
+                    al = str(r_["klasse"]).strip() if vei not in ("", "ingen") else ""
+                    if lo == "fast":                                 # in seconds: how far it is between two
+                        lo = str(nb._ms(r_["trend"], int(v["loggIntervall"]) * 1000) // 1000)
+                    if al or lo:
+                        mer = [al, lo, r_["selv"], "|".join("" if x is None else f"{x:g}" for x in nb.grensene(r_, v)) if vei == "grenser" else ""]
+                        while not mer[-1]:
+                            mer.pop()
+                        punkt[o] = (punkt[o] + [""] * 6)[:7] + mer
                 m = o.rsplit("/", 1)[0]
                 while m and m not in mapper:
                     mapper.add(m)
@@ -140,6 +156,22 @@ def symbolbibliotek() -> list[str]:
     return sorted(f[8:] for f in nk.modul_filer() if f.startswith("symbols/") and f.endswith(".svg") and "weather/" not in f and "/legend" not in f)
 
 
+def _innenfra(sist: dict, side: str, sti: str):
+    """(the path as the engine knows it, the folder of the page likewise, what writes the part back the way the station has it)."""
+    import nabu_modul as nm
+    base, kart = getattr((sist.get("tegninger") or {}).get(side), "base", None) or "", sist.get("kart")
+    if not kart:
+        return sti, base, lambda x: x
+    inn: dict[str, str] = {}
+    for o in nm.kjente_stier(sist["spec"], sist["an"]):
+        inn.setdefault(kart.hjem(o), o)
+    vb = inn.get(base, base)
+    if sti not in inn:                                            # a sensor of theirs is a folder with the value in it, and the engine knows it as the value
+        under = sorted((o for o in inn if o.startswith(sti + "/")), key=lambda o: (o.rsplit("/", 1)[-1] not in ("MV", "PV"), o.count("/"), o))
+        sti = under[0] if under else sti
+    return inn.get(sti, sti), vb, lambda x: kart.px(x, vb)
+
+
 def nytt_symbol(sist: dict, side: str, slag: str, sti: str, x: float, y: float) -> list[str]:
     """What the palette puts on the page: one of the kinds in the rule book, or any symbol of the module by its path.
     With a station path it is connected to that component, without one it is the bare symbol and its name."""
@@ -156,18 +188,19 @@ def nytt_symbol(sist: dict, side: str, slag: str, sti: str, x: float, y: float) 
         return []
     s = nr.SLAG[slag]
     navn = next((n for _, _, ting in nr.PALETT for i, n, _ in ting if i == slag), slag)
-    roller, ord_ = None, None
+    roller, ord_, ut = None, None, lambda x: x
     if sti and sist:
         an, spec = sist["an"], sist["spec"]
+        sti, base, ut = _innenfra(sist, side, sti)
         kjent = nm.kjente_stier(spec, an)
         if sti not in kjent:
             return []
         eier = max((q for q in ns.alle_sys(spec, an) if q.base and (sti == q.base or sti.startswith(q.base + "/"))), key=lambda q: len(q.base), default=None)
         plant = eier.plant if eier else nm._Plant(sti.rsplit("/", 1)[0], kjent, "")
-        b = ns._Binder(getattr(sist["tegninger"].get(side), "base", None) or sti.rsplit("/", 1)[0], None)
+        b = ns._Binder(base or sti.rsplit("/", 1)[0], None)
         roller, ord_ = nr.roller_mer(plant, sti, eier.beskr if eier else {}), b.ord
         navn = nm._dec(sti.rsplit("/", 1)[-1])
-    return [ET.tostring(e, encoding="unicode") for e in nr.lag_del(slag, navn, round((x - s.w / 2) / 10) * 10, round((y - s.h / 2) / 10) * 10, roller, sti, ord_)]
+    return [ut(ET.tostring(e, encoding="unicode")) for e in nr.lag_del(slag, navn, round((x - s.w / 2) / 10) * 10, round((y - s.h / 2) / 10) * 10, roller, sti, ord_)]
 
 
 def ny_del(sist: dict, side: str, sti: str, x: float, y: float) -> str | None:
@@ -177,8 +210,7 @@ def ny_del(sist: dict, side: str, sti: str, x: float, y: float) -> str | None:
     import nabu_modul as nm
     import nabu_sentral as ns
     an, spec = sist["an"], sist["spec"]
-    t = sist["tegninger"].get(side)
-    base = getattr(t, "base", None) or ""
+    sti, base, ut = _innenfra(sist, side, sti)
     kjent = nm.kjente_stier(spec, an)
     if sti not in kjent:
         return None
@@ -191,14 +223,18 @@ def ny_del(sist: dict, side: str, sti: str, x: float, y: float) -> str | None:
     fil = next((f for m, f in ((r"JP", "pump/inc_O_V.px"), (r"(SB|SC|SD)\d", "valve/inc_2_V_H.px"), (r"JV", "fan/inc_H.px"), (r"(SQ|SK|KA)\d", "damper/duct/inc_hori_O.px"),
                                 (r"(RT|RP|RY|RH|RF|RD|RJ|QD|QT)\d", "sensor/inc_O.px")) if re.match(m, navn)), None)
     e = ET.Element("PxInclude", {"layout": f"{x - 45:.1f},{y - 30:.1f},90.0,60.0"})
-    if fil:
+    if m_ := re.fullmatch(r"KA(INNTAK|AVTREKK)", navn):                          # the program's own damper signals have no number: the word stands there, as on the unit's page
+        o = next((k for k in (sti + "/S", sti + "/C") if k in kjent), sti)
+        e.attrib.update(layout=f"{x - 30:.1f},{y - 75:.1f},60.0,150.0", ord=f"module://{nk.modulnavn()}/px/freeTag/include/damper/hori_up.px", variables=f"slotPathC=s:|slotPathS=s:{nm._esc_var(b.ord(o))}")
+        ET.SubElement(e, "String", {"name": "Tag", "value": "Inntak" if m_[1] == "INNTAK" else "Avtrekk"})
+    elif fil:
         w, h = {"sensor": (60, 90), "fan": (90, 100), "damper": (60, 130)}.get(fil.split("/")[0], (90, 60))
         e.set("layout", f"{x - w / 2:.1f},{y - h / 2:.1f},{w}.0,{h}.0")
         nabu_inc.sett(e, fil, plant, sti, b.ord, nk.modulnavn(), tekst)
     elif not under:
-        return (f'<BoundLabel layout="{x - 60:.1f},{y - 10:.1f},120.0,20.0" font="12.0pt Tahoma" foreground="#404040" halign="left"><BoundLabelBinding ord="{b.ord(sti)}" popupEnabled="false" '
+        return ut(f'<BoundLabel layout="{x - 60:.1f},{y - 10:.1f},120.0,20.0" font="12.0pt Tahoma" foreground="#404040" halign="left"><BoundLabelBinding ord="{b.ord(sti)}" popupEnabled="false" '
                 f'statusEffect="none"><ObjectToString name="text" format="%out.value%"/></BoundLabelBinding><PopupBinding ord="{b.ord(sti)}"/><ToolTipBinding ord="{b.ord(sti)}" toolTip="%displayName%&#10;%description%&#10;%out.value%"/></BoundLabel>')
     else:
-        return (f'<BoundLabel layout="{x - 60:.1f},{y - 10:.1f},120.0,20.0" text="{nm._dec(sti.rsplit("/", 1)[-1])}" font="bold 12.0pt Tahoma" foreground="#404040" halign="left">'
+        return ut(f'<BoundLabel layout="{x - 60:.1f},{y - 10:.1f},120.0,20.0" text="{nm._dec(sti.rsplit("/", 1)[-1])}" font="bold 12.0pt Tahoma" foreground="#404040" halign="left">'
                 f'<PopupBinding ord="{b.ord(sti)}"/></BoundLabel>')
-    return ET.tostring(e, encoding="unicode")
+    return ut(ET.tostring(e, encoding="unicode"))

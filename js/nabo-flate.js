@@ -75,7 +75,7 @@ function nfTegn() {
 /* Nothing here yet: the devices NABE has found can be read from this page, without going back for them. */
 function nfStart(el) {
   if (!el) return;
-  let x = el.querySelector('.nf-les'); const u = (S.devices || []).filter(d => !(S.cache[d.address] || []).length).length;
+  let x = el.querySelector('.nf-les'); const u = bogEnhetene().filter(d => !(S.cache[d.address] || []).length).length;
   if (!x) {
     x = document.createElement('div'); x.className = 'nf-les'; el.prepend(x);
     x.addEventListener('click', (e) => {

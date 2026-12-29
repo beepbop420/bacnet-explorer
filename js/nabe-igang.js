@@ -221,7 +221,7 @@
     const topp = (inn) => `<div class="gs-modal ig-modal"><div class="gs-head"><span class="gd-tittel">${T('Igangkjøringsprotokoll', 'Commissioning protocol')}</span>${inn}`;
     if (!dev) {
       lag.innerHTML = `${topp('')}<button class="gs-close"><span class="lbl">${T('Lukk', 'Close')}</span> ✕</button></div>
-        <div class="op-kropp">${S.devices.length ? `<p class="op-tekst">${T('Hvilken enhet gjelder protokollen?', 'Which device is the protocol for?')}</p><div class="ig-velg">${S.devices.map(d => `<button type="button" class="tom-valg" data-ig="enhet" data-ip="${esc(d.address)}"><b>${esc(navnPaaEnhet(d))}</b><small>${esc([utenPrefiks(d.address), S.cache[d.address] ? T(`${S.cache[d.address].length} punkter`, `${S.cache[d.address].length} points`) : ''].filter(Boolean).join(', '))}</small></button>`).join('')}</div>`
+        <div class="op-kropp">${S.devices.length ? `<p class="op-tekst">${T('Hvilken enhet gjelder protokollen?', 'Which device is the protocol for?')}</p><div class="ig-velg">${S.devices.filter(d => !erTvilling(d)).map(d => `<button type="button" class="tom-valg" data-ig="enhet" data-ip="${esc(d.address)}"><b>${esc(navnPaaEnhet(d))}</b><small>${esc([utenPrefiks(d.address), S.cache[d.address] ? T(`${S.cache[d.address].length} punkter`, `${S.cache[d.address].length} points`) : ''].filter(Boolean).join(', '))}</small></button>`).join('')}</div>`
           : `<p class="op-tekst">${T('Skann et anlegg først. Så velger du enheten protokollen gjelder her.', 'Scan a plant first. Then you choose the device the protocol is for here.')}</p>`}</div></div>`;
       return;
     }
@@ -261,7 +261,7 @@
             'Open the protocol from FastEL, or paste the IO list from Excel. Without them you can check off the points selected in the table (or all).');
     const sign = lesLokal(SIGN_NOKKEL) || {sign: '', ansvarlig: ''};
     const protLinje = `<div class="ig-prot">
-        <label class="btn ig-fil">${T('Åpne protokoll…', 'Open protocol…')}<input type="file" id="igProt" accept=".xlsm,.xlsx" hidden></label>
+        <label class="btn ig-fil" tabindex="0" role="button">${T('Åpne protokoll…', 'Open protocol…')}<input type="file" id="igProt" accept=".xlsm,.xlsx" hidden></label>
         ${a ? `<span class="sp-meta ig-protnavn" title="${esc(prot.navn)}">${esc(prot.navn)}</span>
           ${prot.ark.length > 1 ? `<select id="igArk" class="field">${prot.ark.map(x => `<option value="${esc(x.navn)}"${x.navn === a.navn ? ' selected' : ''}>${esc(x.navn)}</option>`).join('')}</select>` : ''}
           <button type="button" class="btn" data-ig="lukkprot">${T('Lukk protokoll', 'Close protocol')}</button>` : ''}
@@ -281,7 +281,7 @@
         ${protLinje}
         ${a ? '' : `<details class="ig-lista"${medListe ? '' : ''}><summary>${T('IO-liste', 'IO list')}${medListe ? ` <em>${tilst.io.length}</em>` : ''}</summary>
           <textarea id="igTekst" class="field" rows="5" spellcheck="false" placeholder="${esc(T('Marker cellene i Excel, kopier og lim inn her. Kolonner: Navn, Beskrivelse, Enhet, Type (AI, AO, AV, BI, BO, BV, MSI, MSO, MSV). Første rad kan være overskrifter.', 'Select the cells in Excel, copy and paste here. Columns: Name, Description, Unit, Type (AI, AO, AV, BI, BO, BV, MSI, MSO, MSV). The first row may be headings.'))}"></textarea>
-          <div class="op-knapper"><label class="btn ig-fil">${T('Les CSV-fil…', 'Read CSV file…')}<input type="file" id="igFil" accept=".csv,.tsv,.txt" hidden></label>
+          <div class="op-knapper"><label class="btn ig-fil" tabindex="0" role="button">${T('Les CSV-fil…', 'Read CSV file…')}<input type="file" id="igFil" accept=".csv,.tsv,.txt" hidden></label>
             ${medListe ? `<button type="button" class="btn" data-ig="tom">${T('Fjern lista', 'Remove the list')}</button>` : ''}
             <button type="button" class="btn primary" data-ig="les">${T('Les inn', 'Read in')}</button></div>
         </details>`}
@@ -316,7 +316,7 @@
         funn(r), s ? s.v : '', s ? (s.s === 'ok' ? 'OK' : 'Avvik') : '', s ? new Date(s.t * 1000).toLocaleString(lokal()) : '', s ? (s.n || '') : ''].map(q).join(';'));
     }
     const trygt = String((S.activeDev && S.activeDev.object_name) || 'enhet').replace(/[^A-Za-z0-9ÆØÅæøå_.-]+/g, '_').slice(0, 40);
-    downloadText(linjer.join('\r\n'), `Igangkjoring_${trygt}_${new Date().toISOString().slice(0, 10)}.csv`);
+    downloadText(linjer.join('\r\n'), `Igangkjoring_${trygt}_${dagNaa()}.csv`);
     toast(T(`${alle.length} rader eksportert`, `${alle.length} rows exported`));
   }
 

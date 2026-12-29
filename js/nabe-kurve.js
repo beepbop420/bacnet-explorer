@@ -210,7 +210,7 @@
   }
   /* Om et punkt skal ha kurve er som regel bestemt i programmet, så valget om å sette den opp selv ligger nederst og stille. */
   function nederst(p) {
-    if (!S.activeDev || !p || !/^analog/.test(p.type)) return '';
+    if (!S.activeDev || !p || p.klemme || !/^analog/.test(p.type)) return '';
     // A curve is made of temperatures, and nobody makes one of a meter or of a number that has no name yet.
     if (p.mbus || (p.unit_symbol && !/^(°C|°F|K)$/.test(p.unit_symbol)) || (window.nabeRegister && (window.nabeRegister.raa(p) || window.nabeRegister.raaKnx(p)))) return '';
     const k = kurver(S.points, S.activeDev.address);

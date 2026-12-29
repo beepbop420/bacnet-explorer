@@ -19,6 +19,7 @@
   const desimal = (v) => visTall(Math.round(v * 100) / 100);
 
   etter('pollTick', () => {
+    if (iFortid()) return;
     const naa = Date.now();
     for (const w of S.watch) {
       const v = tallAv(w.value);
@@ -157,7 +158,7 @@
   /* `fra` = {ip, objider}: opened from a drawing, the logs of the points in it are ticked at once. */
   function aapne(fra) {
     if (!S.devices.some((d) => (S.cache[d.address] || []).length)) {
-      toast(T('Les minst én enhet først', 'Read at least one device first'), true);
+      toast(S.devices.length ? T('Les minst én enhet først', 'Read at least one device first') : T('Skann et anlegg først', 'Scan a plant first'));
       return;
     }
     if (!lag) bygg();
@@ -178,6 +179,9 @@
       }
       const k = KU.kilder.get(forvalg);
       if (k && !KU.valgt.includes(forvalg) && KU.valgt.length < MAKS) { KU.valgt.push(forvalg); hent(k); tegnListe(); }
+      // Nothing asked for: the logs of the device that is open are the ones somebody came here for.
+      if (!KU.valgt.length && S.activeDev) { for (const x of [...KU.kilder.values()].filter((q) => q.ip === S.activeDev.address).slice(0, 2)) { KU.valgt.push(x.nk); hent(x); } tegnListe(); }
+      tegnGraf();
     });
   }
 
@@ -367,7 +371,7 @@
     const felt = (x) => (/[;"\n]/.test(String(x)) ? `"${String(x).replace(/"/g, '""')}"` : x);
     const rader = [[T('tid', 'time'), T('enhet', 'device'), T('punkt', 'point'), T('verdi', 'value'), T('benevning', 'unit')]];
     for (const s of u.serier) {
-      for (const [t, v] of s.alle.filter((q) => q[0] >= u.t0)) rader.push([new Date(t).toISOString(), enhetsNavn(s.k.ip), s.k.navn, desimal(v), s.k.unit]);
+      for (const [t, v] of s.alle.filter((q) => q[0] >= u.t0)) rader.push([veggtid(new Date(t)), enhetsNavn(s.k.ip), s.k.navn, filTall(v), s.k.unit]);
     }
     downloadText(rader.map((r) => r.map(felt).join(';')).join('\r\n'), 'kurver.csv', true);
   }

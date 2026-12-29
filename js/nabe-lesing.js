@@ -23,7 +23,7 @@
   };
 
   function rader() {
-    const med = S.devices.filter((d) => S.cache[d.address] || skalForhaandsleses(d));
+    const med = S.devices.filter(telles);
     return med.map((d) => {
       const ip = d.address;
       let tilstand = 'venter';

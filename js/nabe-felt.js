@@ -56,7 +56,7 @@ async function visLukkVakt() {
         <span class="lv-pri">pri ${esc(String(o.priority))}</span>
         <span class="lv-ver">${esc(String(o.value))}</span>
         <span class="lv-tid">${o.ts ? esc(new Date(o.ts * 1000).toLocaleString(lokal, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})) : ''}</span>
-        <button type="button" class="lv-glem" data-glem="${esc(nokkel(o))}" title="${esc(T('Ta av lista uten å skrive noe - for et punkt som er frigitt på annen måte', 'Take it off the list without writing anything - for a point released some other way'))}">${T('Glem', 'Forget')}</button>
+        <button type="button" class="lv-glem" data-glem="${esc(nokkel(o))}" title="${esc(T('Verdien blir stående, og NABE slutter å minne deg på den', 'The value stays, and NABE stops reminding you of it'))}">${T('La stå', 'Leave it')}</button>
       </div>`;
   const tegn = () => {
     const alle = [...MINE.values()], naa = alle.filter(o => o.naabar !== false);
@@ -266,7 +266,7 @@ function merkFlat(tving) {
     if (flat) td.title = flatTittel(p, nu); else td.removeAttribute('title');
   }
 }
-etter('pollTick', () => merkFlat());
+etter('pollTick', () => { if (!iFortid()) merkFlat(); });
 etter('syncMenuStates', syncFlat);
 if ($('flatBtn')) {
   $('flatBtn').onclick = () => {
@@ -450,6 +450,6 @@ setInterval(() => {
     oppdater();
   });
 
-  window.aapneAvvik = () => { tegn(); lag.hidden = false; };
+  window.aapneAvvik = () => { if (!S.devices.length) { toast(T('Skann et anlegg først', 'Scan a plant first')); return; } tegn(); lag.hidden = false; };
   if ($('avvikBtn')) $('avvikBtn').onclick = () => { closeMenus(); window.aapneAvvik(); };
 })();

@@ -137,12 +137,13 @@ class Egen:
 # --------------------------------------------------------------------------- who feeds whom
 def nettverk(spec: dict, an: dict, deler: list[dict]) -> list[Node]:
     import nabu_energi as ne
+    import nabu_maskin
     valg = (spec.get("valg") or {}).get("henger") or {}
     linje = {k: v for k, v in ((spec.get("valg") or {}).get("linje") or {}).items() if isinstance(v, dict)}
     tekst: dict[str, str] = {}
     enheter: dict[str, set[str]] = {}
     for s in an["systemer"]:
-        if s["system"] in _ENERGI:
+        if s["system"] in _ENERGI and not s.get("maskin"):           # a machine speaks of both its sides, and says nothing about the line
             nr = s["id"].split(" ")[0]
             tekst[nr] = tekst.get(nr, "") + " " + " ".join(str(p.get("beskr") or "") for k in s["komp"].values() for p in k["punkter"])
             enheter.setdefault(nr, set()).update(s["enheter"])
@@ -194,6 +195,9 @@ def nettverk(spec: dict, an: dict, deler: list[dict]) -> list[Node]:
         if n.typ == "320" and len(_KALDT.findall(t)) > len(_VARMT.findall(t)):
             n.kald = True
         n.fjernvarme = n.fjernvarme or (n.typ == "320" and bool(re.search(r"fjernvarme", t, re.I)))
+        x = n.d.get("hoved") if n.hoved else None
+        if n.fjernvarme and x is not None and not n.d.get("primar") and not n.d.get("inn") and not n.d.get("samlesys") and not n.d.get("fra_gata") and (sb := x.rolle("SB401")):
+            n.d = dict(n.d, fra_gata={"SB501": sb})                            # it holds back the district heating, in the return before the exchanger
         if not n.veksler:
             n.veksler = n.hoved and (bool(n.d.get("primar")) or bool(n.d.get("samlesys") and _VEKSLER.search(t) and not n.d.get("kilder")))
         brukt[n.nr] = brukt.get(n.nr, 0) + 1
@@ -230,8 +234,27 @@ def nettverk(spec: dict, an: dict, deler: list[dict]) -> list[Node]:
         n.rekke = v.get("rekke") if isinstance(v.get("rekke"), (int, float)) and not isinstance(v.get("rekke"), bool) else None
         if isinstance(v.get("veksler"), bool):
             n.veksler, n.d = v["veksler"], dict(n.d, uten_veksler=not v["veksler"], _bestemt=True)
+    # a machine with its own controls stands under the line it works for: the one with its number, or else as below
+    for x in ns.alle_sys(spec, an):
+        q = nabu_maskin.kilde(spec, x.s) if x.s.get("maskin") and x.plant else None
+        if not q:
+            continue
+        kald = x.s["system"] != "320"
+        maal = [n for n in noder if n.kald == kald and n.typ != "350" and not n.tapp]
+        m = max(maal, key=lambda n: (n.nr == x.nr, n.fjernvarme, n.nr == _forste(maal), n.hoved), default=None)
+        if not m:
+            continue
+        # the plant's controller may have a start signal and a fault of the same machine: one symbol, that tells what the machine says itself
+        like = [i for i, (_, z) in enumerate(m.kilder) if z["slag"] == "kompressor" and not z.get("maskin") and nabu_maskin.samme(z["kode"], q["kode"])]
+        if len(like) == 1:
+            eier, z = m.kilder[like[0]]
+            m.kilder[like[0]] = (eier, dict(z, maskin=q["maskin"], ut=q["ut"], inn=q["inn"]))
+        else:
+            m.kilder.append((x, q))
     # a system that is nothing but a heat pump or a chiller stands under the line it works for
     for x in ns.alle_sys(spec, an):
+        if x.s.get("maskin"):
+            continue
         if x.s["system"] in ("320", "330", "350", "370") and x.plant and (not any(x.nr == n.nr for n in noder)) and (vp := sorted(c for c in x.komp if _VP.match(c) and not c.startswith("JK")) or sorted(c for c in x.komp if _VP.match(c))):       # the compressors of a heat pump are in it
             kald = x.s["system"] != "320"
             maal = [n for n in noder if n.kald == kald and n.typ != "350" and not n.tapp]
@@ -499,9 +522,13 @@ class _Tegner:
                         q.set("stroke", q.get("stroke", "").replace("orangeRed", "dodgerBlue").replace("salmon", "lightSkyBlue"))
             el, x = h, (m.kol[0][0] + skyv if n.kurser else max([q[2] for e in h if (q := ns._boks(e))] + [300.0]) + 30)
             hv = d["hoved"]
-            eier, oe = (hv, q[0][1]) if hv is not None and hv.plant and (q := hv._av("OE")) else d.get("_oe") or (None, None)
-            if oe and (del_ := ny.maaler(eier, oe, self.b, "energimaler_r", x + 10, YT - 50)):
-                el, x = el + del_, x + 140
+            q = hv._av("OE") if hv is not None and hv.plant else []
+            eier, oe = d.get("_oe") or ((hv, q[0][1]) if q else (None, None))
+            kant = max([z[2] for e in h if e.tag == "PxInclude" and (z := ns._boks(e)) and z[1] < YR and z[3] > YT] + [0.0])          # a pump that reaches past the first circuit
+            x0 = max(x + 10, kant + 15)
+            if oe and (del_ := ny.maaler(eier, oe, self.b, "energimaler_r", x0, YT - 50)):
+                self.b.funnet.update(o for _, o in q if hv.punkt_ord(o))
+                el, x = el + del_, x0 + 130
         elif n.hoved and not n.tapp:
             if n.veksler and not n.fjernvarme:
                 el.append(self.vekslersymbol(20.0))
@@ -553,7 +580,7 @@ class _Tegner:
                 n.d.setdefault("ekstra", {}).update(d["ekstra"])
             dx = x - 40.0
             for i, q in enumerate(l):
-                xk = (90.0 if l[0]["foler"] else 70.0) + dx + sum(ny.bredde(z) for z in l[:i])
+                xk = (90.0 if ny.har_foler(l[0]) else 70.0) + dx + sum(ny.bredde(z) for z in l[:i])
                 if start is None:
                     start = xk + 20
                 if q["slag"] == "kompressor" and vp:
@@ -958,7 +985,7 @@ def lerret(spec: dict, an: dict, sd: dict, b) -> tuple[list[ET.Element], float, 
     noder = [n for n in noder if n.tegnet != "ute"]
     # a meter that reports to another controller than the one that runs the line is still the meter of that line
     for n in noder:
-        if n.hoved and n.d.get("hoved") is not None and not n.tapp and not any(c.startswith("OE") for c in n.d["hoved"].komp) and "OE501" not in (n.d.get("fra_gata") or {}):
+        if n.hoved and n.d.get("hoved") is not None and not n.tapp and all(n.d["hoved"].punkt_ord(o) for c, o in n.d["hoved"].komp.items() if c.startswith("OE")) and "OE501" not in (n.d.get("fra_gata") or {}):
             for x in ns.alle_sys(spec, an):
                 if x.nr == n.nr and x.plant and x.base != n.d["hoved"].base and not x.har("JP") and (oe := [o for c, o in x._av("OE") if re.fullmatch(r"OE\d?01", c)]):
                     n.d["_oe"] = (x, oe[0])
@@ -983,8 +1010,10 @@ def lerret(spec: dict, an: dict, sd: dict, b) -> tuple[list[ET.Element], float, 
             k.d = dict(k.d, _vp=[z for z in k.kurser if re.search(r"\b(IK|VP)\s?\d", z.navn)])
         par.append((n, k))
     par += [(n, None) for n in kalde]
-    blokker = [(n, k) for n, k in par if n.barn or k]
-    lose = [n for n, k in par if not (n.barn or k)]
+    # a line with a machine from somewhere else is drawn like the rest of the network: on its own page nobody knows of the machine
+    utenfra = lambda n: {q["kode"] for _, q in n.kilder} - {q["kode"] for q in n.d.get("kilder") or []}
+    blokker = [(n, k) for n, k in par if n.barn or k or utenfra(n)]
+    lose = [n for n, k in par if not (n.barn or k or utenfra(n))]
     ut: list[ET.Element] = []
     p: _Plan | None = None
     y0 = 70.0 if b.ute else 0.0

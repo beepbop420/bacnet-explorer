@@ -92,7 +92,7 @@
 
   etter('renderPrefetchStatus', () => {
     // The same ones as the words beside it count: a Modbus unit without a register map is not waited for.
-    const med = S.devices.filter(d => S.cache[d.address] || skalForhaandsleses(d)), total = med.length;
+    const med = S.devices.filter(telles), total = med.length;
     const lest = med.filter(d => S.cache[d.address]).length;
     const feilet = med.filter(d => PRE.failed.has(d.address)).length;
     const ferdig = !total || lest + feilet >= total;

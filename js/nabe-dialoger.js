@@ -239,7 +239,7 @@
   const klikk = (vel, ev, ms = 700) => document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest(vel)) setTimeout(() => dia(ev), ms); }, true);
   klikk('#cmpBtn', 'sammenlignApnet'); klikk('#schBtn', 'ukeprogramApnet'); klikk('#colsBtn', 'kolonnerApnet');
   klikk('#fullBtn', 'fullskjerm'); klikk('#helpBtn', 'hurtigtaster'); klikk('.menu-item[data-flag], #fWrit', 'filterBrukt', 900);
-  klikk('#noteSave', 'notatLagret', 900); klikk('#selPin', 'pinnet', 600);
+  klikk('#selPin', 'pinnet', 600);
   document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#roBtn')) setTimeout(() => dia(S.readOnly ? 'lesemodusPa' : 'lesemodusAv'), 500); }, true);
   for (const [fn, ev] of [['aapneKart', 'kartApnet'], ['aapneTrafikk', 'trafikkApnet'], ['aapneBakover', 'bakoverApnet'], ['aapneAvvik', 'avvikApnet'], ['aapneSimulator', 'simulatorApnet'], ['aapneGarderobe', 'garderobeApnet']]) {
     if (typeof window[fn] === 'function') etter(fn, () => setTimeout(() => dia(ev), 900));
@@ -319,7 +319,7 @@
 
   // The first time today, and the first time after an update.
   {
-    const idag = new Date().toISOString().slice(0, 10);
+    const idag = dagNaa();
     if (D.dag !== idag) {
       D.dag = idag; skriv();
       // After the start screen is gone, not over it.

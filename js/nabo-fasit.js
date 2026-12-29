@@ -134,7 +134,7 @@ function fasitTopp(beskr, type, antall = 2) {
 }
 
 /* The closest tag to a description, found once. */
-const fsKl = (type) => (type <= 2 ? 'a' : type <= 5 ? 'b' : 'm');
+const fsKl = (type) => (varTall(type) ? 'a' : type <= 5 ? 'b' : 'm');
 function fsBeste(kl, beskr) {
   const nokkel = kl + '|' + beskr;
   let best = FASIT.cache.get(nokkel);

@@ -28,17 +28,14 @@ const nsKanSettes = (abs) => { const p = nnPlante().punkt[abs]; return !!p && /^
 function nsSett(abs, ved) {
   const pl = nnPlante(), p = pl.punkt[abs]; if (!p) return false;
   nsLukkSett();
-  const k = pl.kilde(abs), naa = pl.verdi(abs), midt = NN.el.querySelector('.nn-midt'), o = midt.getBoundingClientRect(), r = ved && ved.getBoundingClientRect ? ved.getBoundingClientRect() : {left: o.left + 60, bottom: o.top + 90};
+  const k = pl.kilde(abs), naa = pl.verdi(abs), r = ved && ved.getBoundingClientRect ? ved.getBoundingClientRect() : null;
   const d = document.createElement('form'); d.className = 'nn-popup ns-sett'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', T('Sett verdi', 'Set a value'));
   const felt = p.t === 'num' ? `<span class="ns-tall"><input name="v" inputmode="decimal" autocomplete="off" value="${esc(naa && naa.tall !== undefined ? visTall(naa.tall) : '')}"><small>${esc((k && k.unit_symbol) || '')}</small></span>`
     : `<span class="ns-valg" role="radiogroup">${nsValg(p, k).map(([n, t]) => `<label><input type="radio" name="v" value="${n}"${naa && String(p.t === 'bool' ? (naa.bool ? 1 : 0) : naa.enum) === String(n) ? ' checked' : ''}><span>${esc(t)}</span></label>`).join('')}</span>`;
   d.innerHTML = `<header><span><b>${esc(abs.split('/').slice(-2).map(PX.dek).join(' '))}</b></span></header><div class="ns-inn"><p>${esc(p.b || T('Uten beskrivelse', 'No description'))}</p>${felt}
     <small class="ns-merk">${T('Prøves bare her. Ingenting skrives til anlegget.', 'Only tried here. Nothing is written to the plant.')}</small>
     <div class="ns-knapper">${NS.prov.has(abs) ? `<button type="button" class="btn" data-ns="slipp">${T('Slipp', 'Let go')}</button>` : ''}<button type="button" class="btn" data-ns="nei">${T('Avbryt', 'Cancel')}</button><button type="submit" class="btn primary">${T('Prøv', 'Try')}</button></div></div>`;
-  midt.append(d);
-  d.style.left = Math.max(10, Math.min(o.width - d.offsetWidth - 10, r.left - o.left - 20)) + 'px';
-  const y = r.bottom - o.top + 8; d.style.top = Math.max(10, y + d.offsetHeight > o.height - 10 ? (r.top ?? r.bottom) - o.top - d.offsetHeight - 8 : y) + 'px';
-  if (!bevegelseAv()) d.animate([{opacity: 0, transform: 'translateY(-8px) scale(.97)'}, {opacity: 1, transform: 'none'}], {duration: 200, easing: 'cubic-bezier(.22,1,.36,1)'});
+  nsPlasser(d, r);
   const f = d.querySelector('input:checked') || d.querySelector('input'); if (f) { f.focus(); if (f.select && p.t === 'num') f.select(); }
   const ferdig = (v) => { if (v === undefined) NS.prov.delete(abs); else NS.prov.set(abs, v); nsLukkSett(); nsVisProv(); };
   d.addEventListener('submit', (e) => {
@@ -49,14 +46,21 @@ function nsSett(abs, ved) {
   });
   d.addEventListener('click', (e) => { const b = e.target.closest('[data-ns]'); if (!b) return; if (b.dataset.ns === 'slipp') ferdig(undefined); else nsLukkSett(); });
   d.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); nsLukkSett(); } });
-  NS.sett = d;
   return true;
+}
+/* A small form beside what it is about, over it when there is no room below. */
+function nsPlasser(d, r) {
+  const midt = NN.el.querySelector('.nn-midt'), o = midt.getBoundingClientRect(); r = r || {left: o.left + 60, bottom: o.top + 90}; midt.append(d);
+  d.style.left = Math.max(10, Math.min(o.width - d.offsetWidth - 10, r.left - o.left - 20)) + 'px';
+  const y = r.bottom - o.top + 8; d.style.top = Math.max(10, y + d.offsetHeight > o.height - 10 ? (r.top ?? r.bottom) - o.top - d.offsetHeight - 8 : y) + 'px';
+  if (!bevegelseAv()) d.animate([{opacity: 0, transform: 'translateY(-8px) scale(.97)'}, {opacity: 1, transform: 'none'}], {duration: 200, easing: 'cubic-bezier(.22,1,.36,1)'});
+  NS.sett = d;
 }
 function nsLukkSett() { const d = NS.sett; NS.sett = null; if (d) { if (window.nabeGlatt) nabeGlatt.ut(d); else d.remove(); } }
 /* The page, and the popups on it, with the values as they are now. */
 async function nsVisProv() {
-  await nnSide();
-  for (const p of NN.popup) if (p.nnTegn) p.nnTegn();
+  if (nnSiden() && nnSiden().nnFra) nnFolg(true); else await nnSide();
+  nnFot();
 }
 
 /* ------------------------------------------------------------ the menu under the right button */
@@ -80,9 +84,7 @@ function nsValgFor(abs, klikk, el) {
 }
 /* The point where NABE has it, with the row picked. */
 function nsTilNabe(h) {
-  sideBytte(() => { lukkBog(); selectDevice(h.adr); });
-  const vent = (n) => { if (S.activeDev && S.activeDev.address === h.adr && S.pointIndex && S.pointIndex.has(h.objid)) { selectPoint(h.objid); const tr = S.rowIndex && S.rowIndex.get(h.objid); if (tr) tr.scrollIntoView({block: 'center'}); } else if (n) setTimeout(() => vent(n - 1), 120); };
-  vent(40);
+  sideBytte(() => { lukkBog(); gaaTilPunkt(h.adr, h.objid); });
 }
 /* In the editor the same button gives what the editor can do with what is taken hold of. */
 function nsValgRediger() {
@@ -146,14 +148,15 @@ function nsLimInn(her) {
 function nsBarn(abs) {
   const pl = nnPlante();
   if (NS.barnFor !== pl) {
-    const m = new Map(), inn = (far, x, slag) => { let b = m.get(far); if (!b) m.set(far, b = {mapper: [], punkt: []}); b[slag].push(x); };
+    const m = new Map(), inn = (far, x, slag) => { let b = m.get(far); if (!b) m.set(far, b = {mapper: [], punkt: [], ur: []}); b[slag].push(x); };
     for (const x of pl.mapper) { const i = x.lastIndexOf('/'); if (i > 0) inn(x.slice(0, i), x, 'mapper'); }
     for (const x in pl.punkt) inn(x.slice(0, x.lastIndexOf('/')), x, 'punkt');
+    for (const x of pl.urer) inn(x.slice(0, x.lastIndexOf('/')), x, 'ur');
     const cmp = new Intl.Collator('nb', {numeric: true}).compare;
-    for (const b of m.values()) { b.mapper.sort((a, c) => cmp(nsNavn(a), nsNavn(c))); b.punkt.sort((a, c) => cmp(nsNavn(a), nsNavn(c))); }
+    for (const b of m.values()) { b.mapper.sort((a, c) => cmp(nsNavn(a), nsNavn(c))); b.punkt.sort((a, c) => cmp(nsNavn(a), nsNavn(c))); b.ur.sort((a, c) => cmp(nsNavn(a), nsNavn(c))); }
     NS.barnFor = pl; NS.barn = m; NS.antall = new Map();
   }
-  return NS.barn.get(abs) || {mapper: [], punkt: []};
+  return NS.barn.get(abs) || {mapper: [], punkt: [], ur: []};
 }
 function nsAntall(abs) { nsBarn(abs); if (!NS.antall.has(abs)) { const b = NS.barn.get(abs); NS.antall.set(abs, b ? b.punkt.length + b.mapper.reduce((s, x) => s + nsAntall(x), 0) : 0); } return NS.antall.get(abs); }
 /* What kind of thing a folder is, in the station's own words. */
@@ -162,23 +165,27 @@ function nsSlag(abs) {
   if (abs === '/Drivers') return 'DriverContainer';
   if (/Network$/.test(siste) && n <= 4) return siste;
   if (siste === 'points') return 'BacnetPointDeviceExt';
+  if (siste === 'schedules') return 'BacnetScheduleDeviceExt';
   if (nnPlante().mapper.has(abs + '/points')) return 'BacnetDevice';
   return 'PointFolder';
 }
 const NS_KORT = {0: 'AI', 1: 'AO', 2: 'AV', 3: 'BI', 4: 'BO', 5: 'BV', 13: 'MSI', 14: 'MSO', 19: 'MSV'}, nsObjekt = (p) => { const [t, i] = String(p.o || '').split(':'); return i === undefined ? '' : `${NS_KORT[t] || t} ${i}`; };
 const nsPunktSlag = (p) => { const k = {num: 'Numeric', bool: 'Boolean', enum: 'Enum'}[p.t] || ''; return k + (/^(1|2|4|5|14|19):/.test(p.o || '') ? 'Writable' : 'Point'); };
 const nsIkon = (abs) => { const s = nsSlag(abs); return s === 'BacnetDevice' ? 'enhet' : nnPlante().visninger[abs] ? 'blokk' : 'mappe'; };
+/* How much a folder holds, in words. */
+const nsHvorMye = (abs) => { const n = nsBarn(abs).ur.length; return n ? T(`${n} tidsprogram`, `${n} ${n === 1 ? 'schedule' : 'schedules'}`) : T(`${nsAntall(abs)} punkter`, `${nsAntall(abs)} points`); };
 function nsTre() {
   const pl = nnPlante(), ut = [], tre = NN.el.querySelector('.nn-tre');
   if (!pl) { settRolig(tre, `<p class="nn-tomt">${T('Leser anlegget…', 'Reading the plant…')}</p>`); return; }
-  const node = (x, d, punkt) => { const oppe = NS.aapne.has(x), b = punkt ? null : nsBarn(x), kan = b && (b.mapper.length || b.punkt.length);
-    return `<div class="ns-node${x === NN.sted ? ' sel' : ''}${punkt ? ' pkt' : ''}" style="--d:${d}" data-nokkel="${esc(x)}" role="treeitem"${kan ? ` aria-expanded="${oppe}"` : ''}>${kan ? `<button type="button" class="ns-pil" data-brett="${esc(x)}" tabindex="-1" aria-label="${T('Brett ut', 'Unfold')}"></button>` : '<i class="ns-luft"></i>'}<button type="button" class="ns-navn" ${punkt ? 'data-pkt' : 'data-sted'}="${esc(x)}">${strek(punkt ? 'punkt' : nsIkon(x))}<span>${esc(nsNavn(x))}</span></button></div>`; };
+  const node = (x, d, punkt) => { const oppe = NS.aapne.has(x), b = punkt ? null : nsBarn(x), kan = b && (b.mapper.length || b.punkt.length || b.ur.length);
+    return `<div class="ns-node${x === NN.sted ? ' sel' : ''}${punkt ? ' pkt' : ''}" style="--d:${d}" data-nokkel="${esc(x)}" role="treeitem"${kan ? ` aria-expanded="${oppe}"` : ''}>${kan ? `<button type="button" class="ns-pil" data-brett="${esc(x)}" tabindex="-1" aria-label="${T('Brett ut', 'Unfold')}"></button>` : '<i class="ns-luft"></i>'}<button type="button" class="ns-navn" ${punkt ? 'data-pkt' : 'data-sted'}="${esc(x)}">${pl.ur(x) ? KLOKKE_IKON : strek(punkt ? 'punkt' : nsIkon(x))}<span>${esc(nsNavn(x))}</span></button></div>`; };
   if (NN.sok) {
     const treff = []; for (const x of pl.mapper) if (nsNavn(x).toLowerCase().includes(NN.sok)) treff.push([x, 0]); for (const x in pl.punkt) if (`${nsNavn(x)} ${pl.punkt[x].b || ''} ${pl.punkt[x].nm || ''}`.toLowerCase().includes(NN.sok)) treff.push([x, 1]);
+    for (const x of pl.urer) { const u = pl.ur(x); if (`${u.navn} ${u.p && u.p.description || ''}`.toLowerCase().includes(NN.sok)) treff.push([x, 1]); }
     for (const [x, p] of treff.slice(0, 120)) ut.push(node(x, 0, p).replace('</span>', `</span><small>${esc(x.split('/').slice(-4, -1).map(PX.dek).join(' / '))}</small>`));
     settRolig(tre, ut.join('') || `<p class="nn-tomt">${T('Ingenting i stasjonen heter det', 'Nothing in the station is called that')}</p>`); return;
   }
-  const gaa = (x, d) => { ut.push(node(x, d, false)); if (!NS.aapne.has(x)) return; const b = nsBarn(x); b.mapper.forEach(y => gaa(y, d + 1)); b.punkt.forEach(y => ut.push(node(y, d + 1, true))); };
+  const gaa = (x, d) => { ut.push(node(x, d, false)); if (!NS.aapne.has(x)) return; const b = nsBarn(x); b.mapper.forEach(y => gaa(y, d + 1)); [...b.ur, ...b.punkt].forEach(y => ut.push(node(y, d + 1, true))); };
   gaa('/Drivers', 0);
   settRolig(tre, ut.join(''));
 }
@@ -193,26 +200,65 @@ function nsGaa(abs, husk = true, merk = '') {
   const s = NN.el.querySelector('.ns-node.sel'); if (s) s.scrollIntoView({block: 'nearest'});
 }
 /* The sheet of a place: what lies there, with the values, and the pages it is shown on. */
+/* Whether a point warns and is logged, said where it stands and chosen there. NABO's row is the one that keeps it, so the list there says the same. */
+const nsRad = (abs) => { const h = nnPlante().hvor(abs); return h && h.adr ? naboResultat().rader.find(x => x.kilde && x.kilde.fil === h.adr && x.objid === h.objid) || null : null; };
+const nsAlarmOrd = (p) => (p.al ? T(`Klasse ${p.al}`, `Class ${p.al}`) : ''), nsLoggOrd = (p) => (!p.lo ? '' : p.lo === 'skifte' ? T('Ved skifte', 'On change') : +p.lo % 60 ? `${p.lo} s` : `${p.lo / 60} min`);
+function nsVelgRad(abs, felt, anker) {
+  const x = nsRad(abs), p = nnPlante().punkt[abs]; if (!x || !p) return;
+  const sett = (v) => { settRett([[x.key, felt, v], ...(v === 0 ? [[x.key, 'grense', undefined]] : [])]); NS.merk = abs; bogForhand(naboResultatVist(), true); };
+  const tall = p.t === 'num', selv = window.nabeAlarmvei ? window.nabeAlarmvei.melder(x.kilde.fil, x.objid) : null;
+  if (felt === 'klasse') aapneValg(anker, [[0, T('Ingen alarm', 'No alarm')], ...[1, 2, 3, 4].map(n => [n, T(`Klasse ${n}`, `Class ${n}`)]), ...(tall && +p.al ? [['g', T('Grenser', 'Limits')]] : [])], +p.al || 0, (v) => { const r = anker.getBoundingClientRect(); if (v !== 'g') sett(v); if (v === 'g' || (v && tall && selv === false && !+p.al)) nsGrenser(abs, x.key, selv, r); });
+  else aapneValg(anker, [[false, T('Ingen logg', 'No history')], [true, T('Logges', 'Has a history')]], !!p.lo, sett);
+}
+/* When a measurement is to warn: over this, or under that. */
+function nsGrenser(abs, key, selv, ved) {
+  const x = radFor(key), pl = nnPlante(), p = pl.punkt[abs]; if (!x || !p) return;
+  nsLukkSett();
+  const e = (pl.kilde(abs) || {}).unit_symbol || '', [lav, hoy] = String(x.rett.grense || p.gr || bogVidde(x)).split('|'), vis = (v) => (v === '' || v === undefined ? '' : visTall(+v));
+  const d = document.createElement('form'); d.className = 'nn-popup ns-sett'; d.noValidate = true; d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', T('Når skal den varsle', 'When is it to warn'));
+  d.innerHTML = `<header><span><b>${esc(abs.split('/').slice(-2).map(PX.dek).join(' '))}</b></span></header><div class="ns-inn"><p>${selv === true ? T('Undersentralen melder alarm selv. Med grenser her går stasjonen etter dem i stedet.', 'The controller reports the alarm itself. With limits here the station goes by them instead.') : T('Undersentralen sier ikke fra om denne, så stasjonen gjør det selv.', 'The controller says nothing about this one, so the station does it itself.')}</p>
+    <div class="ns-to"><label>${T('Varsle under', 'Warn below')}<span class="ns-tall"><input name="lav" inputmode="decimal" autocomplete="off" value="${esc(vis(lav))}"><small>${esc(e)}</small></span></label><label>${T('Varsle over', 'Warn above')}<span class="ns-tall"><input name="hoy" inputmode="decimal" autocomplete="off" value="${esc(vis(hoy))}"><small>${esc(e)}</small></span></label></div>
+    <div class="ns-knapper">${x.rett.grense ? `<button type="button" class="btn" data-ns="slipp">${selv === true ? T('Uten grenser', 'No limits') : T('Vanlige grenser', 'The usual limits')}</button>` : ''}<button type="button" class="btn" data-ns="nei">${T('Avbryt', 'Cancel')}</button><button type="submit" class="btn primary">${T('Bruk', 'Use')}</button></div></div>`;
+  nsPlasser(d, ved); const f = d.querySelector('input'); f.focus(); f.select();
+  const ferdig = (v) => { nsLukkSett(); if (v === (x.rett.grense || undefined)) return; settRett([[key, 'grense', v]]); NS.merk = abs; bogForhand(naboResultatVist(), true); };
+  d.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const l = [...d.querySelectorAll('input')].map(i => [i, i.value.trim() === '' ? '' : lesTall(i.value)]), feil = l.find(([, n]) => n !== '' && isNaN(n)) || (l.every(([, n]) => n === '') ? l[0] : null) || (l[0][1] !== '' && l[1][1] !== '' && l[0][1] >= l[1][1] ? l[1] : null);
+    l.forEach(([i]) => i.removeAttribute('aria-invalid')); if (feil) { feil[0].setAttribute('aria-invalid', 'true'); feil[0].focus(); feil[0].select(); return; }
+    ferdig(`${l[0][1]}|${l[1][1]}`);
+  });
+  d.addEventListener('click', (ev) => { const b = ev.target.closest('[data-ns]'); if (!b) return; if (b.dataset.ns === 'slipp') ferdig(undefined); else nsLukkSett(); });
+  d.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); nsLukkSett(); } });
+}
+/* What is said about the alarm of a point when the hand rests on it. */
+function nsAlarmTips(p, k) {
+  const e = (k && k.unit_symbol) || '', [lav, hoy] = p.gr.split('|'), t = (v) => `${visTall(+v)} ${e}`.trim();
+  return !p.gr ? '' : lav && hoy ? T(`Varsler under ${t(lav)} og over ${t(hoy)}`, `Warns below ${t(lav)} and above ${t(hoy)}`) : lav ? T(`Varsler under ${t(lav)}`, `Warns below ${t(lav)}`) : T(`Varsler over ${t(hoy)}`, `Warns above ${t(hoy)}`);
+}
 function nsArk() {
   const pl = nnPlante(), abs = NN.sted, b = nsBarn(abs), d = document.createElement('div'), v = pl.visninger[abs] || [], sted = pl.steder[abs] || {};
   d.className = 'ns-ark';
   const sider = v.map(([n, o]) => { const m = /^file:\^px\/Bygg\/[^/]+\/(.+)$/.exec(o); return [n, m && BOG.svar.bilder[m[1]] ? m[1] : '']; });
-  d.innerHTML = `<header>${strek(nsIkon(abs))}<div><h2>${esc(nsNavn(abs))}</h2><p>${esc(nsSlag(abs))}${sted.Betjener ? `, ${T('betjener', 'serves')} ${esc(sted.Betjener)}` : ''}${b.punkt.length || b.mapper.length ? `, ${T(`${nsAntall(abs)} punkter`, `${nsAntall(abs)} points`)}` : ''}</p></div>
+  d.innerHTML = `<header>${strek(nsIkon(abs))}<div><h2>${esc(nsNavn(abs))}</h2><p>${esc(nsSlag(abs))}${sted.Betjener ? `, ${T('betjener', 'serves')} ${esc(sted.Betjener)}` : ''}${b.punkt.length || b.mapper.length || b.ur.length ? `, ${nsHvorMye(abs)}` : ''}</p></div>
       <span>${sider.map(([n, s], i) => `<button type="button" class="btn${i ? '' : ' primary'}" data-nsside="${esc(s)}" data-nsvis="${esc(n)}">${n === 'Systembilde' ? T('Systembildet', 'System page') : n === 'Komponentbilde' ? T('Komponentbildet', 'Component page') : esc(n)}</button>`).join('')}</span></header>
-    ${b.mapper.length ? `<div class="ns-mapper">${b.mapper.map(x => `<button type="button" data-sted="${esc(x)}">${strek(nsIkon(x))}<b>${esc(nsNavn(x))}</b><small>${T(`${nsAntall(x)} punkter`, `${nsAntall(x)} points`)}</small></button>`).join('')}</div>` : ''}
-    ${b.punkt.length ? `<table class="ns-tab"><thead><tr><th>${T('Navn', 'Name')}</th><th>${T('Beskrivelse', 'Description')}</th><th>${T('Type', 'Type')}</th><th>BACnet</th><th>${T('Verdi', 'Value')}</th></tr></thead><tbody>${b.punkt.map(x => { const p = pl.punkt[x], w = pl.verdi(x); return `<tr data-pkt="${esc(x)}" tabindex="0"${x === NS.merk ? ' class="merk"' : ''}><td><b>${esc(nsNavn(x))}</b></td><td>${esc(p.b || '')}</td><td>${nsPunktSlag(p)}</td><td>${esc(nsObjekt(p))}</td><td${w && w.prov ? ' class="prov"' : ''}>${esc(w ? w.tekst : '–')}</td></tr>`; }).join('')}</tbody></table>` : ''}
-    ${!b.mapper.length && !b.punkt.length ? `<p class="nn-tomt">${T('Mappa er tom.', 'The folder is empty.')}</p>` : ''}`;
+    ${b.mapper.length ? `<div class="ns-mapper">${b.mapper.map(x => `<button type="button" data-sted="${esc(x)}">${strek(nsIkon(x))}<b>${esc(nsNavn(x))}</b><small>${nsHvorMye(x)}</small></button>`).join('')}</div>` : ''}
+    ${b.punkt.length ? `<table class="ns-tab ns-pkt"><thead><tr><th>${T('Navn', 'Name')}</th><th>${T('Beskrivelse', 'Description')}</th><th>${T('Type', 'Type')}</th><th>BACnet</th><th>${T('Alarm', 'Alarm')}</th><th>${T('Logg', 'History')}</th><th>${T('Verdi', 'Value')}</th></tr></thead><tbody>${b.punkt.map(x => { const p = pl.punkt[x], w = pl.verdi(x), h = pl.hvor(x), kan = !!(h && h.adr);
+      const celle = (felt, ord, hvem) => { const t = [felt === 'klasse' && ord ? nsAlarmTips(p, pl.kilde(x)) : '', ord && p.selv.includes(hvem) ? T('Satt av NABU, etter hva punktet er', 'Set by NABU, by what the point is') : ''].filter(Boolean).join('. '); return kan ? `<td class="ns-velg"><button type="button"${ord ? '' : ' class="tom"'} data-nsrad="${felt}" data-abs="${esc(x)}"${t ? ` title="${t}"` : ''}>${ord || T('Ingen', 'None')}</button></td>` : `<td>${ord}</td>`; }; return `<tr data-pkt="${esc(x)}" tabindex="0"${x === NS.merk ? ' class="merk"' : ''}><td><b>${esc(nsNavn(x))}</b></td><td>${esc(p.b || '')}</td><td>${nsPunktSlag(p)}</td><td>${esc(nsObjekt(p))}</td>${celle('klasse', nsAlarmOrd(p), 'a')}${celle('trend', nsLoggOrd(p), 'l')}<td${w && w.prov ? ' class="prov"' : ''}>${esc(w ? w.tekst : '–')}</td></tr>`; }).join('')}</tbody></table>` : ''}
+    ${b.ur.length ? `<table class="ns-tab ns-urtab"><thead><tr><th>${T('Navn', 'Name')}</th>${b.ur.some(x => (pl.ur(x).p || {}).description) ? `<th>${T('Beskrivelse', 'Description')}</th>` : ''}<th>${T('Styrer', 'Runs')}</th><th>${T('Nå', 'Now')}</th></tr></thead><tbody>${b.ur.map(x => { const u = pl.ur(x), n = u.p && urNaaTekst(u.p); return `<tr data-pkt="${esc(x)}" tabindex="0"${x === NS.merk ? ' class="merk"' : ''}><td><b>${esc(u.navn)}</b></td>${b.ur.some(y => (pl.ur(y).p || {}).description) ? `<td>${esc(u.p && u.p.description || '')}</td>` : ''}<td>${esc(u.sys.split(' ')[0])}</td><td>${esc(n ? `${n.ord} ${n.til}` : '–')}</td></tr>`; }).join('')}</tbody></table>
+      <p class="nn-tips">${T('Tidsprogrammene er ikke med i bog-fila. Kjør Discover her og legg dem til med navnet de har, så er sidene alt koblet til dem.', 'The schedules are not in the bog file. Run Discover here and add them with the names they have, and the pages are already tied to them.')}</p>` : ''}
+    ${!b.mapper.length && !b.punkt.length && !b.ur.length ? `<p class="nn-tomt">${T('Mappa er tom.', 'The folder is empty.')}</p>` : ''}`;
   return d;
 }
 function nsKlikk(e) {
   const br = e.target.closest('[data-brett]');
-  if (br) { const x = br.dataset.brett; NS.aapne.has(x) ? NS.aapne.delete(x) : NS.aapne.add(x); nsTre(); nsNyeInn(x); return true; }
+  if (br) { const x = br.dataset.brett; NS.aapne.has(x) ? NS.aapne.delete(x) : NS.aapne.add(x); nsTre(); nnTreStopp(); nsNyeInn(x); return true; }
   const v = e.target.closest('[data-nntre]');
   if (v) { nsVelgTre(v.dataset.nntre); return true; }
   const side = e.target.closest('[data-nsside]');
   if (side) { if (side.dataset.nsside) nnGaa(side.dataset.nsside, NN.sted); else nnVisStasjon(NN.sted, side.dataset.nsvis); return true; }
   const s = e.target.closest('[data-sted]');
-  if (s) { const x = s.dataset.sted; if (s.classList.contains('ns-navn') && x === NN.sted && NS.aapne.has(x)) { NS.aapne.delete(x); nsTre(); } else { const ny = !NS.aapne.has(x); nsGaa(x); if (ny) nsNyeInn(x); } return true; }
+  if (s) { const x = s.dataset.sted; if (s.classList.contains('ns-navn') && x === NN.sted && NS.aapne.has(x)) { NS.aapne.delete(x); nsTre(); nnTreStopp(); } else { const ny = !NS.aapne.has(x); nsGaa(x); if (ny) nsNyeInn(x); } return true; }
+  const vr = e.target.closest('[data-nsrad]'); if (vr) { nsVelgRad(vr.dataset.abs, vr.dataset.nsrad, vr); return true; }
   const p = e.target.closest('[data-pkt]');
   if (p) { nnVisStasjon(p.dataset.pkt); return true; }
   const sm = e.target.closest('[data-smule]'); if (sm) { nsGaa(sm.dataset.smule); return true; }
@@ -240,7 +286,7 @@ function nsInspHtml() {
   const tell = (x) => { const y = nsBarn(x); y.punkt.forEach(q => { const k = pl.punkt[q].t; arter[k] = (arter[k] || 0) + 1; if (nsKanSettes(q)) skriv++; }); y.mapper.forEach(tell); }; tell(abs);
   const rad = (n, t) => (n ? `<p><b>${n}</b> ${t}</p>` : '');
   return `<div class="nn-hode"><small>${esc(nsSlag(abs))}</small><b>${esc(nsNavn(abs))}</b><code>${esc(nsOrd(abs))}</code></div>
-    <section class="ns-tall-liste">${rad(b.mapper.length, T('mapper', 'folders'))}${rad(nsAntall(abs), T('punkter', 'points'))}${rad(arter.num, T('med tall', 'numeric'))}${rad(arter.bool, T('av og på', 'on and off'))}${rad(arter.enum, T('med trinn', 'with steps'))}${rad(skriv, T('kan settes i stasjonen', 'can be set in the station'))}</section>
+    <section class="ns-tall-liste">${rad(b.mapper.length, T('mapper', 'folders'))}${rad(b.ur.length, T('tidsprogram', b.ur.length === 1 ? 'schedule' : 'schedules'))}${rad(nsAntall(abs), T('punkter', 'points'))}${rad(arter.num, T('med tall', 'numeric'))}${rad(arter.bool, T('av og på', 'on and off'))}${rad(arter.enum, T('med trinn', 'with steps'))}${rad(skriv, T('kan settes i stasjonen', 'can be set in the station'))}</section>
     <section><p class="nn-tips">${T('Slik ligger punktene når bog-fila er lagt inn. Høyreklikk på en mappe eller et punkt for det du kan gjøre med det.', 'This is how the points lie when the bog file is in. Right-click a folder or a point for what you can do with it.')}</p></section>`;
 }
 

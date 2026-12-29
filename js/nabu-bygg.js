@@ -6,7 +6,7 @@
    and BOG.valg.sys (the circuits). */
 'use strict';
 
-const BY = {paa: false, valgt: '', angre: []};
+const BY = {paa: false, valgt: '', sist: '', angre: [], gjenta: []};
 const byStyring = () => { const b = BOG.svar && BOG.svar.bilder[NN.side]; return (b && b.styring) || {}; };
 const byKan = () => Array.isArray(byStyring().koblinger);
 const byNode = (id) => (byStyring().koblinger || []).find(k => k.id === id);
@@ -14,17 +14,19 @@ const byEn = (k) => !k.hoved && k.kurser.length === 1 && k.kurser[0].nr === k.nr
 const byNavn = (id) => { const k = byNode(id); return k ? k.nr : id; };
 
 /* ------------------------------------------------------------ the choices */
+const byNaa = () => JSON.stringify([BOG.valg.henger || {}, BOG.valg.linje || {}, BOG.valg.sys || {}, BOG.valg.egne || []]);
 function byHusk() {
-  BY.angre.push(JSON.stringify([BOG.valg.henger || {}, BOG.valg.linje || {}, BOG.valg.sys || {}, BOG.valg.egne || []]));
+  BY.angre.push(byNaa()); BY.gjenta = [];
   if (BY.angre.length > 40) BY.angre.shift();
 }
 function byLagre() { bogLagreValg(); bogForhand(naboResultatVist(), true); }
-function byAngre() {
-  if (!BY.angre.length) return;
-  [BOG.valg.henger, BOG.valg.linje, BOG.valg.sys, BOG.valg.egne] = JSON.parse(BY.angre.pop());
+function byAngre(fra = BY.angre, til = BY.gjenta) {
+  if (!fra.length) return;
+  til.push(byNaa()); [BOG.valg.henger, BOG.valg.linje, BOG.valg.sys, BOG.valg.egne] = JSON.parse(fra.pop());
   if (BY.valgt.startsWith('egen:') && !byEgen(BY.valgt)) BY.valgt = '';
   byLagre();
 }
+const byGjenta = () => byAngre(BY.gjenta, BY.angre);
 function byForslag() {
   byHusk();
   const egne = (BOG.valg.egne || []).map(e => e.id), ta = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => egne.includes(k)));      // what is written in stays where it is
@@ -98,7 +100,7 @@ function byLes(el) {
   return ut;
 }
 /* What is different from the plan becomes choices, and nothing else does: the rest NABU goes on working out itself. */
-function byTaImot(el) {
+function byTaImot(el, tatt) {
   const ny = byLes(el), l = byStyring().koblinger, flyttet = [];
   const orden = (hent) => { const m = {}; for (const [id, x] of hent) (m[x.mor] = m[x.mor] || []).push([x.plass, id]); for (const k in m) m[k] = m[k].sort((a, b) => a[0] - b[0]).map(x => x[1]); return m; };
   const foer = orden(bySpor().flatMap(s => s.kort).map((k, i) => [k.id, {mor: k.mor, plass: i}])), naa = orden(Object.entries(ny));
@@ -109,7 +111,7 @@ function byTaImot(el) {
   }
   for (const m in naa) if (m && String(naa[m]) !== String(foer[m] || [])) flyttet.push(() => naa[m].forEach((id, i) => bySett(id, {rekke: i + 1}, false)));
   if (!flyttet.length) return false;
-  byHusk(); flyttet.forEach(f => f()); byLagre(); return true;
+  byHusk(); flyttet.forEach(f => f()); BY.sist = tatt || ''; byLagre(); return true;
 }
 
 /* ------------------------------------------------------------ drawing the cards */
@@ -177,7 +179,8 @@ function byTegn() {
 function byModus(paa) {
   if (BY.paa === paa) return;
   BY.paa = paa; BY.valgt = ''; if (paa && NN.rediger) nnModusTil(false);
-  nnLinje(); byTegn(); nnInsp(); if (NN.zoom === 'bredde') nnMaal();
+  nnLinje(); byTegn(); nnInsp(); if (NN.zoom === 'bredde') nnMaal(); byLys();
+  if (paa) NN.el.querySelector('.nn-scene').scrollTo({top: 0, behavior: bevegelseAv() ? 'auto' : 'smooth'});
 }
 
 /* ------------------------------------------------------------ taking hold of things */
@@ -208,7 +211,6 @@ function byKoble(b) {
     byDra(e, tavle, si, kort, brikke);
   });
   b.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); byAngre(); return; }
     const k = e.target.closest('.nb-kort'); if (!k) return;
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); byVelg(k.dataset.node.split('|')[0]); return; }
     if (!/^Arrow/.test(e.key)) return;
@@ -224,12 +226,31 @@ function byKoble(b) {
     else if (e.key === 'ArrowDown' && i) { byGren(k.dataset.node.split('|'), kort[i - 1].dataset.node.split('|')[0]); return; }
     else if (e.key === 'ArrowUp' && bane.dataset.fra) { const m = [...tavle.querySelectorAll('.nb-bane')].find(x => x !== bane && [...x.children].some(q => q.dataset.node.split('|').includes(bane.dataset.fra))); if (m) m.querySelector('.nb-nytt').before(...kort); }
     else return;
-    byTaImot(tavle); k.focus();
+    byTaImot(tavle, k.dataset.node.split('|')[0]); k.focus();
   });
 }
-function byVelg(id) { BY.valgt = BY.valgt === id ? '' : id; byTegn(); nnInsp(); }
+function byVelg(id) { BY.valgt = BY.valgt === id ? '' : id; byTegn(); nnInsp(); byLys(true); }
+/* Where a system stands on the page: its frame, or the circuit under its number when it has none. */
+function byHvor(id) {
+  const nr = (byNode(id) || byEgen(id) || {}).nr, fl = NN.px && nnFlate(); if (!nr || !fl) return null;
+  const l = [...fl.children].filter(d => d.classList.contains('nx-del') && d.nxEl), t = (d) => /Label$/.test(d.nxEl.tagName) ? d.textContent.trim() : '';
+  const m = l.find(d => t(d).startsWith(nr + ' - ')) || l.find(d => new RegExp(`^${nr.replace(/\W/g, '\\$&')}(?![\\d.])`).test(t(d))); if (!m) return null;
+  const [x, y, w] = nnBoks(m), i = l.filter(d => d.nxEl.tagName === 'Rect').map(nnBoks).filter(b => x + 4 > b[0] && y + 4 > b[1] && x < b[0] + b[2] && y < b[1] + b[3]).sort((a, b) => a[2] * a[3] - b[2] * b[3])[0];
+  return i && t(m).startsWith(nr + ' - ') ? i : [x, y, w, 320];
+}
+/* The card and the page are one thing: what is chosen above has a ring around it below, and what was moved is shown where it ended. */
+function byLys(rull) {
+  const ark = NN.el && NN.el.querySelector('.nn-ark'); if (!ark) return;
+  ark.querySelectorAll('.nb-lys').forEach(l => l.remove());
+  const id = BY.paa && (BY.valgt || BY.sist), b = id && byHvor(id); BY.sist = ''; if (!b) return;
+  const s = nnSkala(), a = ark.getBoundingClientRect(), f = nnFlate().getBoundingClientRect(), sc = NN.el.querySelector('.nn-scene'), d = document.createElement('i'), x = f.left - a.left + b[0] * s, y = f.top - a.top + b[1] * s;
+  d.className = 'nb-lys'; Object.assign(d.style, {left: x / a.width * 100 + '%', top: y / a.height * 100 + '%', width: b[2] * s / a.width * 100 + '%', height: b[3] * s / a.height * 100 + '%'}); ark.append(d);
+  if (!BY.valgt) d.animate([{opacity: 1}, {opacity: 1, offset: .7}, {opacity: 0}], {duration: 2600}).finished.then(() => d.remove(), () => {});
+  else if (rull && !bevegelseAv()) d.animate([{opacity: 0, transform: 'scale(1.03)'}, {opacity: 1, transform: 'none'}], {duration: 260, easing: 'cubic-bezier(.22,1,.36,1)'});
+  if (rull || !BY.valgt) sc.scrollTo({left: x + b[2] * s / 2 - sc.clientWidth / 2, top: b[3] * s > sc.clientHeight - 40 ? y - 20 : y + b[3] * s / 2 - sc.clientHeight / 2, behavior: bevegelseAv() ? 'auto' : 'smooth'});
+}
 function byGren(ider, mor) {
-  byHusk(); for (const id of ider) { byHeng(id, mor); bySett(id, {gren: 'gren', rekke: null}, false); } byLagre();
+  byHusk(); for (const id of ider) { byHeng(id, mor); bySett(id, {gren: 'gren', rekke: null}, false); } BY.sist = ider[0]; byLagre();
 }
 /* May this card hang here? Heat does not hang on cold, and nothing hangs on what hangs on itself. */
 function byLov(ider, morId) {
@@ -301,9 +322,9 @@ function byDra(e, tavle, si, kort, brikke) {
     if (!m) { byTegn(); return; }
     if (m.linje) {
       if (delnode) { brikke.remove(); kort.dataset.node = kort.dataset.node.split('|').filter(x => x !== delnode).join('|'); }
-      if (!byTaImot(tavle)) byTegn();
+      if (!byTaImot(tavle, ider[0])) byTegn();
     } else if (m.gren) byGren(ider, m.gren);
-    else if (m.felt === 'egen' && (hel || delnode)) { byHusk(); for (const id of ider) { byHeng(id, '-'); bySett(id, {gren: null, rekke: null}, false); } byLagre(); }
+    else if (m.felt === 'egen' && (hel || delnode)) { byHusk(); for (const id of ider) { byHeng(id, '-'); bySett(id, {gren: null, rekke: null}, false); } BY.sist = ider[0]; byLagre(); }
     else if (m.felt === 'ut') { byHusk(); if (hel || delnode) { for (const id of ider) bySett(id, {skjult: true}, false); byLagre(); } else nnSettSys(brikke.dataset.brikke, {rolle: 'skjult'}); }
     else if (m.til) { byHusk(); const k = byNode(m.til), c = kort.dataset.node && (byNode(ider[0]).kurser.find(q => q.id === brikke.dataset.brikke) || {}); nnSettSys(brikke.dataset.brikke, {til: c.flyttet && c.nr === k.nr ? '' : m.til, rekke: ''}); }
     else if (m.orden) { byHusk(); BOG.valg.sys = Object.assign({}, BOG.valg.sys); [...kort.querySelectorAll('.nb-brikke')].forEach((q, i) => { const id = q.dataset.brikke; BOG.valg.sys[id] = Object.assign({}, BOG.valg.sys[id], {rekke: i + 1}); }); byLagre(); }

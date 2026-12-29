@@ -107,7 +107,7 @@ class Anlegg:
                 base = rot + "/points/" + "/".join(nb.slot(x) for x in deler[:3])
                 s = self.systemer.setdefault(n, System(m["bygg"], m["kode"], m["nr"], base))
                 p = P("slot:" + o[len(base) + 1:] if o.startswith(base + "/") else "station:|slot:" + o, m["funk"], b, art, str(f[9]), str(f[7]))
-                p.abs, p.leses = o, str(f[4]) in ("0", "3", "13")
+                p.abs, p.leses = o, str(f[4]) in ("0", "3", "13", "12", "23", "24")
                 if not m["komp"] or not re.fullmatch(r"[A-ZÆØÅ]{2,3}\d{2,6}", m["komp"]):
                     s.felles[(m["under"], m["komp"], m["funk"])] = p
                     continue

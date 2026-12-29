@@ -183,7 +183,7 @@
   function tegnVelger() {
     if (!velger) return;
     const k = herNokkel();
-    const navn = k ? (flereSteder() || navnPaa(SK.anlegg.find(a => a.key === k)) || MINNE[k]?.navn || '') : '';
+    const navn = k ? (flereSteder(true) || navnPaa(SK.anlegg.find(a => a.key === k)) || MINNE[k]?.navn || '') : '';
     const tekst = navn || T('Enheter', 'Devices');
     const span = velger.querySelector('span');
     if (span.textContent !== tekst) {
@@ -192,7 +192,7 @@
     }
     velger.classList.toggle('kan', !!SK.anlegg.length);
     velger.disabled = !SK.anlegg.length;
-    velger.title = SK.anlegg.length ? T('Bytt anlegg', 'Switch site') + (k ? ', ' + k : '') : '';
+    velger.title = SK.anlegg.length ? T('Bytt anlegg', 'Switch site') + (k ? ', ' + (flereSteder() || k) : '') : '';
   }
 
   function lukkMeny() {

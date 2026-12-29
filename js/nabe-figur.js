@@ -343,13 +343,14 @@ selectPoint = async function (objid) {
   const p = S.pointIndex && S.pointIndex.get(objid);
   const v = p && p.value;
   if (p && typeof v === 'number' && p.units === 'degrees-celsius' && !bevegelseAv()) {
-    const tall = (Math.round(v * 10) / 10).toLocaleString('no');
+    const tall = (Math.round(v * 10) / 10).toLocaleString(SPRAAK === 'en' ? 'en-GB' : 'no').replace('-', '−'), maskin = window.nabeTolk && window.nabeTolk.fabrikkSlag(p) === 'maskin';
     if (v >= 40) {
       nabeKlasse('varm', 3000);
       nabeSier(T(`${tall} °C. Jeg svetter med.`, `${tall} °C. I am sweating along.`), null, 'varm');
     } else if (v <= 5 && v !== 0) {     // exactly 0 is usually a sensor that is not there
       figur('fryser', 2000);
-      nabeSier(T(`${tall} °C. Brr. Noen har glemt å lukke spjeldet.`, `${tall} °C. Brr. Someone forgot to close the damper.`), null, 'kald');
+      nabeSier(maskin ? T(`${tall} °C. Brr. Det er sånn den henter varmen.`, `${tall} °C. Brr. That is how it fetches the heat.`)
+        : T(`${tall} °C. Brr. Noen har glemt å lukke spjeldet.`, `${tall} °C. Brr. Someone forgot to close the damper.`), null, 'kald');
     }
   }
   return r;

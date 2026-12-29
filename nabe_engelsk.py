@@ -18,6 +18,7 @@ PAR: List[Tuple[str, str]] = [
     ("For stor", "Too large"),
     ("Ugyldig JSON", "Not valid JSON"),
     ("Skriving fra mobil er av. Slå den på i NABE på PC-en.", "Writing from the phone is off. Turn it on in NABE on the PC."),
+    ("Telefonen får bare overstyre en stund. Tillat å sette punkter fast i NABE på PC-en.", "The phone may only override for a while. Allow setting points for good in NABE on the PC."),
     ("Bare present-value kan settes fra mobil", "Only present-value can be set from the phone"),
     ("Mellom 1 og 8 trinn", "Between 1 and 8 steps"),
     ("Testen tar lengre tid enn grensen på {} min. Færre trinn eller kortere pause.", "The test takes longer than the limit of {} min. Fewer steps, or a shorter pause."),

@@ -13,6 +13,7 @@ frame in here that changes anything: the ADS service that is asked for is number
 from __future__ import annotations
 
 import asyncio
+import functools
 import os
 import re
 import socket
@@ -111,12 +112,24 @@ def les_fox(d: bytes) -> Optional[Dict[str, Any]]:
     return {k: v for k, v in ut.items() if v}
 
 
+@functools.lru_cache(maxsize=None)
+def tls_for_hvem() -> ssl.SSLContext:
+    """For asking who answers, and nothing else: nobody is trusted and nothing is sent that needs to be. One for all of them, without the
+    certificates of the machine, for to read those of Windows takes fifty milliseconds a time in which nothing else in the program gets to
+    go on. A controller from 2008 speaks as they did in 2008, and is heard too."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    ctx.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+    ctx.options |= 0x4                                   # OP_LEGACY_SERVER_CONNECT, which has no name before Python 3.12
+    try:
+        ctx.set_ciphers("ALL:@SECLEVEL=0")
+    except ssl.SSLError:
+        pass
+    return ctx
+
+
 async def _apne(vert: str, port: int, tid: float, tls: bool = False):
-    ctx = None
-    if tls:
-        ctx = ssl.create_default_context()
-        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
-    return await asyncio.wait_for(asyncio.open_connection(vert, port, ssl=ctx), tid)
+    return await asyncio.wait_for(asyncio.open_connection(vert, port, ssl=tls_for_hvem() if tls else None), tid)
 
 
 async def fox(vert: str, tid: float = 0.9) -> Optional[Dict[str, Any]]:

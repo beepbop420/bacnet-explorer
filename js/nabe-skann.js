@@ -42,7 +42,7 @@ const SK = {
   const vei = lag('div', 'veiLinje', 'vei-linje');
   const vakt = lag('div', 'rutevakt', 'rutevakt');
   vakt.hidden = true;
-  const bbmd = lag('div', 'bbmdSeg', 'bbmd-seg', `
+  const bbmd = lag('div', 'bbmdSeg', 'bbmd-seg seg', `
     <button type="button" data-m="auto">Auto</button>
     <button type="button" data-m="bbmd">${T('Via BBMD', 'Via BBMD')}</button>`);
   bbmd.hidden = true;
@@ -223,8 +223,7 @@ function tegnBbmd() {
   const vis = enIp || modus === 'bbmd' || site?.modus === 'bbmd';
   const var_ = !seg.hidden;
   seg.hidden = !vis;
-  seg.querySelectorAll('button').forEach(b => b.classList.toggle('sel',
-    b.dataset.m === (modus === 'bbmd' ? 'bbmd' : 'auto')));
+  seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === (modus === 'bbmd' ? 'bbmd' : 'auto'))));
   if (vis && !var_ && enIp && modus !== 'bbmd') {
     nabeSier(T('Én IP. Er det BBMD-en, gir «Via BBMD» deg hele anlegget.',
       'One IP. If it is the BBMD, "Via BBMD" gets you all of it.'), null, 'bbmd-tips');
@@ -651,7 +650,6 @@ function spill(el, k, ms) {
     if (!treff.length && q.length > 3 && !erIpTekst(q) && q.toLowerCase() !== 'nabo') figur('lurer', 900);
     forrigeTreff = n;
   });
-  ri.addEventListener('focus', () => tegnListe());
   ri.addEventListener('paste', (e) => {
     const tekst = (e.clipboardData || window.clipboardData)?.getData('text') || '';
     const adr = hentAdresser(tekst);

@@ -420,7 +420,7 @@ NYE_RYKTEST = r'''tallord: (() => { const nb = SPRAAK !== 'en';
     const uten = I.les('RT401\nSV401');
     return io.length === 4 && art('RT401') === 'ok' && r.find(x => x.io && x.io.navn === 'RT401').omtrent === true && art('SV401') === 'avvik'
       && art('FINNES_IKKE') === 'mangler' && art('EKSTRA1') === 'ekstra' && art('TF201') === 'avvik' && uten.length === 2 && uten[0].navn === 'RT401'
-      && typeof skrivHint === 'function' && /16/.test(skrivHint({}, null)) && /pri 16/.test(skrivHint({'priority-array': [null, null, null, null, null, null, null, 2, null, null, null, null, null, null, null, 1]}, 8)); })(),
+      && typeof skrivHint === 'function' && /no priorities/.test(skrivHint({_uten: ['priority-array']}, null)) && /priorit\w+ 16/.test(skrivHint({'priority-array': [null, null, null, null, null, null, null, 2, null, null, null, null, null, null, null, 1]}, 8)); })(),
   igangprot: !!window.nabeIgang && (() => {
     const I = window.nabeIgang, t = I.tagFra('+F=360.01-RT400');
     const rad = (system, komp, funk) => ({system, komp, plass: '', funk: funk || '', rad: 1, ledig: false});
@@ -819,10 +819,15 @@ def royktest():
               # units with controls of their own do not decide what the plant calls its signals
               " naboaggregat: (() => { const g = S.devices; S.devices = [{vendor_name: 'Beckhoff Automation'}, ...Array(4).fill({vendor_name: 'Swegon', object_name: 'GOLD'})]; const a = pxForslag();"
               "   S.devices = [{vendor_name: 'Distech'}, {vendor_name: 'Beckhoff'}]; const b = pxForslag(); S.devices = g; return a === 'tc2' && b === 'freeTag'; })(),"
-              " nabotvilling: (() => { const rad = (d) => ({enhetNavn: d, key: d, sti: 'RT401', linje: ['BacnetNetwork','',d,d + '.RT401','0','1'].join(';')});"
+              " nabotvilling: (() => { const rad = (d) => ({enhetNavn: d, key: d, type: 0, sti: 'RT401', linje: ['BacnetNetwork','',d,d + '.RT401','0','1'].join(';')});"
               "   const r = {rader: [rad('A'), rad('B')]}, gml = NABO.fasit;"
               "   NABO.fasit = {fil: 't', rader: r.rader.map(x => x.linje.split(';'))};"
               "   const d = naboDiff(r); NABO.fasit = gml; return d.like === 2 && !d.nye.length && !d.borte.length; })(),"
+              " runde275: (() => { const pa = Array(16).fill(null), k = document.createElement('label'), f = document.createElement('input'); let n = 0; f.type = 'file'; f.hidden = true; f.click = () => n++; k.tabIndex = 0; k.setAttribute('role', 'button'); k.append(f); document.body.append(k);"
+              "   k.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); k.remove();"
+              "   return n === 1 && /nothing to release/.test(skrivHint({'priority-array': pa}, 8, null, true)) && filTall(1234.5) === '1234.5' && /^\\d{4}-\\d\\d-\\d\\d$/.test(dagNaa(new Date(2026, 0, 2)))"
+              "     && ['aapne', 'lukk', 'serie'].every((x) => typeof nabeTid[x] === 'function') && typeof nabeTing.modell === 'function'"
+              "; })(),"
               " sistnaabar: typeof sistNaabar === 'function' && (() => {"
               "  const sel = document.getElementById('localAddr'), alt = sel.innerHTML, gammel = SK.anlegg, p = loadPrefs().iface;"
               "  const o = document.createElement('option'); o.value = '172.25.4.153/32'; sel.append(o);"
@@ -1870,6 +1875,14 @@ def mine_uten_kontakt():
     for_ = liste()
     sjekk("overstyring: enheter som svarer regnes som innen rekkevidde",
           for_ == {"127.0.0.4": True, "127.0.0.6": True}, str(for_))
+    # What is set for good is the plant's from then on: in the log, and never among what waits to be released.
+    fast_ = kall("/api/write", {"address": "127.0.0.4", "objid": "analog-value,1", "value": 21.5, "priority": 8, "varig": True})
+    mine_ = [o for o in kall("/api/mine?fersk=1").get("overstyrt", []) if o["address"] == "127.0.0.4" and o["priority"] == 8]
+    logg_ = kall("/api/historie/skrevet?min=5&adr=127.0.0.4")
+    sjekk("fast: et punkt som er satt for godt, står ikke som noe som må frigis", fast_.get("status") == "done" and not mine_ and any(x.get("varig") and x.get("v") == 21.5 for x in logg_.get("skrevet", [])), str((fast_, mine_, logg_))[:300])
+    sjekk("fast: din egen overstyring på samme punkt slippes samtidig, så den ikke skjuler det du satte", fast_.get("slapp") == [7], str(fast_))
+    kall("/api/write", {"address": "127.0.0.4", "objid": "analog-value,1", "priority": 8, "release": True})
+    kall("/api/write", {"address": "127.0.0.4", "objid": "analog-value,1", "value": 22.0, "priority": 7})
     # Where an alarm would go: read from the notification classes and from what reports through them
     alarmsim = []
     i_loop(lambda: alarmsim.append(lag_alarmenhet(9, 9009, "SIM-ALARM")))
@@ -2385,17 +2398,14 @@ def mobil_fil():
 
     # Popups med omtanke: hvert overlegg som har en oppføring finnes, og kommentarene under bekreftelsene finnes
     pop = (HER / "js" / "nabe-popup.js").read_text(encoding="utf-8")
-    ider = re.findall(r"^    (\w+Overlay): \[", pop, re.M)
+    ider = re.findall(r"^    (\w+Overlay): \(\) =>", pop, re.M)
     korpus = (HER / "index.html").read_text(encoding="utf-8") + "".join(f.read_text(encoding="utf-8") for f in (HER / "js").glob("*.js")) + (HER / "app.js").read_text(encoding="utf-8")
     savner = [i for i in ider if i not in korpus.replace("js/nabe-popup.js", "")]
     sjekk("popup: hvert overlegg med identitet finnes i appen", len(ider) >= 20 and not [i for i in ider if korpus.count(i) < 2], f"{len(ider)} oppføringer, mangler: {[i for i in ider if korpus.count(i) < 2]}")
-    ikoner = set(re.findall(r"^    (\w+): IK\(", pop, re.M))
-    brukt = set(re.findall(r"\w+Overlay: \['(\w+)'", pop))
-    sjekk("popup: alle ikonene som brukes er tegnet", brukt <= ikoner and len(ikoner) >= 15, str(brukt - ikoner))
     igang = (HER / "js" / "nabe-dialoger-igang.js").read_text(encoding="utf-8")
     sjekk("popup: bekreftelsene har kommentarer å velge mellom", all(f"popup{n}:" in igang for n in ("Skriv", "Frigi", "Slett")))
     appjs = (HER / "app.js").read_text(encoding="utf-8")
-    sjekk("popup: skriv og frigi bruker kortet med før og etter", "kort: kortInfo" in appjs and "dlgKortHtml" in appjs and "Skriver til anlegget" in appjs)
+    sjekk("popup: skriv og frigi bruker kortet med før og etter", "nabeBekreft(msg, {kort, tittel" in appjs and "dlgKortHtml" in appjs and "Skriver til anlegget" in appjs)
     # Appen på hjemskjermen: ikonet er en gyldig PNG i riktig størrelse, og manifestet peker på det
     import struct as _st
     import zlib as _zl
@@ -3416,12 +3426,17 @@ def fabrikk_enhet(k, streng=False, **mer):
         "corrigo4": {**{f"i{i}": 1 for i in range(61)}, "i396": 5, "i433": 195}, "corrigo5": {**{f"i{i + 1}": 1 for i in range(61)}, "i429": 3, "i466": 195},
         "oj": {"h50": naa.tm_year, "h51": naa.tm_mon, "h52": naa.tm_mday, "h53": naa.tm_hour, "h54": naa.tm_min}, "komfovent5": {**{f"h{i}": 0 for i in (121, 122, 123, 124, 126, 129, 131)}, "h100": 1, **{f"h{i}": 200 for i in (105, 110, 115, 120, 125)}, "h128": 1, "h130": 1800, "h2000": 2},
         "komfovent6": {"h29": naa.tm_hour * 256 + naa.tm_min, "h30": naa.tm_year, "h31": naa.tm_mon * 256 + naa.tm_mday},
-        "flexit66": {"h1": 30, "h2": 55, "h3": 90, "h4": 3, "h5": 30, "h6": 55, "h7": 90, "h8": 3, "h9": 200, "h10": 150, "h11": 280, "h12": 100}, "save": {"h2001": 200, "h12104": 0, "h12105": 0, "h12106": 0}}
+        "flexit66": {"h1": 30, "h2": 55, "h3": 90, "h4": 3, "h5": 30, "h6": 55, "h7": 90, "h8": 3, "h9": 200, "h10": 150, "h11": 280, "h12": 100}, "save": {"h2001": 200, "h12104": 0, "h12105": 0, "h12106": 0},
+        # The chillers and heat pumps: one with screw compressors, one with air on its other side, and the small one with two circuits.
+        "daikin": {"h2": 1, "h3": 1, "h8": 1, "h9": 1, "h11": 2, "h12": 70, "h13": 640, "h14": 1000, "h15": 3, "h16": 124, "h17": 71, "h19": 296, "h20": 344, "h34": 2, "h39": 7700, "h40": 351, "h41": 2650, "h42": 42, "h74": 34364, "h75": 1, "h316": 1, "h317": 1},
+        "daikin_cz": {"h1": 1, "h2": 1, "h8": 1, "h11": 3, "h12": 450, "h13": 720, "h14": 1000, "h15": 3, "h16": 402, "h17": 451, "h201": 5, "h300": 2, "h400": 0},
+        "daikin_mcq": {"h2": 1, "h3": 1, "h8": 1, "h9": 2, "h10": 2, "h11": 3, "h12": 380, "h13": 500, "h14": 1000, "h15": 3, "h17": 6, "h19": 379, "h35": 70, "h37": 450, "h300": 1, "h400": 3}}
     reg = {"input": {}, "holding": {}, "discrete": {}, "coil": {}}
     for p in nf.punkter(nf.FORSTE + k):
         raa = round(leser.get(p["description"], 0) / p["scale"] / (10 if p["unit"] == "l/s" else 1))
         if p["type"] == "u32":
-            reg[p["function"]].update({p["address"]: raa >> 16, p["address"] + 1: raa & 0xFFFF})
+            hoy = p.get("order") == "CDAB"                # which of the two registers has the high word
+            reg[p["function"]].update({p["address"] + hoy: raa >> 16, p["address"] + 1 - hoy: raa & 0xFFFF})
         else:
             reg[p["function"]][p["address"]] = bool(raa) if p["function"] in ("discrete", "coil") else raa & 0xFFFF
     for nr, v in {**kjennes[k], **mer}.items():
@@ -3456,7 +3471,7 @@ def fabrikk():
         rart += [f"{k}: {p['name']}" for p, q in zip(nb, en) if not p["description"] or not q["description"] or p["scale"] <= 0 or "\u2014" in p["description"] + q["description"]
                  or (p["unit"] and p["units"] == p["unit"] and p["unit"] not in ("kW/m³/s", "J/m³"))]
     al = nf.gold_alarmer()
-    sjekk("fabrikk: registerlistene som følger med er hele, med norsk og engelsk på hvert register", len(kinds) == 14 and not rart, str(rart)[:300])
+    sjekk("fabrikk: registerlistene som følger med er hele, med norsk og engelsk på hvert register", len(kinds) == 17 and not rart, str(rart)[:300])
     sjekk("fabrikk: hver alarm på en GOLD har navn på begge språk, og nummeret gir registeret", len(al) == 585 and al[(27, 8)] == ("Avtrekksfilteret er tett", "The extract filter is dirty") and al[(55, 1)][0] == "Avtrekksvifte 1A, ingen kontakt"
           and next(p["address"] for p in nf.punkter("fabrikk_gold") if p["name"] == "Alarm 27:8") == 897, str(len(al)))
 
@@ -3479,7 +3494,7 @@ def fabrikk():
     feil = {}
     for k in kinds:
         for streng in (False, True):
-            r = kjor(hvem(fabrikk_enhet(k, streng and k not in ("corrigo3", "corrigo4", "corrigo5", "climatix"))))      # these answer for all addresses, by their own documents
+            r = kjor(hvem(fabrikk_enhet(k, streng and k not in ("corrigo3", "corrigo4", "corrigo5", "climatix", "daikin", "daikin_cz", "daikin_mcq"))))      # these answer for all addresses, by their own documents
             if r[0] != nf.FORSTE + k or r[1] > 20:
                 feil[(k, streng)] = r
     sjekk("fabrikk: hvert aggregat kjennes igjen på registrene sine, også når det sier nei til adresser som ikke finnes", not feil, str(feil))
@@ -3502,6 +3517,12 @@ def fabrikk():
     nf.rett("y", "fabrikk_corrigo3", nf.punkter("fabrikk_corrigo3"), bare)
     sjekk("fabrikk: 0 fra en inngang uten føler er ingen verdi, men 0 grader ute er 0 grader", v[navn["RoomTemp1"]] is None and v[navn["SupplyAirTemp"]] == 19.4 and kaldt[navn["OutDoorTemp"]] == 0 and kaldt[navn["RoomTemp2"]] is None
           and bare == {navn["OutDoorTemp"]: 0.0, navn["RoomTemp1"]: None}, str({k: v.get(o) for k, o in navn.items() if "Temp" in k}))
+    dk = {k: ({p["name"]: nm.point_record(p)["objid"] for p in nf.punkter("fabrikk_" + k)}, kjor(hvem(fabrikk_enhet(k), les="fabrikk_" + k))[0]) for k in ("daikin", "daikin_cz")}
+    les_ = lambda k, n: dk[k][1].get(dk[k][0][n])
+    sjekk("fabrikk: timene på en Daikin har det lave ordet først, som i eksempelet i dokumentet, og en krets som teller fra null sies som de andre", (les_("daikin", "C1Comp1Hours"), les_("daikin", "EvapLvgWTemp"), les_("daikin_cz", "C1State"), les_("daikin_cz", "C2State"))
+          == (99900, 7.1, 3, 1), str([les_("daikin", "C1Comp1Hours"), les_("daikin_cz", "C1State")]))
+    sjekk("fabrikk: regulatoren i en varmepumpe fra Daikin sier den er fra Siemens, og blir ikke tatt for et ventilasjonsaggregat", kjor(hvem(fabrikk_enhet("daikin_mcq"), "Siemens Building Technologies"))[0] == "fabrikk_daikin_mcq"
+          and kjor(hvem(fabrikk_enhet("climatix"), "Siemens Building Technologies"))[0] == "fabrikk_climatix" and kjor(hvem(fabrikk_enhet("daikin_mcq", h11=0)))[0] is None and kjor(hvem(fabrikk_enhet("daikin_mcq", h300=0)))[0] is None)
     pk = [{"name": f"Alarm {g}:{n_} cut to fit", "type": "binary-input"} for g, n_ in list(al)[:120]] + [{"name": "SA temperature", "type": "analog-input"}]
     sjekk("fabrikk: alarmene til en GOLD på BACnet får de samme ordene, og et par punkter som heter likt hos andre får ingen", nf.merk(pk) == 120 and pk[0]["sagt"] == list(al[list(al)[0]]) and "sagt" not in pk[-1] and nf.merk(pk[:3]) == 0)
 
@@ -3549,7 +3570,7 @@ def fabrikk():
     liste = kall("/api/modbus/kart")["kart"]
     sjekk("fabrikk: en gjenkjenning noen har sagt nei til kommer ikke tilbake av seg selv", raa is True and not igjen.get("forslag") and igjen["model_name"] == "", str(igjen)[:200])
     sjekk("fabrikk: et eget navn legges over lista, som blir stående som den er", e.get("status") == "done" and p[navn["SupplyAirTemp"]] == "Tilluft kantine" and p[navn["ExtractAirTemp"]] == "ExtractAirTemp"
-          and not (Path(DATAMAPPE) / "modbus" / "kart" / "fabrikk_corrigo3.json").exists() and sum(1 for x in liste if x.get("fabrikk")) == 14, str(e))
+          and not (Path(DATAMAPPE) / "modbus" / "kart" / "fabrikk_corrigo3.json").exists() and sum(1 for x in liste if x.get("fabrikk")) == 17, str(e))
     u = vent_jobb(kall("/api/modbus/utforsk", {"address": adr, "til": 700})["job_id"])["result"]
     p = {x["objid"]: x["name"] for x in les(adr)["points"]}
     sjekk("fabrikk: «Finn registre» beholder navnene på dem som er kjent, og viser resten ved siden av", u["count"] > 1500 and p[navn["SupplyAirTemp"]] == "Tilluft kantine" and p[navn["ExtractAirTemp"]] == "ExtractAirTemp" and "HR600" in p.values(), str(u)[:200])
@@ -5054,6 +5075,7 @@ def kjor_tester():
     _ek = _nx.anbefaling(_nx.analyser(_es), _es)
     sjekk("nabu: kjøling er 330, 350 og 370", len(_ek["kjol"]) >= 2 and all(x_[:3] in ("330", "350", "370") for x_ in _ek["kjol"]), str(_ek["kjol"]))
     __import__("selvtest_statsbygg").kjor(sjekk)
+    __import__("selvtest_runde").kjor(sjekk)
     if __import__("nabu_kilder").har_modul():
         # the pages of such a unit, and a central with a valve that only opens, a circuit that divides, a mixing valve and water meters
         _gf = _nx.forhand({"enheter": [{"navn": "XX_36003", "rader": [list(r_) for r_ in _gr]}], "anlegg": "T", "valg": {}})

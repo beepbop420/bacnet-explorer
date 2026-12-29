@@ -73,7 +73,7 @@
       antall += med.length;
     }
     if (!antall) { toast(T('Ingen punkter å eksportere', 'No points to export'), true); return false; }
-    if (hele) lastNed(lagZip(poster), `NABE_EDE_${new Date().toISOString().slice(0, 10)}.zip`);
+    if (hele) lastNed(lagZip(poster), `NABE_EDE_${dagNaa()}.zip`);
     else poster.forEach(([navn, tekst], i) => setTimeout(() => downloadText(tekst, navn, false), i * 350));
     toast(T(`${antall} punkter eksportert som EDE`, `${antall} points exported as EDE`)
       + (mislyktes ? T(`. ${mislyktes} enheter svarte ikke på tilleggsegenskapene, de kolonnene er tomme.`, `. ${mislyktes} devices did not answer for the extra properties, those columns are empty.`) : ''), !!mislyktes);

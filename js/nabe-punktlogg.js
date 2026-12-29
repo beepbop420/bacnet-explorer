@@ -98,7 +98,7 @@
     try { await api('/api/punktlogg', {nokkel: D.nokkel, data: D}); } catch { skitten = true; }
   }
   async function tikk() {
-    if (typeof S === 'undefined' || !S.devices || !S.devices.length) return;
+    if (typeof S === 'undefined' || !S.devices || !S.devices.length || iFortid()) return;
     const k = planNokkel();
     if (!k) return;
     if (k !== nokkel || !D) { if (D && skitten) await lagre(); await last(k); }

@@ -145,6 +145,7 @@ def modul_filer() -> tuple[str, ...]:
     return tuple(sorted(ut))
 
 
+@functools.lru_cache(maxsize=1)
 def px_prefiks() -> str:
     """The module's own folder of older includes (px/<prefix>/include/coil/...), found in the module, else the
     template folder's modul_prefiks.txt."""
