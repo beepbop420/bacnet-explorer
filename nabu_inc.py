@@ -210,7 +210,7 @@ def velg(fil: str, plant, o: str, ord_, tekst: dict[str, str] | None = None) -> 
         navn = {"Tag": re.sub(r"^.*_(?=(SB|JP)$)", "", nm._dec(o.rsplit("/", 1)[-1]))}        # SYD_SB in the folder RAD: the circuit has its own heading
         if art in ("pump", "fan"):
             v = {"slotPathS": x("S"), "slotPathD": x("D"), "slotPathA": x("A"), "slotPathC": x("C"), "slotPathKMD": x("KMD"),
-                 "slotPathXS": "slot:NA", "slotPathPopup": ord_(o) if o in plant.kjent else x("S") if r.get("S") else x("D")}
+                 "slotPathXS": "slot:NA", "slotPathPopup": ord_(o) if o in plant.kjent else next((x(k) for k in ("S", "D", "C", "A") if r.get(k)), "slot:NA")}      # nothing to open hides the whole symbol
             if r.get("PV") == o:
                 v |= {"slotPathC": "slot:NA"} if r.get("S") else {}
                 v |= {"slotPathD": "slot:NA", "slotPathA": "slot:NA"}

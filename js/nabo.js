@@ -533,7 +533,7 @@ function naboRad(p, t, o, anlegg, enhetNavn, rett, sbInn) {
     hale: !!hale, stiRen, grunn, smart: !!smart, sdKode, beskrSd,
     ...(sb ? {merke: sti.replace(/\./g, '_'), fysisk: sb.c, merkeLest: sb.lest && sti === stiAuto, stiNO} : null),
     auto: {sti: stiAuto, beskr: beskrAuto, enhet: enhetAuto, des: desAuto, trend: sd.trend, klasse: sd.klasse},
-    rett,
+    rett, tfm: typeof tfmAvEngelsk === 'function' ? tfmAvEngelsk(p) : null,
   };
 }
 

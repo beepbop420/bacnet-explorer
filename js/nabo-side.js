@@ -151,6 +151,33 @@ function niagaraVennlig(sti) {
   return String(sti).replace(/[æøåÆØÅ]/g, c => bytt[c]).replace(NIAGARA_OK, '_').replace(/_{2,}/g, '_').replace(/_?\._?/g, '.').replace(/^[_.]+|[_.]+$/g, '');
 }
 
+/* An air handler named in English has no codes to draw a system picture from. What each point is has been read from its name, so the code it
+   would have had can be written. Only the system number is a guess, and it is taken from the name when there is one in it. */
+const TFM_KODE = {'temp:ute': 'RT901', 'temp:tilluft': 'RT401', 'temp:ettergjenvinner': 'RT402', 'temp:avtrekk': 'RT501', 'temp:avkast': 'RT502', 'vifte:tilluft': 'JV401', 'vifte:avtrekk': 'JV501', 'ventil:varmebatteri': 'SB401', 'ventil:kjolebatteri': 'SB402',
+  'ventil:ettervarme': 'SB403', 'ventil:forvarme': 'SB404', 'pumpe:varmebatteri': 'JP401', 'pumpe:kjolebatteri': 'JP402', 'pumpe:ettervarme': 'JP403', 'pumpe:forvarme': 'JP404', 'spjeld:inntak': 'KA401', 'spjeld:avkast': 'KA501', 'gjenvinner:gjenvinner': 'LX401',
+  'trykk:tilluft': 'RP401', 'trykk:avtrekk': 'RP501', 'mengde:tilluft': 'RF401', 'mengde:avtrekk': 'RF501', 'filter:inntak': 'RD401', 'filter:avtrekk': 'RD501', 'co2:avtrekk': 'RY501', 'fukt:tilluft': 'RH401', 'fukt:avtrekk': 'RH501', 'frost:varmebatteri': 'QT401'};
+const TFM_HALE = {pv: '', sp: '_SP', paadrag: '_AO', drift: '_Drift', start: '_Start', alarm: '_Feil'};
+function tfmAvEngelsk(p) {
+  if (!p || p._fab !== 'engelsk' || !window.nabeTolk) return null;
+  const x = p._feng ? window.nabeTolk.tolkPunkt(p).fast : null, kode = x && TFM_KODE[`${x.art}:${x.sted || x.hvor || ''}`], hale = x && TFM_HALE[x.rolle];
+  return {agg: p._fsys || '', kode: kode && hale !== undefined && !(x.art === 'frost') ? kode + hale : kode || ''};
+}
+function tfmForslag(rader) {
+  const med = rader.filter((x) => x.tfm && x.rett.sti === undefined && !x.merke); if (!med.length) return null;
+  const flereI = new Set(med.filter((x) => x.tfm.agg).map((x) => x.enhetNavn)), brukt = new Set(rader.map((x) => (/(?:^|\D)360\.(\d{3})(?!\d)/.exec(x.sti) || [])[1]).filter(Boolean)), nr = new Map(), ut = new Map(), tatt = new Set(rader.map((x) => `${x.enhetNavn}|${x.sti}`));
+  const egne = med.filter((x) => x.tfm.agg || !flereI.has(x.enhetNavn)), nk = (x) => `${x.enhetNavn}|${x.tfm.agg}`, sagt = (x) => { const m = /(?:AHU|RTU|MAU|DOAS|AIRHANDLER|LTA)\D{0,2}(\d{1,3})(?!\d)/i.exec(x.tfm.agg || x.enhetNavn) || /(?:AHU|RTU|MAU|DOAS|LTA)\D{0,2}(\d{1,3})(?!\d)/i.exec(x.navn); return m ? m[1].padStart(3, '0') : ''; };
+  const gi = (k, n) => { nr.set(k, n); brukt.add(n); };
+  for (const x of egne) { const n = sagt(x); if (!nr.has(nk(x)) && n && n !== '000' && !brukt.has(n)) gi(nk(x), n); }
+  for (const x of egne) if (!nr.has(nk(x))) { let n = 1; while (brukt.has(String(n).padStart(3, '0'))) n++; gi(nk(x), String(n).padStart(3, '0')); }
+  for (const x of egne) {
+    const foran = `360.${nr.get(nk(x))}.`, eget = niagaraVennlig(x.navn).replace(/\./g, '_');
+    for (const v of [x.tfm.kode && foran + x.tfm.kode, foran + eget]) if (v && !tatt.has(`${x.enhetNavn}|${v}`)) { tatt.add(`${x.enhetNavn}|${v}`); ut.set(x.key, v); break; }
+  }
+  return {rader: egne.filter((x) => ut.has(x.key)), blir: (x) => ut.get(x.key) || x.sti, antall: nr.size};
+}
+
+const tfmGi = (eng) => settRett(eng.rader.flatMap((x) => [[x.key, 'sti', eng.blir(x)], ...(x.sagtNb && x.rett.beskr === undefined && x.beskr === x.navn ? [[x.key, 'beskr', x.sagtNb]] : [])]));
+
 const flere = (n, en, mange) => `${n} ${n === 1 ? en : mange}`;
 // The example shown is one with a component code, where the rule is easy to recognise.
 function eksHale(kan) {
@@ -196,7 +223,12 @@ function finnRaad(r) {
     T('Instansnummeret settes bak den andre.', 'The instance number goes behind the second one.'), T('Skill dem', 'Tell them apart'),
     () => retteMange(like, 'sti', x => `${x.sti}_${x.inst}`, rader), [like[0].sti, `${like[0].sti}_${like[0].inst}`], like, x => `${x.sti}_${x.inst}`);
 
-  const rare = rader.filter(x => x.sti.search(NIAGARA_OK) >= 0);
+  const eng = o.pxModul === 'statsbygg' ? null : tfmForslag(rader), med = eng && (eng.rader.find((x) => /RT401$/.test(eng.blir(x))) || eng.rader[0]);
+  if (med) legg('engelsk', 'bor', T(`${flere(eng.antall, 'aggregat', 'aggregater')} har engelske navn`, eng.antall === 1 ? '1 air handler has English names' : `${eng.antall} air handlers have English names`),
+    T('NABO vet hva punktene er, og kan gi dem tagger etter TFM. Systemnummeret er gjettet, så se på det.', 'NABO knows what the points are, and can tag them the TFM way. The system number is a guess, so look at it.'), T('Gi dem TFM-tagger', 'Give them TFM tags'),
+    () => tfmGi(eng), [med.sti, eng.blir(med)], eng.rader, eng.blir);
+
+  const rare = rader.filter(x => x.sti.search(NIAGARA_OK) >= 0 && !(eng && x.tfm));
   if (rare.length) legg('tegn', 'bor', T(`${flere(rare.length, 'tagg', 'tagger')} har mellomrom eller spesialtegn`, rare.length === 1 ? '1 tag has spaces or special characters' : `${rare.length} tags have spaces or special characters`),
     T('Niagara skriver dem om med koder. Er tegnene meningen, la dem stå.', 'Niagara writes them as codes. If the characters are intended, leave them.'), T('Gjør dem rene', 'Clean them'),
     () => retteMange(rare, 'sti', x => niagaraVennlig(x.sti), rader), [rare[0].sti, niagaraVennlig(rare[0].sti)], rare, x => niagaraVennlig(x.sti));

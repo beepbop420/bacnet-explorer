@@ -1087,8 +1087,8 @@
     const systemene = valgt.type === 'aggregat' ? [valgt.s] : valgt.l, staar = systemene.flatMap(s => alarmerI(s).map(p => ({s, p})));
     const under = (s, p) => [systemene.length > 1 ? esc(s.id) : '', window.nabeFolg ? window.nabeFolg.sidenHtml(SK.ip, p.objid) : ''].filter(Boolean).join(', ');
     const alarmHtml = `<div class="sk-alarmer"${staar.length || taus() ? '' : ' hidden'}>${tausLinje(T('Tegningen viser det som sist ble lest.', 'The drawing shows what was read last.'))}${staar.slice(0, 8).map(({s, p}) => `<button type="button" data-o="${esc(p.objid)}" title="${esc(p.name || '')}"><i class="bjelle" aria-hidden="true"></i><b>${esc(alarmNavn(p))}</b>${under(s, p) ? `<small>${under(s, p)}</small>` : ''}</button>`).join('')}${staar.length > 8 ? `<span>${T(`og ${staar.length - 8} til`, `and ${staar.length - 8} more`)}</span>` : ''}</div>`;
-    const topp = valgt.type === 'aggregat' ? himmelBort(r.hoyde) : 0;
-    const html = `${alarmHtml}<div class="sk-lerret${taus() ? ' taus' : ''}"><svg viewBox="0 ${topp} ${r.bredde} ${r.hoyde - topp}" style="min-width:${Math.round(r.bredde * .76)}px" role="img" aria-label="${esc(valgt.navn)}">${r.svg}</svg><div class="tg-livlag" data-levende="liv" aria-hidden="true"></div></div><div class="sk-under-tegning">${vekslerVelger ? `<div class="sk-tegnet"><span title="${esc(T('Punktene sier ikke hvilken type det er. Velg den som står der, så huskes det.', 'The points do not say which kind it is. Choose the one that is there, and it is remembered.'))}">${T('Tegnet som', 'Drawn as')}</span>${vekslerVelger}</div>` : ''}
+    const topp = valgt.type === 'aggregat' ? himmelBort(r.hoyde, r.himmel) : 0;
+    const html = `${alarmHtml}<div class="sk-lerret${taus() ? ' taus' : ''}"><svg viewBox="0 ${topp} ${r.bredde} ${r.hoyde - topp}" style="min-width:${Math.round(r.bredde * .73)}px" role="img" aria-label="${esc(valgt.navn)}">${r.svg}</svg><div class="tg-livlag" data-levende="liv" aria-hidden="true"></div></div><div class="sk-under-tegning">${vekslerVelger ? `<div class="sk-tegnet"><span title="${esc(T('Punktene sier ikke hvilken type det er. Velg den som står der, så huskes det.', 'The points do not say which kind it is. Choose the one that is there, and it is remembered.'))}">${T('Tegnet som', 'Drawn as')}</span>${vekslerVelger}</div>` : ''}
       ${taggerHtml(r.brukt)}
       ${vpHtml}
       ${rest.length || rom ? `<div class="sk-rest"><span class="sk-rest-t">${T('Også i systemet', 'Also in the system')}</span>${rom}${rest.map(k => {
@@ -1272,7 +1272,7 @@
   }
 
   /* An air handler has sky over its roof. In a low window that is what is given up, so the valves at the bottom are not cut in two. */
-  const himmelBort = (h) => Math.max(0, Math.min(46, Math.round(h + 298 - window.innerHeight)));
+  const himmelBort = (h, ledig = 46) => Math.max(0, Math.min(ledig, Math.round(h + 298 - window.innerHeight)));
   let himmelTid = 0; window.addEventListener('resize', () => { clearTimeout(himmelTid); himmelTid = setTimeout(() => { if (!wrap.hidden) { tegn(); synkLiv(); } }, 120); });
   /* The same drawing with new numbers is changed where it stands. Another drawing is another drawing: parts of the old one that were made
      into parts of the new one slid and changed colour on the way. */

@@ -96,7 +96,7 @@
       q.tx = q.side > 0 ? ut['1'] + GAARD / 2 : -(ut['-1'] + GAARD / 2 + q.tw); ut[q.side] += q.tw + GAARD;
       if (q.x === null) q.x = q.tx + (G.foerste ? 0 : q.side * 40);
     }
-    G.ende = [-ut['-1'], ut['1']]; G.dyp = Math.max(SPOR0, ...[...G.ks.values()].filter((s) => s.am).map((s) => s.m)) + SKAP.h / 2 + (G.pc.flere && !G.kort.some((k) => k.hvile) ? 46 : 26);
+    G.ende = [-ut['-1'], ut['1']]; G.dyp = Math.max(SPOR0, ...[...G.ks.values()].filter((s) => s.am).map((s) => skapY(s.m))) + SKAP.h / 2 + (G.pc.flere && !G.kort.some((k) => k.hvile) ? 46 : 26);
     if (rolig()) for (const q of G.rekke) { q.x = q.tx; q.w = q.tw; q.syn = 1; for (const f of q.fl.values()) { f.x = f.tx; f.bw = f.ww; f.bh = f.wh; } for (const v of q.vin.values()) { v.x = v.tx; v.y = v.ty; v.s = 1; v.lys = lysAv(q, v); } }
     if (valg.rett && !rolig()) for (const q of G.rekke) { q.x = q.tx; q.w = q.tw; q.syn = 1; for (const f of q.fl.values()) { f.x = f.tx; f.bw = f.ww; f.bh = f.wh; } for (const v of q.vin.values()) { v.x = v.tx; v.y = v.ty; v.s = 1; v.lys = 0; v.tid = naa + 330 + v.t * 560; } }
     if (G.foerste && G.B) { G.K = heleBildet(); G.hel = true; if (!rolig() && !valg.rett) { const m = {...G.K}; G.K = {x: m.x, y: m.y - 26 / m.z, z: m.z * .9}; fly(m, 1100, true); } G.foerste = false; }
@@ -160,7 +160,7 @@
   }
   const tilpass = () => fly(heleBildet(), 0, true);
   // Down to the cabinet, with NABE's feet over it so one knows where one is.
-  function flySkap() { const bunn = Math.max(...[...G.ks.values()].map((s) => s.m)) + 34; fly(kameraTil([-SKAP.b / 2 - 90, -92, SKAP.b / 2 + 90, bunn + (G.marg.tid ? (G.marg.tid - G.marg.b) / 1.5 : 0)], 1.75, 14)); }
+  function flySkap() { const bunn = Math.max(...[...G.ks.values()].map((s) => skapY(s.m))) + 34; fly(kameraTil([-SKAP.b / 2 - 90, -92, SKAP.b / 2 + 90, bunn + (G.marg.tid ? (G.marg.tid - G.marg.b) / 1.5 : 0)], 1.75, 14)); }
   function flyHus(key) { const q = G.hus.get(key); if (q) fly(kameraTil([q.tx - 26, -(q.th + 62), q.tx + q.tw + 26, 34], 5)); }
   function flyEnhet(id) {
     for (const q of G.rekke) { const v = q.vin.get(id); if (!v || !v.d) continue; const x = q.tx + v.f.tx + v.tx, y = v.ty, b = klem(200, G.B * .24, 330) / V.b; fly(midt(x + V.b / 2, y + V.h / 2, Math.min(b, ZMAX))); return true; }
@@ -213,21 +213,24 @@
   }
 
   /* One cable, from the cabinet under the PC along its lane and up into the house. */
-  const spor = (q) => { const s = G.ks.get(q.h.kort); return s ? s.y : SPOR0; };
+  /* The boxes keep a size that can be read when the street is far away, and the room between them has to keep up: two adapters in use lay
+     on top of each other in a small window. */
+  const skapY = (y) => SPOR0 + (y - SPOR0) * klem(1, 37 / (SPOR * G.K.z), 2.2);
+  const spor = (q) => { const s = G.ks.get(q.h.kort); return s ? skapY(s.y) : SPOR0; };
   /* The drawers of the cabinet. Those in use have a lane each. Under them, when asked for, come those that are not: they slide out from
      under the last one, a little after each other, and in again the same way. One that is taken into use glides up among the others. */
   // Where the line about the other adapters stands: always the same air under the last drawer, which is drawn larger than its place when the street is far away.
   const flereY = () => { const z = G.K.z; return Y(nederst()) + SKAP.h / 2 * z * Math.max(1, .82 / z) + 20; };
-  const nederst = () => SPOR0 + Math.max(0, G.kort.filter((k) => !k.hvile).length - 1) * SPOR;
+  const bunnM = () => SPOR0 + Math.max(0, G.kort.filter((k) => !k.hvile).length - 1) * SPOR, nederst = () => skapY(bunnM());
   function skuffer(naa) {
-    const bunn = nederst(), bruk = G.kort.filter((k) => !k.hvile).length, na = rolig(), n = G.kort.length;
+    const bunn = bunnM(), bruk = G.kort.filter((k) => !k.hvile).length, na = rolig(), n = G.kort.length;
     G.kort.forEach((k, i) => {
       const m = k.hvile ? bunn + 38 + (i - bruk + 1) * 42 : SPOR0 + i * SPOR, s = G.ks.get(k.ip) || {y: k.hvile && !na ? bunn : m, a: k.hvile && !na ? 0 : 1, h: k.hvile ? 1 : 0, o: 0, fra: k.hvile ? naa + (i - bruk) * 42 : 0};
       Object.assign(s, {k, m, am: 1}); if (na) { s.y = m; s.a = 1; s.h = k.hvile ? 1 : 0; } G.ks.set(k.ip, s);
     });
     const her = new Set(G.kort.map((k) => k.ip)); let j = 0; for (const [ip, s] of [...G.ks].reverse()) if (!her.has(ip)) { if (na) { G.ks.delete(ip); continue; } if (s.am) s.fra = naa + j++ * 26; s.m = bunn; s.am = 0; } G.antKort = n;
   }
-  function kabel(q, f, i) { const x = q.x + f.x + f.bw / 2, s = x < 0 ? -1 : 1, y = spor(q) + (i - (q.fl.size - 1) / 2) * 3.4; return {s, x, y, x0: s * SKAP.b / 2, l1: Math.max(0, Math.abs(x) - SKAP.b / 2 - R), l2: R * Math.PI / 2, l3: y - R}; }
+  function kabel(q, f, i) { const x = q.x + f.x + f.bw / 2, s = x < 0 ? -1 : 1, y = spor(q) + (i - (q.fl.size - 1) / 2) * 3.4, kant = SKAP.b / 2 * Math.max(1, .82 / G.K.z); return {s, x, y, x0: s * kant, l1: Math.max(0, Math.abs(x) - kant - R), l2: R * Math.PI / 2, l3: y - R}; }
   /* Where a line is cut, as a length along it: by the cabinet when it is the adapter, just under the ground when it is the house or
      one wing of it. That is where to go and look. */
   function brudd(q, f, k) { const kort = G.kort.find((x) => x.ip === q.h.kort); return kort && kort.brudd ? 30 : q.h.brudd || (q.h.bruddFl && q.h.bruddFl.has(f.id)) ? k.l1 + k.l2 + k.l3 - 30 : 0; }
@@ -349,14 +352,14 @@
     const s = Math.max(1, .82 / z);
     const bunn = nederst(), hvil = [...G.ks.values()].filter((q) => q.h > .02 && q.a > .02);
     // Down to those that are not in use there is a shaft and no cable.
-    if (hvil.length) { const y1 = Math.max(...hvil.map((q) => q.y)); c.globalAlpha = Math.max(...hvil.map((q) => q.a * q.h)); c.lineWidth = klem(1.4, 2.4 * z, 14); c.lineCap = 'round'; c.setLineDash([klem(.1, .1 * z, 1), klem(5, 7.5 * z, 44)]); c.strokeStyle = N.ror; c.beginPath(); c.moveTo(X(0), Y(bunn + SKAP.h / 2 + 30)); c.lineTo(X(0), Y(y1)); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; }
+    if (hvil.length) { const y1 = Math.max(...hvil.map((q) => skapY(q.y))); c.globalAlpha = Math.max(...hvil.map((q) => q.a * q.h)); c.lineWidth = klem(1.4, 2.4 * z, 14); c.lineCap = 'round'; c.setLineDash([klem(.1, .1 * z, 1), klem(5, 7.5 * z, 44)]); c.strokeStyle = N.ror; c.beginPath(); c.moveTo(X(0), Y(bunn + SKAP.h / 2 + 30)); c.lineTo(X(0), Y(y1)); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; }
     if (G.pc.flere) { const over = G.over && G.over.kort === '+'; skriv(c, G.pc.flere, X(0), flereY(), over ? N.tekst : N.svak, 400, 12, 'center'); }
     for (const q of hvil) tomSkuff(c, z, s, q);
     if (G.kort.length) { const y0 = Y(0), y1 = Y(bunn); c.lineWidth = klem(2, 7 * z, 40); c.strokeStyle = N.ror; c.beginPath(); c.moveTo(X(0), y0); c.lineTo(X(0), y1); c.stroke(); }
     if (z > .8) skriv(c, G.pc.navn, X(0) + 12, Y(0) + klem(16, 24 * z, 34), N.under, 400, 12);
     G.ks.forEach((q) => {
       const k = q.k; if (q.h > .5) return;
-      const b = SKAP.b * z * s, h = SKAP.h * z * s, x = X(0) - b / 2, y = Y(q.y) - h / 2, over = G.over && G.over.kort === k.ip, v = G.valgt === 'k:' + k.ip;
+      const b = SKAP.b * z * s, h = SKAP.h * z * s, x = X(0) - b / 2, y = Y(skapY(q.y)) - h / 2, over = G.over && G.over.kort === k.ip, v = G.valgt === 'k:' + k.ip;
       rund(c, x, y, b, h, klem(5, 10 * z * s, 24)); c.fillStyle = over || v ? '#2d3d68' : N.skap; c.globalAlpha = k.igang ? 1 : .7; c.fill(); c.lineWidth = 1; c.strokeStyle = v ? N.tekst : 'rgba(207,218,238,.22)'; c.stroke();
       const p = 12 * Math.max(1, z * s * .8), tall = k.svar || ''; const tb = tall ? skriv(c, tall, x + b - p, y + h / 2 + 4, N.under, 400, 11.5, 'right') : 0;
       skriv(c, k.navn, x + p, y + h / 2 - 2.5, N.tekst, 500, 12.5, 'left', b - 2 * p - tb - 8); skriv(c, k.under, x + p, y + h / 2 + 11.5, N.svak, 400, 11, 'left', b - 2 * p - tb - 8); c.globalAlpha = 1;
@@ -366,7 +369,7 @@
   /* An adapter that is not in use: an outline with nothing in it, and its plug hanging beside the socket. Pointed at, the plug lifts
      towards it, and that is what a press will do. */
   function tomSkuff(c, z, s, q) {
-    const k = q.k, u = z * s, b = SKAP.b * u, h = 31 * u, x = X(0) - b / 2, y = Y(q.y) - h / 2, valgt = G.valgt === 'k:' + k.ip, o = Math.max(q.o, valgt ? 1 : 0), p = 12 * Math.max(1, u * .8); if (y > G.H + 40 || y + h < -40) return;
+    const k = q.k, u = z * s, b = SKAP.b * u, h = 31 * u, x = X(0) - b / 2, y = Y(skapY(q.y)) - h / 2, valgt = G.valgt === 'k:' + k.ip, o = Math.max(q.o, valgt ? 1 : 0), p = 12 * Math.max(1, u * .8); if (y > G.H + 40 || y + h < -40) return;
     c.save(); c.globalAlpha = q.a * q.h; rund(c, x, y, b, h, klem(5, 9 * u, 22)); c.fillStyle = N.jord2; c.fill(); c.globalAlpha = q.a * q.h * o * .55; c.fillStyle = N.skap; c.fill(); c.globalAlpha = q.a * q.h;
     c.setLineDash([klem(2.5, 3.2 * u, 12), klem(3, 4 * u, 14)]); c.lineCap = 'butt'; c.lineWidth = klem(1, 1.1 * u, 3); c.strokeStyle = o > .5 ? N.under : '#3a4a78'; c.stroke(); c.setLineDash([]);
     skriv(c, k.navn, x + p, y + h / 2 - 1.5, o > .5 ? N.tekst : N.under, 500, 12.5, 'left', b - 2 * p); skriv(c, k.under, x + p, y + h / 2 + 11.5, N.svak, 400, 11, 'left', b - 2 * p);
@@ -495,7 +498,7 @@
   function treffer(sx, sy) {
     const w = verden(sx, sy), s = Math.max(1, .82 / G.K.z), n = klem(.45, G.K.z, 2.4) / G.K.z;
     if (Math.abs(w.x) < 34 * n && w.y < 0 && w.y > -70 * n) return {slag: 'nabe', key: 'nabe'};
-    for (const [ip, q] of G.ks) if (q.am && w.x > -SKAP.b / 2 * s && w.x < (SKAP.b / 2 + 34 * q.h) * s && Math.abs(w.y - q.y) < SKAP.h / 2 * s) return {slag: 'kort', kort: ip};
+    for (const [ip, q] of G.ks) if (q.am && w.x > -SKAP.b / 2 * s && w.x < (SKAP.b / 2 + 34 * q.h) * s && Math.abs(w.y - skapY(q.y)) < SKAP.h / 2 * s) return {slag: 'kort', kort: ip};
     if (G.pc.flere && Math.abs(w.x) < 100 * s && Math.abs(Y(w.y) - flereY() + 4) < 13) return {slag: 'kort', kort: '+'};
     for (const q of G.rekke) {
       const m = 10 / G.K.z; if (w.x < q.x - m || w.x > q.x + q.w + m || w.y < -q.th - 44 / G.K.z || w.y > 30 / G.K.z) continue;

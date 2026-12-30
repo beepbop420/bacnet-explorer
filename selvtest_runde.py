@@ -913,6 +913,21 @@ def _engelsk(sjekk) -> None:
     sjekk("navn: to aggregater på én regulator holdes fra hverandre", r["to"][1] == "AHU 1//temp/tilluft/pv" and r["to"][8] == "AHU 2//temp/tilluft/pv", str(r["to"]))
     sjekk("navn: Siemens sine navn og hele engelske ord leses likt", r["sie"][1:] == ["//temp/tilluft/pv", "//temp/avtrekk/pv", "//vifte/tilluft/paadrag", "//ventil/varmebatteri/paadrag", "//pumpe/varmebatteri/start", "//gjenvinner/gjenvinner/paadrag"] and r["ord"][3] == "//vifte/tilluft/paadrag", str((r["sie"], r["ord"])))
     sjekk("navn: et anlegg med norske merker røres ikke, og RT alene lager ikke rom", r["norsk"][0] == "" and r["norsk"][1] == "360.001//temp/4/pv" and not any(x.split("/")[1] == "77" for x in r["rt"][1:]), str((r["norsk"], r["rt"])))
+    e = _node(_ENGELSK.rsplit("console.log", 1)[0] + r"""
+const s = fs.readFileSync('js/nabo-side.js', 'utf8'), a1 = s.indexOf('const NIAGARA_OK'), a2 = s.indexOf('const tfmGi');
+const f = new Function('window', s.slice(a1, a2) + ';return {tfmAvEngelsk, tfmForslag};')(w);
+const rad = (enh, navn) => { const q = l(navn); t.naboer(q, enh); return q.map((p) => ({key: enh + p.name, navn: p.name, enhetNavn: enh, sti: p.name, rett: {}, tfm: f.tfmAvEngelsk(p)})); };
+const r = [...rad('AHU104', a), ...rad('RTU 4', a), ...rad('Norsk', '360.001-RT401_MV|360.001-RT501_MV|360.001-JV401_AU|360.001-SB401_AU')], g = f.tfmForslag(r);
+console.log(JSON.stringify({antall: g.antall, blir: g.rader.map((x) => g.blir(x)), uten: f.tfmForslag(r.slice(-4))}));
+""")
+    sjekk("nabo: engelske aggregater får TFM-tagger med nummeret fra navnet, og norske røres ikke", e.get("antall") == 2 and e.get("uten") is None and e["blir"][:7] == ["360.104.RT401", "360.104.RT501", "360.104.RT401_SP", "360.104.JV401_AO", "360.104.JV501_Drift", "360.104.SB401_AO", "360.104.RD401_Feil"]
+          and e["blir"][7] == "360.004.RT401" and len(set(e["blir"])) == 14, str(e)[:500])
+    import nabu_inc
+    from types import SimpleNamespace as _N
+    o = "/x/points/360/004/Diverse/JV401"
+    p = _N(kjent={o + "_AO"}, under={o + "_AO"}, art={o + "_AO": "num"})
+    v = nabu_inc.velg("fan/inc_H.px", p, o, lambda q: "slot:" + q)[1]
+    sjekk("nabu: en vifte som bare har pådrag, har noe å åpne, ellers skjules hele symbolet", "slotPathPopup" not in v or v["slotPathPopup"] == v["slotPathC"] != "slot:NA", str(v))
     sjekk("navn: romkontrolleren er rommet den heter, og ikke et aggregat", r["fcu"][:2] == ["", "/102/temp/rom/pv"] and r["fcu"][4] == "/102/temp/rom/sp" and r["sone"][1] == "/103/temp/rom/pv" and r["sone"][4] == "/104/temp/rom/pv", str((r["fcu"], r["sone"])))
 
 
@@ -975,8 +990,37 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
           "if (!Array.isArray(r.overstyrt)) return;" in tlf and "S.mineLest" in tlf and "S.mine[+" not in tlf and 'mine = [{"naabar": True}]' in vindu)
 
 
+def _traader(sjekk) -> None:
+    """A plain def endpoint and everything given to a thread runs beside the event loop. Calling something off from there, in the moment
+    Windows reported on the same connection, ended the loop: NABE stood on the screen and answered nothing. So none of them may touch it."""
+    import ast
+    tre = ast.parse((HER / "server.py").read_text(encoding="utf-8"))
+    alle = {n.name: n for n in ast.walk(tre) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    start = {n.name for n in tre.body if isinstance(n, ast.FunctionDef) and any(
+        isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and getattr(d.func.value, "id", "") == "app" for d in n.decorator_list)}
+    ruter = len(start)
+    for k in (c for c in ast.walk(tre) if isinstance(c, ast.Call)):
+        navn = getattr(k.func, "attr", "")
+        i_traad = {"to_thread": k.args[:1], "run_in_executor": k.args[1:2], "Thread": [x.value for x in k.keywords if x.arg == "target"]}.get(navn, [])
+        start |= {a.id for a in i_traad if isinstance(a, ast.Name)}
+    funn, sett = [], set()
+    while start:
+        f = start.pop()
+        if f in sett or not isinstance(alle.get(f), ast.FunctionDef):
+            continue
+        sett.add(f)
+        for c in ast.walk(alle[f]):
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr in (
+                    "cancel", "create_task", "ensure_future", "put_nowait", "call_soon", "call_later", "set_result") and getattr(c.func.value, "id", "") != "vakt":
+                funn.append(f"{f} linje {c.lineno}: .{c.func.attr}()")
+            elif isinstance(c, ast.Name):
+                start.add(c.id)
+    sjekk("tråder: ingen annen tråd avlyser noe på løkka, og stopp midt i et skann tar ikke med seg NABE",
+          ruter > 80 and not funn and isinstance(alle["job_cancel"], ast.AsyncFunctionDef), f"{ruter} ruter, {sorted(set(funn))}")
+
+
 def kjor(sjekk) -> None:
-    for f in (_brannmur, _hendelser, _ur_ulest, _objektliste, _en_om_gangen, _uten_navn, _bak_ruter, _kontakt_samtidig, _filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _vakta, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _bevegelse, _engelsk, _halvlest, _kode):
+    for f in (_traader, _brannmur, _hendelser, _ur_ulest, _objektliste, _en_om_gangen, _uten_navn, _bak_ruter, _kontakt_samtidig, _filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _vakta, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _bevegelse, _engelsk, _halvlest, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

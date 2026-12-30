@@ -314,7 +314,12 @@ function tegnAnleggNu() {
   // Compared with what was written last, not with innerHTML: the browser writes it back differently, so it never matched
   if (el._html !== html || !el.firstChild) { el._html = html; el.innerHTML = html; }
   const tl = el.querySelector('.as-kompakt .as-tallene');
-  if (tl) { tl.classList.remove('trang'); tl.classList.toggle('trang', tl.scrollWidth > tl.clientWidth + 1); }
+  if (tl) {
+    const trangt = () => tl.scrollWidth > tl.clientWidth + 1, linje = tl.closest('.as-kompakt');
+    tl.classList.remove('trang'); if (linje) linje.classList.remove('bare-tall');
+    tl.classList.toggle('trang', trangt());
+    if (linje) linje.classList.toggle('bare-tall', trangt());          // a count cut in half says less than none: the heading goes before a number does
+  }
   anKompakt(!apen);
   el.classList.toggle('bad', tall.some(f => alvor(f) === 'bad' || alvor(f) === 'feil'));
   el.classList.toggle('warn', tall.length > 0 && !tall.some(f => alvor(f) === 'bad'));

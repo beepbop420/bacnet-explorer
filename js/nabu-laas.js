@@ -100,7 +100,14 @@ async function bogLaasOpp() {
     const egne = LAAS.bom, bom = d.laas.bom;
     Object.assign(LAAS, {sist: '', linje: '', bom: 0});
     const st = await bogStatus(); BOG.profil = !!st.profil; BOG.egenKode = !!st.egen;
+    // He nods and steps aside, and what he looked after is laid out in the order it is read.
+    const kort = $('naboBogSkjema')?.closest('.laas'), rolig = bevegelseAv();
+    if (kort && !rolig) {
+      kort.dataset.mine = ''; kort.querySelector('.laas-fig').animate([{transform: 'none'}, {transform: 'translateY(4px) scale(1.04,.94)', offset: .35}, {transform: 'translateY(-10px)'}], {duration: 240, easing: 'ease-out', fill: 'forwards'});
+      await kort.animate([{opacity: 1}, {opacity: 1, offset: .45}, {opacity: 0}], {duration: 240, easing: 'ease-in', fill: 'forwards'}).finished.catch(() => {});
+    }
     tegnBogSide();
+    if (kort && !rolig && window.nabeGlatt) window.nabeGlatt.bygg([...document.querySelectorAll('#bogInn .nk-topp, #bogInn .nk-rad, #bogInn .nk-fot')], 0, 28);
     // somebody else has been at the door: that is not a joke
     if (bom > egne && bom >= 3) toast(T(`${bom} feil koder siden sist, den siste ${laasNaar(d.laas.sist)}.`, `${bom} wrong codes since last time, the latest ${laasNaar(d.laas.sist)}.`));
     else if (egne >= 3) toast(laasEn(LAAS_INNE).replace('{n}', egne));

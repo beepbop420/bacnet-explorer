@@ -128,7 +128,7 @@
     if (gj) d += gjenvinner(D, H, xG, yA, yT, KH);
     for (const it of EL.concat(ER)) d += del(it, yA, false);
     for (const it of SL.concat(SR)) d += del(it, yT, true);
-    return {svg: d, bredde: Math.round(W), hoyde: HH};
+    return {svg: d, bredde: Math.round(W), hoyde: HH, himmel: D.status ? (D.status.hvem ? 14 : 26) : 46};          // how much of the top may be given up: the state of the unit is written over its roof
   }
 
   /* The recovery unit goes through both decks. Seen from the side the wheel is a band of thin plates that come down warm from the
@@ -189,7 +189,10 @@
       const kant = br.map((b) => { const v = x; x += b; return v; }); return {g, F, R, nk, xK, br, kant, xB: F.length ? x + 10 : nk ? KILDEB + 6 : 58};
     });
     for (const {g} of G) for (const s of g.kol) { const ven = s.ventiler[0], pum = s.pumper[0], p = ven && tall(signal(ven.k)); s.gaar = s.pumper.some(({k}) => fart(k, H) > 0) || (!pum && !!ven && (p || 0) > .5); }
-    const W = Math.max(W0, KB + 78, ...G.map((q) => q.xB + (q.g.kol.length ? 0 : 20))); let d = '', y0 = 0;
+    let W = Math.max(W0, KB + 78, ...G.map((q) => q.xB + (q.g.kol.length ? 0 : 20))), d = '', y0 = 0;
+    // One circuit too many for the width gave a second row, and half the drawing below the window. A little smaller, all of it is seen at once.
+    const rader = (w) => G.reduce((s, {g, xB}) => { const n = g.kol.length, f = Math.min(n, Math.max(0, Math.floor((w - xB - 20) / KB))); return s + 1 + Math.ceil((n - f) / Math.max(1, Math.floor((w - 78) / KB))); }, 0), naa = rader(W), maks = Math.round(W * 1.37);
+    if (naa > G.length) { let best = naa, v = W; for (let w = W; w <= maks; w += 6) { const r = rader(w); if (r < best) { best = r; v = w; } } W = v; }
     for (const q of G) {
       const {g, nk} = q, n = g.kol.length, forst = Math.min(n, Math.max(0, Math.floor((W - q.xB - 20) / KB))), per = Math.max(1, Math.floor((W - 78) / KB)), rad = Math.ceil((n - forst) / per), jevnt = rad ? Math.ceil((n - forst) / rad) : 0, rader = [g.kol.slice(0, forst)]; for (let i = forst; i < n; i += jevnt) rader.push(g.kol.slice(i, i + jevnt));
       rader.forEach((l, r) => { const o = rekke(q, l, r, r === rader.length - 1, y0, W, D, H, kald); d += o.svg; y0 += o.h; });

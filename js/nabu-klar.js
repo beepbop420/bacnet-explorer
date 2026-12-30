@@ -8,12 +8,20 @@ const nkTelt = (n, en, fl) => `${n} ${n === 1 ? en : fl}`;
 const nkSpm = (stille) => ((BOG.svar && BOG.svar.sporsmal) || []).filter(q => !!q.stille === !!stille);            // the quiet ones have an answer that nearly always is right
 const nkUbesvart = () => nkSpm().filter(q => !(BOG.valg.svar || {})[q.id]);
 
+const nkEngelsk = () => (naboInnst().pxModul === 'statsbygg' ? null : tfmForslag(naboResultatVist().rader));
+const nkEngelskHtml = () => { const e = nkEngelsk(); if (!e) return ''; const x = e.rader.find((q) => /RT401$/.test(e.blir(q))) || e.rader[0];
+  return `<p>${T('NABO vet hva punktene er, og kan gi dem tagger og norske beskrivelser. Systemnummeret er gjettet, og kan endres i NABO etterpå.', 'NABO knows what the points are, and can give them tags and Norwegian descriptions. The system number is a guess, and can be changed in NABO afterwards.')}</p>
+    <div class="nr-eks">${nfForskjell(x.navn, e.blir(x))}</div><div class="nk-valgrad"><button type="button" class="btn" data-nktfm="1">${T('Gi dem TFM-tagger', 'Give them TFM tags')}</button></div>`; };
+
 /* ------------------------------------------------------------ the rows */
 function nkRader() {
   const d = BOG.svar, v = BOG.valg, a = d && d.anbefalt, ut = [];
   const dev = bogEnhetene(), ulest = dev.filter(x => !(S.cache[x.address] || []).length).length, ant = bogAntallRader();
   ut.push({id: 'punkter', tittel: T('Punktene', 'The points'), tekst: T('Det bildene og bog-fila lages av.', 'What the pages and the bog file are made from.'),
     status: ulest ? T(`${ulest} enheter ikke lest`, `${ulest} devices not read`) : T(`${ant} lest`, `${ant} read`), ma: !!ulest, inn: () => `<div class="bog-kilde-vrap">${bogKildeHtml()}</div>`});
+  // Without codes there is no page for the unit, and nothing said so: the plant just came out with fewer units than it has.
+  const eng = nkEngelsk();
+  if (eng) ut.push({id: 'engelsk', tittel: T('Engelske navn', 'English names'), tekst: T('Bildene lages av TFM-tagger, og disse aggregatene har ingen.', 'The pages are made from TFM tags, and these units have none.'), status: T(`${eng.antall} uten bilde`, `${eng.antall} without a page`), ma: true, inn: nkEngelskHtml});
   const spm = nkUbesvart(), alle = nkSpm();
   if (alle.length) ut.push({id: 'spm', tittel: T('NABU lurer på', 'NABU wonders'), tekst: spm.length ? T('Det navnene i anlegget ikke sier. Forslaget er markert.', 'What the names in the plant do not say. The suggestion is marked.') : T('Du kan ombestemme deg her.', 'You can change your mind here.'),
     status: spm.length ? nkTelt(spm.length, T('spørsmål', 'question'), T('spørsmål', 'questions')) : T('Besvart', 'Answered'), ma: spm.length > 0, inn: nkSpmHtml});
@@ -160,6 +168,16 @@ function nkStasjonHtml() {
 }
 
 /* ------------------------------------------------------------ drawing it */
+/* Rows come and go as NABU learns more of the plant. What was there glides to its new place, and what is new comes up after it. */
+const nkSteder = (el) => { const m = new Map(); if (!bevegelseAv() && el.checkVisibility()) for (const r of el.querySelectorAll('.nk-rad,.nk-fot')) m.set(r.dataset.nk || 'fot', r.getBoundingClientRect().top); return m; };
+function nkFlytt(el, foer) {
+  if (!foer.size) return;
+  const naa = [...el.querySelectorAll('.nk-rad,.nk-fot')].map((r) => [r, foer.get(r.dataset.nk || 'fot'), r.getBoundingClientRect().top]);          // all of it is measured before any of it moves
+  for (const [r, a, b] of naa) {
+    if (a === undefined) r.animate([{opacity: 0, transform: 'translateY(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: 160, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards'});
+    else if (Math.abs(a - b) > 1) r.animate([{transform: `translateY(${a - b}px)`}, {transform: 'none'}], {duration: 340, easing: 'cubic-bezier(.22,1,.36,1)'});
+  }
+}
 function nkTegn(uansett) {
   const el = document.querySelector('#bogInn .bog-flate-klar'); if (!el) return;
   const fokus = document.activeElement;
@@ -170,12 +188,12 @@ function nkTegn(uansett) {
     n.kjol && nkTelt(n.kjol, T('kjølesystem', 'cooling system'), T('kjølesystemer', 'cooling systems')), n.maskin && nkTelt(n.maskin, T('varmepumpe eller kjølemaskin', 'heat pump or chiller'), T('varmepumper og kjølemaskiner', 'heat pumps and chillers')), a.rom && nkTelt(a.rom, T('rom', 'room'), T('rom', 'rooms'))].filter(Boolean) : [];
   const html = `<div class="nk"><header class="nk-topp"><h1>${esc(BOG.valg.bygg || BOG.anleggVist || T('Anlegget', 'The plant'))}</h1>
       <p>${d ? esc(deler.length > 1 ? deler.slice(0, -1).join(', ') + T(' og ', ' and ') + deler[deler.length - 1] : deler[0] || '') : T('Leser anlegget og legger opp bildene…', 'Reading the plant and laying out the pages…')}</p></header>
-    <div class="nk-rader">${rader.map(r => `<section class="nk-rad${NK.aapen === r.id && r.inn ? ' oppe' : ''}${r.ma ? ' ma' : ''}" data-nk="${r.id}"><button type="button" class="nk-hode" ${r.gaa ? `data-nkgaa="${r.gaa}"` : `aria-expanded="${NK.aapen === r.id}"`}>
+    <div class="nk-rader">${rader.map(r => `<section class="nk-rad${NK.aapen === r.id && r.inn ? ' oppe' : ''}${r.ma ? ' ma' : ''}" data-nk="${r.id}" data-nokkel="nk-${r.id}"><button type="button" class="nk-hode" ${r.gaa ? `data-nkgaa="${r.gaa}"` : `aria-expanded="${NK.aapen === r.id}"`}>
       <span><b>${r.tittel}</b><small>${r.tekst}</small></span><em>${esc(r.status)}</em><i aria-hidden="true"></i></button>
       ${r.inn ? `<div class="nk-inn"><div>${NK.aapen === r.id ? r.inn() : ''}</div></div>` : ''}</section>`).join('')}</div>
     <footer class="nk-fot"><p>${!d ? '' : ma.length ? T('Bildene er laget med forslagene. Svar på det som mangler, så blir de riktige.', 'The pages are made with the suggestions. Answer what is missing, and they come out right.') : T('Alt er på plass.', 'Everything is in place.')}</p>
       <button type="button" class="btn primary" data-nkgaa="bilder"${d ? '' : ' disabled'}>${T('Se bildene', 'See the pages')}</button></footer></div>`;
-  settRolig(el, html); nkStatus(el);
+  const foer = nkSteder(el); settRolig(el, html); nkStatus(el); nkFlytt(el, foer);
   if (NK.aapen === 'mer' && $('bogValg')) { bogKoblSkjema($('bogValg')); bogTegnValg(); }
   nkLaertHent();
 }
@@ -229,6 +247,7 @@ function nkKobl(el) {
     if (k.dataset.nkenergi) { k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogSett('energi', k.dataset.nkenergi); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nkaggok) { for (const a of BOG.svar.aggregat) if (a.gjettet) nkAggSett(a.navn, {system: a.system}); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nkagglaert !== undefined) { nkAggSett(k.dataset.nkagglaert, {laert: k.dataset.v === '1'}); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === k))); bogForhand(naboResultatVist(), true); return; }
+    if (k.dataset.nktfm) { const e2 = nkEngelsk(); if (e2) { tfmGi(e2); bogForhand(naboResultatVist(), true); setTimeout(() => nkTegn(true), 0); } return; }
     if (k.dataset.nklaert) { nkLaertGjor(k.dataset.nklaert, k.dataset.produkt || ''); return; }
     if (k.dataset.nkaggalle !== undefined) { nkAggSett(k.dataset.nkaggalle, {alle: k.dataset.v === '1'}); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === k))); bogForhand(naboResultatVist(), true); return; }
     if (k.dataset.nksb !== undefined) { nkSbSett('stil', k.dataset.nksb); k.parentNode.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === k))); bogForhand(naboResultatVist(), true); return; }

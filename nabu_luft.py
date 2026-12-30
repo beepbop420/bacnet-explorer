@@ -164,7 +164,7 @@ class Aggregat:
                 k = "tur_kjol" if re.search(r"kj[øo]l", t) else "tur"
             elif re.search(r"inntak|uteluft|friskluft|intake|fresh air|outdoor air", t):
                 k = "inntak"
-            elif re.search(r"etter.{0,8}(varme)?(gj\.?env|gj\.?v|gjenv|vgv|veksler)|gjenvunnet|after (heat )?(recovery|exchanger)|efficiency sensor", t):
+            elif re.search(r"etter.{0,8}(varme)?(gj\.?env|gj\.?v|gjenv|vgv|veksler)|gjenvunnet|after (heat )?(recovery|exchanger)|efficiency sensor|\bbland(et|ings)[ -]?luft|mixed air", t):
                 k = "etter"
             elif re.search(r"avkast|exhaust", t):
                 k = "avkast"
@@ -798,7 +798,7 @@ def lerret(a: Aggregat, b: ns._Binder, s: dict) -> tuple[list[ET.Element], float
     if a.vakt_gj is not None:
         t.vakt(a.vakt_gj, 350 + (105 if s["gjenvinner"] == "cross" else 90), YAV - 40)
     if a.etter:
-        t.foler(a.etter, max(490.0, ende + 5), YTIL - 100)
+        t.foler(a.etter, 335.0 if s["gjenvinner"] == "ingen" else max(490.0, ende + 5), YTIL - 100)      # mixed air stands before the coils
     if not bare_til and (a.filter_av or not bare_av):
         t.filter(a.filter_av, 595 if s["gjenvinner"] != "glycol" else 680, YAV)
     for k, v, x in plass:

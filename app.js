@@ -1224,6 +1224,8 @@ function mergeDevices(funnet, subnet) {
   // Two answers from one address with different device IDs would otherwise be one device with the last one's ID.
   const iDenne = window.nabeNett ? window.nabeNett.ny() : null;
   for (const d of funnet || []) {
+    // It answers whatever unit it is asked for: the others in the list from the same place were this one all the time
+    if (d.answers_any_unit && d.ip) S.devices = S.devices.filter(x => x === S.activeDev || x.address === d.address || x.protocol !== 'modbus' || x.ip !== d.ip || x.port !== d.port);
     const eksisterende = S.devices.find(x => x.address === d.address);
     if (iDenne) window.nabeNett.noterAdresse(eksisterende, d, iDenne);
     if (eksisterende && !HVEM_VAR.has(d.address)) merkHvem(eksisterende);
@@ -5968,7 +5970,7 @@ const COLS = [
      : stateTextFor(p) ? ` title="${esc(`${stateTextFor(p)} (${p.value})`)}"`
      : (typeof flatVerdi === 'function' && flatVerdi(p) ? ` title="${esc(flatTittel(p))}"` : ''),
    cell: verdiCelle},
-  {k: '_u', label: '', menu: 'Enhet', cls: 'c-unit', col: 'w-unit', nosort: true,
+  {k: '_u', label: '', get menu() { return T('Enhet', 'Unit'); }, cls: 'c-unit', col: 'w-unit', nosort: true,
    cell: p => esc(p.unit_symbol || '')},
   // KNX talks when it wants to: when it was heard belongs beside what it said. No other bus has this column.
   {k: 'sist', label: 'Hørt', menu: 'Hørt', cls: 'c-sist', col: 'w-sist', bare: 'knx',

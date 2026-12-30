@@ -260,11 +260,11 @@ const FAKTA = [
 ];
 const NYTT = {
   '2.85': [
+    ['Å stoppe et skann, eller laste siden på nytt midt i et, kunne få NABE til å slutte å svare. Det skjer ikke lenger', 'Stopping a scan, or reloading the page in the middle of one, could make NABE stop answering. It no longer does'],
     ['Kopier til andre ur: en kalender som ikke lot seg lese, kopieres ikke lenger som tom. Det ville ha slettet datoene i målet', 'Copy to other schedules: a calendar that could not be read is no longer copied as empty. That would have deleted the dates in the target'],
-    ['Et ukeprogram som ikke ble lest, står ikke lenger som tomt', 'A schedule that was not read is no longer shown as empty'],
-    ['De neste 14 dagene regnes ikke ut når uka, unntakene eller perioden mangler. NABE sier hva som ikke svarte', 'The next 14 days are not worked out when the week, the exceptions or the period are missing. NABE says what did not answer'],
-    ['På engelsk blir navn fra anlegget stående som de er i ukeprogram, forslag og bekreftelser', 'In English, names from the plant stay as they are in schedules, suggestions and confirmations'],
-    ['Trege og sære regulatorer leses ferdig, og enheter bak en BACnet-ruter kan hentes også når rop ikke når fram, som over VPN', 'Slow and odd controllers are read to the end, and devices behind a BACnet router can be fetched even when broadcasts do not get through, as over VPN'],
+    ['Et ukeprogram som ikke ble lest, vises ikke som tomt, og de neste 14 dagene regnes ikke ut av det', 'A schedule that was not read is not shown as empty, and the next 14 days are not worked out from it'],
+    ['Engelske og Siemens-navn kjennes igjen, så skjema, rom og målere kommer av seg selv også der', 'English and Siemens names are recognised, so schematics, rooms and meters appear by themselves there too'],
+    ['Trege og sære regulatorer leses ferdig, og enheter bak en BACnet-ruter kan hentes over VPN. En WAGO som svarer på alle Modbus-numre, er én enhet', 'Slow and odd controllers are read to the end, and devices behind a BACnet router can be fetched over VPN. A WAGO that answers every Modbus number is one device'],
     ['Skjemaet tegnes den veien vannet og luften går, og sidene glir over i hverandre uten brå kutt', 'The schematic is drawn the way the water and the air go, and the pages flow into each other without hard cuts'],
   ],
   '2.84': [

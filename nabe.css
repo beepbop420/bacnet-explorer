@@ -3568,6 +3568,7 @@ body.uten-bevegelse .plagg,body.uten-bevegelse .rekv,body.uten-bevegelse .plagg-
 .gd-merke{font-size:var(--s1);letter-spacing:0;text-transform:none;color:var(--fg-3)}
 .gd-kort.sjelden{border-color:color-mix(in srgb,#e8b923 45%,var(--line))}
 .gd-kort.sjelden:not(.laast) .gd-navn{color:#e8b923}
+:root[data-theme="light"] .gd-kort.sjelden:not(.laast) .gd-navn{color:#7d5f00}
 .gd-kort.sjelden.paa{box-shadow:inset 0 0 0 1px #e8b923;border-color:#e8b923}
 .plagg-flamme{transform-box:fill-box;transform-origin:50% 0;animation:gd-flamme .14s steps(2) infinite alternate}
 .plagg-flamme.indre{animation-duration:.11s}
@@ -8366,3 +8367,7 @@ body.leter .pane-main>:is(.ctx-bar,.filterbar,#filterChips,#pointsWrap){visibili
 .le-oving{flex:1 1 100%;margin:14px 0 0;font:400 var(--s3)/1.5 var(--sans);color:rgba(212,222,243,.8);pointer-events:auto} .le-oving[hidden]{display:none}
 .le-oving button{padding:0;border:0;background:none;color:#fff;font:500 var(--s3)/1.5 var(--sans);text-decoration:underline;text-decoration-color:rgba(255,255,255,.4);text-underline-offset:4px;cursor:pointer} .le-oving button:is(:hover,:focus-visible){text-decoration-color:#fff}
 .guide-oving{margin:14px 0 0;font:400 var(--s2)/1.6 var(--sans);color:var(--fg-3)} button.demo-lenke{padding:0;border:0;background:none;font:400 var(--s2)/1.6 var(--sans);color:var(--fg);cursor:pointer} .guide-oving button.demo-lenke{margin:0}
+
+/* The smallest window: the air over the tabs is worth more under the drawing. */
+@media (max-height:640px){body.viser-skjema .ctx-bar{padding-top:8px;padding-bottom:4px} .filterbar.i-skjema{flex:none;min-height:0;padding-top:4px;padding-bottom:8px}}
+.bare-tall .as-tittel{display:none}

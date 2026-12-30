@@ -1165,7 +1165,7 @@ function romRad(r) {
 
 function tegPunktListe(ny) {
   const el = $('punktListe'), d = S.enhet; if (!el || !d) return;
-  TK.naboer(S.punkter);
+  TK.naboer(S.punkter, d.navn || '');
   const ord = S.pFilter.trim().toLowerCase().split(/\s+/).filter(Boolean), gr = S.gruppe || 'system', tall = (x, y) => String(x).localeCompare(String(y), undefined, {numeric: true});
   const l = S.punkter.filter(p => (S.typer === 'alle' || (S.typer === 'alarm' ? erIAlarm(p) : TYPEGRUPPE[S.typer].includes(p.type)))
     && (!ord.length || ord.every(o => `${p.name || ''} ${p.description || ''}`.toLowerCase().includes(o) || (o.length > 2 && TK.sokeord(TK.tolkPunkt(p)).includes(' ' + o)))));
@@ -1181,11 +1181,11 @@ function tegPunktListe(ny) {
   }
   S.rommene = rom; S.husene = new Set([...rom.values()].map(r => TK.husAv(r.sys)));
   const kobler = S.punkter.some((p) => p.klemme);          // a bus coupler: its terminals, in the order they stand on the rail
-  const nokkel = (p) => { if (gr === 'system' && p.klemme) return 'k' + p.klemme[0]; if (gr === 'type') return TYPEGRUPPE.pad.includes(p.type) ? '1' : '2'; const f = gr === 'system' ? TK.plassIListe(p) : null; if (f) return erIAlarm(p) ? 'f0' : 'f' + f[0]; const x = TK.tolkPunkt(p); return x.rom && ord.length + (S.typer !== 'alle') ? 'r' + x.rom : x.sys ? 's' + x.sys : 'å'; };
+  const nokkel = (p) => { if (gr === 'system' && p.klemme) return 'k' + p.klemme[0]; if (gr === 'type') return TYPEGRUPPE.pad.includes(p.type) ? '1' : '2'; const f = gr === 'system' ? TK.plassIListe(p) : null; if (f) return erIAlarm(p) ? 'f0' : 'f' + f[0] + (f[0] === 1 && p._fsys ? '~' + p._fsys : ''); const x = TK.tolkPunkt(p); return x.rom && ord.length + (S.typer !== 'alle') ? 'r' + x.rom : x.sys ? 's' + x.sys : 'å'; };
   const deler = new Map();
   if (gr === 'ingen') deler.set('', resten); else for (const p of resten) { const k = nokkel(p); if (!deler.has(k)) deler.set(k, []); deler.get(k).push(p); }
   const rekke = [...deler].sort((a, b) => (a[0] === 'å') - (b[0] === 'å') || (a[0][0] === 'r') - (b[0][0] === 'r') || tall(a[0], b[0]));
-  if (gr !== 'ingen') for (const [k, ps] of rekke) ps.sort((a, b) => (k === 'f1' ? TK.plassIListe(a)[1] - TK.plassIListe(b)[1] : erIAlarm(b) - erIAlarm(a)) || tall(a.name || '', b.name || ''));
+  if (gr !== 'ingen') for (const [k, ps] of rekke) ps.sort((a, b) => (k.startsWith('f1') ? TK.plassIListe(a)[1] - TK.plassIListe(b)[1] : erIAlarm(b) - erIAlarm(a)) || tall(a.name || '', b.name || ''));
   // En stor enhet er en liste over systemene sine til du åpner ett. Er noe av det i alarm, står det åpent.
   const id = `${d.address}|${gr}|`;
   if (!S.foldet) S.foldet = new Set();
@@ -1193,7 +1193,7 @@ function tegPunktListe(ny) {
   if (!ord.length && S.typer === 'alle' && !S.foldet.has(id) && deler.has('f3')) S.lukket.add('p:' + id + 'f3');
   S.foldet.add(id);
   const FAB = {f0: T('I alarm', 'In alarm'), f1: {maskin: T('Maskinen', 'The machine'), energi: T('Ventilen', 'The valve')}[TK.fabrikkSlag(S.punkter.find((p) => p && p._fab))] || T('Aggregatet', 'The unit'), f2: T('Innstillinger og annet', 'Settings and the rest'), f3: T('Alarmer som ikke står', 'Alarms that are off')};
-  const tittel = (k) => (FAB[k] ? FAB[k] : /^k\d/.test(k) ? `<b>${T('Klemme', 'Terminal')} ${esc(k.slice(1))}</b>, ${esc(TK.klemmeNavn(S.punkter.filter((p) => p.klemme && String(p.klemme[0]) === k.slice(1))))}` : k === 'å' && kobler ? T('Kobleren', 'The coupler') : gr === 'type' ? (k === '1' ? T('Pådrag', 'Outputs') : T('Målinger', 'Inputs')) : k === 'å' ? T('Annet', 'Other') : k[0] === 'r' ? `<b>${T('Rom', 'Room')} ${esc(k.slice(1))}</b>` : sysTittel(k.slice(1)));
+  const tittel = (k) => (FAB[k] ? FAB[k] : k.startsWith('f1~') ? `<b>${esc(k.slice(3))}</b>` : /^k\d/.test(k) ? `<b>${T('Klemme', 'Terminal')} ${esc(k.slice(1))}</b>, ${esc(TK.klemmeNavn(S.punkter.filter((p) => p.klemme && String(p.klemme[0]) === k.slice(1))))}` : k === 'å' && kobler ? T('Kobleren', 'The coupler') : gr === 'type' ? (k === '1' ? T('Pådrag', 'Outputs') : T('Målinger', 'Inputs')) : k === 'å' ? T('Annet', 'Other') : k[0] === 'r' ? `<b>${T('Rom', 'Room')} ${esc(k.slice(1))}</b>` : sysTittel(k.slice(1)));
   const stP = new Map(); if (gr === 'system') { for (const p of S.punkter) if (TK.statuspunkt(p)) { const k = 's' + TK.tolkPunkt(p).sys; if (!stP.has(k)) stP.set(k, p); } if (deler.has('f1') && TK.fabrikkSlag(S.punkter.find((p) => p && p._fab)) === 'aggregat') { const s = TK.systemstatus(S.punkter); if (s) stP.set('f1', s.p); } }
   const stLinje = (k) => { const p = stP.get(k); if (!p) return ''; const nk = `${d.address}|${p.objid}`, [h, a] = stOrd(p); S.rader.set(nk, p); return `<em data-pv="${esc(nk)}" data-st="1"${a ? ' class="a"' : ''}>${h}</em>`; };
   let igjen = 300;

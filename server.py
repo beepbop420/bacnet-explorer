@@ -3282,7 +3282,7 @@ def _avlys_frist(ip: str, objid: str, pri: Any, instans: Optional[int]) -> None:
     for key in {_frist_nokkel(ip, objid, pri, None), _frist_nokkel(ip, objid, pri, instans)}:
         oppgave = _release_tasks.pop(key, None)
         if oppgave and not oppgave.done():
-            oppgave.cancel()
+            oppgave.get_loop().call_soon_threadsafe(oppgave.cancel)          # asked for from another thread, see job_cancel
         _pending_remove(key)
 
 
@@ -3498,7 +3498,9 @@ def job_status(job_id: str):
 
 
 @app.post("/api/job/{job_id}/cancel")
-def job_cancel(job_id: str):
+async def job_cancel(job_id: str):
+    """Async, and it has to be: a plain def runs in another thread. A connection called off from there, just as Windows reported on it,
+    took the whole event loop with it, and NABE answered nothing more. Two or three stopped Modbus scans were enough."""
     job = JOBS.get(job_id)
     if not job:
         return {"status": "error", "error": t("Ukjent jobb", "Unknown job")}
@@ -10017,8 +10019,11 @@ async def modbus_scan(body: ModbusScanBody):
                         job["phase"] = t(f"{h}: spør enhet {u}", f"{h}: asking unit {u}")
                     nokkel = f"{h}:{port}"
                     sett: List[int] = []
+                    alene = False
 
                     def meld(d: Dict[str, Any]):
+                        nonlocal alene
+                        alene = alene or bool(d.get("answers_any_unit"))
                         sett.append(d["unit"])
                         funnet(d)
                     try:
@@ -10026,7 +10031,7 @@ async def modbus_scan(body: ModbusScanBody):
                                                  framdrift, meld, _mb_husket().get(nokkel), patient=len(open_hosts) <= 40, after=lambda k, l: _mb_kjenn_igjen(k, l, funnet), client=inne.get(h))
                         devices.extend(her)
                     finally:
-                        _mb_husk(nokkel, sett)      # også når skannet stoppes
+                        _mb_husk(nokkel, sett, bare=alene)      # også når skannet stoppes
                 job["done"] += 1
             await asyncio.gather(*[one(h) for h in open_hosts])
             # The MAC address of each host that is on the PC's own network (a host behind a router has none to give)
@@ -10120,13 +10125,14 @@ def _mb_husket() -> Dict[str, List[int]]:
         return {}
 
 
-def _mb_husk(nokkel: str, enheter: Iterable[int]) -> None:
-    """Legger enhetene til dem som er kjent fra før. Ingen tas bort: en enhet kan bomme en hel runde og likevel finnes."""
+def _mb_husk(nokkel: str, enheter: Iterable[int], bare: bool = False) -> None:
+    """Legger enhetene til dem som er kjent fra før. Ingen tas bort: en enhet kan bomme en hel runde og likevel finnes. `bare` er for den som
+    svarer på alle numre: da er de andre den samme, og de skal glemmes."""
     try:
         alle = nm.les_hel(MB_ENHETER_FIL, {})
     except OSError:
         return
-    nye = sorted({int(u) for u in alle.get(nokkel, [])} | {int(u) for u in enheter if 1 <= int(u) <= 247})
+    nye = sorted((set() if bare else {int(u) for u in alle.get(nokkel, [])}) | {int(u) for u in enheter if 1 <= int(u) <= 247})
     if not nye or nye == alle.get(nokkel):
         return
     alle[nokkel] = nye
@@ -10143,6 +10149,9 @@ def _modbus_funnet(job: Dict[str, Any]):
     def funnet(d: Dict[str, Any]) -> None:
         d = dict(d)
         _modbus_kjente([d])
+        if d.get("answers_any_unit"):               # de som er meldt fra samme sted, var den samme
+            for a in [a for a, x in underveis.items() if (x.get("ip"), x.get("port")) == (d.get("ip"), d.get("port"))]:
+                del underveis[a]
         underveis[d["address"]] = d
         job["devices"] = sorted(underveis.values(), key=lambda x: (str(x.get("ip") or ""), x.get("unit") or 0))
         job["found"] = len(underveis)

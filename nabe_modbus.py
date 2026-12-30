@@ -487,7 +487,7 @@ async def _answers(client: ModbusClient, unit: int, kind: str) -> Optional[str]:
 
 
 # Unit ids nobody sets on a real device. Behind a gateway they answer "nobody there".
-ODD_UNITS = (173, 211)
+ODD_UNITS = (173, 211, 149, 239)
 
 
 async def _block(client: ModbusClient, unit: int) -> Optional[Tuple[int, ...]]:
@@ -503,21 +503,56 @@ async def _block(client: ModbusClient, unit: int) -> Optional[Tuple[int, ...]]:
     return None
 
 
+async def _is_coupler(client: ModbusClient, unit: int) -> bool:
+    """A bus coupler says itself what it is, and there is nobody behind it. A lost answer is not a no: it may be busy being read by NABE at the
+    same time, so it is asked again after a moment."""
+    from nabe_kobler import hvem
+    for n in range(3):
+        if n:
+            await asyncio.sleep(0.4)
+        try:
+            return bool(await hvem(client, unit))
+        except ModbusError:
+            continue
+    return False
+
+
+class _Alene(Exception):
+    """All the units found so far were the same device."""
+
+
 async def _ignores_unit(client: ModbusClient, unit: int) -> bool:
     """A device on its own TCP address that answers whatever unit it is asked for (Swegon GOLD among them) would
-    otherwise be listed 247 times. Two odd ids that both answer with the same settings as a found one give it away."""
+    otherwise be listed 247 times. Two odd ids that both answer with the same settings as a found one give it away.
+
+    The first registers of a controller or a bus coupler are its sensors, and they do not stand still: a WAGO 750-831 was one device in one
+    scan and 165 in the next, by what its inputs did in between. So where the numbers differ it is not the numbers that decide, but who
+    answers: four odd ids that all have something to say, where nobody has said there is a gateway, or a coupler that says itself what it is.
+
+    The answer decides whether the list gets one line or two hundred, so it is not hurried: a coupler on the far side of a VPN lost one
+    question of the ones asked with half a second to answer, and was several devices from then on."""
+    tid = client.timeout
+    client.timeout = max(tid, 1.5)
+    try:
+        return await _is_coupler(client, unit) or await _same_for_all(client, unit)
+    finally:
+        client.timeout = tid
+
+
+async def _same_for_all(client: ModbusClient, unit: int) -> bool:
     ours = await _block(client, unit)
     if ours is None:
         return False
-    for u in ODD_UNITS:
-        if await _block(client, u) != ours:
-            # The first registers of a bus coupler are its sensors, and they do not stand still. It says itself what it is, and there is nobody behind it
-            from nabe_kobler import les_navn
-            try:
-                return bool(les_navn(await client.read_registers(unit, "holding", 0x1000, 7)))
-            except ModbusError:
-                return False
-    return True
+    andre = []
+    for u in ODD_UNITS[:2]:
+        andre.append(await _block(client, u))
+        if andre[-1] is None:
+            break
+    if all(b == ours for b in andre):
+        return True
+    if getattr(client, "bak_gateway", False):
+        return False
+    return None not in andre and None not in [await _block(client, u) for u in ODD_UNITS[2:]]
 
 
 async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], timeout: float, make, progress=None,
@@ -540,6 +575,7 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
         return len({(f.get("vendor"), f.get("product_code"), f.get("product_name"), f.get("via")) for f in found}) == 1
 
     meldt: set = set()
+    tvilt = 4
 
     def meld() -> None:
         for f in found:
@@ -562,6 +598,13 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
                 pass
             found.append({"unit": u, "rtt_ms": round((time.monotonic() - t0) * 1000), **ident,
                           "via": "device_identification" if ident else via})
+            # The check further down is made once, and a line that is down for that second gives a wrong answer. So a list that grows is doubted
+            # again, at 4, 8, 16 and so on: two hundred units that are one device were the price of one lost answer.
+            nonlocal tvilt
+            if auto and len(found) >= tvilt:
+                tvilt = 2 * len(found)
+                if await _ignores_unit(client, found[0]["unit"]):
+                    raise _Alene
             meld()
 
     try:
@@ -579,6 +622,8 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
         # The units that answered here last time, before anything else: they are in the list within seconds. Only where
         # there were several, so a plain device that answers every id is still seen for what it is.
         known = [u for u in dict.fromkeys(first or []) if 1 <= int(u) <= 247]
+        if auto and len(known) >= 2 and await (_ignores_unit if len(known) >= 6 else _is_coupler)(client, known[0]):
+            known = []                          # they were one device all the time, written down by an earlier scan that did not see it
         if auto and len(known) >= 2:
             client.timeout = max(voksent_tid, 1.5)
             for runde, kind in enumerate(("holding", "input", "holding", "input"), 1):
@@ -619,8 +664,8 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
         gateway = getattr(client, "bak_gateway", False)
         if found and len(units) >= 3 and await _ignores_unit(client, found[0]["unit"]):
             one = {**found[0], "answers_any_unit": True}
-            if on_found and one["unit"] not in meldt:
-                on_found(make(one))
+            if on_found:
+                on_found(make(one))             # said again when it is known from before: this time it says that it is alone
             return [make(one)]
         # A plain device that ignores the unit id answers everything alike: there is nothing more to look for
         svarer_alt = not gateway and len(units) >= 3 and len(found) == len(units) and alike()
@@ -673,6 +718,11 @@ async def _scan_units(client: ModbusClient, units: Optional[Iterable[int]], time
                     if progress:
                         progress(u, runde + 1, len(found))
                     await add(u, kind)
+    except _Alene:
+        one = {**found[0], "answers_any_unit": True}
+        if on_found:
+            on_found(make(one))
+        return [make(one)]
     except ModbusError:
         pass
     finally:

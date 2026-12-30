@@ -1849,6 +1849,8 @@ def kilde_tekst(t) -> str:
                 "view_system_360_cross.px": "ventilasjon med kryssveksler", "view_system_320.px": "varme",
                 "thermal/heat_central.px": "varmesentral", "thermal/cool_central.px": "kjølesentral",
                 "thermal/sanitary_central.px": "tappevann"}.get(k[6:], k[6:])
+        if k.startswith("modul:ventilation/") and (getattr(t, "styring", None) or {}).get("gjenvinner") == "ingen":
+            navn = "ventilasjon"                          # made from the page with a wheel, and there is none on this one
         return f"Modulens mal for {navn}"
     if k.startswith("mal:"):
         return f"Din mal for {k[4:]}"

@@ -193,6 +193,8 @@ function nnTre() {
     if (!gr.has(k)) gr.set(k, {t, sider: []});
     gr.get(k).sider.push([n, h, u]);
   }
+  // Units stand by their number. The heating keeps the order of the plant, with what the others hang on first.
+  if (gr.has('vent')) gr.get('vent').sider.sort((a, b) => a[1].localeCompare(b[1], 'nb', {numeric: true}));
   const rekke = ['oversikt', 'varme', 'vent', 'tabell'];
   const html = [...gr].sort((a, b) => (rekke.indexOf(a[0]) + 1 || 9) - (rekke.indexOf(b[0]) + 1 || 9)).map(([k, g]) => {
     const oppe = NN.sok || NN.aapne.has(k) || g.sider.some(([n]) => n === NN.side);

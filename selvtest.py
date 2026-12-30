@@ -3177,6 +3177,46 @@ def modbus():
         return r, meldt
     r, meldt = skann(lambda u: True)
     sjekk("modbus: en tjener som svarer på alle enhetsnumre, er én enhet", len(r) == 1 and len(meldt) == 1, f"{r[:5]} {meldt[:5]}")
+    class Levende(Lik):
+        """A controller whose first registers are its sensors: never the same twice."""
+        t = 0
+
+        async def request(self, unit, pdu):
+            svar = bytearray(await super().request(unit, pdu))
+            Levende.t += 1
+            svar[3] = Levende.t % 251
+            return bytes(svar)
+    for husket in (None, list(range(1, 60))):
+        meldt = []
+        r = asyncio.run(nm._scan_units(Levende(lambda u: True), None, 0.3, lambda f: f["unit"], on_found=meldt.append, first=husket))
+        sjekk("modbus: en styring med levende tall som svarer på alle numre, er også én" + (", og de den ble husket som, blir borte" if husket else ""), len(r) == 1 and len(meldt) == 1, f"{len(r)} {meldt[:5]}")
+    class Kobler(Levende):
+        """A bus coupler on the far side of a slow line, being read by somebody else as well: one question in four is lost."""
+        n = 0
+
+        async def request(self, unit, pdu):
+            Kobler.n += 1
+            if Kobler.n % 4 == 0:
+                raise nm.ModbusError("timeout")
+            svar = await super().request(unit, pdu)
+            if int.from_bytes(pdu[1:3], "big") == 0x1000:
+                return bytes([pdu[0], 14]) + "".join(a + b for a, b in ("BK", "90", "50", "B0", ".3", "00", "  ")).encode()
+            return svar
+    alle = [len(asyncio.run(nm._scan_units(Kobler(lambda u: True), None, 0.3, lambda f: f["unit"], first=husket))) for husket in (None, [1, 2, 4], [1, 2, 3, 8, 12]) for _ in range(4)]
+    sjekk("modbus: en busskobler som mister hvert fjerde spørsmål, er fortsatt én enhet", alle == [1] * 12, str(alle))
+    class Blunk(Levende):
+        """The line is down just when it is asked who it is, and back a moment after."""
+        borte = 0
+
+        async def request(self, unit, pdu):
+            if int.from_bytes(pdu[1:3], "big") in (0x1000, 0x2002) or unit in nm.ODD_UNITS:
+                Blunk.borte += 1
+                if Blunk.borte <= 9:
+                    raise nm.ModbusError("timeout")
+            return await super().request(unit, pdu)
+    meldt = []
+    r = asyncio.run(nm._scan_units(Blunk(lambda u: u != 3), None, 0.3, lambda f: (f["unit"], f.get("answers_any_unit")), on_found=meldt.append))
+    sjekk("modbus: er linja borte i det øyeblikket det spørres hvem den er, spørres det igjen når lista vokser", len(r) == 1 and r[0][1] is True and len(meldt) < 25, f"{len(r)} {len(meldt)}")
     r, meldt = skann(lambda u: u in (1, 255))
     sjekk("modbus: 255 som speiler enhet 1, meldes ikke som en egen", r == [1] and meldt == [1], f"{r} {meldt}")
 
