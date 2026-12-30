@@ -1738,7 +1738,7 @@ function renderSiteWarnings() {
   };
   // The point of listing a device is to go and look at it.
   el.querySelectorAll('[data-goto]').forEach(b =>
-    b.onclick = () => selectDevice(b.dataset.goto));
+    b.onclick = () => window.nabeVei.enhet(b, b.dataset.goto));
   el.querySelectorAll('[data-synk]').forEach(sp =>
     sp.onclick = ev => { ev.stopPropagation(); stillKlokka(sp.dataset.synk); });
 
@@ -5460,7 +5460,7 @@ function commands() {
   for (const d of S.devices) {
     const ip = d.address;
     add('Enheter', (d.device_instance == null ? '?' : d.device_instance) + ' - ' + (enhNavn(d) || ip),
-        () => { closeCmd(); selectDevice(ip); },
+        () => { closeCmd(); window.nabeVei.enhet(null, ip); },
         {undertekst: () => ip + (S.cache[ip] ? ' - ' + S.cache[ip].length + ' pkt' : '')});
   }
   return c.filter(x => !x.when || x.when());
@@ -6418,7 +6418,7 @@ function cmdEnheter(q) {
       undertekst: () => vendorOf(d.vendor_name, d.vendor_id).label,
       merke: String(d.device_instance ?? '?'),
       verdi: d.address,
-      kjor: () => { closeCmd(); selectDevice(d.address); },
+      kjor: () => { closeCmd(); window.nabeVei.enhet(null, d.address); },
     }));
 }
 
@@ -6506,7 +6506,7 @@ function skrivPapir(html) {
 async function gaaTilPunkt(ip, objid) {
   const her = () => S.activeDev && S.activeDev.address === ip;
   if (!her()) {
-    selectDevice(ip);
+    window.nabeVei.enhet(null, ip);
     for (let i = 0; objid && i < 120 && !(her() && S.pointIndex && S.pointIndex.get(objid)); i++) await new Promise((r) => setTimeout(r, 100));
   }
   if (!objid || !her() || !S.pointIndex || !S.pointIndex.get(objid)) return;

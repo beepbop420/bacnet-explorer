@@ -1231,7 +1231,7 @@ tbody tr.tvang.flash td:not(.c-val){animation:none}
   from{opacity:0;transform:translateX(8px)}
   to{opacity:1;transform:none}
 }
-.insp-title,.loadbox{animation:panel-inn var(--mot) var(--mot-kurve)}
+.loadbox{animation:panel-inn var(--mot) var(--mot-kurve)}
 
 /* The settings tabs cross-fade their panel. */
 @keyframes fane-inn{
@@ -8371,3 +8371,5 @@ body.leter .pane-main>:is(.ctx-bar,.filterbar,#filterChips,#pointsWrap){visibili
 /* The smallest window: the air over the tabs is worth more under the drawing. */
 @media (max-height:640px){body.viser-skjema .ctx-bar{padding-top:8px;padding-bottom:4px} .filterbar.i-skjema{flex:none;min-height:0;padding-top:4px;padding-bottom:8px}}
 .bare-tall .as-tittel{display:none}
+/* The whole row of tools on one line at 1366: the search gives up what «Eksport» lacked, or it fell down on a line of its own. */
+.pane-main:not(.smal) .filterbar:not(.i-skjema) #q{flex-basis:98px}

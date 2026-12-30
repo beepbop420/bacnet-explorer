@@ -122,14 +122,15 @@
 
   /* The plant page has nothing to inspect: with no device open and nothing watched, the inspector
      gives its third of the window to the cards, and comes back with the first device or watched point. */
-  let paaVei = null;
+  let paaVei = null, sto = '';
   function inspektorPlass() {
+    const her = S.activeDev ? S.activeDev.address : '', annen = her !== sto; sto = her;
     // No device, or a drawing where nothing is chosen: then there is nothing for the panel to say, and the room is better used.
     const b = document.body.classList, vil = () => !S.watch.length && (!S.activeDev || (b.contains('viser-skjema') && !S.selected)), uten = vil();
     if (paaVei === uten || (paaVei === null && b.contains('uten-inspektor') === uten)) return;
     const bytt = () => { paaVei = null; b.toggle('uten-inspektor', vil()); };
     // Chosen or let go in the drawing: the drawing makes room for it on the way. When the whole page changes, the page has its own way in.
-    if (window.nabeVei && window.nabeVei.plass && document.readyState === 'complete') { paaVei = uten; window.nabeVei.plass(bytt, !uten); } else bytt();
+    if (!annen && window.nabeVei && window.nabeVei.plass && document.readyState === 'complete') { paaVei = uten; window.nabeVei.plass(bytt, !uten); } else bytt();
   }
   for (const navn of ['renderDevices', 'renderInspector', 'renderWatch', 'selectDevice']) etter(navn, inspektorPlass);
   inspektorPlass();

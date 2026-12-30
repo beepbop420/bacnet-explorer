@@ -548,7 +548,7 @@ function anSammenlign(t) {
       // The scan has just put everything it found on the screen. That picture is let out before the device is opened.
       await new Promise((klar) => setTimeout(klar, 60));
       if (S.activeDev || !S.devices.includes(d)) return r;
-      selectDevice(d.address);
+      window.nabeVei.enhet(null, d.address);
       nabeSier(T(`Åpnet ${navnPaaEnhet(d)} igjen, der du slapp.`, `Opened ${navnPaaEnhet(d)} again, where you left off.`), null, 'fortsett');
     }
     return r;

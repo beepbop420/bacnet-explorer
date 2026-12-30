@@ -45,8 +45,10 @@
   let sist = null;
   function inn(dor, gjor, o = {}) {
     sist = o.ip ? {ip: o.ip, finn: o.finn} : null;
-    const r = rolig() ? null : rekt(dor);
-    if (!r) return Promise.resolve(gjor());
+    if (rolig()) return Promise.resolve(gjor());
+    const r = rekt(dor);
+    // No door to go in through, as when it was found by searching: then the one page goes over in the other.
+    if (!r) return gaa('vei-mykt', async () => { await gjor(); ro(); }, () => {}, true);
     return gaa('vei-inn', async () => { await gjor(); if (o.lys) lys(o.lys); },
       () => { flytt('new', {clipPath: [aapning(r, o.hjorne), HEL]}, {duration: INN}); flytt('old', {opacity: [1, .45]}, {duration: 220, easing: 'ease-out'}); }, o.hel);
   }
