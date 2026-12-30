@@ -564,7 +564,7 @@ function naboResultat() {
   const o = naboInnst();
   const anlegg = (t.anleggsnavn || '').trim();
   const rader = [];
-  let hoppet = 0;
+  let hoppet = 0, uleste = 0;
   const sbInn = o.pxModul === 'statsbygg' && typeof sbNaboer === 'function'
     ? {bygg: SB_BYGG.test((t.prefiks || '').trim()) ? t.prefiks.trim() : sbByggnummer(NABO.kilder.filter(k => !k.av)), naboer: null} : null;
   // Two devices that end up with the same name would be one device in the import.
@@ -582,6 +582,8 @@ function naboResultat() {
     // Their marks say what the other signals of the same component make of it, so the tags are read once first.
     if (sbInn) sbInn.naboer = sbNaboer(k.punkter.map(p => naboRad(p, t, o, anlegg, enhetNavn, null)?.stiNO || ''));
     for (const p of k.punkter) {
+      // A point that gave no answer has no name yet. Three hundred of them were three hundred tags alike, and were offered a number each.
+      if (p.unread && !String(p.name || '').trim()) { uleste++; continue; }
       const key = naboKey(k, p);
       const r = naboRad(p, t, o, anlegg, enhetNavn, o.rett[key], sbInn);
       if (!r) { hoppet++; continue; }
@@ -610,6 +612,9 @@ function naboResultat() {
     }
   }
   const globalt = [];
+  const halve = NABO.kilder.filter(k => !k.av && k.type === 'anlegg' && ikkeFerdigLest(k.fil));
+  if (halve.length) globalt.push(T(`${halve.length === 1 ? halve[0].auto + ' er ikke lest ferdig' : halve.length + ' enheter er ikke lest ferdig'}${uleste ? `, ${uleste} ${uleste === 1 ? 'punkt' : 'punkter'} er ikke med` : ''}. Les på nytt i NABE før du lager fila`,
+                                   `${halve.length === 1 ? halve[0].auto + ' was not read to the end' : halve.length + ' devices were not read to the end'}${uleste ? `, ${uleste} ${uleste === 1 ? 'point is' : 'points are'} left out` : ''}. Read again in NABE before you make the file`));
   if (t.prefiks && t.prefiks.length > PREFIKS_MAKS)
     globalt.push(T(`Prefikset er over ${PREFIKS_MAKS} tegn`, `The prefix is over ${PREFIKS_MAKS} characters`));
   const usikre = NABO.kilder.filter(k => !k.av && k.usikker && !o.navn[devNokkel(k)]).length;
@@ -618,7 +623,7 @@ function naboResultat() {
   if (sbInn && rader.some(x => /^AAAAAA/.test(x.merke || '')))
     globalt.push(T('Byggnummeret mangler. Det er seks siffer og står først i hvert merke', 'The building number is missing. It is six digits and comes first in every mark'));
   if (o.norm.paa && normOppsett(o).feil) globalt.push(T('Regex-feil i normaliseringen', 'Regex error in the normalisation'));
-  return {rader, hoppet, globalt, t, o, anlegg};
+  return {rader, hoppet, globalt, t, o, anlegg, halve: halve.length};
 }
 
 /* ------------------------------------------------------------ sources */

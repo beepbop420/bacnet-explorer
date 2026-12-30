@@ -77,6 +77,7 @@ async function fyllAlarmer() {
     : delvis ? T('Enheten har flere alarmer i lista si enn den ga fra seg. Her er første del av den, statusflaggene og alarmpunktene.', 'The device has more alarms in its list than it handed over. Here is the first part of it, the status flags and the alarm points.')
     : listeOk ? T('Fra enhetens alarmliste, statusflaggene og alarmpunktene.', 'From the device’s alarm list, the status flags and the alarm points.')
     : T('Enheten svarer ikke på alarmforespørsel. Dette er fra statusflaggene og alarmpunktene.', 'The device does not answer the alarm request. This is from the status flags and the alarm points.');
+  if (!alt.length && !(S.points || []).length && S.cacheMeta[d.address] && !S.job) { boks.hidden = true; return; }      // it has no points, so there is nothing to be unread
   if (!alt.length) {
     // Nothing is said in one line, and under it how sure that is.
     boks.innerHTML = `<div class="sect-head">${lest && !delvis ? T('Ingen alarmer', 'No alarms') : T('Ingen alarmer så langt', 'No alarms so far')}</div><div class="alarm-tom">${!lest ? T('Punktene er ikke ferdig lest.', 'The points are not fully read yet.')
@@ -114,7 +115,49 @@ async function fyllAlarmer() {
 }
 
 /* ------------------------------------------------------- routers on site */
-async function visRutere() {
+/* What stands behind a router. Through a tunnel the call to everybody stops at the router, so the scan found it and not one of those
+   behind it. They are called through it, once, and the ones on a bus that answer only by calling back are asked one address at a time
+   when you say so: it takes a minute or two, and is written in the line meanwhile. */
+const BAK = new Map();            // router and network -> {jobb, tekst, ingen}
+async function hentBak(ruter, nett, buss) {
+  const id = ruter + ' ' + nett, skann = S.scanRanges; if (BAK.get(id)?.jobb) return;
+  const st = {jobb: true, tekst: T('henter…', 'fetching…'), ingen: false}; BAK.set(id, st); tegnRutere();
+  let n = 0, vist = '';
+  try {
+    const r = await api('/api/router/enheter', {ruter, nett, buss: !!buss}); if (!r || r.status !== 'started') throw new Error((r && r.error) || '');
+    st.jobb = r.job_id;
+    for (;;) {
+      await new Promise((f) => setTimeout(f, 500));
+      const j = await (await fetch('/api/job/' + r.job_id)).json();
+      if (S.scanRanges !== skann) { api('/api/job/' + r.job_id + '/cancel', {}); BAK.delete(id); return; }     // another scan since: these belong to the list that was
+      const d = (j.result && j.result.devices) || j.devices || [], sig = d.map((x) => x.address + (x.object_name || '')).join();
+      if (d.length && sig !== vist) { vist = sig; n = d.length; window.nabeLeggInn.leggTil(d.map((x) => ({...x}))); }
+      if (j.status !== 'running') { if (j.status === 'error') st.feil = j.error; break; }
+      const tekst = j.total ? T(`${j.done} av ${j.total} adresser, ${j.found} funnet`, `${j.done} of ${j.total} addresses, ${j.found} found`) : j.phase || st.tekst;
+      if (tekst !== st.tekst) { st.tekst = tekst; tegnRutere(); }
+    }
+  } catch (e) { st.feil = e.message || T('Fikk ikke spurt', 'Could not ask'); }
+  st.jobb = null; st.ingen = !n; st.spurt = !!buss; tegnRutere();
+  if (n) toast(T(`${n} ${n === 1 ? 'enhet' : 'enheter'} på nett ${nett}, bak ${ruter}`, `${n} ${n === 1 ? 'device' : 'devices'} on network ${nett}, behind ${ruter}`));
+}
+const paaNett = (n) => S.devices.filter((d) => String(d.address).startsWith(n + ':')).length;
+function tegnRutere() {
+  const el = document.getElementById('ruterInfo'), liste = S.rutere || []; if (!el) return;
+  el.hidden = !liste.length;
+  el.innerHTML = liste.flatMap((x) => x.nett.map((n) => {
+    const st = BAK.get(x.ruter + ' ' + n) || {}, ant = paaNett(n), hentes = !st.jobb && !('spurt' in st) && x.nett.some((m) => (BAK.get(x.ruter + ' ' + m) || {}).jobb);
+    const hva = st.jobb ? `<span>${esc(st.tekst)}</span>${typeof st.jobb === 'string' ? `<button type="button" class="ruter-k" data-stopp="${esc(st.jobb)}">${T('Stopp', 'Stop')}</button>` : ''}`
+      : ant ? `<span>${ant} ${ant === 1 ? T('enhet', 'device') : T('enheter', 'devices')}</span>`
+      : st.feil ? `<span>${esc(st.feil)}</span><button type="button" class="ruter-k" data-buss="${n}" data-ruter="${esc(x.ruter)}">${T('Prøv igjen', 'Try again')}</button>`
+      : hentes ? `<span>${T('venter på tur', 'waiting its turn')}</span>`
+      : `<span>${st.spurt ? T('ingen svarte på noen adresse', 'nobody answered on any address') : st.ingen ? T('ingen svarte på rop', 'nobody answered a call') : T('ikke spurt', 'not asked')}</span><button type="button" class="ruter-k" data-buss="${n}" data-ruter="${esc(x.ruter)}"
+          title="${T('Spør adresse 0 til 127 på bussen, to om gangen. Bare lesing, et minutt eller to.', 'Asks address 0 to 127 on the bus, two at a time. Reading only, a minute or two.')}">${T('Spør hver adresse', 'Ask each address')}</button>`;
+    return `<div class="ruter-rad"><b title="${T('BACnet-nettet bak ruteren, som oftest MS/TP', 'The BACnet network behind the router, most often MS/TP')}">${T('Nett', 'Network')} ${esc(String(n))}</b><span class="ruter-ip">${T('bak', 'behind')} ${esc(x.ruter)}</span><div class="ruter-st">${hva}</div></div>`;
+  })).join('');
+  el.querySelectorAll('[data-buss]').forEach((b) => { b.onclick = () => hentBak(b.dataset.ruter, +b.dataset.buss, true); });
+  el.querySelectorAll('[data-stopp]').forEach((b) => { b.onclick = () => api('/api/job/' + b.dataset.stopp + '/cancel', {}); });
+}
+async function visRutere(hent) {
   let r;
   try { r = await (await fetch('/api/routers')).json(); } catch { return; }
   const liste = (r && r.rutere) || [];
@@ -126,11 +169,9 @@ async function visRutere() {
     el.className = 'ruter-info';
     $('dupWarn')?.after(el);
   }
-  if (!liste.length) { el.hidden = true; return; }
-  el.hidden = false;
-  el.innerHTML = liste.map(x =>
-    `<div title="${esc(T('BACnet-nett bak denne ruteren - typisk MS/TP', 'BACnet networks behind this router - usually MS/TP'))}">`
-    + `<span class="ruter-ip">${esc(x.ruter)}</span> → ${T('nett', 'network')} ${x.nett.map(n => esc(String(n))).join(', ')}</div>`).join('');
+  tegnRutere();
+  // Every router at once, and the networks behind one of them in turn: it is the router that has to carry them.
+  if (hent) await Promise.all(liste.map(async (x) => { for (const n of x.nett) if (!paaNett(n)) await hentBak(x.ruter, n, false); }));
 }
 
 /* ------------------------------------------------------- usage, and jokes */
@@ -223,6 +264,8 @@ const NYTT = {
     ['Et ukeprogram som ikke ble lest, står ikke lenger som tomt', 'A schedule that was not read is no longer shown as empty'],
     ['De neste 14 dagene regnes ikke ut når uka, unntakene eller perioden mangler. NABE sier hva som ikke svarte', 'The next 14 days are not worked out when the week, the exceptions or the period are missing. NABE says what did not answer'],
     ['På engelsk blir navn fra anlegget stående som de er i ukeprogram, forslag og bekreftelser', 'In English, names from the plant stay as they are in schedules, suggestions and confirmations'],
+    ['Trege og sære regulatorer leses ferdig, og enheter bak en BACnet-ruter kan hentes også når rop ikke når fram, som over VPN', 'Slow and odd controllers are read to the end, and devices behind a BACnet router can be fetched even when broadcasts do not get through, as over VPN'],
+    ['Skjemaet tegnes den veien vannet og luften går, og sidene glir over i hverandre uten brå kutt', 'The schematic is drawn the way the water and the air go, and the pages flow into each other without hard cuts'],
   ],
   '2.84': [
     ['Avvik fra settpunkt sier hvor mange enheter lista bygger på, og hvor gamle de eldste verdiene er', 'Deviation from setpoint says how many devices the list is based on, and how old the oldest values are'],
@@ -1285,10 +1328,13 @@ async function visStartskjerm(igjen = false) {
   let klokke = 0;
   const lukk = (mot) => {
     clearInterval(klokke);
-    // Up to the line at the top, where the three of them are to be found from now on.
-    [['.ss-logo > svg', 'brandMark'], ['.ss-nabo', 'naboHus'], ['.ss-nabu', 'bogHus']].forEach(([v, id], i) => { const f = lag.querySelector(v), t = $(id); if (f && t) window.nabeVei.hopp(window.nabeVei.nabe(f), t, 640 + i * 40, i * 60); });
+    // His brothers go up to the line at the top, where they are to be found from now on. He goes there too when a plant is up, and into
+    // the street when that is what is behind here: it is the same street, and there he was twice.
+    const V = window.nabeVei, F = [['.ss-nabo', 'naboHus'], ['.ss-nabu', 'bogHus'], ['.ss-logo > svg', 'brandMark']].map(([v, id]) => { const f = lag.querySelector(v); return [f && V.nabe(f), id]; });
     lag.classList.add('ut');
     if (window.nabeLete) window.nabeLete.hvile(typeof mot === 'string' ? mot : '');
+    const hopp = () => F.forEach(([fra, id], i) => { const gate = id === 'brandMark' && window.nabeLete && window.nabeLete.paa() && window.nabeGata.fig, t = gate && V.nabe(gate) ? gate : $(id); if (fra && t) V.hopp(fra, t, gate ? 560 : 640 + i * 40, i < 2 ? 60 + i * 60 : 0); });
+    if (bevegelseAv()) hopp(); else requestAnimationFrame(() => requestAnimationFrame(hopp));
     // In towards the house that was chosen, and the street goes on in the middle of the page (nabe-lete.js).
     const p = typeof mot === 'string' && bygg && !bevegelseAv() ? bygg.gatePlass(mot) : null;
     if (p) { gata.style.transformOrigin = `${p.x}px ${p.y}px`; gata.animate([{transform: 'none'}, {transform: 'scale(2.3)'}], {duration: 520, easing: 'cubic-bezier(.5,0,.75,.3)', fill: 'forwards'}); }
@@ -1497,7 +1543,7 @@ async function visStartskjerm(igjen = false) {
     if (g) g.style.transform = `translate(${(vx / len * mag).toFixed(2)}px, ${(vy / len * mag).toFixed(2)}px)`;
   });
 
-  // The version, and what is new behind a word in the foot of the sheet. It says «ny» until it has been read.
+  // The version, and what is new behind a word in the foot of the sheet. It stands out until it has been read, and on a first visit everything is new.
   let versjonForsok = 0;
   const visVersjon = () => {
     if (!NABE_VERSJON) { if (++versjonForsok < 40 && lag.isConnected) setTimeout(visVersjon, 200); return; }
@@ -1506,7 +1552,7 @@ async function visStartskjerm(igjen = false) {
     if (!nytt) return;
     const boks = lag.querySelector('.ss-nytt-i'), knapp = lag.querySelector('.ss-nyttknapp'), ulest = sistSett !== NABE_VERSJON;
     boks.innerHTML = `<h2>${T('Nytt i', 'New in')} ${esc(NABE_VERSJON)}</h2><ul>${nytt.map(x => `<li>${esc(T(x[0], x[1]))}</li>`).join('')}</ul>`;
-    const navn = (apen) => { knapp.innerHTML = apen ? T('Tilbake til anleggene', 'Back to the sites') : `${T('Nytt i', 'New in')} ${esc(NABE_VERSJON)}${ulest && !knapp.dataset.lest ? `<span class="ss-ny">${T('ny', 'new')}</span>` : ''}`; };
+    const navn = (apen) => { knapp.textContent = apen ? T('Tilbake', 'Back') : `${T('Nytt i', 'New in')} ${NABE_VERSJON}`; knapp.classList.toggle('ulest', !apen && ulest && !!sistSett && !knapp.dataset.lest); };
     knapp.hidden = false; navn(false);
     knapp.onclick = () => { const apen = boks.hidden; knapp.dataset.lest = '1'; boks.hidden = !apen; liste.hidden = apen; knapp.setAttribute('aria-expanded', String(apen)); navn(apen); };
   };

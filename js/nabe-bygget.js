@@ -505,7 +505,7 @@
       const g = gml.get(e.key), kjent = B.sett.has(e.key);
       e.fra = g ? {x: g.x, y: g.y, w: g.w, h: g.h} : kjent || foerste && for_ ? e.til : null;
       if (g && g.vifter) e.vifter = g.vifter; if (g) { e.mx = g.mx; e.my = g.my; e.skjul = g.skjul; }
-      e.start = e.fra ? naa : naa + Math.min(nye++ * 9, 700);
+      e.start = e.fra ? naa : naa + Math.min(nye++ * 7, 540);
       B.sett.set(e.key, 1);
     }
     const endret = for_ && alleDeler(m).some((e) => !e.fra || Math.abs(e.fra.x - e.til.x) > .5 || Math.abs(e.fra.y - e.til.y) > .5);

@@ -65,7 +65,7 @@
     const med = av.filter(telles);
     const lest = med.filter((d) => S.cache[d.address]).length;
     const feilet = med.filter((d) => PRE.failed.has(d.address) && !S.cache[d.address]).length;
-    return {total: med.length, lest, feilet, leser: PRE.on && lest + feilet < med.length && !S.scanJob};
+    return {total: med.length, lest, feilet, halve: med.filter((d) => S.cache[d.address] && ikkeFerdigLest(d.address)).length, leser: PRE.on && lest + feilet < med.length && !S.scanJob};
   };
 
   /* ----------------------------------------------------------- the sites */
@@ -94,7 +94,7 @@
       const hva = [sys.length ? `${sys.length} ${sys.length === 1 ? T('system', 'system') : T('systemer', 'systems')}` : '', rom ? `${rom} ${T('rom', rom === 1 ? 'room' : 'rooms')}` : '', maal ? `${maal} ${maal === 1 ? T('måler', 'meter') : T('målere', 'meters')}` : ''].filter(Boolean).join(', ');
       return `<button type="button" class="hj-rad al-linje" data-anlegg="${esc(r)}"><span class="hj-r-hvem"><b class="hj-r-id">${esc(stedNavn(r))}</b><span class="hj-r-navn">${enheter.length} ${enheter.length === 1 ? T('enhet', 'device') : T('enheter', 'devices')}${stedNavn(r) !== r ? `, ${esc(r)}` : ''}</span></span>
         <span class="al-hva">${l.leser ? T(`leser, ${l.lest} av ${l.total}`, `reading, ${l.lest} of ${l.total}`) : hva || (l.lest < l.total ? T(`${l.lest} av ${l.total} lest`, `${l.lest} of ${l.total} read`) : '')}</span>
-        <span class="hj-r-st">${borte ? `<em>${window.nabeKontakt.tegn('borte')} ${borte} ${T('svarer ikke', 'silent')}</em>` : ''}${alarm ? `<em class="a"><i class="bjelle" aria-hidden="true"></i> ${alarm} ${T('i alarm', 'in alarm')}</em>` : ''}${haand ? `<em class="h">${haand} ${T('i hånd', 'in hand')}</em>` : ''}${galt ? `<em>${galt} ${T('å se på', 'to look at')}</em>` : ''}${feil ? `<em class="a">${feil} ${T('feil', feil === 1 ? 'fault' : 'faults')}</em>` : ''}${!borte && !alarm && !haand && !galt && !feil && l.lest === l.total ? `<em class="rolig">${T('alt i orden', 'all fine')}</em>` : ''}</span></button>`;
+        <span class="hj-r-st">${borte ? `<em>${window.nabeKontakt.tegn('borte')} ${borte} ${T('svarer ikke', 'silent')}</em>` : ''}${alarm ? `<em class="a"><i class="bjelle" aria-hidden="true"></i> ${alarm} ${T('i alarm', 'in alarm')}</em>` : ''}${haand ? `<em class="h">${haand} ${T('i hånd', 'in hand')}</em>` : ''}${galt ? `<em>${galt} ${T('å se på', 'to look at')}</em>` : ''}${feil ? `<em class="a">${feil} ${T('feil', feil === 1 ? 'fault' : 'faults')}</em>` : ''}${!borte && !alarm && !haand && !galt && !feil && l.lest === l.total && !l.halve ? `<em class="rolig">${T('alt i orden', 'all fine')}</em>` : ''}${!borte && l.halve && !l.leser ? `<em>${T('ikke lest ferdig', 'not read to the end')}</em>` : ''}</span></button>`;
     }).join('');
     HJ.bygg = null;
     return {hode, steg: window.nabeLesing ? window.nabeLesing.html() : '', opp: '', siden: '', rekke: '', midt: `<div class="hj-liste al-liste">${rader}</div>`, ulestHtml: ''};
@@ -273,6 +273,7 @@
     const folges = eldst !== null && !!window.nabeFolg && window.nabeFolg.fersk(ips);
     const ute = M0 && les.lest ? M0.utetemp() : null;
     const deler = [`<span>${esc(omfang)}</span>`];
+    if (les.halve && !les.leser && !iFortid()) deler.push(`<span title="${esc(T('Noen av punktene fikk ikke svar. Les på nytt tar dem en gang til', 'Some of the points got no answer. Read again tries them once more'))}">${T(`${les.halve} ikke lest ferdig`, `${les.halve} not read to the end`)}</span>`);
     if (iFortid()) deler.push(`<span>${esc(T(`slik det var ${window.nabeTid.klokka()}`, `as it was at ${window.nabeTid.klokka()}`))}</span>`);
     else if (eldst !== null && les.lest >= les.total) deler.push(folges ? `<span title="${esc(T(`Alt som står på denne siden leses på nytt hele tiden, hver enhet omtrent hvert ${Math.round(window.nabeFolg.tilstand.runde)}. sekund.`, `All that stands on this page is read again all the time, each device about every ${Math.round(window.nabeFolg.tilstand.runde)} seconds.`))}">${T('følger med', 'keeping watch')}</span>` : `<span>${esc(alderTekst(yngst))}</span>`);
     if (ute !== null) deler.push(`<span>${esc(`${fmtT(ute)} °C ${T('ute', 'outdoors')}`)}</span>`);

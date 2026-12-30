@@ -6,6 +6,7 @@ tested directly against real hardware.
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextvars
 import datetime
 import math
@@ -537,6 +538,68 @@ SVARTID: Dict[str, float] = {}
 TAUSE: Dict[str, float] = {}
 
 
+class _Bane:
+    """How many questions one device can be asked at a time.
+
+    Most take what they get. Some hold one question and throw away what comes while they think, and those looked like a bad line:
+    six out at once, five lost, and all of it asked for again. So the questions are counted. When four of the last twelve
+    that had company got nothing, and somebody did get an answer, one at a time is tried. When some are lost then too, it was the
+    line after all, and the speed is given back."""
+    __slots__ = ("ute", "en", "koe", "med", "uten", "linja", "svarte")
+
+    def __init__(self) -> None:
+        self.ute, self.en, self.koe, self.linja = 0, False, collections.deque(), False
+        self.svarte = -1e9                                                  # when it answered last
+        self.med: collections.deque = collections.deque(maxlen=12)          # [True] for each that got an answer to the first question
+        self.uten: collections.deque = collections.deque(maxlen=12)
+
+    async def inn(self) -> None:
+        while self.en and self.ute:
+            f = asyncio.get_running_loop().create_future()
+            self.koe.append(f)
+            try:
+                await f
+            except asyncio.CancelledError:
+                if f.done() and not f.cancelled():
+                    self.neste()
+                raise
+        self.ute += 1
+
+    def neste(self) -> None:
+        while self.koe:
+            f = self.koe.popleft()
+            if not f.done():
+                f.set_result(None)
+                if self.en:
+                    return
+
+    def ut(self) -> None:
+        self.ute -= 1
+        self.neste()
+
+    def merk(self, selskap: bool, svarte: bool) -> List[bool]:
+        """What became of one. It can be put right afterwards, when the answer was only late. True in the second place when it was
+        found out just now that this one takes a question at a time."""
+        m, naa = [svarte, False], time.perf_counter()
+        if svarte:
+            self.svarte = naa
+        (self.med if selskap else self.uten).append(m)
+        if not self.en and not self.linja:
+            tap = sum(1 for x in self.med if not x[0])
+            if selskap and tap >= 4 and naa - self.svarte < 60:
+                self.en = m[1] = True
+                self.uten.clear()
+        elif self.en and sum(1 for x in self.uten if not x[0]) >= 2:
+            self.en, self.linja = False, True
+            self.neste()
+        return m
+
+
+BANER: Dict[str, _Bane] = {}
+# Told when a device turns out to take one question at a time: what it missed until then was our doing.
+EN_OM_GANGEN: List[Any] = []
+
+
 def _uten_svar(tekst: str) -> bool:
     """Nothing came back, as opposed to an answer that says no."""
     return any(x in tekst for x in ("timeout", "no-response", "noresponse"))
@@ -560,40 +623,81 @@ async def er_der(app, addr: "Address", objid: str, tider: Sequence[float] = (2.0
     return False
 
 
+class _KastetISelskap(asyncio.TimeoutError):
+    """Asked together with others, of one who was found out to take a question at a time while this one waited."""
+
+
 async def spor(lag, addr, timeout: float) -> Any:
-    """Ask, and when the answer takes far longer than this device usually takes, ask once more without waiting for the first
+    """Ask, and when the answer takes far longer than this device usually takes, ask again without waiting for the first
     question to be given up. The first answer counts. Only for reading: a question can be asked twice, an order can not."""
+    try:
+        return await _spor(lag, addr, timeout)
+    except _KastetISelskap:
+        return await _spor(lag, addr, timeout)
+
+
+async def _spor(lag, addr, timeout: float) -> Any:
     key = str(addr)
+    bane = BANER.setdefault(key, _Bane())
+    await bane.inn()
+    selskap, merke_ = bane.ute > 1, None
     vanlig = SVARTID.get(key)
     taal = max(.45, min(2.5, 6 * vanlig)) if vanlig else 1.2
     t0 = time.perf_counter()
     runde = {"ferdig": False}
     merke = RUNDE.set(runde)
-    oppgaver = {asyncio.ensure_future(lag())}
+    den_foerste = asyncio.ensure_future(lag())
+    oppgaver = {den_foerste: t0}
+
+    def husk(ok: bool) -> None:
+        nonlocal merke_
+        if merke_ is not None:
+            merke_[0] = merke_[0] or ok
+            return
+        merke_ = bane.merk(selskap, ok)
+        if merke_[1]:
+            for si in EN_OM_GANGEN:
+                si(key)
+    # Asked again after what is a long time for this one, then after twice that, and once more: three lost in a row is rare even on a bad line.
+    igjen_ved = [x for x in (taal, 3 * taal, 6 * taal) if x < timeout - .3]
     try:
-        ferdig, _ = await asyncio.wait(oppgaver, timeout=min(taal, timeout))
-        if not ferdig and timeout > taal:
-            oppgaver.add(asyncio.ensure_future(lag()))
         feil: Optional[BaseException] = None
         venter = set(oppgaver)
         while venter:
-            igjen = timeout - (time.perf_counter() - t0)
-            if igjen <= 0:
+            gaatt = time.perf_counter() - t0
+            if gaatt >= timeout:
                 break
-            ferdig, venter = await asyncio.wait(venter, timeout=igjen, return_when=asyncio.FIRST_COMPLETED)
+            selskap = selskap or bane.ute > 1
+            if gaatt >= 2 * taal and merke_ is None:
+                husk(False)
+            if selskap and bane.en:
+                raise _KastetISelskap()
+            if igjen_ved and gaatt >= igjen_ved[0]:
+                igjen_ved.pop(0)
+                ny = asyncio.ensure_future(lag())
+                oppgaver[ny] = time.perf_counter()
+                venter.add(ny)
+            neste = min([timeout, gaatt + .4] + igjen_ved[:1])
+            ferdig, venter = await asyncio.wait(venter, timeout=max(.01, neste - gaatt), return_when=asyncio.FIRST_COMPLETED)
             for o in ferdig:
                 if o.exception() is None:
                     runde["ferdig"] = True
-                    brukt = time.perf_counter() - t0
+                    husk(o is den_foerste)
+                    brukt = time.perf_counter() - oppgaver[o]        # by the question that was answered, not by the ones that were lost
                     SVARTID[key] = brukt if vanlig is None else .8 * vanlig + .2 * brukt
                     TAUSE.pop(key, None)
                     return o.result()
                 feil = o.exception()
+                if not _uten_svar((str(feil) + " " + repr(feil)).lower()):      # no is an answer
+                    husk(o is den_foerste)
+                    raise feil
             if feil is not None and not venter:
                 raise feil
+        husk(False)
         raise asyncio.TimeoutError()
     finally:
         RUNDE.reset(merke)
+        bane.ut()
         for o in oppgaver:
             if not o.done():
                 o.cancel()
@@ -647,13 +751,20 @@ async def _objlist_batch(app, addr: Address, device_objid: str,
     props = [f"object-list[{i}]" for i in indices]
     try:
         raw = await spor(lambda: app.read_property_multiple(addr, [device_objid, props]), addr, timeout)
-    except COMM_ERRORS:
+    except COMM_ERRORS as e:
+        global SISTE_RPM_FEIL
+        SISTE_RPM_FEIL = (str(e) + " " + repr(e)).lower()
         return None
     out: Dict[int, Any] = {}
     for _objid, _prop, array_index, value in raw:
         if array_index is not None and not is_error(value):
             out[int(array_index)] = value
     return out
+
+
+class Objektliste(list):
+    """The objects of a device, and how many lines of its list never came."""
+    hull = 0
 
 
 async def read_object_list(app, addr: Address, device_objid: str, concurrency: int = 8,
@@ -675,7 +786,10 @@ async def read_object_list(app, addr: Address, device_objid: str, concurrency: i
     before the table can show anything.
 
     `krev_svar`: a device that does not answer is an error, and not a device
-    without objects. Whoever is to say "it has no schedules" needs to know.
+    without objects. Whoever is to say "it has no schedules" needs to know. So is a list with lines that never came.
+
+    What it returns has `hull`, the number of lines nobody got an answer about. A device that keeps silent when it is asked for many
+    things at once is found out about with one small question, and asked for one at a time from then on.
     """
     try:
         length = await read_retry(app, addr, device_objid, "object-list", array_index=0,
@@ -683,10 +797,10 @@ async def read_object_list(app, addr: Address, device_objid: str, concurrency: i
     except COMM_ERRORS:
         if krev_svar:
             raise
-        return []
+        return Objektliste()
     length = int(length or 0)
     if length <= 0:
-        return []
+        return Objektliste()
 
     if progress:
         progress(0, length)
@@ -694,6 +808,9 @@ async def read_object_list(app, addr: Address, device_objid: str, concurrency: i
     found: Dict[int, Any] = {}
     sem = asyncio.Semaphore(max(1, concurrency))
     done = 0
+    caps = caps_for(str(addr))
+    enkelt, dod, avvist = caps.get("rpm") is False, False, set()
+    proeve: Optional[asyncio.Future] = None
 
     def tick(n: int):
         nonlocal done
@@ -704,30 +821,78 @@ async def read_object_list(app, addr: Address, device_objid: str, concurrency: i
         if progress:
             progress(done, length)
 
-    async def handle(indices: List[int]):
+    def taalmod() -> List[float]:
+        """What it is worth to wait for one line, by how quick this device is: a line that never comes should not hold up the rest."""
+        v = max(2.0, min(per_request_timeout, 8 * SVARTID.get(str(addr), 1.0)))
+        return [v, 1.5 * v]
+
+    async def en(i: int) -> None:
+        nonlocal dod
         async with sem:
-            if gate is not None:
-                await gate()
-            data = await _objlist_batch(app, addr, device_objid, indices, per_request_timeout)
-        if data is not None:
-            found.update(data)
-            tick(len(indices))
-            return
-        if len(indices) > 1:
-            mid = len(indices) // 2
-            await asyncio.gather(handle(indices[:mid]), handle(indices[mid:]))
-            return
-        # Single index left: fall back to a plain read.
-        async with sem:
+            if dod:
+                return
             if gate is not None:
                 await gate()
             try:
-                found[indices[0]] = await read_retry(
-                    app, addr, device_objid, "object-list",
-                    array_index=indices[0], attempts=3, timeout=per_request_timeout)
-            except COMM_ERRORS:
-                pass
+                found[i] = await read_retry(app, addr, device_objid, "object-list", array_index=i, timeout=taalmod())
+            except COMM_ERRORS as e:
+                if not _uten_svar((str(e) + " " + repr(e)).lower()):
+                    avvist.add(i)                 # it answered, and there is nothing to have
+                elif not await er_der(app, addr, device_objid):
+                    dod = True
         tick(1)
+
+    async def hvorfor_taus(i: int) -> None:
+        """Many at once got nothing back. One is asked for alone, and then two together: gone, silent about many, or only a lost answer."""
+        nonlocal enkelt, dod
+        try:
+            found[i] = await read_retry(app, addr, device_objid, "object-list", array_index=i, timeout=[2.5, 4.0])
+        except COMM_ERRORS as e:
+            dod = _uten_svar((str(e) + " " + repr(e)).lower())
+            return
+        for vent in (1.5, 2.5):
+            if await _objlist_batch(app, addr, device_objid, [i, i % length + 1], vent) is not None:
+                return
+        enkelt = _uten_svar(SISTE_RPM_FEIL)
+        if enkelt:
+            for si in EN_OM_GANGEN:
+                si(str(addr))
+        caps["tvil"] = enkelt                  # it did not say so itself, and a bad line looks the same: good for now, not for next time
+
+    async def handle(indices: List[int]):
+        nonlocal enkelt, proeve
+        stille = False
+        if not enkelt and not dod and len(indices) > 1:
+            async with sem:
+                if gate is not None:
+                    await gate()
+                if not enkelt and not dod:
+                    data = await _objlist_batch(app, addr, device_objid, indices, per_request_timeout)
+                    if data is not None:
+                        found.update(data)
+                        tick(len(indices))
+                        return
+                    stille = _uten_svar(SISTE_RPM_FEIL)
+                    if "unrecognized-service" in SISTE_RPM_FEIL:
+                        enkelt = True             # and it says so: no reason to ask in ever smaller bunches
+            if stille:
+                if proeve is None:
+                    proeve = asyncio.ensure_future(hvorfor_taus(indices[0]))
+                await asyncio.shield(proeve)
+        if dod:
+            tick(len(indices))
+            return
+        if enkelt:
+            if caps.get("rpm") is None:
+                caps["rpm"], caps["batch"] = False, 1
+            await asyncio.gather(*[en(i) for i in indices if i not in found])
+            return
+        if len(indices) > 1:
+            del_ = len(indices) // 2 if not stille else 8 if len(indices) > 8 else 1          # silence costs a wait each time: few steps
+            await asyncio.gather(*[handle(indices[k:k + del_]) for k in range(0, len(indices), del_)])
+            return
+        # Single index left: fall back to a plain read.
+        await en(indices[0])
 
     all_idx = list(range(1, length + 1))
     chunks = [all_idx[i:i + batch] for i in range(0, len(all_idx), batch)]
@@ -735,12 +900,27 @@ async def read_object_list(app, addr: Address, device_objid: str, concurrency: i
 
     if progress:
         progress(length, length)
-    return [objid_str(found[i]) for i in sorted(found) if found[i] is not None]
+    ut = Objektliste(objid_str(found[i]) for i in sorted(found) if found[i] is not None)
+    ut.hull = sum(1 for i in all_idx if i not in found and i not in avvist)
+    if ut.hull and krev_svar:
+        raise asyncio.TimeoutError()
+    return ut
 
 
 async def _rpm_chunk(app, addr: Address, objids: Sequence[str], props: Sequence[str],
                      timeout: float) -> Optional[Dict[str, Dict[str, Any]]]:
-    """One ReadPropertyMultiple call. Returns None if the call itself failed."""
+    """One ReadPropertyMultiple call. Returns None if the call itself failed. A device that is known not to have the service is asked
+    for one thing at a time instead, whoever wonders: asked the other way it keeps silent, and then it looked as if its line was bad."""
+    global SISTE_RPM_FEIL
+    if caps_for(str(addr)).get("rpm") is False:
+        hver = {}
+        for oid in objids:
+            hver[oid] = await _read_single(app, addr, oid, props, timeout)
+        if any(v is not None for d in hver.values() for v in d.values()):
+            SISTE_RPM_FEIL = ""
+            return hver
+        SISTE_RPM_FEIL = "timeout"
+        return None
     params: List[Any] = []
     for oid in objids:
         params.extend([oid, list(props)])
@@ -749,7 +929,6 @@ async def _rpm_chunk(app, addr: Address, objids: Sequence[str], props: Sequence[
     except COMM_ERRORS as e:
         # Remembered so a caller can tell "this device cannot segment the answer" from
         # a timeout, and stop asking it for answers that size.
-        global SISTE_RPM_FEIL
         SISTE_RPM_FEIL = (str(e) + " " + repr(e)).lower()
         return None
     SISTE_RPM_FEIL = ""
@@ -773,11 +952,11 @@ async def _read_single(app, addr: Address, objid: str, props: Sequence[str],
     """
     async def one(prop: str):
         try:
-            return prop, await asyncio.wait_for(
-                app.read_property(addr, objid, prop), timeout=timeout
-            )
-        except COMM_ERRORS:
-            return prop, None
+            return prop, await spor(lambda: app.read_property(addr, objid, prop), addr, timeout)
+        except COMM_ERRORS as e:
+            # An answer that says no is an answer, and not the same as silence
+            tekst = (str(e) + " " + repr(e)).lower()
+            return prop, None if _uten_svar(tekst) else ErrorType(errorClass="property", errorCode="unknown-property" if "unknown-property" in tekst else "other")
 
     pairs = await asyncio.gather(*[one(p) for p in props])
     return dict(pairs)
@@ -798,7 +977,9 @@ def caps_for(key: str) -> Dict[str, Any]:
 def forget_caps(key: Optional[str] = None) -> None:
     if key is None:
         DEVICE_CAPS.clear()
+        BANER.clear()
     else:
+        BANER.pop(key, None)
         DEVICE_CAPS.pop(key, None)
 
 
@@ -841,9 +1022,7 @@ async def probe_capabilities(app, addr: Address, sample_objids: Sequence[str],
 
     probe = list(sample_objids[:2])
     if not probe:
-        caps["rpm"] = False
-        caps["batch"] = 1
-        return caps
+        return caps                          # nothing to ask about, and nothing learned
 
     # Sample from the middle: the first objects of a device are often its
     # oddest ones, and typical name length is what this is measuring.
@@ -861,6 +1040,10 @@ async def probe_capabilities(app, addr: Address, sample_objids: Sequence[str],
         # a device may refuse six objects and still support the service.
         d_tiny = await _rpm_chunk(app, addr, probe, ["object-name"], timeout)
         caps["rpm"] = d_tiny is not None
+        if d_tiny is None and _uten_svar(SISTE_RPM_FEIL):
+            caps["tvil"] = True              # silence can be the line as well: good for now, asked again next time
+            for si in EN_OM_GANGEN:
+                si(key)
         caps["batch"] = BATCH_SMALL if caps["rpm"] else 1
         return caps
 
@@ -1030,6 +1213,17 @@ async def read_objects_bulk(app, addr: Address, objids: Sequence[str],
     return results
 
 
+def navnet(v: Any) -> Any:
+    """A name as it was written. One of nothing but spaces is no name, and the line would have stood there empty."""
+    n = serialize(v)
+    return "" if isinstance(n, str) and not n.strip() else n
+
+
+def enhetsnavn(v: Any, instans: Any) -> str:
+    """What the device calls itself, or its number when it calls itself nothing."""
+    return str(v) if str(v).strip() else f"#{instans}"
+
+
 def shape_point(objid: str, values: Dict[str, Any], skala: float = 1.0) -> Dict[str, Any]:
     """Turn raw property values into the flat record the UI consumes. `skala` is what one step of an accumulator is worth."""
     otype = objid.split(",")[0]
@@ -1051,7 +1245,7 @@ def shape_point(objid: str, values: Dict[str, Any], skala: float = 1.0) -> Dict[
         "objid": objid,
         "type": otype,
         "instance": instance,
-        "name": serialize(values.get("object-name")),
+        "name": navnet(values.get("object-name")),
         "value": present,
         "description": serialize(values.get("description")),
         "units": units_name,

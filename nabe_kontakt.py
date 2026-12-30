@@ -105,8 +105,9 @@ class Kontakt:
                 e.sist_spurt = naa - HVILE + 2         # a new one is not asked the moment it turns up: it has just answered a scan
 
     # ------------------------------------------------------------ what happened
-    def noter(self, adr: str, ok: bool, ms: float = 0.0, naa: float = 0.0) -> None:
-        """An answer, or a question that got none. `ms` is how long a small question took. 0 for a large one, which says that the
+    def noter(self, adr: str, ok: bool, ms: float = 0.0, naa: float = 0.0, sendt: Optional[float] = None) -> None:
+        """An answer, or a question that got none. `sendt` is when it was asked: one that has answered something since has missed a
+        question, and is not on its way out. `ms` is how long a small question took. 0 for a large one, which says that the
         device is there and nothing about how quick it is."""
         e = self.enheter.get(adr)
         if e is None or adr not in self.fulgt:
@@ -131,10 +132,11 @@ class Kontakt:
                 e.maalt += 1
             e.teller[0] += 1
         else:
-            if not e.rekke and e.meldt != "borte":
-                e.borte_fra = naa
-            e.rekke += 1
-            e.rett = 0
+            if sendt is None or sendt >= e.sist_ok:
+                if not e.rekke and e.meldt != "borte":
+                    e.borte_fra = naa
+                e.rekke += 1
+                e.rett = 0
             e.teller[1] += 1
             if naa < e.ujevn:
                 e.ujevn = naa + JEVN
@@ -142,6 +144,15 @@ class Kontakt:
         o, t, s = e.teller
         e.tegn[i] = 1 if o and not t else 2 if o else 3
         e.ms[i] = min(65535, int(s / e.maalt)) if e.maalt else 0
+        self._meld(adr, e, naa)
+
+    def glem_tap(self, adr: str, naa: float) -> None:
+        """What it missed the last minutes was because it was asked for too much at once. That is not a bad line."""
+        e = self.enheter.get(adr)
+        if e is None or e.meldt == "borte":
+            return
+        e.hendelser = collections.deque((h for h in e.hendelser if h[1] or naa - h[0] > 300), maxlen=90)
+        e.ujevn, e.rekke, e.teller[1] = 0.0, 0, 0
         self._meld(adr, e, naa)
 
     def _til_minutt(self, e: _Enhet, naa: float) -> None:

@@ -107,7 +107,8 @@
       if (k === 'bacnet') { if (window.nabeProtPaa && !window.nabeProtPaa(k)) continue; const gaar = !L.slutt && document.body.classList.contains('skanner') && !!S.scanJob, d = A && A.deler.find((x) => x.andel < 1); rad.push([k, navn_, ant, gaar, gaar && A ? (d && d.runde > 1 ? d.fase : T(`spør ${A.n} ${A.n === 1 ? 'adresse' : 'adresser'}`, `asking ${A.n} ${A.n === 1 ? 'address' : 'addresses'}`)) : '']); continue; }
       const s = S2[k]; if (!s && !ant && !(window.nabeProtPaa && window.nabeProtPaa(k))) continue; rad.push([k, navn_, ant, !!s, s ? s.fase : '']);
     }
-    const html = rad.map(([k, n_, ant, gaar, fase]) => `<li class="p-${k}${gaar ? ' gaar' : ''}"><b>${n_}</b><span>${ant ? `${ant} ${k === 'mbus' ? (ant === 1 ? T('måler', 'meter') : T('målere', 'meters')) : k === 'knx' ? 'gateway' : ant === 1 ? T('enhet', 'device') : T('enheter', 'devices')}` : gaar ? '' : T('ingen', 'none')}</span><small>${esc(gaar ? fase : '')}</small><i></i></li>`).join('');
+    // «none» is an answer, and nobody has given it before the search is over.
+    const html = rad.map(([k, n_, ant, gaar, fase]) => `<li class="p-${k}${gaar ? ' gaar' : ''}"><b>${n_}</b><span>${ant ? `${ant} ${k === 'mbus' ? (ant === 1 ? T('måler', 'meter') : T('målere', 'meters')) : k === 'knx' ? 'gateway' : ant === 1 ? T('enhet', 'device') : T('enheter', 'devices')}` : gaar || !L.slutt ? '' : T('ingen', 'none')}</span><small>${esc(gaar ? fase : '')}</small><i></i></li>`).join('');
     if (u._h !== html) { u._h = html; morfInn(u, html); }
   }
   function tikk() {
@@ -130,7 +131,7 @@
     if (!L.paa) return; clearInterval(L.timer); L.timer = 0; if (bevegelseAv()) { skjul(); renderPoints(); return; }
     const h = [...G().tilstand.hus.keys()].find((k) => k === L.key || L.omr.some((o) => k.split(' ').includes(o)));
     if (h) G().flyHus(h);
-    setTimeout(() => { if (!L.paa) return; L.rot.classList.add('ut'); document.body.classList.remove('leter'); if (window.nabeBygget && window.nabeBygget.fraGrunnen) window.nabeBygget.fraGrunnen(); renderPoints(); setTimeout(skjul, 620); }, 420);
+    setTimeout(() => { if (!L.paa) return; L.rot.classList.add('ut'); document.body.classList.remove('leter'); if (window.nabeBygget && window.nabeBygget.fraGrunnen) window.nabeBygget.fraGrunnen(); renderPoints(); setTimeout(skjul, 620); }, 330);
   }
 
   /* Nobody answered. Why that can be, and what to try, in the middle where there is room for it. */

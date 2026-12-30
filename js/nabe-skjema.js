@@ -78,7 +78,7 @@
     // Two buildings on one controller can have a system each with the same number (100501_3601_001 and 100502_3601_001).
     const bygget = new Map(), sysFor = (x) => { if (!x.bygg || !x.sys) return x.sys; const h = bygget.get(x.sys); if (!h) bygget.set(x.sys, x.bygg); return !h || h === x.bygg ? x.sys : `${x.sys} ${x.bygg}`; };
     const systemer = new Map(), hjemme = new Map(), hjem = (sk, p) => { const l = hjemme.get(sk); if (l) l.push(p); else hjemme.set(sk, [p]); };
-    window.nabeTolk.naboer(punkter);
+    window.nabeTolk.naboer(punkter, enhetsnavn);
     const fabrikk = window.nabeTolk.fabrikkAv(punkter), F = O.FABRIKK[fabrikk] || {}, noe = (p) => !!p && (paa(p) || (typeof p.value === 'number' && p.value > 0));
     // What a factory-made controller answers on an input with nothing on it, and for a setpoint that is not in use.
     // Outside it can be 0 without anything being wrong, and on such a day in the exhaust and behind the recovery as well.
@@ -127,6 +127,7 @@
       if (x.spr) k.spr = true;
       if (x.fast && x.rolle !== 'alarm') k.valgfri = k.valgfri !== false && !!(x.fast.valgfri || (x.fast.mb && p.modbus));
       if (x.fast && x.fast.type && noe(p)) k.vtype = x.fast.type;
+      if (x.fast && x.fast.kalt) k.kalt = x.fast.kalt;
       // The part is named by its own reading or signal. A setting that happens to come first (a curve point under
       // a valve) must not name it, or the valve is read as a setting and left out of the drawing.
       // Texts are copied from point to point: the run signal of a pump can be called «Tur VP1». The one that says pump is the pump's.
@@ -1086,7 +1087,8 @@
     const systemene = valgt.type === 'aggregat' ? [valgt.s] : valgt.l, staar = systemene.flatMap(s => alarmerI(s).map(p => ({s, p})));
     const under = (s, p) => [systemene.length > 1 ? esc(s.id) : '', window.nabeFolg ? window.nabeFolg.sidenHtml(SK.ip, p.objid) : ''].filter(Boolean).join(', ');
     const alarmHtml = `<div class="sk-alarmer"${staar.length || taus() ? '' : ' hidden'}>${tausLinje(T('Tegningen viser det som sist ble lest.', 'The drawing shows what was read last.'))}${staar.slice(0, 8).map(({s, p}) => `<button type="button" data-o="${esc(p.objid)}" title="${esc(p.name || '')}"><i class="bjelle" aria-hidden="true"></i><b>${esc(alarmNavn(p))}</b>${under(s, p) ? `<small>${under(s, p)}</small>` : ''}</button>`).join('')}${staar.length > 8 ? `<span>${T(`og ${staar.length - 8} til`, `and ${staar.length - 8} more`)}</span>` : ''}</div>`;
-    const html = `${alarmHtml}<div class="sk-lerret${taus() ? ' taus' : ''}"><svg viewBox="0 ${r.topp || 0} ${r.bredde} ${r.hoyde - (r.topp || 0)}" style="min-width:${Math.round(r.bredde * .76)}px" role="img" aria-label="${esc(valgt.navn)}">${r.svg}</svg><div class="tg-livlag" data-levende="liv" aria-hidden="true"></div></div><div class="sk-under-tegning">${vekslerVelger ? `<div class="sk-tegnet"><span title="${esc(T('Punktene sier ikke hvilken type det er. Velg den som står der, så huskes det.', 'The points do not say which kind it is. Choose the one that is there, and it is remembered.'))}">${T('Tegnet som', 'Drawn as')}</span>${vekslerVelger}</div>` : ''}
+    const topp = valgt.type === 'aggregat' ? himmelBort(r.hoyde) : 0;
+    const html = `${alarmHtml}<div class="sk-lerret${taus() ? ' taus' : ''}"><svg viewBox="0 ${topp} ${r.bredde} ${r.hoyde - topp}" style="min-width:${Math.round(r.bredde * .76)}px" role="img" aria-label="${esc(valgt.navn)}">${r.svg}</svg><div class="tg-livlag" data-levende="liv" aria-hidden="true"></div></div><div class="sk-under-tegning">${vekslerVelger ? `<div class="sk-tegnet"><span title="${esc(T('Punktene sier ikke hvilken type det er. Velg den som står der, så huskes det.', 'The points do not say which kind it is. Choose the one that is there, and it is remembered.'))}">${T('Tegnet som', 'Drawn as')}</span>${vekslerVelger}</div>` : ''}
       ${taggerHtml(r.brukt)}
       ${vpHtml}
       ${rest.length || rom ? `<div class="sk-rest"><span class="sk-rest-t">${T('Også i systemet', 'Also in the system')}</span>${rom}${rest.map(k => {
@@ -1180,13 +1182,50 @@
   }
   /* Det som er tegnet flettes inn i det som står der, i stedet for å bytte det ut. Da beholder tegningen hover, fokus, rulling
      og det du har åpnet, og en live-oppdatering endrer bare tallene som faktisk er nye. */
+  /* The pipes are drawn the way the water goes: out along the header, up into each circuit when the header has come that far, down again,
+     and home along the return. A part comes when the pipe it sits on is there. Gives the time when all of it stands, or 0 when there is no header. */
+  const ror0 = (e, t, tt, fra) => { e.style.setProperty('--t0', `${Math.round(t)}ms`); if (tt) e.style.setProperty('--tt', `${Math.round(tt)}ms`); if (fra) e.style.setProperty('--fra', fra); };
+  /* And an air handling unit the way the air goes: in from outside, through the unit and down into the building, and then back up and out. */
+  function luftTegnes(l) {
+    const r = (e) => e.getBoundingClientRect(), til = l.querySelector('.tg-tone[stroke*="tgTil"]'), fra = l.querySelector('.tg-tone[stroke*="tgAvt"]'); if (!til && !fra) return 0;
+    const T0 = 140, V = 420, a = til && r(til), b = fra && r(fra), T1 = til ? T0 + V * .8 : T0, klem = (v) => Math.max(0, Math.min(1, v)), naar = (u) => Math.acos(1 - 2 * klem(u)) / Math.PI;
+    if (til) ror0(til, T0, V); if (fra) ror0(fra, T1, V);
+    // The path goes on down into the building after the bend, so the end of the level part is reached a little before the end.
+    const vedTil = (x) => T0 + V * naar((x - a.x) / Math.max(1, a.width) * .82), vedFra = (x) => T1 + V * naar(.18 + (b.right - x) / Math.max(1, b.width) * .82), ved = (x, y) => (til && (!fra || y > (a.y + b.y) / 2) ? vedTil(x) : vedFra(x));
+    // What reaches over both ducts, the heat exchanger, is there when the first air comes to it.
+    l.querySelectorAll('.sk-k').forEach((e) => { const q = r(e), begge = til && fra && q.y < b.y + 20 && q.bottom > a.y + 10; ror0(e, begge ? vedTil(q.x) : ved(q.x + q.width / 2, q.y + q.height / 2) + 30); });
+    l.querySelectorAll('.tg-ror').forEach((e) => { const q = r(e); ror0(e, Math.max(T0, ved(q.x + q.width / 2, 1e5) - 120), 260); });
+    const slutt = (fra ? T1 : T0) + V; l.style.setProperty('--tl', `${Math.round(slutt)}ms`); return slutt;
+  }
+  function vannTegnes(l) {
+    const r = (e) => e.getBoundingClientRect(), tur = l.querySelector('.tg-ror.hoved:not(.retur)'), ret = l.querySelector('.tg-ror.hoved.retur'); if (!tur || !ret) return 0;
+    const T0 = 160, H = 360, OPP = 170, HJEM = 260, a = r(tur), b = r(ret), klem = (v) => Math.max(0, Math.min(1, v));
+    // The same curve as the line is drawn with, turned round: when has it come this far?
+    const naar = (u) => Math.acos(1 - 2 * klem(u)) / Math.PI, vedTur = (x) => T0 + H * naar((x - a.x) / Math.max(1, a.width));
+    const sett = ror0;
+    const kretser = [...l.querySelectorAll('.tg-krets')].map((g) => { const p = [...g.querySelectorAll('.tg-ror')], o = p.find((e) => !e.classList.contains('retur')), n = p.find((e) => e.classList.contains('retur') && !e.classList.contains('tynn')); return o && n && {p, o, n, ro: r(o), rn: r(n), t: vedTur(r(o).x)}; }).filter(Boolean);
+    const sist = Math.max(T0 + H, ...kretser.map((k) => k.t + 2 * OPP)), slutt = sist + HJEM, vedRet = (x) => sist + HJEM * naar((b.right - x) / Math.max(1, b.width));
+    sett(tur, T0, H); sett(ret, sist, HJEM, '-1');
+    const iKrets = new Map(); for (const k of kretser) for (const e of k.p) { iKrets.set(e, k); if (e === k.o) sett(e, k.t, OPP); else if (e === k.n) sett(e, k.t + OPP, OPP); else sett(e, k.t + OPP * 1.2, 140); }
+    // Where in time a place on the drawing is reached.
+    const vedSted = (x, y, bunn = y) => {
+      if (y > b.y - 6) return vedRet(x); if (bunn > a.y - 14) return vedTur(x);
+      const k = kretser.reduce((m, q) => { const d = Math.abs((q.ro.x + q.rn.x) / 2 - x); return !m || d < m[1] ? [q, d] : m; }, null); if (!k) return vedTur(x);
+      const q = k[0], opp = klem((q.ro.bottom - y) / Math.max(1, q.ro.height)); return Math.abs(x - q.ro.x) <= Math.abs(x - q.rn.x) ? q.t + OPP * opp : q.t + OPP * (2 - opp);
+    };
+    l.querySelectorAll('.tg-ror').forEach((e) => { if (e !== tur && e !== ret && !iKrets.has(e)) { const q = r(e); sett(e, vedSted(q.x, q.bottom), 240); } });
+    l.querySelectorAll('.tg-knute').forEach((e) => { const q = r(e); sett(e, vedSted(q.x + q.width / 2, q.y + q.height / 2)); });
+    l.querySelectorAll('.sk-k').forEach((e) => { const q = r(e); sett(e, vedSted(q.x + q.width / 2, q.y + q.height / 2, q.bottom) + 40); });
+    l.style.setProperty('--tl', `${Math.round(slutt)}ms`); return slutt;
+  }
   function tegnInn() {
     const l = wrap.querySelector('.sk-lerret');
     if (!l || !document.body.classList.contains('glatt')) return;
-    l.querySelectorAll('.tg-ror').forEach((e) => e.setAttribute('pathLength', '1'));
+    l.querySelectorAll('.tg-ror,.tg-tone').forEach((e) => e.setAttribute('pathLength', '1'));
     [...l.querySelectorAll('.sk-k')].map((e) => [e, e.getBoundingClientRect().x]).sort((a, b) => a[1] - b[1]).forEach(([e], i) => e.style.setProperty('--nr', i));
+    l.style.removeProperty('--tl'); const slutt = vannTegnes(l) || luftTegnes(l);
     l.classList.add('sk-tegnes');
-    setTimeout(() => { l.classList.remove('sk-tegnes'); l.querySelectorAll('.tg-ror').forEach((e) => e.removeAttribute('pathLength')); }, 1700);
+    setTimeout(() => { l.classList.remove('sk-tegnes'); l.querySelectorAll('.tg-ror,.tg-tone').forEach((e) => e.removeAttribute('pathLength')); l.querySelectorAll('[style*="--t0"]').forEach((e) => ['--t0', '--tt', '--fra'].forEach((v) => e.style.removeProperty(v))); }, Math.max(1700, slutt + 500));
   }
   function morf(a, b) {
     const bk = b.childNodes;
@@ -1232,6 +1271,9 @@
     livK.sett({W, H, D: Math.min(3, window.devicePixelRatio || 1), f: {}, linjer, hull, stille: false}); livK.synlig(true);
   }
 
+  /* An air handler has sky over its roof. In a low window that is what is given up, so the valves at the bottom are not cut in two. */
+  const himmelBort = (h) => Math.max(0, Math.min(46, Math.round(h + 298 - window.innerHeight)));
+  let himmelTid = 0; window.addEventListener('resize', () => { clearTimeout(himmelTid); himmelTid = setTimeout(() => { if (!wrap.hidden) { tegn(); synkLiv(); } }, 120); });
   /* The same drawing with new numbers is changed where it stands. Another drawing is another drawing: parts of the old one that were made
      into parts of the new one slid and changed colour on the way. */
   let iGlid = false;

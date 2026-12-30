@@ -71,13 +71,14 @@
     for (const h of data.hus) {
       const q = G.hus.get(h.key) || {key: h.key, x: null, syn: 0, side: 0, fl: new Map(), vin: new Map()};
       q.h = h; q.rang = h.skanner ? 0 : {inne: 0, innen: 1, ute: 2}[h.slag]; q.nr = nr++;
-      const f = form(h, G.asp || 1.8); let x = 0; const fl = new Map(), vin = new Map(), r = fro(h.key + 'v');
+      const f = form(h, G.asp || 1.8); let x = 0; const fl = new Map(), vin = new Map(), r = fro(h.key + 'v'), arv = q.fl.size && !f.some((w) => q.fl.has(w.id)) ? [...q.fl.values()] : null;
       for (const w of f) {
-        const g = q.fl.get(w.id) || {x, w: w.w, h: q.x === null || !G.foerste ? 0 : w.h};
-        const n = {...w, x: g.x, bw: g.w, bh: g.h, tx: x, ww: w.w, wh: w.h}; fl.set(w.id, n);
+        // Taken for another house when the first one answered, it fell flat and rose again.
+        const fra = q.fl.get(w.id) || (arv && arv[fl.size]) || {x, w: w.w, h: q.x === null || !G.foerste ? 0 : w.h}, g = fra;
+        const n = {...w, x: g.x, bw: g.bw ?? g.w, bh: g.bh ?? g.h, tx: x, ww: w.w, wh: w.h}; fl.set(w.id, n);
         const venstre = (w.w - (w.kol * (V.b + V.gx) - V.gx)) / 2;
         for (let i = 0; i < (w.e ? w.e.length : w.kol * w.rad); i++) {
-          const d = w.e ? w.e[i] : null, k = d ? d.id : `${w.id}|${i}`, gml = q.vin.get(k), t = r(), tx = venstre + (i % w.kol) * (V.b + V.gx), ty = -(w.h - V.topp - Math.floor(i / w.kol) * (V.h + V.gy)), g0 = gml && gml.d, moerk = d && (d.stille || d.kt === 'borte') && !d.venter ? (gml && gml.moerk) || naa : 0,
+          const d = w.e ? w.e[i] : null, k = d ? d.id : `${w.id}|${i}`, moerkt = arv && fra.id && q.vin.get(`${fra.id}|${i}`), gml = q.vin.get(k) || (moerkt ? {...moerkt, d: null, tenn: 0, tent: 0, moerk: 0, tid: naa + 40 + (i * 37 % 11) * 38} : undefined), t = r(), tx = venstre + (i % w.kol) * (V.b + V.gx), ty = -(w.h - V.topp - Math.floor(i / w.kol) * (V.h + V.gy)), g0 = gml && gml.d, moerk = d && (d.stille || d.kt === 'borte') && !d.venter ? (gml && gml.moerk) || naa : 0,
             // The tube that strikes is for one that has really been away. One that comes and goes only gets its light back.
             igjen = g0 && d && !stille && gml.moerk && !moerk && !d.venter && !d.ukjent && naa - gml.moerk > 45000 && naa - (gml.tent || -1e9) > 600000;
           vin.set(k, {k, d, tenn: igjen ? naa + t * 420 : gml ? gml.tenn : 0, tent: igjen ? naa : gml ? gml.tent : 0, moerk, uf: gml ? gml.uf : '', ua: gml ? gml.ua : 0, f: n, tx, ty, x: gml ? gml.x + (gml.f.x - n.x) : tx, y: gml ? gml.y : ty, t, varm: r(), s: gml ? gml.s : 0, lys: gml ? gml.lys : 0, tid: gml ? gml.tid : naa + (G.foerste ? 260 + t * 700 : Math.min(i * 14, 420))});

@@ -162,10 +162,34 @@
   const SUM_AV = new WeakMap();                    // a common alarm of a factory-made unit, and the points it is the sum of
   const fnavn = (p) => p.fnavn || p.name || '';      // the maker of the unit can have given a point a name of his own, and the program in it still calls it by the old one
   const FABRIKKER = Object.entries(O.FABRIKK), FABRIKK_AV = new WeakMap(), ET_MERKE = new RegExp(FABRIKKER.map(([, f]) => f.merke.source).join('|'), 'i');
+  /* The unit with English letters. A room unit has a supply temperature and a fan as well, and so do the settings of anything, so there has to be an air
+     handler in it: the supply air, a fan that is said to be the one or the other, and one part more. A controller with two of them has the name of each in front. */
+  const ENG = new Map(), DELER = /[\s._\-:'\/\\]+/, ANELSE = /(^|[^A-Za-z])((SA|DA|SUP|SUPPLY|SPLY|DISCH)[\s_.-]*(AIR)?[\s_.-]*T|T_?Su\b|Fan'?Su|S_?A?F[\s_.-]*[A-Z])/i;
+  function engelsk(navn) {
+    let h = ENG.get(navn); if (h !== undefined) return h; h = null; const d = navn.split(DELER).filter(Boolean);
+    if (navn.length < 90) for (let i = 0; i < d.length && !h; i++) { const x = slaa(O.ENGELSK, d.slice(i).join('')); if (x) h = {x, foran: d.slice(0, i).join(' ')}; }
+    if (ENG.size > 20000) ENG.clear(); ENG.set(navn, h); return h;
+  }
+  function engelskAv(punkter) {
+    if (punkter.length < 4 || !punkter.some((p) => p && ANELSE.test(fnavn(p)))) return false;
+    let kodet = 0; const gr = new Map();
+    for (const p of punkter) {
+      if (!p || p.knx) continue; if (/(?<![A-Za-z0-9])(RT|RP|JV|SB|JP|LX|KA|QD|RY|SQ)[4-9]\d{1,2}(?!\d)/.test(fnavn(p)) && ++kodet > 3) return false;
+      const h = engelsk(String(fnavn(p)).trim()); if (!h || !/^(analog|binary|multi|integer|positive|large)/.test(String(p.type))) continue;
+      let g = gr.get(h.foran); if (!g) gr.set(h.foran, g = new Set()); g.add(`${h.x.art}:${h.x.sted || h.x.hvor || ''}${h.x.rolle === 'sp' ? ':sp' : ''}`);
+    }
+    const er = [...gr].filter(([, g]) => g.has('temp:tilluft') && (g.has('vifte:tilluft') || g.has('vifte:avtrekk')) && [...g].filter((k) => !k.endsWith(':sp')).length >= 4).map(([f]) => f);
+    if (!er.length) return false;
+    // Siemens puts the parts under the unit: Ahu01'FanSu'Spd and Ahu01'TSu have the same in front.
+    for (const p of punkter) if (p) { const h = engelsk(String(fnavn(p)).trim()), eier = er.length > 1 ? er.find((f) => f && String(fnavn(p)).trim().split(DELER).filter(Boolean).join(' ').startsWith(f + ' ')) || '' : ''; p._fsys = eier; p._feng = !!h && (er.length === 1 ? er.includes(h.foran) : !!eier); }
+    return true;
+  }
   function fabrikkAv(punkter) {
     if (!punkter) return ''; const h = FABRIKK_AV.get(punkter); if (h && h[0] === punkter.length && !h[2]) return h[1];
     const n = {}; let hvem = ''; ut: for (const p of punkter) if (p && ET_MERKE.test(fnavn(p))) for (const [k, f] of FABRIKKER) if (f.merke.test(fnavn(p)) && (n[k] = (n[k] || 0) + 1) >= 3) { hvem = k; break ut; }
+    if (!hvem && engelskAv(punkter)) hvem = 'engelsk';
     for (const p of punkter) if (p && (p._fab || '') !== hvem) { if (hvem) p._fab = hvem; else delete p._fab; }
+    if (hvem === 'engelsk') { FABRIKK_AV.set(punkter, [punkter.length, hvem, punkter.some((p) => p && p.unread)]); return hvem; }
     const sum = hvem && O.FABRIKK[hvem].sum; if (sum) for (const p of punkter) { const i = p ? sum.findIndex((r) => r.test(fnavn(p))) : -1; if (i >= 0) SUM_AV.set(p, {l: punkter, i}); }
     // An output of 0 to 10 V that says nothing of what it is counted in: 2.9 was taken for three per cent
     if (hvem && O.FABRIKK[hvem].liste.some(([, x]) => x.volt)) for (const p of punkter) if (p && !p.unit_symbol && !p.modbus && String(p.type).startsWith('analog') && (fabrikknavn(p) || {}).volt) { p.unit_symbol = 'V'; p.units = 'volts'; }
@@ -198,9 +222,10 @@
     }
   }
   const fabrikk = (p) => (O.FABRIKK[p && p._fab] || {}).navn || '';
-  const fabrikkSlag = (p) => { const f = O.FABRIKK[p && p._fab]; return !f ? '' : f.maskin ? 'maskin' : p._fab === 'belimo' ? 'energi' : 'aggregat'; };
+  const fabrikkSlag = (p) => { const f = O.FABRIKK[p && p._fab]; return p && p._fab === 'engelsk' ? 'aggregat' : !f ? '' : f.maskin ? 'maskin' : p._fab === 'belimo' ? 'energi' : 'aggregat'; };
   const FNAVN = new Map();                         // the lists are long, and the same few hundred names are asked for again and again
   function fabrikknavn(p) {
+    if (p._fab === 'engelsk') return p._feng ? (engelsk(String(fnavn(p)).trim()) || {}).x || null : null;
     const f = O.FABRIKK[p._fab]; if (!f) return null;
     const r = String(fnavn(p)).trim(), nk = `${p._fab}|${r}`; let h = FNAVN.get(nk);
     if (h === undefined) { const n0 = f.foran ? r.replace(f.foran, '') : r, n = f.uten ? n0.replace(f.uten, '') : n0; if (FNAVN.size > 20000) FNAVN.clear(); FNAVN.set(nk, h = n0.length < 72 ? slaa(f.liste, n) || (f.feilnavn ? feilnavn(n) : null) : null); }
@@ -247,7 +272,7 @@
   /* Where a point of a factory-made unit stands when they are all to be read down: the parts from the intake and in, then what is set, and last the
      alarms that are off, which on a GOLD are five hundred and eighty-five. null for all other units. */
   function plassIListe(p) {
-    const f = O.FABRIKK[p._fab]; if (!f) return null; const x = fabrikknavn(p);
+    const f = p._fab === 'engelsk' ? {liste: O.ENGELSK} : O.FABRIKK[p._fab]; if (!f) return null; const x = fabrikknavn(p);
     return x && x.art && x.rolle !== 'alarm' ? [1, f.liste.findIndex(([, y]) => y === x)] : erAlarmpunkt(p) || SUM_AV.has(p) ? [3, 0] : [2, 0];
   }
   /* How much of a hundred an output is. */
@@ -258,7 +283,7 @@
      when the name does. Kept per point: the page is drawn again every few seconds with thousands of them. */
   const TOLKET = new WeakMap();
   function tolkPunkt(p) {
-    const n = `${p.name}\u0001${p.description}\u0001${p.type}\u0001${p.units || p.unit}\u0001${p._rom || ''}\u0001${p._fab || ''}\u0001${p.fnavn || ''}\u0001${p.levende ? 1 : ''}`;
+    const n = `${p.name}\u0001${p.description}\u0001${p.type}\u0001${p.units || p.unit}\u0001${p._rom || ''}\u0001${p._fab || ''}${p._feng ? '+' : ''}${p._reng ? '#' : ''}${p._fsys || ''}\u0001${p.fnavn || ''}\u0001${p.levende ? 1 : ''}`;
     let h = TOLKET.get(p);
     if (!h || h.n !== n) { h = {n, x: tolkPunktNytt(p)}; if (!h.x.fast && !p.til) haleord(p, h.x); if (statuspunkt(p)) Object.assign(h.x, {art: 'system', rolle: 'drift', rom: '', si: ['Driftsstatus', 'Running status']}); TOLKET.set(p, h); }
     return {...h.x};
@@ -283,7 +308,9 @@
   function tolkPunktNytt(p) {
     // A name the factory has given says all there is to say. A guard that is read as a number is the pressure over the filter.
     const f = p._fab && fabrikknavn(p);
-    if (f) return {p, sys: '', bygg: '', rom: '', kode: '', under: '', art: f.art || '', rolle: f.art === 'filter' && String(p.type).startsWith('analog') ? 'pv' : f.rolle || 'annet', sted: f.sted || '', hvor: f.hvor || '', beskr: String(p.description || ''), maalt: '', spr: false, ord: kamel(p.name || '').toLowerCase(), enhet: String(p.units || p.unit || '').toLowerCase(), fast: f};
+    if (f) return {p, sys: p._fsys || '', bygg: '', rom: '', kode: '', under: '', art: f.art || '', rolle: f.art === 'filter' && String(p.type).startsWith('analog') ? 'pv' : f.rolle || 'annet', sted: f.sted || '', hvor: f.hvor || '', beskr: String(p.description || ''), maalt: '', spr: false, ord: kamel(p.name || '').toLowerCase(), enhet: String(p.units || p.unit || '').toLowerCase(), fast: f};
+    const re = p._reng && (romord(String(p.name || '').trim()) || {}).x;
+    if (re) return {p, sys: '', bygg: '', rom: p._rom, kode: '', under: '', art: re.art, rolle: re.rolle, sted: 'rom', hvor: '', beskr: String(p.description || ''), maalt: '', spr: false, ord: kamel(p.name || '').toLowerCase(), enhet: String(p.units || p.unit || '').toLowerCase(), ...(re.si ? {si: re.si} : {})};
     if (p.til) p = {...p, description: ''};          // a channel of a coupler that has been told which sensor it is: the drawing belongs to the controller
     const t = tolkNavn(p.name, p.description);
     if (!t.rom && !t.kode && p._rom) t.rom = p._rom;
@@ -318,6 +345,8 @@
     const haleRen = (t.under ? t.hale.slice(3) : t.hale).toLowerCase().replace(/^g[a-z]\d{1,2}[\s_.\-]+(?=\S)/, '');
     let rolle = haleRen ? slaa(O.HALE, haleRen) : null;
     if (!rolle) rolle = slaa(O.ROLLE, ord);
+    // «ClgSp», «ZNT-SP», «SpH»: a setpoint by the last piece of the name, where nothing in front says which part it is of.
+    if (!rolle && !t.kode && /^(analog|large|integer|positive)/.test(String(p.type)) && /(^|\s)(sp|stpt|setpt|setp)$|\ssp ?(h|c|htg|clg|heat|cool|r|t\w{0,3})$/.test(' ' + kamel(String(p.name || '').replace(/'/g, ' ')).toLowerCase())) rolle = 'innstilling';
     if (!rolle && t.kode && haleRen) rolle = 'annet';
     const type = grunntype(p.type);
 
@@ -389,6 +418,8 @@
 
     // Where: the words, then what the number usually means.
     let sted = slaa(O.STED, ord) || t.sted;
+    // Siemens calls the temperature of a room RTemp. Nothing returns from a room.
+    if (sted === 'retur' && t.rom && !t.kode && /(^|[^a-z])r_?temp$/i.test(String(p.name || ''))) sted = 'rom';
     const hvorOrd = (tekst) => slaa(O.HVOR, tekst);
     let hvor = hvorOrd(b) || (t.kode ? null : hvorOrd(ord)) || t.hvor || null;
     // What stands under a coil, or is one: KB.SB_AU is the valve of the cooling coil, and EtterVB the coil after the first.
@@ -417,10 +448,31 @@
   /* Of the points of a room only some may say which room it is. «AB_36_01_7KX3 _D1» is the end switch in B214, and the alarm beside it,
      «AB_36_01_7KX3 _S1_AL», only says that a damper did not get there. What the names of one room have in common and those of no other
      room have, is the block it is made of, and whatever else stands in the block is the room's too. */
-  const NABOER = new WeakMap();
-  function naboer(l) {
+  const NABOER = new WeakMap(), HETER = new WeakMap();
+  /* The controller of a room with English letters. Where the names have nothing in front, the room is what the device is called: «FCU_102».
+     It has to read the room and either have a setpoint for it or something to set it right with, and no point there can be marked the way TFM does it. */
+  const RENG = new Map(), ROMPUNKTET = /((ZN|ZONE|RM|ROOM|SPACE|SPC|RA)[\s_.'-]*T(e?mp(erature)?)?|(^|[^A-Za-z])R_?Te?mp)$/i;
+  function romord(navn) {
+    let h = RENG.get(navn); if (h !== undefined) return h; h = null; const d = navn.split(DELER).filter(Boolean);
+    if (navn.length < 90) for (let i = 0; i < d.length && !h; i++) { const x = slaa(O.ENGELSKROM, d.slice(i).join('')); if (x) h = {x, foran: d.slice(0, i).join(' ')}; }
+    if (RENG.size > 20000) RENG.clear(); RENG.set(navn, h); return h;
+  }
+  const romnummer = (s) => { const m = /(?:^|[^A-Za-z0-9])([A-Z]{0,2}\d{2,4}[A-Za-z]?)$/.exec(s) || /(\d{2,4}[A-Za-z]?)$/.exec(s); return m ? m[1].replace(/^H(?=\d)/, '') : ''; };
+  function engelskRom(l) {
+    const gr = new Map(), heter = HETER.get(l) || ''; let ja = !l.some((p) => p && p._fab) && l.some((p) => p && ROMPUNKTET.test(String(p.name || '').trim()));
+    if (ja) for (const p of l) {
+      if (!p || p.knx || p.til) continue; const n = String(p.name || '').trim(); if (/(?<![A-Za-z0-9])[A-ZÆØÅ]{2}[4-9]\d{2}(?!\d)/.test(n) || p._rom) { ja = false; break; }
+      const h = romord(n); if (!h || !/^(analog|binary|multi|integer|positive|large)/.test(String(p.type))) continue;
+      const g = gr.get(h.foran) || gr.set(h.foran, []).get(h.foran); g.push([p, h.x]);
+    }
+    const rom = new Map();
+    if (ja) for (const [f, g] of gr) { const har = (a, r) => g.some(([, x]) => x.art === a && (!r || x.rolle === r)); if (har('temp', 'pv') && (har('temp', 'sp') || har('radiator') || har('kjolebatteri') || har('vav'))) { const r = romnummer(f) || (gr.size === 1 && (romnummer(heter) || (!f && heter))); if (r) for (const [p] of g) rom.set(p, r); } }
+    for (const p of l) if (p) { const r = rom.get(p); if (r) { p._reng = true; p._rom = r; } else if (p._reng) { delete p._reng; delete p._rom; } }
+  }
+  function naboer(l, heter = '') {
     if (!l) return l; fabrikkAv(l); if (!window.nabeRom) return l;
-    const sig = l.reduce((n, p) => n + String(p.name || '').length + String(p.description || '').length * 3, l.length);
+    if (heter) HETER.set(l, heter);
+    const sig = (HETER.get(l) || '') + l.reduce((n, p) => n + String(p.name || '').length + String(p.description || '').length * 3, l.length);
     if (NABOER.get(l) === sig) return l;
     NABOER.set(l, sig);
     const biter = (p) => [...new Set(String(p.name || '').split(/[^A-Za-z0-9]+/).filter((b) => b.length > 2 && /\d/.test(b) && /[A-Za-z]/.test(b)))], blokk = new Map(), uten = [];
@@ -428,7 +480,9 @@
       const r = window.nabeRom.iOrd(p.name, p.description); if (!r) { uten.push(p); continue; }
       for (const b of biter(p)) { const h = blokk.get(b); if (!h) blokk.set(b, {rom: r, n: 1}); else if (h.rom !== r) h.rom = ''; else h.n++; }
     }
-    for (const p of uten) { const r = blokk.size ? biter(p).map((b) => blokk.get(b)).filter((h) => h && h.rom && h.n > 1).map((h) => h.rom) : []; if (new Set(r).size === 1) p._rom = r[0]; else if (p._rom) delete p._rom; }
+    for (const p of uten) { const r = blokk.size ? biter(p).map((b) => blokk.get(b)).filter((h) => h && h.rom && h.n > 1).map((h) => h.rom) : []; if (new Set(r).size === 1) p._rom = r[0]; else if (p._rom && !p._reng) delete p._rom; }
+    for (const p of l) if (p && p._reng) { delete p._reng; delete p._rom; }
+    engelskRom(l);
     return l;
   }
 

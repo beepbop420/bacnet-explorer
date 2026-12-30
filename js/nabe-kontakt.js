@@ -83,6 +83,7 @@
   const ANDEL = [[.08, () => T('mister et svar i ny og ne', 'loses an answer now and then')], [.17, () => T('mister hvert tiende svar', 'loses one answer in ten')], [.29, () => T('mister hvert fjerde svar', 'loses one answer in four')], [.42, () => T('mister hvert tredje svar', 'loses one answer in three')], [.6, () => T('mister annethvert svar', 'loses every other answer')], [.84, () => T('mister to av tre svar', 'loses two answers in three')], [2, () => T('svarer nesten aldri', 'hardly ever answers')]];
   const sagtOm = new Map();
   function andel(adr, e) {
+    if (e.spurt < 20) return T('mister svar', 'loses answers');          // two of four is not «every other», it is two
     const r = e.tap / Math.max(1, e.spurt), i = ANDEL.findIndex(([g]) => r < g), f = sagtOm.get(adr), t = Date.now();
     const b = f && f.i !== i && (t - f.t < 45000 || (r > (f.i ? ANDEL[f.i - 1][0] : 0) - .05 && r < ANDEL[f.i][0] + .05)) ? f.i : i;
     if (!f || f.i !== b) sagtOm.set(adr, {i: b, t}); return ANDEL[b][1]();

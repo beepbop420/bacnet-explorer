@@ -61,10 +61,14 @@
     return {enheter, uforstatt};
   }
 
-  /* Hvor i enhetslista den havner: /24-nettet, eller nettnummeret bak ruteren. */
+  /* Where in the list it lands: the /24, or for a network behind a router the plant the router stands in. With one plant open it is that
+     one. A key has no spaces, for a plant of several ranges is written with them between, and says the same in both languages. */
   function omraadeFor(adresse) {
     const m = /^(\d+\.\d+\.\d+)\.\d+/.exec(adresse);
-    return m ? m[1] + '.0/24' : T('Bak ruter, nett ', 'Behind router, network ') + adresse.split(':')[0];
+    if (m) return m[1] + '.0/24';
+    const nett = adresse.split(':')[0], r = (S.rutere || []).find((x) => x.nett.map(String).includes(nett)), d = r && S.devices.find((x) => x.address === r.ruter);
+    const samme = S.devices.find((x) => x._range && String(x.address).startsWith(nett + ':')), apne = new Set(S.devices.map((x) => x._range).filter(Boolean));
+    return (samme && samme._range) || (d && d._range) || (apne.size === 1 ? [...apne][0] : `${nett}:*`);
   }
 
   const lag = document.createElement('div');
@@ -194,7 +198,7 @@
     toast(`${nye.length} / ${enheter.length} ${T('lagt inn', 'added')}`);
   }
 
-  window.nabeLeggInn = {tolkAdresse, tolkNiagara, omraadeFor, sporOgLeggTil, aapne: (hvilken) => {
+  window.nabeLeggInn = {tolkAdresse, tolkNiagara, omraadeFor, leggTil, sporOgLeggTil, aapne: (hvilken) => {
     fane = hvilken || 'en';
     skjelett();
     tegn();

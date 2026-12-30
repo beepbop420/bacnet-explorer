@@ -56,7 +56,7 @@
     const poster = [];
     let antall = 0, mislyktes = 0;
     for (const [n, {dev, rows}] of enheter.entries()) {
-      const med = rows.filter((p) => !utelat.has(p.type));
+      const med = rows.filter((p) => !utelat.has(p.type) && !(p.unread && !String(p.name || '').trim()));          // an object without its name is no line in an EDE file
       if (!med.length) continue;
       let ekstra = null;
       if (valg.les && erBacnet(dev)) {
@@ -75,7 +75,9 @@
     if (!antall) { toast(T('Ingen punkter å eksportere', 'No points to export'), true); return false; }
     if (hele) lastNed(lagZip(poster), `NABE_EDE_${dagNaa()}.zip`);
     else poster.forEach(([navn, tekst], i) => setTimeout(() => downloadText(tekst, navn, false), i * 350));
+    const utenom = hele ? S.devices.filter(erBacnet).length - enheter.length : 0;
     toast(T(`${antall} punkter eksportert som EDE`, `${antall} points exported as EDE`)
+      + (utenom > 0 ? T(`. ${utenom} ${utenom === 1 ? 'enhet' : 'enheter'} er ikke lest og er ikke med`, `. ${utenom} ${utenom === 1 ? 'device has' : 'devices have'} not been read and ${utenom === 1 ? 'is' : 'are'} not included`) : '') + halvtOrd(enheter.map((x) => x.dev.address))
       + (mislyktes ? T(`. ${mislyktes} enheter svarte ikke på tilleggsegenskapene, de kolonnene er tomme.`, `. ${mislyktes} devices did not answer for the extra properties, those columns are empty.`) : ''), !!mislyktes);
     return true;
   }
@@ -97,7 +99,7 @@
       <div class="ek-innhold">
         <div class="ek-seg">
           <label><input type="radio" name="ekHva" value="en" ${valg.hele ? '' : 'checked'} ${S.activeDev ? '' : 'disabled'}> ${T('Denne enheten', 'This device')} <small>${S.activeDev ? T(`${actionRows().length} punkter`, `${actionRows().length} points`) : ''}</small></label>
-          <label><input type="radio" name="ekHva" value="hele" ${valg.hele ? 'checked' : ''}> ${T('Hele anlegget', 'The whole site')} <small>${T(`${alleEnheter().length} leste enheter, en mappe hver`, `${alleEnheter().length} devices read, a folder each`)}</small></label>
+          <label><input type="radio" name="ekHva" value="hele" ${valg.hele ? 'checked' : ''}> ${T('Hele anlegget', 'The whole site')} <small>${((n, av) => T(n < av ? `${n} av ${av} enheter er lest, en mappe hver` : `${n} leste enheter, en mappe hver`, n < av ? `${n} of ${av} devices are read, a folder each` : `${n} devices read, a folder each`))(alleEnheter().length, S.devices.filter(erBacnet).length)}</small></label>
         </div>
         ${hake('les', T('Les grenser, min/maks, COV, alarmklasse og COV increment', 'Read limits, min/max, COV, notification class and COV increment'), T('Spør enheten før filen skrives. Tar litt tid på store enheter.', 'Asks the device before writing the file. Takes a while on large devices.'))}
         ${hake('abc', T('Del beskrivelsen etter |A|B|C|', 'Split the description by |A|B|C|'), T('Tre ekstra kolonner til slutt.', 'Three extra columns at the end.'))}

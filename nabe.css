@@ -237,14 +237,14 @@ button{background:none;border:none;cursor:pointer}
   from{opacity:0;transform:translateX(-10px)}
   to  {opacity:1;transform:none}
 }
-#edeBody .ede-sec{animation:ede-inn var(--vf-t3) var(--mot-kurve) both}
+#edeBody .ede-sec{animation:ede-inn var(--vf-t3) var(--mot-kurve) backwards}
 #edeBody .ede-sec:nth-child(1){animation-delay:0ms}
 #edeBody .ede-sec:nth-child(2){animation-delay:110ms}
 #edeBody .ede-sec:nth-child(3){animation-delay:200ms}
 #edeBody .ede-sec:nth-child(n+4){animation-delay:270ms}
 /* Bare de tolv foerste radene i hver bolk baerer kaskaden - er det hundre
    avvik, er ikke poenget lenger at de kommer inn etter tur. */
-#edeBody .ede-sec .ede-row:nth-child(-n+13){animation:ede-inn var(--vf-t3) var(--mot-kurve) both}
+#edeBody .ede-sec .ede-row:nth-child(-n+13){animation:ede-inn var(--vf-t3) var(--mot-kurve) backwards}
 #edeBody .ede-sec .ede-row:nth-child(2){animation-delay:40ms}
 #edeBody .ede-sec .ede-row:nth-child(3){animation-delay:70ms}
 #edeBody .ede-sec .ede-row:nth-child(4){animation-delay:98ms}
@@ -1141,7 +1141,7 @@ body.uten-bevegelse *{
 .menu-pop:not([hidden]) .menu-item,
 .menu-pop:not([hidden]) .menu-sep,
 .menu-pop:not([hidden]) .menu-gruppe{
-  animation:menyvalg-inn var(--vf-t2) var(--mot-kurve) both;
+  animation:menyvalg-inn var(--vf-t2) var(--mot-kurve) backwards;
 }
 .menu-pop:not([hidden]) > *:nth-child(1){animation-delay:20ms}
 .menu-pop:not([hidden]) > *:nth-child(2){animation-delay:34ms}
@@ -1515,7 +1515,7 @@ tbody tr{position:relative}
    kommer ut av et filter der du oppdaget det. */
 .filter-chips{display:flex;flex-wrap:wrap;align-items:center}
 .filter-chips[hidden]{display:none}
-.fchip{display:inline-flex;align-items:center;animation:fchip-inn var(--vf-t3) var(--fjaer) both}
+.fchip{display:inline-flex;align-items:center;animation:fchip-inn var(--vf-t3) var(--fjaer) backwards}
 @keyframes fchip-inn{
   from{opacity:0;transform:scale(.82)}
   to  {opacity:1;transform:none}
@@ -1552,7 +1552,7 @@ tbody tr{position:relative}
   70% {opacity:1}
   100%{opacity:0;transform:translateX(105%)}
 }
-.dev.ny{animation:enhet-inn var(--vf-t4) var(--bev-ut) both}
+.dev.ny{animation:enhet-inn var(--vf-t4) var(--bev-ut) backwards}
 .dev.ny::after{
   content:'';position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(90deg,transparent 10%,
@@ -1742,7 +1742,7 @@ tbody.ferske tr:nth-child(n+11){animation-delay:150ms}
   from{opacity:0;transform:translateY(6px)}
   to  {opacity:1;transform:none}
 }
-.empty,.gs-empty{animation:tom-inn var(--vf-t3) var(--mot-kurve) both}
+.empty,.gs-empty{animation:tom-inn var(--vf-t3) var(--mot-kurve) backwards}
 
 /* Trendloggen leses ovenfra og ned, saa den kommer ovenfra og ned.
    Bare de foerste tjue baerer kaskaden - en logg kan ha hundrevis av rader, og
@@ -1751,7 +1751,7 @@ tbody.ferske tr:nth-child(n+11){animation-delay:150ms}
   from{opacity:0;transform:translateX(-8px)}
   to  {opacity:1;transform:none}
 }
-.tl-tab tbody tr:nth-child(-n+20){animation:tl-inn var(--vf-t3) var(--mot-kurve) both}
+.tl-tab tbody tr:nth-child(-n+20){animation:tl-inn var(--vf-t3) var(--mot-kurve) backwards}
 .tl-tab tbody tr:nth-child(2){animation-delay:16ms}
 .tl-tab tbody tr:nth-child(3){animation-delay:31ms}
 .tl-tab tbody tr:nth-child(4){animation-delay:45ms}
@@ -1768,7 +1768,7 @@ tbody.ferske tr:nth-child(n+11){animation-delay:150ms}
   from{opacity:0;transform:translate(-10px,-2px)}
   to  {opacity:1;transform:none}
 }
-#gsResults.kaskade .gs-row{animation:gs-inn var(--vf-t3) var(--mot-kurve) both}
+#gsResults.kaskade .gs-row{animation:gs-inn var(--vf-t3) var(--mot-kurve) backwards}
 #gsResults.kaskade .gs-row:nth-child(1){animation-delay:0ms}
 #gsResults.kaskade .gs-row:nth-child(2){animation-delay:26ms}
 #gsResults.kaskade .gs-row:nth-child(3){animation-delay:50ms}
@@ -1933,7 +1933,7 @@ tbody tr.kopiert td{animation:kopiert 800ms var(--vf-inn)}
 
    Counted over every child rather than the items alone, because the group
    headings sit between them and skipping those would space the rows unevenly. */
-#cmdList.kaskade > *{animation:cmd-inn var(--vf-t3) var(--mot-kurve) both}
+#cmdList.kaskade > *{animation:cmd-inn var(--vf-t3) var(--mot-kurve) backwards}
 #cmdList.kaskade > *:nth-child(1){animation-delay:0ms}
 #cmdList.kaskade > *:nth-child(2){animation-delay:26ms}
 #cmdList.kaskade > *:nth-child(3){animation-delay:50ms}
@@ -1983,7 +1983,7 @@ tbody tr.picked > td:first-child::before{
   70% {transform:scaleX(1);opacity:1}
   100%{transform:scaleX(1);opacity:0}
 }
-#ctxBar.byttet{animation:ctx-inn var(--vf-t4) var(--bev-ut) both;position:relative}
+#ctxBar.byttet{animation:ctx-inn var(--vf-t4) var(--bev-ut) backwards;position:relative}
 #ctxBar.byttet::after{
   content:'';position:absolute;left:0;right:0;bottom:0;height:2px;transform-origin:left center;
   animation:ctx-stripe var(--vf-t4) var(--mot-kurve) both;pointer-events:none;}
@@ -2998,9 +2998,13 @@ td.c-val.ned{animation:verdi-lb-ned 700ms var(--mot-kurve)}
 .alarm-tom{color:var(--fg-3)}
 
 /* ---- routers found on site ---- */
-.ruter-info{padding:6px 12px 8px;border-bottom:1px solid var(--line);font-size:var(--s1);color:var(--fg-3);line-height:1.6}
+.ruter-info{padding:10px 14px 12px;border-bottom:1px solid var(--line);font-size:var(--s1);color:var(--fg-2);line-height:1.5;display:grid;gap:10px}
 .ruter-info[hidden]{display:none}
-.ruter-ip{font-family:var(--mono);color:var(--fg-2)}
+.ruter-rad b{font-weight:600;color:var(--fg)}
+.ruter-ip{color:var(--fg-3);margin-left:6px}
+.ruter-st{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;font-variant-numeric:tabular-nums}
+.ruter-k{appearance:none;background:none;border:0;padding:3px 0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;transition:text-decoration-color .15s}
+.ruter-k:hover,.ruter-k:focus-visible{text-decoration-color:currentColor}
 
 /* ---- motion style, final pass ----
    One rule for everything: things settle on one calm curve, nothing springs
@@ -3324,7 +3328,7 @@ button:focus:not(:focus-visible){outline:none;box-shadow:none}
    A welcome window as on a Mac: who and what on the left, where on the
    right. Hairlines, not boxes; one accent, on the marked row and the Scan
    button; the list on a slightly sunken side like a source list. */
-.startskjerm{position:fixed;inset:0;z-index:9980;display:flex;align-items:center;justify-content:center;animation:ss-inn var(--vf-t3) var(--bev-std) both}
+.startskjerm{position:fixed;inset:0;z-index:9980;display:flex;align-items:center;justify-content:center;animation:ss-inn var(--vf-t3) var(--bev-std) backwards}
 .startskjerm.ut{animation:ss-ut var(--vf-t3) var(--vf-ut) forwards}
 @keyframes ss-inn{from{opacity:0}to{opacity:1}}
 @keyframes ss-ut{to{opacity:0}}
@@ -3332,7 +3336,7 @@ button:focus:not(:focus-visible){outline:none;box-shadow:none}
 .ss-kort{display:grid;grid-template-columns:320px minmax(0,1fr);width:min(780px,calc(100vw - 32px));
   height:min(560px,calc(100vh - 32px));background:var(--panel);border:1px solid var(--line-2);border-radius:var(--vf-r3);
   box-shadow:0 1px 0 color-mix(in srgb,#fff 6%,transparent) inset,0 24px 70px rgba(0,0,0,.42),0 2px 8px rgba(0,0,0,.18);
-  overflow:hidden;animation:ss-kort var(--vf-t3) var(--bev-std) both;text-align:left}
+  overflow:hidden;animation:ss-kort var(--vf-t3) var(--bev-std) backwards;text-align:left}
 .startskjerm.igjen,.startskjerm.igjen .ss-kort,.startskjerm.igjen .ss-rad{animation:none}
 
 .ss-logo{position:relative;display:flex;justify-content:center;margin:4px 0 8px}
@@ -3356,7 +3360,7 @@ button:focus:not(:focus-visible){outline:none;box-shadow:none}
   border-bottom:1.5px solid var(--fg-3);transform:rotate(-45deg);transition:transform var(--vf-t2) var(--fjaer)}
 .ss-nytt-i details[open] summary::after{transform:rotate(45deg) translate(-2px,-1px)}
 .ss-nytt-i summary:hover{color:var(--fg)}
-.ss-ny{letter-spacing:0;text-transform:none;border-radius:999px}
+
 
 .ss-fakta{flex:1;font-size:var(--s1);line-height:1.45;color:var(--fg-3)}
 .ss-sprak{flex:0 0 auto;background:none;border:0;padding:0;color:var(--fg-3);font-size:var(--s1);cursor:pointer}
@@ -3457,9 +3461,9 @@ svg.nabo-fig.har-hode .nabo-flagg,svg.nabo-fig.har-hode .nabo-sno{display:none}
 @keyframes gd-propell{0%,100%{transform:scaleX(1)}50%{transform:scaleX(.15)}}
 .plagg-damp{animation:gd-damp 2.2s ease-in-out infinite}
 @keyframes gd-damp{0%{opacity:0;transform:translateY(1px)}40%{opacity:.9}100%{opacity:0;transform:translateY(-2.4px)}}
-.rekv{animation:gd-rekv var(--vf-t3) var(--fjaer) both}
+.rekv{animation:gd-rekv var(--vf-t3) var(--fjaer) backwards}
 @keyframes gd-rekv{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
-.plagg{animation:gd-paa var(--vf-t3) var(--fjaer) both}
+.plagg{animation:gd-paa var(--vf-t3) var(--fjaer) backwards}
 @keyframes gd-paa{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){html:not(.med-bevegelse) .plagg,html:not(.med-bevegelse) .rekv,
   html:not(.med-bevegelse) .plagg-propell,html:not(.med-bevegelse) .plagg-damp{animation:none}}
@@ -3501,10 +3505,10 @@ body.uten-bevegelse .plagg,body.uten-bevegelse .rekv,body.uten-bevegelse .plagg-
    A Mac alert: who is asking and why at the top, what is still held as a
    short list, the safe choice as the default button on the right. */
 .lv-lag{position:fixed;inset:0;z-index:9985;display:flex;align-items:center;justify-content:center;
-  background:color-mix(in srgb,var(--bg) 70%,transparent);animation:ss-inn var(--vf-t2) var(--vf-inn) both}
+  background:color-mix(in srgb,var(--bg) 70%,transparent);animation:ss-inn var(--vf-t2) var(--vf-inn) backwards}
 .lv-kort{width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);display:flex;flex-direction:column;
   background:var(--panel);border:1px solid var(--line-2);border-radius:var(--vf-r3);
-  box-shadow:var(--vf-h3);animation:ss-kort var(--vf-t3) var(--fjaer) both;overflow:hidden}
+  box-shadow:var(--vf-h3);animation:ss-kort var(--vf-t3) var(--fjaer) backwards;overflow:hidden}
 .lv-hode{display:flex;gap:14px;align-items:flex-start;padding:20px 20px 12px}
 .lv-fig svg{display:block;width:44px;height:44px}
 .lv-tittel{margin:2px 0 4px;font-size:var(--s4);font-weight:600;color:var(--fg)}
@@ -4338,11 +4342,11 @@ td.c-val.dod{text-decoration:underline double color-mix(in srgb,var(--warn) 70%,
 
 /* QR on the PC: always black on white, whatever the theme, because a camera needs the contrast */
 .mb-qr{display:flex;gap:16px;flex-wrap:wrap;margin:2px 0 10px}
-.mb-qr-fig{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;animation:mbqr var(--vf-t3) var(--vf-inn) both}
+.mb-qr-fig{margin:0;display:flex;flex-direction:column;align-items:center;gap:6px;animation:mbqr var(--vf-t3) var(--vf-inn) backwards}
 .mb-qr-fig svg{display:block;border-radius:var(--vf-r3);box-shadow:0 1px 0 var(--line),0 6px 18px rgba(0,0,0,.18)}
 .mb-qr-fig figcaption{font-size:var(--s1);color:var(--fg-3);letter-spacing:0}
 @keyframes mbqr{from{opacity:0;transform:translateY(4px) scale(.98)}to{opacity:1;transform:none}}
-.mb-ok{display:flex;align-items:center;gap:8px;font-size:var(--s3);color:var(--fg-2);animation:mbqr var(--vf-t3) var(--vf-inn) both}
+.mb-ok{display:flex;align-items:center;gap:8px;font-size:var(--s3);color:var(--fg-2);animation:mbqr var(--vf-t3) var(--vf-inn) backwards}
 @media (prefers-reduced-motion:reduce){.mb-qr-fig,.mb-ok{animation:none}}
 
 .mb-urlrad{flex-direction:column;align-items:flex-start;gap:2px}
@@ -4853,7 +4857,7 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 @media (prefers-reduced-motion:no-preference){
   body.glatt .tom-valg{transition:border-color var(--vf-t2) var(--vf-inn),transform var(--vf-t2) var(--vf-inn)}
   body.glatt .tom-valg:active{transform:translateY(0) scale(.985);transition-duration:60ms}
-  body.glatt .tom-valg{animation:tom-inn var(--vf-t3) var(--mot-kurve) both}
+  body.glatt .tom-valg{animation:tom-inn var(--vf-t3) var(--mot-kurve) backwards}
   body.glatt .tom-valg:nth-child(2){animation-delay:50ms}body.glatt .tom-valg:nth-child(3){animation-delay:100ms}body.glatt .tom-valg:nth-child(4){animation-delay:150ms}
 }
 
@@ -5004,10 +5008,10 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 @media (max-width:1100px){.hj-r-sted{display:none}}
 
 @media (prefers-reduced-motion:no-preference){
-  body.glatt .hj-kort{transition:border-color var(--vf-t2),box-shadow var(--vf-t3),transform var(--vf-t3) var(--vf-inn);animation:hjem-inn var(--vf-t4) var(--vf-inn) both;animation-delay:calc(var(--i,0) * 36ms)}
+  body.glatt .hj-kort{transition:border-color var(--vf-t2),box-shadow var(--vf-t3),transform var(--vf-t3) var(--vf-inn);animation:hjem-inn var(--vf-t4) var(--vf-inn) backwards;animation-delay:calc(var(--i,0) * 36ms)}
   body.glatt .hj-kort:active{transform:none;box-shadow:none}
-  body.glatt .hj-hode,body.glatt .hj-opp:not(.tom){animation:hjem-inn var(--vf-t4) var(--vf-inn) both}
-  body.glatt .hj-rad{animation:hjem-inn var(--vf-t3) var(--vf-inn) both}
+  body.glatt .hj-hode,body.glatt .hj-opp:not(.tom){animation:hjem-inn var(--vf-t4) var(--vf-inn) backwards}
+  body.glatt .hj-rad{animation:hjem-inn var(--vf-t3) var(--vf-inn) backwards}
 
   body.glatt .hj-linje i{transition:left .7s var(--vf-inn)}
   body.glatt .hj-sk i{animation:hj-skimmer 1.6s ease-in-out infinite}
@@ -5068,7 +5072,7 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 .pane-devices .scanbox{row-gap:10px;padding-bottom:14px}
 .pane-devices .pane-head{margin-top:6px}
 @media (prefers-reduced-motion:no-preference){
-  body.glatt .insp-forrige{animation:hjem-inn var(--vf-t3) var(--vf-inn) both}
+  body.glatt .insp-forrige{animation:hjem-inn var(--vf-t3) var(--vf-inn) backwards}
   body.glatt .sp-skala i{transition:left .7s var(--vf-inn)}
 }
 
@@ -5107,7 +5111,7 @@ body.glatt .skjelett i{background:linear-gradient(100deg,var(--bg-3,rgba(128,128
 @media (prefers-reduced-motion:no-preference){
   body.glatt .ls-bue{transform-origin:8px 8px;animation:ls-snurr 1s linear infinite}
   body.glatt .ls-hake{stroke-dasharray:1;animation:ls-hake var(--vf-t4) var(--vf-inn) both}
-  body.glatt .sk-tegnes .sk-k{animation:sk-inn var(--vf-t4) var(--vf-inn) .5s both}
+  body.glatt .sk-tegnes .sk-k{animation:sk-inn var(--vf-t4) var(--vf-inn) .5s backwards}
 
 }
 @keyframes ls-snurr{to{transform:rotate(360deg)}}
@@ -5353,7 +5357,7 @@ body.enheter-smal .prot-filter button{padding:0 8px}
 .lk-enhet[hidden]{display:none}
 #lkEnhetSok{width:100%;margin-bottom:6px}
 @media (prefers-reduced-motion:no-preference){
-  body.glatt .lk-enhet{animation:hjem-inn var(--vf-t3) var(--vf-inn) both;animation-delay:calc(var(--i) * 28ms)}
+  body.glatt .lk-enhet{animation:hjem-inn var(--vf-t3) var(--vf-inn) backwards;animation-delay:calc(var(--i) * 28ms)}
 }
 
 /* The folded strip, side by side with the points: one column of equal tiles, each group under a few letters of its name.
@@ -5431,7 +5435,7 @@ body.side-nabo .workspace,body.side-nabo #backendWarn,body.side-nabo #portWarn,b
 #naboOverlay.nabo-side{animation:none !important;opacity:1}
 /* Changing page: a short fade and a small rise, only on the opacity and transform that cost nothing to draw. */
 @keyframes side-inn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
-.side-inn,#naboOverlay.nabo-side.side-inn,#bogOverlay.side-inn{animation:side-inn var(--vf-t3) var(--bev-ut,ease-out) both !important}
+.side-inn,#naboOverlay.nabo-side.side-inn,#bogOverlay.side-inn{animation:side-inn var(--vf-t3) var(--bev-ut,ease-out) backwards !important}
 @media (prefers-reduced-motion:reduce){html:not(.med-bevegelse) .side-inn,html:not(.med-bevegelse) #naboOverlay.nabo-side.side-inn,html:not(.med-bevegelse) #bogOverlay.side-inn{animation:none !important}}
 .topbar .side-fane::after{transform:none;top:auto;width:auto;height:2px}
 
@@ -5508,7 +5512,7 @@ body.side-nabo .workspace,body.side-nabo #backendWarn,body.side-nabo #portWarn,b
   body.glatt .nabo-side .btn:active,body.glatt .nabo-side .nabo-visning button:active,body.glatt .nabo-side .nabo-filter button:active{transform:scale(.96)}
   body.glatt .nabo-side .nabo-start:hover,body.glatt .nabo-side .nabo-slipp:hover{border-color:var(--accent)}
   body.glatt .nabo-side.slipper .nabo-start,body.glatt .nabo-side .nabo-modal.slipper .nabo-start{transform:scale(1.02);border-style:solid;border-color:var(--accent);background:var(--accent-dim)}
-  body.glatt .nabo-side .nabo-markert:not([hidden]){animation:n-opp var(--vf-t3) var(--fjaer) both}
+  body.glatt .nabo-side .nabo-markert:not([hidden]){animation:n-opp var(--vf-t3) var(--fjaer) backwards}
 
   @keyframes n-opp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
   @keyframes n-ned{from{opacity:.6;transform:translateY(-8px)}to{opacity:1;transform:none}}
@@ -5551,7 +5555,7 @@ body.side-nabo .workspace,body.side-nabo #backendWarn,body.side-nabo #portWarn,b
 @media (prefers-reduced-motion:no-preference){.laas.rister .laas-fig{animation:laas-nei var(--vf-t4) ease-in-out}}
 @media (max-width:900px){.nabo-side .nabo-bog{grid-template-columns:1fr}.nabo-bog-valg{border-right:0;border-bottom:1px solid var(--line)}}
 @media (prefers-reduced-motion:no-preference){
-  body.glatt .nabo-bog-laas-kort{animation:n-opp var(--vf-t4) var(--fjaer) both}
+  body.glatt .nabo-bog-laas-kort{animation:n-opp var(--vf-t4) var(--fjaer) backwards}
 
 }
 
@@ -5569,9 +5573,9 @@ body.side-nabo .workspace,body.side-nabo #backendWarn,body.side-nabo #portWarn,b
 
 .topbar .bog-hus-knapp:hover{color:var(--fg)}
 @media (prefers-reduced-motion:no-preference){
-  body.glatt #bogOverlay.ny .bog-topp{animation:n-ned var(--vf-t4) var(--fjaer) both}
-  body.glatt #bogOverlay.ny .nabo-bog-valg{animation:n-fra-v var(--vf-t4) var(--mot-kurve) both}
-  body.glatt #bogOverlay.ny .nabo-bog-hoyre{animation:n-fra-h var(--vf-t4) var(--mot-kurve) both}
+  body.glatt #bogOverlay.ny .bog-topp{animation:n-ned var(--vf-t4) var(--fjaer) backwards}
+  body.glatt #bogOverlay.ny .nabo-bog-valg{animation:n-fra-v var(--vf-t4) var(--mot-kurve) backwards}
+  body.glatt #bogOverlay.ny .nabo-bog-hoyre{animation:n-fra-h var(--vf-t4) var(--mot-kurve) backwards}
   body.glatt .bog-hus-knapp{transition:color var(--vf-t2) var(--vf-inn)}
 }
 
@@ -6570,11 +6574,11 @@ html::view-transition-group(vei-topp),html::view-transition-group(vei-bunn){z-in
 :root.vei-om::view-transition-group(*){animation-duration:.42s;animation-timing-function:var(--vf-ark)}
 /* Out and in at the same pace, and added together: what is the same in both pictures does not blink on the way. */
 :root.vei-om::view-transition-old(*),:root.vei-om::view-transition-new(*){width:100%;height:100%;object-fit:none;object-position:0 0;overflow:clip;mix-blend-mode:plus-lighter}
-:root.vei-om::view-transition-old(*){animation:sb-ut .24s linear both} :root.vei-om::view-transition-new(*){animation:sb-inn .24s linear both}
+:root.vei-om::view-transition-old(*){animation:sb-ut .24s linear both} :root.vei-om::view-transition-new(*){animation:sb-inn .24s linear backwards}
 :root.vei-om::view-transition-group(vei-topp),:root.vei-om::view-transition-group(vei-bunn){background:var(--bg)}
 :root.vei-om.vei-om::view-transition-old(vei-topp),:root.vei-om.vei-om::view-transition-old(vei-bunn){animation:none;opacity:0} :root.vei-om.vei-om::view-transition-new(vei-topp),:root.vei-om.vei-om::view-transition-new(vei-bunn){animation:none;opacity:1}
 /* The same page in other words (mykt). Added together, so what is the same in both does not blink. */
-:root.vei-mykt.vei-mykt::view-transition-old(root),:root.vei-mykt.vei-mykt::view-transition-new(root){mix-blend-mode:plus-lighter} :root.vei-mykt.vei-mykt::view-transition-old(root){animation:sb-ut .24s linear both} :root.vei-mykt.vei-mykt::view-transition-new(root){animation:sb-inn .24s linear both}
+:root.vei-mykt.vei-mykt::view-transition-old(root),:root.vei-mykt.vei-mykt::view-transition-new(root){mix-blend-mode:plus-lighter} :root.vei-mykt.vei-mykt::view-transition-old(root){animation:sb-ut .24s linear both} :root.vei-mykt.vei-mykt::view-transition-new(root){animation:sb-inn .24s linear backwards}
 /* A panel that comes in or goes out (plass). Beside a drawing it moves for real (glir), and what is outside the edge is not to make the page
    wider. Elsewhere the field is cut to its new width, what stands in it stays where it is, and the panel comes from its own edge. */
 .glir{overflow:clip}
@@ -6584,9 +6588,9 @@ html::view-transition-group(vei-topp),html::view-transition-group(vei-bunn){z-in
 :root.vei-plass.vei-plass::view-transition-old(root){animation:none;opacity:0} :root.vei-plass.vei-plass::view-transition-new(root){animation:none;opacity:1;mix-blend-mode:normal}
 :root.vei-plass::view-transition-group(*){animation-duration:.46s;animation-timing-function:var(--vf-ark)}
 :root.vei-plass::view-transition-group(plass-m),:root.vei-plass::view-transition-group(plass-v){background:var(--panel);border-radius:var(--vf-r4);overflow:clip}
-:root.vei-plass::view-transition-old(*),:root.vei-plass::view-transition-new(*){mix-blend-mode:plus-lighter} :root.vei-plass::view-transition-old(*){animation:sb-ut .3s linear both} :root.vei-plass::view-transition-new(*){animation:sb-inn .3s linear both}
+:root.vei-plass::view-transition-old(*),:root.vei-plass::view-transition-new(*){mix-blend-mode:plus-lighter} :root.vei-plass::view-transition-old(*){animation:sb-ut .3s linear both} :root.vei-plass::view-transition-new(*){animation:sb-inn .3s linear backwards}
 :root.vei-plass::view-transition-old(plass-m),:root.vei-plass::view-transition-new(plass-m),:root.vei-plass::view-transition-old(plass-v),:root.vei-plass::view-transition-new(plass-v){width:100%;height:100%;object-fit:none;object-position:0 0;overflow:clip}
-:root.vei-plass::view-transition-new(plass-s):only-child{animation:plass-inn .46s var(--vf-ark) both;mix-blend-mode:normal} :root.vei-plass::view-transition-old(plass-s):only-child{animation:plass-ut .34s var(--vf-ut) both;mix-blend-mode:normal}
+:root.vei-plass::view-transition-new(plass-s):only-child{animation:plass-inn .46s var(--vf-ark) backwards;mix-blend-mode:normal} :root.vei-plass::view-transition-old(plass-s):only-child{animation:plass-ut .34s var(--vf-ut) both;mix-blend-mode:normal}
 :root.vei-plass.vei-plass::view-transition-old(vei-topp),:root.vei-plass.vei-plass::view-transition-old(vei-bunn){animation:none;opacity:0} :root.vei-plass.vei-plass::view-transition-new(vei-topp),:root.vei-plass.vei-plass::view-transition-new(vei-bunn){animation:none;opacity:1}
 @keyframes plass-inn{from{opacity:0;transform:translateX(38%)}} @keyframes plass-ut{to{opacity:0;transform:translateX(30%)}}
 /* NABE on his way from one place to the next, over everything. */
@@ -6637,7 +6641,7 @@ html::view-transition-group(vei-nabe){z-index:9;animation:none} html::view-trans
 /* A window that is not high belongs to the table. What the device is has one line, with the most asked for first, and the rest is a pull away. */
 @media (max-height:820px){
   .ctx-bar .ctx-name{font-size:var(--s5)}
-  .ctx-bar{padding:16px 28px 12px} .ctx-tittel{display:flex;flex-flow:row wrap;align-items:baseline;column-gap:18px} .ctx-tittel>*{flex:0 0 100%;min-width:0} .ctx-tittel>.ctx-sti{flex:0 1 auto;max-width:34%;margin:0} .ctx-tittel>.ctx-linje{flex:1 1 0} .pane-main.trang .ctx-tittel>.ctx-sti{max-width:26px;overflow:hidden}
+  .ctx-bar{padding:16px 28px 12px} .ctx-tittel{display:flex;flex-flow:row wrap;align-items:baseline;column-gap:18px} .ctx-tittel>*{flex:0 0 100%;min-width:0} .ctx-tittel>.ctx-sti{flex:0 1 auto;max-width:34%;margin:0} .ctx-tittel>.ctx-linje{flex:1 1 0} .pane-main.trang .ctx-tittel>.ctx-sti{max-width:26px;overflow:hidden} .pane-main.trang .ctx-sti-a{gap:18px;text-overflow:clip} .ctx-sti-a svg{flex:none}
   .ctx-sti-a{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* The switch right under leads to the same drawings. */
   .ctx-tittel>.ctx-sys{display:none}
@@ -6760,7 +6764,7 @@ tbody tr.sel{background:var(--accent-dim);box-shadow:none}
 .watch-tom{gap:12px;padding:2px 20px 14px;font:400 var(--s2)/1.55 var(--sans)}
 .arr-nr{margin-left:2px;font:500 var(--s1)/1 var(--sans);vertical-align:baseline;color:var(--accent)}
 /* What is filtered away, said once, under the tools it came from. */
-.filter-chips{gap:8px;padding:2px 28px 12px;animation:chip-ned var(--vf-t3) both} @keyframes chip-ned{from{opacity:0;transform:translateY(-6px)}}
+.filter-chips{gap:8px;padding:2px 28px 12px;animation:chip-ned var(--vf-t3) backwards} @keyframes chip-ned{from{opacity:0;transform:translateY(-6px)}}
 .fchip{gap:6px;height:28px;padding:0 4px 0 12px;border:0;border-radius:14px;background:var(--raised);color:var(--fg-2);font:400 var(--s2)/1 var(--sans)} .fchip b{font-weight:500;color:var(--fg)} .fchip-x{width:22px;height:22px;color:var(--fg-3)} .fchip-x:hover{background:var(--hover)}
 .fchip-alle{height:28px;padding:0 12px;border:0;border-radius:14px;color:var(--fg-2);font:400 var(--s2)/1 var(--sans)} .fchip-alle:hover{background:var(--raised)}
 #pointsWrap tr.glir{position:relative;z-index:1} #pointsWrap tr.glir>td{background:var(--panel)}
@@ -6880,7 +6884,7 @@ html[data-theme="dark"] .backend-warn:not(.port-warn){color:#2b0b06}
 .by-hend.klar path{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;animation:by-hake .38s var(--vf-inn) both,by-bort .4s ease 1.85s forwards}
 @keyframes by-hake{from{stroke-dashoffset:1}to{stroke-dashoffset:0}} @keyframes by-bort{to{opacity:0}}
 .by-hend.auto{perspective:60px} .by-hend.auto b{position:absolute;inset:0;display:grid;place-items:center;border-radius:4px;background:#e9b93a;color:#1c2748;font:700 10px/1 var(--sans);backface-visibility:hidden}
-.by-hend.auto b:first-child{animation:by-snu .5s var(--vf-ark) both} .by-hend.auto b:last-child{background:var(--fg);color:var(--bg);animation:by-snu2 .5s var(--vf-ark) both,by-bort .4s ease 1.85s forwards}
+.by-hend.auto b:first-child{animation:by-snu .5s var(--vf-ark) both} .by-hend.auto b:last-child{background:var(--fg);color:var(--bg);animation:by-snu2 .5s var(--vf-ark) backwards,by-bort .4s ease 1.85s forwards}
 @keyframes by-snu{to{transform:rotateY(180deg)}} @keyframes by-snu2{from{transform:rotateY(-180deg)}}
 .by-merk{position:absolute;left:0;top:0;z-index:2;box-sizing:border-box;border:1.75px solid var(--fg);opacity:0;pointer-events:none;transition:transform 130ms var(--vf-inn),width 130ms var(--vf-inn),height 130ms var(--vf-inn),opacity var(--vf-t1)}
 .by-merk.vis{opacity:1} .by-merk::after{content:'';position:absolute;inset:0;border-radius:inherit;background:var(--fg);opacity:0;transition:opacity var(--vf-t2)} .by-merk.trykk::after{opacity:.2;transition-duration:40ms}
@@ -6971,6 +6975,7 @@ html[data-theme="dark"] .backend-warn:not(.port-warn){color:#2b0b06}
 .by-tegn:not(.gaar){color:var(--fg-3)}
 .by-tegn.gaar .by-hjul{animation:by-snurr var(--tid,2s) linear infinite}
 @keyframes by-snurr{to{transform:rotate(360deg)}}
+body.uten-bevegelse :is(.by-tegn .by-hjul,.ml-skive svg,.tomt-steg .gaar i){animation:none} @media (prefers-reduced-motion:reduce){:root:not(.med-bevegelse) :is(.by-tegn .by-hjul,.ml-skive svg,.tomt-steg .gaar i){animation:none}}
 
 /* The systems as cards. */
 .hj-gitter{grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-top:16px}
@@ -7011,7 +7016,7 @@ body:not(.uten-bevegelse) .hj-kort:active{scale:.984;transition-duration:70ms} b
 .ml-fjes .ml-cifre{font-size:var(--s5);line-height:30px;gap:3px} .ml-fjes .ml-cifre i{width:22px;height:30px;border-radius:7px;background:var(--panel)} .ml-fjes .ml-cifre i::before{translate:0 calc(var(--d)*-30px)} .ml-fjes .ml-cifre i::after{background:linear-gradient(var(--panel),transparent 28%,transparent 72%,var(--panel))}
 .ml-fjes .ml-cifre i.des{background:var(--accent-dim)} .ml-fjes .ml-cifre i.des::after{background:linear-gradient(var(--accent-dim),transparent 28%,transparent 72%,var(--accent-dim))}
 @media (max-width:1100px){.ml-fjes{display:none}}
-.an-kort .hj-navn{margin-bottom:10px} .an-kort .ov-rad:first-of-type{margin-top:6px} .an-hva{font:400 var(--s2)/1.5 var(--sans);color:var(--fg-2)}
+.an-kort .hj-navn{margin-bottom:10px} .an-kort .hj-hoved+.ov-rad{margin-top:12px} .an-hva{font:400 var(--s2)/1.5 var(--sans);color:var(--fg-2)}
 
 /* The rooms, as in the drawing: white where they should be, blue or orange where they are not, and lit where the light is on. */
 .rv-plan h4{margin:22px 0 0;font:500 var(--s3)/1.4 var(--sans);color:var(--fg-2)}
@@ -7210,9 +7215,9 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 .sat-x,.sat-gaa{width:30px;height:30px;padding:0;border:0;border-radius:10px;background:none;color:var(--fg-3);font:400 var(--s3)/1 var(--sans);cursor:pointer} .sat-x:hover,.sat-gaa:hover{background:var(--hover);color:var(--fg)}
 /* Checking one address: what it adds up to first, the reasons under it. */
 .diag-modal.diag-modal{width:min(680px,94vw)} .diag-topp{display:flex} .diag-topp .field{flex:1}
-.dg-kropp{padding:0 24px 24px;overflow:auto} .dg-dom{padding:4px 0 22px} .dg-dom[hidden]{display:none} .dg-dom h3{margin:0;font:600 var(--s5)/1.3 var(--sans);letter-spacing:-.01em;color:var(--fg)} .dg-dom p{margin:6px 0 0;max-width:62ch;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)} .dg-knapper{display:flex;gap:8px;margin-top:16px} .dg-dom:not(.gaar){animation:dg-inn var(--vf-t4) var(--vf-inn) both} @keyframes dg-inn{from{opacity:0;transform:translateY(8px)}}
+.dg-kropp{padding:0 24px 24px;overflow:auto} .dg-dom{padding:4px 0 22px} .dg-dom[hidden]{display:none} .dg-dom h3{margin:0;font:600 var(--s5)/1.3 var(--sans);letter-spacing:-.01em;color:var(--fg)} .dg-dom p{margin:6px 0 0;max-width:62ch;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)} .dg-knapper{display:flex;gap:8px;margin-top:16px} .dg-dom:not(.gaar){animation:dg-inn var(--vf-t4) var(--vf-inn) backwards} @keyframes dg-inn{from{opacity:0;transform:translateY(8px)}}
 .dg-dom.gaar h3{color:var(--fg-2)}
-.dg-liste{margin:0;padding:0;list-style:none} .dg-rad{display:grid;grid-template-columns:18px 168px minmax(0,1fr);gap:14px;align-items:start;padding:13px 0;border-top:1px solid var(--line-soft);font:400 var(--s3)/1.45 var(--sans);animation:dg-inn var(--vf-t3) var(--vf-inn) both} .dg-rad[hidden]{display:none} .dg-rad b{font-weight:500} .dg-rad span{color:var(--fg-2);overflow-wrap:anywhere} .dg-rad.feil span{color:var(--fg)} .dg-rad p{margin:5px 0 0;font-size:var(--s2);line-height:1.5;color:var(--fg-3)}
+.dg-liste{margin:0;padding:0;list-style:none} .dg-rad{display:grid;grid-template-columns:18px 168px minmax(0,1fr);gap:14px;align-items:start;padding:13px 0;border-top:1px solid var(--line-soft);font:400 var(--s3)/1.45 var(--sans);animation:dg-inn var(--vf-t3) var(--vf-inn) backwards} .dg-rad[hidden]{display:none} .dg-rad b{font-weight:500} .dg-rad span{color:var(--fg-2);overflow-wrap:anywhere} .dg-rad.feil span{color:var(--fg)} .dg-rad p{margin:5px 0 0;font-size:var(--s2);line-height:1.5;color:var(--fg-3)}
 .dg-merke{width:18px;height:18px;margin-top:1px;background:var(--fg-3);-webkit-mask:var(--hake) center/15px no-repeat;mask:var(--hake) center/15px no-repeat} .dg-rad.feil .dg-merke{background:var(--err);-webkit-mask-image:var(--kryss);mask-image:var(--kryss)} .dg-rad.advarsel .dg-merke{display:grid;place-items:center;background:none;-webkit-mask:none;mask:none} .dg-rad.advarsel .dg-merke::before{content:'!';font:700 var(--s4)/18px var(--sans);font-style:normal;color:var(--warn)} .dg-rad.gaar .dg-merke{background:none;-webkit-mask:none;mask:none;border:2px solid var(--line-2);border-top-color:var(--fg);border-radius:50%;width:15px;height:15px;animation:rundt .8s linear infinite} @keyframes rundt{to{rotate:360deg}}
 .dg-kode{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 8px 8px 14px;border-radius:14px;background:var(--sunken)} .dg-kode code{flex:1;min-width:0;font:400 var(--s1)/1.55 var(--mono);color:var(--fg-2);overflow-wrap:anywhere;user-select:all} .dg-kode .btn{flex:none;gap:7px;height:34px}
 /* Looking back: every point on the same time, and one hand over all of them. */
@@ -7294,6 +7299,12 @@ body.uten-bevegelse .by-tegn *{animation:none!important}
 .help-credit{margin-top:18px;padding-top:14px;text-align:left;font:400 var(--s2)/1.5 var(--sans)}
 
 .sp-panel{width:min(420px,92vw);gap:14px;padding:20px 22px 22px;border:0;border-radius:var(--vf-r4);background:var(--panel);box-shadow:var(--vf-h3)}
+/* It opens from the corner it hangs in, or from him when he was the one who was asked, and goes back the same way. */
+.sp-panel{transform-origin:100% 0;transition:opacity .2s linear,scale .28s var(--vf-ark),translate .28s var(--vf-ark),display .2s allow-discrete}
+.sp-panel.ved{transform-origin:0 28px}
+@starting-style{.sp-panel{opacity:0;scale:.96;translate:0 -6px} .sp-panel.ved{translate:-6px 0}}
+.sp-panel[hidden]{opacity:0;scale:.98;pointer-events:none;transition-duration:.14s}
+body.uten-bevegelse .sp-panel{transition:none} @media (prefers-reduced-motion:reduce){:root:not(.med-bevegelse) .sp-panel{transition:none}}
 .sp-panel>.sp-topp{margin-right:-8px}
 .sp-panel .gd-tittel{font:600 var(--s4)/1.3 var(--sans);color:var(--fg)}
 .sp-panel .field{height:42px}
@@ -7403,12 +7414,12 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 .ss-videre:hover,.ss-nyttknapp:hover,.ss-sprak:hover,.ss-handlinger .lokal-lenke:hover{background:var(--hover);color:var(--fg);text-decoration:none}
 .ss-lokal{order:1;margin:0;padding:0;border:0;min-height:0} .ss-videre{order:0} .ss-midt{order:2} .ss-nyttknapp{order:3} .ss-sprak{order:4}
 .ss-nyttknapp[hidden]{display:none}
-.ss-ny{padding:0;border:0;background:none;color:var(--fg);font:600 var(--s2)/1 var(--sans)}
+.ss-nyttknapp.ulest{color:var(--fg);font-weight:600}
 .ss-nytt-i{padding:6px 30px 22px;overflow:auto} .ss-nytt-i[hidden]{display:none}
 .ss-nytt-i h2{margin:6px 0 10px;font:600 var(--s4)/1.4 var(--sans)} .ss-nytt-i ul{margin:0;padding-left:18px;font:400 var(--s3)/1.6 var(--sans);color:var(--fg-2)} .ss-nytt-i li+li{margin-top:8px}
 /* In and out: the sheet settles, and lets go upwards on the way into the plant. */
 @keyframes ss-ned{from{opacity:0;transform:translateY(-18px)}}
-#startskjerm:not(.igjen) .ss-kort{animation:ss-ned var(--vf-t4) var(--vf-ark) both}
+#startskjerm:not(.igjen) .ss-kort{animation:ss-ned var(--vf-t4) var(--vf-ark) backwards}
 #startskjerm.ut .ss-kort{animation:none;opacity:0;transform:translateY(-16px);transition:opacity var(--vf-t2),transform var(--vf-t3) var(--vf-ut)}
 @media (max-height:760px){#startskjerm{padding:14px 20px 196px} #startskjerm .ss-logo .nabe{width:64px;height:64px} #startskjerm>.ss-fakta{display:none}}
 @media (max-width:760px){.ss-hilsen,.ss-naar{display:none}}
@@ -7435,7 +7446,7 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 /* What is wrong right now, by name, under the head on the left. */
 .tp-trobbel{position:absolute;z-index:3;left:14px;top:76px;display:grid;gap:4px;width:300px;pointer-events:none} .tp-trobbel>*{pointer-events:auto}
 .tp-liste-vis .tp-trobbel,.tp-liste-vis .tp-tid{display:none}
-.tp-trobbel button{display:grid;grid-template-columns:18px 1fr;gap:10px;align-items:start;padding:9px 11px 10px;border:0;border-radius:14px;background:rgba(21,29,56,.92);color:#f3f6ff;text-align:left;animation:tb-inn 420ms var(--vf-ark) both;transition:background-color var(--vf-t2)}
+.tp-trobbel button{display:grid;grid-template-columns:18px 1fr;gap:10px;align-items:start;padding:9px 11px 10px;border:0;border-radius:14px;background:rgba(21,29,56,.92);color:#f3f6ff;text-align:left;animation:tb-inn 420ms var(--vf-ark) backwards;transition:background-color var(--vf-t2)}
 /* It has a ground of its own to be read on, whatever is behind it. */
 .tp-inne .tp-tid{background:rgb(21,29,54)} .tp-inne .tp-trobbel{gap:6px} .tp-inne .tp-trobbel button{background:rgba(21,27,48,.94);box-shadow:0 6px 20px rgba(4,7,18,.34)}
 @media (max-width:1180px),(max-height:700px){.tp-trobbel small.r{display:none}}
@@ -7581,7 +7592,7 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 /* While they run apart from the page, the ones in the drawing are put away. */
 .sk-lerret{position:relative} .tg-livlag{position:absolute;left:0;top:0;pointer-events:none} .tg-livlag canvas{display:block}
 #skjemaWrap .med-liv .tg-vann,#skjemaWrap .med-liv .tg-luft{visibility:hidden;animation:none!important}
-.sk-tegnes .tg-livlag{animation:tg-vis 420ms ease 760ms both}
+.sk-tegnes .tg-livlag{animation:tg-vis 420ms ease var(--tl,760ms) backwards}
 .tg-forbruk{fill:none;stroke:var(--tg-strek);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round} .tg-forbruk.paalys{stroke:var(--tg-paalys)}
 .tg-navn{font:400 12px var(--sans);fill:var(--tg-navn)} .tg-v{font:600 15px var(--sans);font-variant-numeric:tabular-nums;fill:var(--tg-tekst)} .tg-v.paalys{fill:var(--tg-paalys)} .tg-sp{font:400 11.5px var(--sans);fill:var(--tg-sp)} .tg-sted{font:500 12px var(--sans);fill:var(--tg-navn)} .tg-tittel{font:600 15px var(--sans);fill:var(--tg-tekst)}
 .tg-haand rect{fill:var(--warn)} .tg-haand text{font:700 10px var(--sans);fill:#17213a} .tg-bjelle{fill:var(--err)}
@@ -7599,9 +7610,9 @@ body.har-popup :is(.topbar,.workspace) .nabe,body.har-popup :is(.topbar,.workspa
 /* A house that is given cold does not glow like one that is given heat. */
 .tg-rute.lys.kald{fill:color-mix(in srgb,#6fb6ee 58%,#fff);filter:drop-shadow(0 0 14px rgba(111,182,238,.3))}
 /* Opened, it is built: the house first, then the air and the water, then one part after the other. */
-.sk-tegnes .tg-kasse{animation:tg-opp 460ms var(--vf-inn) both;transform-box:fill-box;transform-origin:50% 100%} @keyframes tg-opp{from{transform:scaleY(0)}}
-.sk-tegnes .tg-kanal,.sk-tegnes .tg-tone{animation:tg-vis 420ms ease 160ms both} .sk-tegnes .tg-luft{animation:tg-vis 400ms ease 560ms both} .sk-tegnes .tg-ror{stroke-dasharray:1;animation:tg-ror 700ms var(--vf-flyt,cubic-bezier(.4,0,.2,1)) 180ms both} .sk-tegnes .tg-vann{animation:tg-vis 300ms ease 860ms both} @keyframes tg-ror{from{stroke-dashoffset:1}to{stroke-dashoffset:0}} @keyframes tg-vis{from{opacity:0}}
-.sk-tegnes .sk-k{animation:tg-del 380ms var(--vf-inn) calc(260ms + var(--nr,0)*34ms) both;transform-box:fill-box;transform-origin:50% 60%} @keyframes tg-del{from{opacity:0;transform:scale(.8)}}
+.sk-tegnes .tg-kasse{animation:tg-opp 460ms var(--vf-inn) backwards;transform-box:fill-box;transform-origin:50% 100%} @keyframes tg-opp{from{transform:scaleY(0)}}
+.sk-tegnes .tg-kanal{animation:tg-vis 300ms ease 60ms backwards} .sk-tegnes .tg-tone{stroke-dasharray:1;animation:tg-ror var(--tt,420ms) cubic-bezier(.37,0,.63,1) var(--t0,160ms) both} .sk-tegnes .tg-luft{animation:tg-vis 400ms ease var(--tl,560ms) backwards} .sk-tegnes .tg-ror{stroke-dasharray:1;animation:tg-ror var(--tt,700ms) cubic-bezier(.37,0,.63,1) var(--t0,180ms) both} .sk-tegnes .tg-knute{animation:tg-vis 160ms ease var(--t0,700ms) backwards} .sk-tegnes .tg-vann{animation:tg-vis 300ms ease var(--tl,860ms) backwards} @keyframes tg-ror{from{stroke-dashoffset:var(--fra,1);visibility:hidden}to{stroke-dashoffset:0}} @keyframes tg-vis{from{opacity:0}}
+.sk-tegnes .sk-k{animation:tg-del 380ms var(--vf-inn) var(--t0,calc(260ms + var(--nr,0)*34ms)) both;transform-box:fill-box;transform-origin:50% 60%} @keyframes tg-del{from{opacity:0;transform:scale(.8)}}
 body.uten-bevegelse .tg-luft,body.uten-bevegelse .tg-vann,body.uten-bevegelse .tg-hjul,body.uten-bevegelse .tg-lameller{animation:none!important} @media (prefers-reduced-motion:reduce){:root:not(.med-bevegelse) .tg-luft,:root:not(.med-bevegelse) .tg-vann,:root:not(.med-bevegelse) .tg-hjul,:root:not(.med-bevegelse) .tg-lameller{animation:none!important}}
 
 /* The line over it: which system, and what can be done with the drawing. */
@@ -7683,7 +7694,7 @@ body.viser-skjema .sk-linje{visibility:visible}
 .wk-empty{padding:12px 0;text-align:center;font:400 var(--s2)/1.4 var(--sans);color:var(--fg-3)} .wk-note{margin:0 0 14px;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-2)}
 .wk-ny{position:absolute;left:0;right:0;border-radius:12px;background:color-mix(in srgb,var(--ur-lys) 45%,transparent);box-shadow:inset 0 0 0 2px var(--ur-lys);z-index:4} .wk-ny b{display:block;padding:6px 10px;font:600 var(--s1)/1.2 var(--sans);color:var(--fg)}
 /* It is built the way the day goes: the light comes on from the top of each column, Monday first. */
-.wk-wrap.ny .wk-blk:not(.av){animation:wk-lys 420ms var(--vf-inn) both;animation-delay:calc(var(--d,0)*38ms)} .wk-wrap.ny .wk-naa{animation:wk-naa 500ms 260ms both} @keyframes wk-lys{from{clip-path:inset(0 0 100% 0 round 12px);filter:brightness(.6)}to{clip-path:inset(0 0 0 0 round 12px);filter:none}} @keyframes wk-naa{from{opacity:0;scale:.2 1}}
+.wk-wrap.ny .wk-blk:not(.av){animation:wk-lys 420ms var(--vf-inn) both;animation-delay:calc(var(--d,0)*38ms)} .wk-wrap.ny .wk-naa{animation:wk-naa 500ms 260ms backwards} @keyframes wk-lys{from{clip-path:inset(0 0 100% 0 round 12px);filter:brightness(.6)}to{clip-path:inset(0 0 0 0 round 12px);filter:none}} @keyframes wk-naa{from{opacity:0;scale:.2 1}}
 .wk-col:nth-child(2){--d:1} .wk-col:nth-child(3){--d:2} .wk-col:nth-child(4){--d:3} .wk-col:nth-child(5){--d:4} .wk-col:nth-child(6){--d:5} .wk-col:nth-child(7){--d:6}
 .wk-foot{display:flex;align-items:center;gap:24px;margin-top:18px} .wk-hint{flex:1;max-width:78ch;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-3)} .wk-foot>span:last-child:not(.wk-hint){display:flex;gap:8px}
 .wk-edit{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;margin-top:14px;padding:10px 12px 10px 18px;border-radius:20px;background:var(--raised);box-shadow:var(--vf-h3);font:400 var(--s2)/1.4 var(--sans);color:var(--fg-2)} .wk-edit[hidden]{display:none}
@@ -7862,8 +7873,9 @@ del.nf-bort{display:inline-block;max-width:calc(var(--n)*1.1);overflow:hidden;ve
 :root.sidebytte::view-transition-group(*){animation-duration:.4s;animation-timing-function:var(--vf-ark)}
 :root.sidebytte::view-transition-old(*),:root.sidebytte::view-transition-new(*){width:100%;height:100%;object-fit:none;object-position:0 0;overflow:clip;mix-blend-mode:plus-lighter}
 /* The surface itself never fades, only what lies on it. */
+:root.sb-h-ut.sb-h-ut::view-transition-group(ark-h){animation:sb-ut .2s linear both} :root.sb-h-inn.sb-h-inn::view-transition-group(ark-h){animation:sb-inn .2s linear .12s backwards}
 :root.sidebytte::view-transition-group(ark-v),:root.sidebytte::view-transition-group(ark-m),:root.sidebytte::view-transition-group(ark-h){background:var(--panel);border-radius:var(--vf-r4)}
-:root.sidebytte::view-transition-old(*){animation:sb-ut .2s linear both} :root.sidebytte::view-transition-new(*){animation:sb-inn .2s linear both}
+:root.sidebytte::view-transition-old(*){animation:sb-ut .2s linear both} :root.sidebytte::view-transition-new(*){animation:sb-inn .2s linear backwards}
 :root.sidebytte::view-transition-old(root){animation:none;opacity:0} :root.sidebytte::view-transition-new(root){animation:none;opacity:1}
 :root.sidebytte::view-transition-old(ark-topp),:root.sidebytte::view-transition-old(ark-bunn){animation:none;opacity:0} :root.sidebytte::view-transition-new(ark-topp),:root.sidebytte::view-transition-new(ark-bunn){animation:none;opacity:1}
 @keyframes sb-ut{to{opacity:0}} @keyframes sb-inn{from{opacity:0}}
@@ -8023,7 +8035,7 @@ body.uten-bevegelse .ns-tegner path,body.uten-bevegelse .ns-tegner circle{animat
 .kl-porter{align-self:flex-start;height:26px;margin:12px 14px 14px;fill:none;stroke:var(--tg-ytre);stroke-width:1.500;stroke-linejoin:round}
 .kl-vakt{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-top:auto;padding:7px 14px;border:0;border-radius:0;background:none;color:inherit;text-align:left;font:400 var(--s2)/1.3 var(--sans)} .kl-vakt i{font-style:normal;color:var(--tg-navn)} .kl-vakt b{font:500 var(--s3)/1.3 var(--sans)} .kl-vakt small{margin-left:3px;font-weight:400;color:var(--tg-navn)}
 /* They are clicked on one by one, from the coupler and outwards. */
-.kl-inn .kl-m::before{animation:tg-vis 260ms ease both} .kl-inn .kl-kropp{animation:kl-paa 420ms cubic-bezier(.3,1.35,.5,1) calc(140ms + var(--i)*48ms) both} @keyframes kl-paa{from{opacity:0;transform:translateY(-18px)}}
+.kl-inn .kl-m::before{animation:tg-vis 260ms ease backwards} .kl-inn .kl-kropp{animation:kl-paa 420ms cubic-bezier(.3,1.35,.5,1) calc(140ms + var(--i)*48ms) backwards} @keyframes kl-paa{from{opacity:0;transform:translateY(-18px)}}
 .kl-tom{margin:0}
 /* The same rail on the front page, as small as it can be and still be known. */
 .kl-mini{display:block;width:min(100%,var(--b));height:46px;margin:14px 0 10px;fill:none;stroke-linecap:round} .kl-mini .skinne{stroke:var(--line-2)} .kl-mini .kropp{fill:var(--raised);stroke:var(--line-2)} .kl-mini .svak{stroke:var(--line-2);stroke-width:1.600} .kl-mini .sterk{stroke:var(--fg);stroke-width:1.900}
@@ -8037,13 +8049,13 @@ body.uten-bevegelse .ns-tegner path,body.uten-bevegelse .ns-tegner circle{animat
 
 /* Which terminal the wire sits on: the line over the rail, and the channel that moved stands forward while the others step back. */
 .kl-finn{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:-14px 0 34px;padding-left:20px;color:var(--tg-tekst)} .kl-finn p{margin:0;font:400 var(--s4)/1.45 var(--sans)} .kl-finn-slutt{display:flex;gap:10px;margin-left:auto}
-.kl-funn{display:flex;align-items:baseline;gap:10px;padding:9px 15px;border:0;border-radius:var(--vf-r2);background:var(--tg-maskin);box-shadow:0 0 0 1px var(--tg-kant);color:inherit;font:400 var(--s3)/1.3 var(--sans);animation:tg-vis 260ms ease both} .kl-funn b{font:600 var(--s4)/1.3 var(--sans)} .kl-funn:is(:hover,:focus-visible){background:var(--tg-felt)}
+.kl-funn{display:flex;align-items:baseline;gap:10px;padding:9px 15px;border:0;border-radius:var(--vf-r2);background:var(--tg-maskin);box-shadow:0 0 0 1px var(--tg-kant);color:inherit;font:400 var(--s3)/1.3 var(--sans);animation:tg-vis 260ms ease backwards} .kl-funn b{font:600 var(--s4)/1.3 var(--sans)} .kl-funn:is(:hover,:focus-visible){background:var(--tg-felt)}
 .kl-kanal{transition:opacity var(--vf-t3),background var(--vf-t2)} .kl-rekke.har-funn .kl-kanal:not(.rort){opacity:.42} .kl-kanal.rort{background:var(--tg-felt);box-shadow:inset 0 0 0 2px var(--tg-tekst);border-radius:6px}
 .kl-slik{margin-top:14px;max-width:72ch;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)} .kl-slik summary{color:var(--fg)} .kl-slik p{margin:10px 0 0}
 /* What is at the other end of the wire. It stands to the right on its channel, and the channel grows to make room for it. */
 .kl-folger{margin-top:8px;max-width:72ch;font:400 var(--s3)/1.55 var(--sans);color:var(--fg-2)}
 .kl-kanal.med-ting{grid-template-columns:18px minmax(0,1fr) 44px} .kl-kanal svg.kl-ting{grid-column:3;grid-row:1/span 3;width:44px;height:46px;margin-right:-4px;fill:revert;stroke:revert;stroke-width:revert;stroke-linecap:revert;transition:none}
-.kl-kanal.navn{min-height:54px} .kl-kanal.navn>span{white-space:normal;max-width:148px} .kl-kanal.nyss .kl-ting,.kl-kanal.nyss>span{animation:kl-funnet 620ms cubic-bezier(.3,1.35,.5,1) both} @keyframes kl-funnet{from{opacity:0;transform:translateX(-14px)}}
+.kl-kanal.navn{min-height:54px} .kl-kanal.navn>span{white-space:normal;max-width:148px} .kl-kanal.nyss .kl-ting,.kl-kanal.nyss>span{animation:kl-funnet 620ms cubic-bezier(.3,1.35,.5,1) backwards} @keyframes kl-funnet{from{opacity:0;transform:translateX(-14px)}}
 .kl-kanal>span.kl-enten{white-space:normal;max-width:150px;color:var(--tg-sp)}
 .kl-kanal:has(.kl-enten){min-height:50px} .insp-velg{margin:10px 20px 2px;display:flex;flex-wrap:wrap;gap:8px} .insp-velg p{flex:1 0 100%;margin:0 0 2px;font:400 var(--s3)/1.45 var(--sans);color:var(--fg-2)}
 .insp-nei{display:block;margin:4px 20px 0;padding:4px 13px;border:0;background:none;color:var(--fg-3);font:400 var(--s2)/1.4 var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer} .insp-nei:is(:hover,:focus-visible){color:var(--fg)}
@@ -8200,7 +8212,7 @@ body.fortid .statusbar #sbMsg{visibility:hidden}
 .ting-siste p,.ting-notat p{margin:4px 0 0;font:400 var(--s2)/1.5 var(--sans);color:var(--fg-3)} .ting-notat p:empty{display:none} .ting-notat p.advarsel{color:var(--warn)}
 .ting-hendt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 12px;align-items:baseline;padding:4px 0;font:400 var(--s2)/1.5 var(--sans)} .ting-hendt>span:last-child{color:var(--fg-2)} .ting-hendt>:first-child{min-width:34px;color:var(--fg-3);font-variant-numeric:tabular-nums}
 .ting-hendt button{padding:0;border:0;background:none;color:var(--fg-2);font:inherit;text-align:left;cursor:pointer} .ting-hendt button:is(:hover,:focus-visible){color:var(--fg);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px} .ting-hendt .ting-bj{margin:0 6px -2px 0}
-.ting-siste.bygges .ting-hendt{animation:ting-inn 340ms var(--vf-inn) both} .ting-siste.bygges .ting-hendt:nth-child(n+4){animation-delay:45ms} .ting-siste.bygges .ting-hendt:nth-child(n+6){animation-delay:85ms}
+.ting-siste.bygges .ting-hendt{animation:ting-inn 340ms var(--vf-inn) backwards} .ting-siste.bygges .ting-hendt:nth-child(n+4){animation-delay:45ms} .ting-siste.bygges .ting-hendt:nth-child(n+6){animation-delay:85ms}
 
 /* What the part has to say when it is the one that was picked, and the water side of a coil. */
 .ting-mer{position:relative;padding:0 14px 12px 62px} .ting-p{display:flex;align-items:baseline;justify-content:space-between;gap:14px;width:100%;min-height:28px;padding:5px 0;border:0;background:none;color:var(--fg-2);font:400 var(--s2)/1.4 var(--sans);text-align:left;cursor:pointer}
@@ -8210,7 +8222,7 @@ body.fortid .statusbar #sbMsg{visibility:hidden}
 .ting-ledd.inne::before{content:'';position:absolute;left:10px;top:0;bottom:0;width:36px;background:var(--tg-rute)} .ting-l>.ting-ledd.inne:not(.inne+.inne)::before{top:3px;border-radius:12px 12px 0 0} .ting-ledd.inne:not(:has(+.inne))::before{bottom:3px;border-radius:0 0 12px 12px} .ting-l>.ting-ledd.inne:not(.inne+.inne):not(:has(+.inne))::before{border-radius:12px}
 
 /* It is laid from the intake and down, the way the air goes. */
-.bygges .ting-ledd{animation:ting-inn 380ms var(--vf-inn) both} .bygges .ting-hode{animation:ting-inn 300ms var(--vf-inn) both} .bygges .ting-ramme{animation:tg-vis 300ms ease 160ms both} @keyframes ting-inn{from{opacity:0;transform:translateY(-8px)}}
+.bygges .ting-ledd{animation:ting-inn 380ms var(--vf-inn) backwards} .bygges .ting-hode{animation:ting-inn 300ms var(--vf-inn) backwards} .bygges .ting-ramme{animation:tg-vis 300ms ease 160ms backwards} @keyframes ting-inn{from{opacity:0;transform:translateY(-8px)}}
 .bygges .ting-ledd:nth-child(n+5){animation-delay:40ms} .bygges .ting-ledd:nth-child(n+7){animation-delay:75ms} .bygges .ting-ledd:nth-child(n+9){animation-delay:110ms} .bygges .ting-ledd:nth-child(n+11){animation-delay:145ms}
 @media (prefers-reduced-motion:reduce){:root:not(.med-bevegelse) :is(.ting-strom){display:none} :root:not(.med-bevegelse) :is(.bygges .ting-ledd),:root:not(.med-bevegelse) :is(.bygges .ting-hode),:root:not(.med-bevegelse) :is(.bygges .ting-ramme){animation:none} :root:not(.med-bevegelse) :is(.ting-fold,.ting-brett i){transition:none}}
 :is(.ting-k,.ting-p,.ting-maal,.ting-vei,.ting-vis,.ting-fane button,.ting-brett):focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:9px} .ting-k:focus-visible{outline-offset:-3px;border-radius:var(--vf-r3)}
@@ -8316,8 +8328,10 @@ body.fortid .statusbar #sbMsg{visibility:hidden}
 
 /* The search in the middle of the page: the street, and what has answered so far. The name stands where the page of the plant has it. */
 .pane-main{position:relative}
-.le-scene{position:absolute;inset:0;z-index:6;overflow:hidden;border-radius:inherit;background:#1a2647;color:#f3f6ff;animation:le-inn var(--vf-t4) ease both;transition:opacity 420ms ease 60ms}
+.le-scene{position:absolute;inset:0;z-index:6;overflow:hidden;border-radius:inherit;background:#1a2647;color:#f3f6ff;animation:le-inn var(--vf-t4) ease backwards;transition:opacity 420ms ease 60ms}
 .le-scene[hidden]{display:none} .le-scene.ut{opacity:0;pointer-events:none}
+/* The camera goes on in through the wall while the plant comes up behind it, and the name lets go first: it stands on the page that comes. */
+.le-gate{transform-origin:50% 60%} .le-scene.ut .le-gate{scale:1.34;transition:scale 560ms cubic-bezier(.3,0,.4,1)} .le-scene .le-hud{transition:opacity 110ms ease} .le-scene.ut .le-hud{opacity:0}
 @keyframes le-inn{from{opacity:0}}
 .le-gate{position:absolute;inset:0;touch-action:none;outline:0} .le-gate canvas{position:absolute;inset:0;display:block} .le-gate canvas+canvas{pointer-events:none}
 .le-hud{position:absolute;left:0;top:0;right:0;display:flex;flex-wrap:wrap;gap:0 40px;padding:28px 32px;pointer-events:none;background:linear-gradient(rgba(15,22,43,.72),rgba(15,22,43,0));--fg-3:#a9b7d8}

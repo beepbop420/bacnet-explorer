@@ -213,7 +213,7 @@
     if (KT.skann && skanner && !ut.some((x) => x.key === KT.skann.key)) { const a = KT.anlegg.find((x) => x.key === KT.skann.key) || {}; ut.push({key: KT.skann.key, navn: a.navn || '', antall: 0, lastet: false, kort: hoved, svarer: true}); }
     const hus = ut.map((st) => {
       sted(st); const sk = !!(KT.skann && skanner && st.key === KT.skann.key), inne = st.lastet || (sk && st.dev.length > 0), dev = sk && !st.lastet ? (S.devices || []).filter((d) => stedKey(st.key).includes(d._range)) : st.dev, ips = new Set(dev.map((d) => d.address));
-      const navn = st.navn || stedKey(st.key).join(', '), n = inne ? dev.length : st.antall;
+      const navn = st.navn || nettNavn(st.key) || stedKey(st.key).join(', '), n = inne ? dev.length : st.antall;
       return {key: st.key, navn, slag: inne ? 'inne' : 'innen', skanner: sk, kort: st.kort || hoved, antall: st.antall, under: sk ? T(`skanner, ${dev.length} funnet`, `scanning, ${dev.length} found`) : inne ? `${n} ${ent(n)}` : T('i rekkevidde', 'in reach'),
         alarm: inne ? st.tell.alarm : 0, feil: inne ? st.tell.feil : 0, vifter: inne ? anleggene().filter((k) => k.type === 'ventilasjon' && ips.has(k.ip)).length : 0, trafikk: [...ips].reduce((s, ip) => s + (KT.trafikk[ip] || 0), 0), form: (former[st.key] || {}).v, ute: inne && window.nabeModerne ? window.nabeModerne.utetemp('', null, ips) : null, enheter: inne ? dev.map(vinduAv).sort((a, b) => a.rang - b.rang || NORSK.compare(a.adr, b.adr)) : []};
     });
@@ -357,7 +357,7 @@
     };
     const enhRader = (l) => [...l].sort((a, b) => borte(b) - borte(a) || RANG[slik(a)] - RANG[slik(b)] || cmpAdr(a.address, b.address)).map(enhetRad).join('');
     const rader = lastede.sort((a, b) => RANG[verst(a.tell)] - RANG[verst(b.tell)] || (b.tell.alarm || 0) - (a.tell.alarm || 0)).map(st => {
-      const navn = st.navn || stedKey(st.key).join(', '), omr = stedKey(st.key).join(', '), pr = PROT.filter(q => st.per[q].length).map(q => `<span>${PROT_NAVN[q]} ${st.per[q].length}</span>`).join('');
+      const navn = st.navn || nettNavn(st.key) || stedKey(st.key).join(', '), omr = stedKey(st.key).join(', '), pr = PROT.filter(q => st.per[q].length).map(q => `<span>${PROT_NAVN[q]} ${st.per[q].length}</span>`).join('');
       return `<button type="button" class="tp-srad${KT.valgt === 's:' + st.key ? ' valgt' : ''}" data-tp="hus" data-key="${esc(st.key)}"><span class="tp-lys">${glyf(verst(st.tell))}</span>
         <span class="tp-tekst"><b>${esc(navn)}</b><small>${st.dev.length} ${ent(st.dev.length)}${omr === navn ? '' : `, ${esc(omr)}`}</small></span>
         <span class="tp-sprot">${pr}</span><span class="tp-sstat">${chips(st.tell) || `<span class="tp-merke s-ok">${esc(st.ulest ? T(`${st.ulest} ikke lest`, `${st.ulest} not read`) : STAT_TXT().ok)}</span>`}</span></button>${medEnheter ? enhRader(st.dev) : ''}`;

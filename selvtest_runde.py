@@ -618,6 +618,160 @@ def _brannmur(sjekk) -> None:
     sjekk("brannmur: telefonen slipper inn bare på porten den bruker, og ulest er ikke åpent", svar == [True, True, False, False, "stoppet", True, None, None], str(svar))
 
 
+def _objektliste(sjekk) -> None:
+    """The list of what a device has, read from the kind that keeps silent, says no, loses lines or is switched off half way."""
+    import asyncio
+    import time
+    import bacnet_core as bc
+
+    def les(hva, n=100):
+        spurt = {"mange": 0, "en": 0}
+
+        class App:
+            async def read_property_multiple(self, addr, params):
+                spurt["mange"] += 1
+                if hva == "taus":
+                    raise asyncio.TimeoutError()
+                if hva == "nei":
+                    raise RuntimeError("reject: unrecognized-service")
+                i = [int(p[12:-1]) for p in params[1]]
+                if hva == "dor" and i[0] > 40 or hva == "hull" and 7 in i:
+                    raise asyncio.TimeoutError()
+                return [(params[0], "object-list", k, ("analog-input", k)) for k in i]
+
+            async def read_property(self, addr, o, p, array_index=None):
+                spurt["en"] += 1
+                if p == "object-list" and array_index == 0:
+                    return n
+                if hva == "dor" and array_index != 0 or hva == "hull" and array_index == 7:
+                    raise asyncio.TimeoutError()
+                return ("analog-input", array_index)
+        adr = f"liste-{hva}"
+        bc.forget_caps(adr)
+        t = time.monotonic()
+        l = asyncio.run(bc.read_object_list(App(), adr, "device,1", batch=40))
+        return len(l), l.hull, bc.caps_for(adr).get("rpm"), time.monotonic() - t < 6, spurt["mange"]
+    svar = {h: les(h) for h in ("ok", "taus", "nei", "dor", "hull")}
+    sjekk("objektliste: en enhet som tier om mange spørsmål på en gang leses ett for ett, og linjer som ikke kom blir sagt",
+          svar["ok"][:4] == (100, 0, None, True) and svar["taus"][:4] == (100, 0, False, True) and svar["nei"][:4] == (100, 0, False, True)
+          and svar["dor"][1] == 60 and svar["dor"][3] and svar["hull"][:3] == (99, 1, None), str(svar))
+
+
+def _uten_navn(sjekk) -> None:
+    """Names of nothing but spaces, and a device without the big question asked by those who only know that one."""
+    import asyncio
+    import bacnet_core as bc
+    p = bc.shape_point("analog-input,2", {"object-name": "   ", "present-value": 2.0})
+    sjekk("navn: bare mellomrom er ikke et navn, verken på et punkt eller en enhet",
+          p["name"] == "" and bc.shape_point("analog-input,2", {"object-name": "RT1 "})["name"] == "RT1 " and bc.enhetsnavn(" ", 7) == "#7" and bc.enhetsnavn("Tavle", 7) == "Tavle")
+
+    class App:
+        mange = 0
+
+        async def read_property_multiple(self, *_a):
+            self.mange += 1
+            raise asyncio.TimeoutError()
+
+        async def read_property(self, addr, o, prop, array_index=None):
+            if prop == "units":
+                raise RuntimeError("property: unknown-property")
+            return prop
+    a = App()
+    bc.forget_caps("uten-rpm")
+    bc.caps_for("uten-rpm")["rpm"] = False
+    d = asyncio.run(bc._rpm_chunk(a, "uten-rpm", ["device,1"], ["model-name", "units"], 3.0))
+    sjekk("uten RPM: den som bare kan det store spørsmålet får svar likevel, og enheten blir ikke spurt om det den tier om",
+          a.mange == 0 and d["device,1"]["model-name"] == "model-name" and bc.is_error(d["device,1"]["units"]), str(d))
+
+
+def _bak_ruter(sjekk) -> None:
+    """What stands behind a router is fetched through it, and a device that says nothing does not hold the others back."""
+    ut = subprocess.run([sys.executable, "-c", """
+import asyncio, json, os, tempfile, time
+os.environ['NABE_DATA'] = tempfile.mkdtemp()
+import server as s
+class Nse:
+    async def who_is_router_to_network(self, **k): spurt.append(k.get('network')); return []
+class App:
+    nse = Nse()
+    async def read_property(self, addr, o, p, array_index=None):
+        if str(addr) == '7:2': stille.append(p); await asyncio.sleep(60)
+        return 'ROM ' + str(addr) if p == 'object-name' else 'Vrang'
+app, spurt, stille, proevd = App(), [], [], []
+async def who(a, dest, tid):
+    return [{'address': x, 'device_instance': 100 + i, 'object_name': None, 'vendor_id': 5} for i, x in enumerate(['7:1', '7:2', '10.1.2.3', '8:1'])]
+async def probe(a, adr, tid, sem, pacer=None):
+    proevd.append(adr); return {'address': adr, 'device_instance': 900, 'object_name': 'NY', 'vendor_id': 5} if adr == '7:40' else None
+async def forapp(*a, **k): return app
+s.state['app'] = app; s._app_for, s._who_is, s.probe_host_unicast = forapp, who, probe
+async def kjor(buss):
+    r = await s.router_enheter(s.BakRuterBody(ruter='10.1.2.3', nett=7, buss=buss)); j = s.JOBS[r['job_id']]
+    await asyncio.sleep(.1); tidlig = len(j.get('devices') or [])
+    await j['task']; return tidlig, [[d['address'], d['object_name']] for d in j['result']['devices']]
+async def alt():
+    s.bc.TAALMOD = .01
+    s_navn = s.berik_navn
+    async def navn(a, d): await s_navn(a, d, timeout=.05)
+    s.berik_navn = navn
+    a = await kjor(False); b = await kjor(True); feil = await s.router_enheter(s.BakRuterBody(ruter='10.1.2.3', nett=0))
+    return [a, b, [len(proevd), '7:1' in proevd], spurt, sorted(set(stille)), feil['status']]
+print(json.dumps(asyncio.run(alt())))
+"""], capture_output=True, text=True, encoding="utf-8", timeout=60, env={**os.environ, "PYTHONUTF8": "1"})
+    linje = (ut.stdout.strip().splitlines() or [""])[-1]
+    try:
+        a, b, spurt, nett, stille, feil = json.loads(linje)
+    except ValueError:
+        a = b = spurt = nett = stille = feil = None
+    sjekk("ruter: de som står bak hentes gjennom den, vises med en gang, og bare de på det nettet", a == [2, [["7:1", "ROM 7:1"], ["7:2", None]]] and nett == [7, 7] and feil == "error", linje + ut.stderr[-300:])
+    sjekk("ruter: adresse for adresse finner den som ikke svarer på rop, uten å spørre de som er funnet", bool(b) and b[1] == [["7:1", "ROM 7:1"], ["7:2", None], ["7:40", "NY"]] and spurt == [126, False], linje)
+    sjekk("ruter: en som er taus, blir ikke spurt om mer enn navnet", stille == ["object-name"], str(stille))
+
+
+def _kontakt_samtidig(sjekk) -> None:
+    """Six asked at once and one answered: five that are missing do not make a device gone. Five after one another do."""
+    import nabe_kontakt
+    def proev(samtidig):
+        k = nabe_kontakt.Kontakt()
+        k.folg([{"adr": "10.1.2.3", "navn": "A"}], 1000.0)
+        k.noter("10.1.2.3", True, 20, 1001.0, 1000.9)
+        for i in range(5):
+            k.noter("10.1.2.3", False, 0, 1010.0 + i, 1000.9 if samtidig else 1005.0 + i)
+        return k.status(1016.0)["10.1.2.3"]["s"]
+    sjekk("kontakt: spørsmål som gikk tapt mens enheten svarte på et annet, er ikke en enhet som er borte", (proev(True) != "borte", proev(False)) == (True, "borte"), str((proev(True), proev(False))))
+
+
+def _en_om_gangen(sjekk) -> None:
+    """A controller that throws away what comes while it thinks is asked one thing at a time. A bad line is not."""
+    import asyncio
+    import random
+    import time
+    import bacnet_core as bc
+
+    def les(hva):
+        class App:
+            travel, r = False, random.Random(3)
+
+            async def read_property(self, addr, o, p, array_index=None):
+                if hva == "en" and self.travel or hva == "linje" and self.r.random() < .45:
+                    await asyncio.sleep(30)
+                self.travel = True
+                try:
+                    await asyncio.sleep(.01)
+                finally:
+                    self.travel = False
+                return p
+        adr = f"bane-{hva}"
+        bc.forget_caps(adr)
+        bc.caps_for(adr)["rpm"] = False
+        t = time.monotonic()
+        d = asyncio.run(bc.read_objects_bulk(App(), adr, [f"analog-input,{i}" for i in range(40)], timeout=6))
+        b = bc.BANER[adr]
+        return sum(1 for v in d.values() if v.get("object-name")), b.en, b.ute, hva == "linje" or time.monotonic() - t < 9
+    svar = {h: les(h) for h in ("vanlig", "en", "linje")}
+    sjekk("kø: en regulator som bare tar ett spørsmål om gangen får ett om gangen, og da kommer alt",
+          svar["vanlig"] == (40, False, 0, True) and svar["en"] == (40, True, 0, True) and svar["linje"][0] >= 30 and svar["linje"][1:3] == (False, 0), str(svar))
+
+
 def _ur_ulest(sjekk) -> None:
     """What a schedule did not answer about is told, and no coming days are made up of it."""
     import asyncio
@@ -717,6 +871,76 @@ _ADR = {"app.js ANNEN", "app.js BORTE_NAA", "app.js HVEM_VAR", "app.js ROMNAVN",
         "js/nabe-kontakt.js sagtOm", "js/nabe-lesing.js PST", "js/nabe-lesing.js START", "js/nabe-lesing.js TID", "js/nabe-start.js LEST_TELT"}
 
 
+def _bevegelse(sjekk) -> None:
+    """An entrance that holds its last picture («both») when that picture is the plain state holds nothing, but it wins over every
+    later fade: the page it belongs to is then cut away and not let go. Eight pages and cards went out that way."""
+    css = (HER / "nabe.css").read_text(encoding="utf-8")
+    slutt: dict[str, str] = {}
+    for m in re.finditer(r"@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}", css):
+        slutt[m[1]] = ";".join(p for s, p in re.findall(r"([^{}]+)\{([^{}]*)\}", m[2]) if re.search(r"(^|,)\s*(to|100%)\s*(,|$)", s.strip()))
+    rolig = {n for n, s in slutt.items() if all(re.fullmatch(r"\s*(opacity:\s*1|(transform|filter):\s*none|scale:\s*1|translate:\s*0|)\s*", x) for x in s.split(";"))}
+    holder = []
+    for sel, kropp in re.findall(r"([^{}]*)\{([^{}]*animation:[^{}]*)\}", css):
+        if re.search(r"(^|;)\s*(opacity:\s*0|transform:|scale:|translate:)", kropp):
+            continue
+        for d in re.split(r",(?![^(]*\))", re.search(r"animation:([^;}]*)", kropp)[1]):
+            if re.search(r"\bboth\b", d) and not re.search(r"\b(reverse|alternate|infinite)\b", d) and set(re.findall(r"[\w-]+", d)) & rolig:
+                holder.append(sel.strip()[-60:])
+    sjekk("bevegelse: ingen inngang sperrer for at det samme siden kan tone ut", len(rolig) > 20 and not holder, str(holder[:6]))
+    sk, fl = ((HER / "js" / f).read_text(encoding="utf-8") for f in ("nabe-skjema.js", "nabo-flate.js"))
+    sjekk("bevegelse: skjemaet tegnes den veien vannet og luften går, og kortet som forsvinner tar bakgrunnen med seg",
+          "vannTegnes(l) || luftTegnes(l)" in sk and "'--tl'" in sk and "sb-h-ut" in fl and "sb-h-ut" in css)
+
+
+_ENGELSK = r"""
+const fs = require('fs'), vm = require('vm'), w = {}, c = vm.createContext({window: w, console, document: {documentElement: {lang: 'nb'}, addEventListener() {}}, T: (a) => a, SPRAAK: 'nb', navigator: {}, setTimeout, performance});
+for (const f of ['nabe-skjema-ordbok', 'nabe-rom', 'nabe-tolk']) vm.runInContext(fs.readFileSync('js/' + f + '.js', 'utf8'), c); const t = w.nabeTolk;
+const l = (s) => s.split('|').map((n, i) => ({name: n, type: /STS|ALM|Cmd|Status/.test(n) ? 'binary-input' : 'analog-value', value: 1, objid: 'x,' + i, description: '', status: []}));
+const les = (s, heter) => { const q = l(s); t.naboer(q, heter); return [t.fabrikkAv(q), ...q.map((p) => { const x = t.tolkPunkt(p); return [x.sys, x.rom, x.art, x.sted || x.hvor, x.rolle].join('/'); })]; };
+const a = 'SAT|RAT|SAT_SP|SF_SPD|RF_STS|HTG_VLV|FLT_ALM', to = [1, 2].map((n) => a.split('|').map((x) => `AHU-${n}.${x.replace(/_/g, '-')}`).join('|')).join('|');
+console.log(JSON.stringify({kort: les(a), to: les(to), sie: les("B01'Ahu01'TSu|B01'Ahu01'TEx|B01'Ahu01'FanSu'Spd|B01'Ahu01'Hcl'Vlv'Pos|B01'Ahu01'Hcl'Pu'Cmd|B01'Ahu01'RotHExg'Spd"), ord: les('Supply Air Temp|Return Air Temp|Supply Fan Speed|Heating Valve'),
+  norsk: les('360.001-RT401_MV|360.001-RT501_MV|360.001-JV401_AU|360.001-SB401_AU|SAT|RAT|SF_STS|HTG_VLV'), fcu: les('RaTemp|SaTemp|ClgSp|HtgSp|ChwVlvPos', 'FCU_102'), sone: les("B01'H103'RTemp|B01'H103'SpH|B01'H103'VlvPos|B01'H104'RTemp|B01'H104'SpH", 'AS1'), rt: les('A.RT|A.RT_SP|B.RT|B.RT_SP', 'Enhet 77')}));
+"""
+
+
+def _engelsk(sjekk) -> None:
+    """Names NABE has not been taught plant by plant: American letters, Siemens' own way, and the controller of a room."""
+    r = _node(_ENGELSK)
+    if isinstance(r.get("feil"), str):
+        sjekk("navn: engelske navn leses uten nettleser", False, r["feil"])
+        return
+    sjekk("navn: et aggregat med amerikanske forkortelser er et aggregat", r["kort"] == ["engelsk", "//temp/tilluft/pv", "//temp/avtrekk/pv", "//temp/tilluft/sp", "//vifte/tilluft/paadrag", "//vifte/avtrekk/drift", "//ventil/varmebatteri/paadrag", "//filter/inntak/alarm"], str(r["kort"]))
+    sjekk("navn: to aggregater på én regulator holdes fra hverandre", r["to"][1] == "AHU 1//temp/tilluft/pv" and r["to"][8] == "AHU 2//temp/tilluft/pv", str(r["to"]))
+    sjekk("navn: Siemens sine navn og hele engelske ord leses likt", r["sie"][1:] == ["//temp/tilluft/pv", "//temp/avtrekk/pv", "//vifte/tilluft/paadrag", "//ventil/varmebatteri/paadrag", "//pumpe/varmebatteri/start", "//gjenvinner/gjenvinner/paadrag"] and r["ord"][3] == "//vifte/tilluft/paadrag", str((r["sie"], r["ord"])))
+    sjekk("navn: et anlegg med norske merker røres ikke, og RT alene lager ikke rom", r["norsk"][0] == "" and r["norsk"][1] == "360.001//temp/4/pv" and not any(x.split("/")[1] == "77" for x in r["rt"][1:]), str((r["norsk"], r["rt"])))
+    sjekk("navn: romkontrolleren er rommet den heter, og ikke et aggregat", r["fcu"][:2] == ["", "/102/temp/rom/pv"] and r["fcu"][4] == "/102/temp/rom/sp" and r["sone"][1] == "/103/temp/rom/pv" and r["sone"][4] == "/104/temp/rom/pv", str((r["fcu"], r["sone"])))
+
+
+def _halvlest(sjekk) -> None:
+    """A device that was only read in part must not pass for a whole one, neither in a file nor on the front page. And who is asked about
+    routers when the broadcast has been heard: those it cannot have reached."""
+    app, ede, nabo, bog, hjem = ((HER / f).read_text(encoding="utf-8") for f in ("app.js", "js/nabe-eksport.js", "js/nabo.js", "js/nabo-bog.js", "js/nabe-hjem.js"))
+    sjekk("lest: en halvlest enhet sies det fra om i fil, i NABO og på forsiden", "function ikkeFerdigLest" in app or "const ikkeFerdigLest" in app, "")
+    sjekk("lest: hullene følger med til alle som lager fil", all(re.search(r"ikkeFerdigLest|halve|halvtOrd", s) for s in (ede, nabo, bog, hjem)), "")
+    sjekk("lest: et punkt uten svar blir ikke en tom tagg i NABO eller en linje i EDE", "uleste++; continue;" in nabo and "p.unread && !String(p.name" in ede, "")
+    import server as sv
+    gml = (dict(sv.POOL), dict(sv.DEVICE_KORT), sv.SISTE_ENHETER)
+    try:
+        sv.POOL.clear()
+        sv.POOL["k"] = {"local": "10.1.2.3/24", "app": None}
+        sv.DEVICE_KORT.clear()
+        sv.SISTE_ENHETER = type(gml[2])(["10.1.2.9", "10.1.3.9"]) if not isinstance(gml[2], dict) else {"10.1.2.9": {}, "10.1.3.9": {}}
+        sv.DEVICE_KORT.update({"10.1.2.9": "k", "10.1.3.9": "k"})
+        hoert, stille = sv._rutersporsmaal(True), sv._rutersporsmaal(False)
+    finally:
+        sv.POOL.clear()
+        sv.POOL.update(gml[0])
+        sv.DEVICE_KORT.clear()
+        sv.DEVICE_KORT.update(gml[1])
+        sv.SISTE_ENHETER = gml[2]
+    sjekk("rutere: de kringkastingen ikke når, spørres én for én, og alle når ingen svarte", hoert == [("k", "10.1.3.9")] and len(stille) == 2, str((hoert, stille)))
+
+
 def _kode(sjekk) -> None:
     r = subprocess.run(["node", "--expose-internals", "kodesjekk.js"], cwd=HER, capture_output=True, text=True, encoding="utf-8", timeout=60)
     try:
@@ -752,7 +976,7 @@ skrivPunkt({objid: 'analog-value,1', type: 'analog-value', name: 'x'}, {raa: '21
 
 
 def kjor(sjekk) -> None:
-    for f in (_brannmur, _hendelser, _ur_ulest, _filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _vakta, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _kode):
+    for f in (_brannmur, _hendelser, _ur_ulest, _objektliste, _en_om_gangen, _uten_navn, _bak_ruter, _kontakt_samtidig, _filer, _protokoll, _punktkontroll, _alarmveier, _alarmhistorie, _trendlogg, _ede, _vakta, _historie, _tolk, _ord, _ur, _maskinnr, _tegning, _planrom, _tilpass, _adresse, _vei, _spraaktraad, _ledning, _koblet, _avriming, _skrevet, _vinduer, _laast, _bevegelse, _engelsk, _halvlest, _kode):
         try:
             f(sjekk)
         except Exception as e:                                               # one part that fails must not hide the others

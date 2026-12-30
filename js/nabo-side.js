@@ -263,8 +263,9 @@ function tegnRaad(r) {
   const gruppe = (navn, l) => l.length ? `<h4 class="nr-gr">${navn}</h4>${l.map(punkt).join('')}` : '';
   const hode = !r.rader.length
     ? `<div class="nr-hode"><h3>${T('Kom i gang', 'Get started')}</h3><p>${T('Åpne en enhet under NABE, eller slipp EDE-filer her. Så går NABO gjennom navnene og foreslår hva som bør gjøres.', 'Open a device under NABE, or drop EDE files here. NABO then goes through the names and proposes what to do.')}</p></div>`
-    : `<div class="nr-hode"><h3>${ma.length ? T(`${ma.length} ting må rettes`, ma.length === 1 ? '1 thing to fix' : `${ma.length} things to fix`) : T('Klar til fil', 'Ready for the file')}</h3><p>${
+    : `<div class="nr-hode"><h3>${ma.length ? T(`${ma.length} ting må rettes`, ma.length === 1 ? '1 thing to fix' : `${ma.length} things to fix`) : r.halve ? T('Ikke lest ferdig', 'Not read to the end') : T('Klar til fil', 'Ready for the file')}</h3><p>${
       ma.length ? T('Rett det før du lager fila. NABO gjør jobben når du sier ja.', 'Fix it before you make the file. NABO does the work when you say yes.')
+        : r.halve ? T('Noen punkter mangler ennå. Les enheten på nytt i NABE først.', 'Some points are still missing. Read the device again in NABE first.')
         : bor.length ? T('Ingenting stopper deg. Under står det som kan bli bedre.', 'Nothing stops you. Below is what could be better.')
           : T('Ingenting mer å foreslå.', 'Nothing more to propose.')}</p></div>`;          // the file is made with the button right above, at the top of the page
   const siste = !s ? '' : `<div class="nr-siden"><p>${antall ? T(`Siden fila ${s.s.naar}: ${s.nye} nye, ${s.endret} endret, ${s.borte} borte.`, `Since the file ${s.s.naar}: ${s.nye} new, ${s.endret} changed, ${s.borte} gone.`)

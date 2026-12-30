@@ -362,7 +362,7 @@ async function bogLesEnhet(d) {
   const r = await pollJob(startet.job_id, null, null);
   if (!r || !r.points || r.cancelled) throw new Error('lest');
   cachePoints(d.address, r.points);
-  S.cacheMeta[d.address] = {type_counts: r.type_counts || {}, total_objects: r.total_objects || 0, readAt: Date.now()};
+  S.cacheMeta[d.address] = {type_counts: r.type_counts || {}, total_objects: r.total_objects || 0, hull: r.hull || 0, readAt: Date.now()};
   if (r.identity && Object.keys(r.identity).length) S.identity[d.address] = r.identity;
 }
 
@@ -372,7 +372,7 @@ const bogEnhetene = () => (S.devices || []).filter(erBacnet);
 /* Reads every device the scan found that has not been read yet, three at a time, the way NABE does it. */
 async function bogLesAlle() {
   if (BOG.leser) return;
-  const kø = bogEnhetene().filter(d => !(S.cache[d.address] || []).length);
+  const kø = bogEnhetene().filter(d => !(S.cache[d.address] || []).length || ikkeFerdigLest(d.address));
   if (!kø.length) return;
   BOG.leser = {n: 0, tot: kø.length, feil: 0};
   tegnBogKilde();
@@ -419,7 +419,7 @@ async function bogLesFil(filer) {
 
 function bogKildeHtml() {
   const dev = bogEnhetene();
-  const lest = dev.filter(d => (S.cache[d.address] || []).length);
+  const lest = dev.filter(d => (S.cache[d.address] || []).length && !ikkeFerdigLest(d.address));
   const ulest = dev.length - lest.length;
   const l = BOG.leser;
   const linje = dev.length

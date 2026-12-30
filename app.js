@@ -655,7 +655,12 @@ new ResizeObserver(() => { const e = $('sbMsg'); e.classList.toggle('trang', e.s
    a number all the way through is not one. parseFloat stopped at the comma, so 21,5 was written to the plant as 21. */
 function visTall(v, des) {
   if (typeof v !== 'number' || !isFinite(v)) return String(v ?? '');
-  const a = Math.abs(v), n = des ?? (a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : a >= 0.001 || a < 1e-5 ? 3 : Math.ceil(-Math.log10(a)) + 1);       // a trickle of 0.00012 is not nothing
+  const a = Math.abs(v);
+  if (a >= 1e13) {                                                     // the largest number a controller can say, and it says it when it has nothing: 3,4·10³⁸
+    const [m, e] = v.toExponential(1).split('e'), opp = [...String(+e)].map((c) => '⁰¹²³⁴⁵⁶⁷⁸⁹'[c]).join('');
+    return `${(SPRAAK === 'en' ? m : m.replace('.', ',')).replace(/^-/, '\u2212')}·10${opp}`;
+  }
+  const n = des ?? (a >= 1000 ? 0 : a >= 100 ? 1 : a >= 1 ? 2 : a >= 0.001 || a < 1e-5 ? 3 : Math.ceil(-Math.log10(a)) + 1);       // a trickle of 0.00012 is not nothing
   const s = des === undefined ? Number(v.toFixed(n)).toString() : v.toFixed(n);
   return (SPRAAK === 'en' ? s : s.replace('.', ',')).replace(/^-(?=0([.,]0*)?$)/, '').replace(/^-/, '\u2212');
 }
@@ -1448,7 +1453,7 @@ async function runScan() {
     } else if (!S.devices.length && !LINJE.avbrutt && !protPagar) nabeTrist();
     nabeEtterSkann(S.devices.length);
     tell('skann'); tell('enheter', S.devices.length);
-    if (S.devices.length) visRutere();
+    if (S.devices.length) visRutere(true);
     renderDevices();          // varselpanelet skal med en gang
   } catch (e) { toast(e.message, true); status(''); }
   document.body.classList.remove('skanner');
@@ -2088,7 +2093,7 @@ function renderDevices() {
     const levOrd = v.label.replace(/^(Modbus|M-Bus), /, '');
     return `<button class="dev p-${protAv(d)}${sel}${ny}${laster}${borte}${lest}${st ? ' st-' + st : ''}" data-ip="${esc(d.address)}" style="--vc:${v.color}${frem}">
       <span class="dev-l1">
-        <span class="dev-name"${enhNavn(d) !== (d.object_name || '') ? ` title="${esc(T(`Heter ${d.object_name || '–'} i enheten`, `Called ${d.object_name || '–'} in the device`))}"` : ''}>${esc(enhNavn(d) || '–')}${navnTall.get(enhNavn(d)) > 1 ? `<span class="dev-suff" title="${esc(T('Flere enheter heter det samme. Adressen skiller dem.', 'Several devices share this name. The address tells them apart.'))}">${esc(adrHale(d.address))}</span>` : ''}</span>
+        <span class="dev-name"${enhNavn(d) !== (d.object_name || '') ? ` title="${esc(T(`Heter ${d.object_name || '–'} i enheten`, `Called ${d.object_name || '–'} in the device`))}"` : ''}>${esc(enhNavn(d) || '–')}${navnTall.get(enhNavn(d)) > 1 && adrHale(d.address) !== utenPrefiks(String(d.address)) ? `<span class="dev-suff" title="${esc(T('Flere enheter heter det samme. Adressen skiller dem.', 'Several devices share this name. The address tells them apart.'))}">${esc(adrHale(d.address))}</span>` : ''}</span>
         ${noteFor(d) ? `<span class="dev-note" title="${esc(noteFor(d))}" role="img" aria-label="${T('har notat', 'has a note')}">${strek('notat')}</span>` : ''}
         ${devStatus(d)}
       </span>
@@ -2267,8 +2272,8 @@ function minneNokkel(label) {
   return best;
 }
 function nettNavn(label) {
-  const k = minneNokkel(label);
-  return (k && MINNE[k].navn) || '';
+  const k = minneNokkel(label), bak = /^(\d+):\*$/.exec(label || '');
+  return (k && MINNE[k].navn) || (bak ? T(`Bak ruter, nett ${bak[1]}`, `Behind router, network ${bak[1]}`) : '');
 }
 async function lagreAnleggsnavn(label, navn) {
   let nokkel = minneNokkel(label);
@@ -2496,7 +2501,7 @@ async function prefetchOne(dev) {
     if (d && d.points && !d.cancelled) {
       cachePoints(ip, d.points);
       S.cacheMeta[ip] = {type_counts: d.type_counts || {}, total_objects: d.total_objects || 0,
-                         readAt: Date.now(), alle};
+                         hull: d.hull || 0, readAt: Date.now(), alle};
       // Also from the background, so the site warnings cover every device
       // that has been read - not only the ones opened by hand.
       if (d.identity && Object.keys(d.identity).length) S.identity[ip] = d.identity;
@@ -2921,7 +2926,7 @@ async function selectDevice(ip, opts = {}) {
        fortsatt er enheten du staar paa. */
     cachePoints(ip, d.points || []);
     S.cacheMeta[ip] = {type_counts: d.type_counts || {}, total_objects: d.total_objects || 0,
-                       readAt: Date.now(), alle: loadPrefs().allTypes === true};
+                       hull: d.hull || 0, readAt: Date.now(), alle: loadPrefs().allTypes === true};
     if (d.identity && Object.keys(d.identity).length) S.identity[ip] = d.identity;
     if (d.modbus && window.nabeMbHjelp) window.nabeMbHjelp.lest(ip, d.modbus, gjelder());
     if (!gjelder()) { renderDevices(); return; }
@@ -3016,11 +3021,12 @@ async function selectDevice(ip, opts = {}) {
       return;
     }
     applyResult(d);
-    if (gjelder() && !d.unread && (!d.total_objects || d.count >= d.total_objects)
+    if (gjelder() && !d.unread && !d.hull && (!d.total_objects || d.count >= d.total_objects)
         && typeof nabeRentAnlegg === 'function') nabeRentAnlegg(dev, S.points);
     const secs = visTall((performance.now() - t0) / 1000, 1);
     const extra = (d.rpm === false ? T(', uten RPM', ', without RPM') : '')
-                + (d.unread ? T(`, ${d.unread} uleste`, `, ${d.unread} unread`) : '');
+                + (d.unread ? T(`, ${d.unread} uleste`, `, ${d.unread} unread`) : '')
+                + (d.hull ? T(`, ${d.hull} objekter kom aldri med i lista. Les på nytt`, `, ${d.hull} objects never came with the list. Read again`) : '');
     if (gjelder()) status(T(`${d.count} punkter av ${d.total_objects} objekter, ${secs} s${extra}`, `${d.count} points of ${d.total_objects} objects, ${secs} s${extra}`));
   } catch (e) {
     // Kastes det fordi lesinga ble avbrutt av et nytt valg, er det ikke en
@@ -6740,7 +6746,7 @@ function renderPoints() {
   const maaler = protAv(S.activeDev) === 'mbus', utenTag = (loadPrefs().colHidden || []).includes('name'), showDesc = (plass >= DESC_MIN_WIDTH || utenTag) && !maaler;
   wrap.classList.toggle('maaler', maaler);
   // A text or a time of day needs the room a number does not, and so does «Klar, venter på start».
-  const langt = (p) => (ORDTYPE.test(p.type) ? String(p.value ?? '').length > 12 : typeof p.value === 'number' && (p.state_text || p._fab || window.nabeTolk.statuspunkt(p)) && stateTextFor(p).length > 14);
+  const langt = (p) => (ORDTYPE.test(p.type) ? String(p.value ?? '').length > 12 : typeof p.value === 'number' && (p.state_text || p._fab || window.nabeTolk.statuspunkt(p)) && stateTextFor(p).length > 14) || (typeof p.value === 'number' && Math.abs(p.value) >= 1e8);
   wrap.classList.toggle('medord', !maaler && rows.some(langt));
   // "Luftmengde tilluft" is what the point is; "BACnet IP.360002.AI-4" is
   // where it lives. The address was the emphasised one and the meaning was
@@ -9027,6 +9033,11 @@ function verdieneFra(ip) {
   const m = S.cacheMeta[ip] || {}, t = iFortid() ? window.nabeTid.t * 1000 : m.heleAt || m.readAt || 0, d = new Date(t);
   return {t, tekst: t ? d.toLocaleString(T('nb-NO', 'en-GB')) : T('ukjent', 'unknown'), navn: iFortid() ? `_${T('slik_det_var', 'as_it_was')}_${veggtid(d).slice(0, 16).replace(' ', '_').replace(':', '')}` : ''};
 }
+/* A device whose list came with holes in it, or with points nobody answered about. A file made of it lacks something, and the file can not say so. */
+const ikkeFerdigLest = (ip) => !!(S.cacheMeta[ip] || {}).hull || (S.cache[ip] || []).some((p) => p.unread);
+const filStatus = (p) => [...(p.unread ? [T('ikke lest', 'not read')] : []), ...(p.status || [])];
+const halvtOrd = (ips) => { const n = ips.filter(ikkeFerdigLest).length; return !n ? '' : ips.length === 1 ? T('. Enheten er ikke lest ferdig, så noe mangler', '. The device was not read to the end, so something is missing') : T(`. ${n} av enhetene er ikke lest ferdig, så noe mangler`, `. ${n} of the devices were not read to the end, so something is missing`); };
+
 function exportCSV() {
   if (!S.activeDev) { toast(T('Åpne en enhet først', 'Open a device first')); return; }
   const rows = actionRows();
@@ -9037,10 +9048,10 @@ function exportCSV() {
     p.objid, p.type, p.instance, p.name || '', filTall(p.value),
     stateTextFor(p) || schedTekst(p),
     p.alarmkode ? '' : tilstander(p).map((t, i) => `${i + 1}=${t}`).join(' | '),
-    p.unit_symbol || '', p.description || '', (p.status || []).join('|'),
+    p.unit_symbol || '', p.description || '', filStatus(p).join('|'),
   ].map(filCelle).join(';')));
   downloadText(lines.join('\r\n'), `bacnet_${S.activeDev.device_instance}_${dagNaa()}${verdieneFra(S.activeDev.address).navn}.csv`);
-  toast(T(`${rows.length} rader eksportert`, `${rows.length} rows exported`) + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : ''));
+  toast(T(`${rows.length} rader eksportert`, `${rows.length} rows exported`) + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : '') + halvtOrd([S.activeDev.address]));
 }
 
 /* ------------------------------------------------------------------ Excel
@@ -9056,7 +9067,7 @@ async function exportXlsx() {
                 T('Skrivbar', 'Writable')];
   const punkter = [head].concat(rows.map(p => [
     p.objid, p.type, p.instance, p.name || '', typeof p.value === 'number' ? p.value : (p.value ?? ''),
-    p.unit_symbol || '', stateTextFor(p) || schedTekst(p) || '', p.description || '', (p.status || []).join(' | '),
+    p.unit_symbol || '', stateTextFor(p) || schedTekst(p) || '', p.description || '', filStatus(p).join(' | '),
     p.writable ? T('ja', 'yes') : '']));
   const info = [[T('Felt', 'Field'), T('Verdi', 'Value')],
     [T('Enhet', 'Device'), d.object_name || ''], [T('Instans', 'Instance'), d.device_instance],
@@ -9081,7 +9092,7 @@ async function exportXlsx() {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   toast(T(`${rows.length} rader eksportert til Excel`, `${rows.length} rows exported to Excel`)
-    + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : ''));
+    + (selectedVisible().length ? T(' (kun valgte)', ' (selected only)') : '') + halvtOrd([d.address]));
 }
 
 /* --------------------------------------------------- watch history export */

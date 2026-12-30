@@ -142,7 +142,7 @@
     const r = await pollJob(startet.job_id, null, null);
     if (!r || !r.points || r.cancelled) throw new Error('lest');
     cachePoints(ip, r.points);
-    S.cacheMeta[ip] = {type_counts: r.type_counts || {}, total_objects: r.total_objects || 0, readAt: Date.now()};
+    S.cacheMeta[ip] = {type_counts: r.type_counts || {}, total_objects: r.total_objects || 0, hull: r.hull || 0, readAt: Date.now()};
     if (r.identity && Object.keys(r.identity).length) S.identity[ip] = r.identity;
   }
   async function kjor(fremdrift) {

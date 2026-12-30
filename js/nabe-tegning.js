@@ -128,7 +128,7 @@
     if (gj) d += gjenvinner(D, H, xG, yA, yT, KH);
     for (const it of EL.concat(ER)) d += del(it, yA, false);
     for (const it of SL.concat(SR)) d += del(it, yT, true);
-    return {svg: d, bredde: Math.round(W), hoyde: HH, topp: 0};
+    return {svg: d, bredde: Math.round(W), hoyde: HH};
   }
 
   /* The recovery unit goes through both decks. Seen from the side the wheel is a band of thin plates that come down warm from the
@@ -194,7 +194,7 @@
       const {g, nk} = q, n = g.kol.length, forst = Math.min(n, Math.max(0, Math.floor((W - q.xB - 20) / KB))), per = Math.max(1, Math.floor((W - 78) / KB)), rad = Math.ceil((n - forst) / per), jevnt = rad ? Math.ceil((n - forst) / rad) : 0, rader = [g.kol.slice(0, forst)]; for (let i = forst; i < n; i += jevnt) rader.push(g.kol.slice(i, i + jevnt));
       rader.forEach((l, r) => { const o = rekke(q, l, r, r === rader.length - 1, y0, W, D, H, kald); d += o.svg; y0 += o.h; });
     }
-    return {svg: defs() + d, bredde: Math.round(W), hoyde: Math.round(y0), topp: 0};
+    return {svg: defs() + d, bredde: Math.round(W), hoyde: Math.round(y0)};
   }
   function rekke(q, l, r, sist, y0, W, D, H, kald) {
     const {g, nk} = q, hode = !r && q.F.length > 0, xB = r ? 58 : q.xB, lav = !l.length, kb = l.length ? klem(KB, (W - xB - 20) / l.length, 380) : 0, xV = xB + Math.max(0, (W - xB - 20 - l.length * kb) / 2);
@@ -305,7 +305,7 @@
         d += H.gruppe(q.k, q.typ + (q.stengt ? ' stengt' : ''), `${felt(x - st / 2 + 4, y - 24, st - 8, 82)}${q.typ === 'ventil' ? `<path class="${q.stengt ? 'tg-varsel' : 'tg-fyll'} tg-kant" d="M${f1(x - 12)} ${y - 9}v18L${f1(x + 12)} ${y - 9}v18z"/>` : q.typ === 'pumpe' ? pumpe(x, y, 15, fart(q.k, H)) : `<path class="tg-stilk" d="M${f1(x)} ${y}v14"/><circle class="tg-prikk" cx="${f1(x)}" cy="${y + 15}" r="3.200"/>`}${merk(H, q.k, x, y + 18, {v, maks: st - 12, uten: true})}`); });
       y0 += 176;
     }
-    return {svg: d, bredde: Math.round(W0), hoyde: Math.max(176, y0), topp: 0};
+    return {svg: d, bredde: Math.round(W0), hoyde: Math.max(176, y0)};
   }
 
   // The machine is drawn in a file of its own (nabe-maskin.js), with the same pencils.

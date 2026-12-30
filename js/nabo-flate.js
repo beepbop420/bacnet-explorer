@@ -265,12 +265,14 @@ function sideBytte(gjor) {
   const merk = () => { const a = nfArk(); navn(a.v, 'ark-v'); navn(a.m, 'ark-m'); navn(a.h, 'ark-h'); navn(document.querySelector('.topbar'), 'ark-topp'); navn(document.querySelector('.app>footer'), 'ark-bunn'); };
   const foer = nfHvor(), gml = nfNavnene(), adr = [...gml.keys()].slice(0, 26);
   NFS.bytter = true; rot.classList.add('sidebytte');
-  let ferdig = false; const slutt = () => { if (ferdig) return; ferdig = true; tom(); NFS.bytter = false; rot.classList.remove('sidebytte'); };
+  let ferdig = false; const slutt = () => { if (ferdig) return; ferdig = true; tom(); NFS.bytter = false; rot.classList.remove('sidebytte', 'sb-h-ut', 'sb-h-inn'); };
   merk(); adr.forEach((a, i) => navn(gml.get(a), 'enhet-' + i));
   let vt;
   try {
     vt = document.startViewTransition(() => {
-      tom(); gjor();
+      const haddeH = !!nfArk().h; tom(); gjor();
+      // A card that is only on one of the two pages: its ground goes with it. Left standing it covered what had come under it to the very end.
+      const harH = !!nfArk().h; rot.classList.toggle('sb-h-ut', haddeH && !harH); rot.classList.toggle('sb-h-inn', harH && !haddeH);
       merk(); if (foer !== nfHvor()) { const ny = nfNavnene(); adr.forEach((a, i) => navn(ny.get(a), 'enhet-' + i)); }
       nfStrek();
     });

@@ -2653,7 +2653,7 @@ async def probe_host_unicast(bacnet_app, ip: str, per_host_timeout: float,
         return {
             "device_instance": device_instance,
             "address": ip,
-            "object_name": str(object_name) if object_name is not None else None,
+            "object_name": bc.enhetsnavn(object_name, device_instance) if object_name is not None else None,
             "vendor_name": str(vendor_name) if vendor_name is not None else None,
             **({"vendor_id": vendor_id} if vendor_id is not None else {}),
         }
@@ -2685,9 +2685,11 @@ async def berik_navn(bacnet_app, devices: List[Dict[str, Any]], timeout: float =
                     try:
                         v = await bc.read_retry(bacnet_app, addr, objid, prop, attempts=2, timeout=tid)
                         if v is not None:
-                            d[felt] = int(v) if felt == "vendor_id" else str(v)
+                            d[felt] = int(v) if felt == "vendor_id" else bc.enhetsnavn(v, d["device_instance"]) if felt == "object_name" else str(v)
+                    except ErrorRejectAbortNack:
+                        pass                         # it answered, only not that
                     except COMM_ERRORS:
-                        pass
+                        return                       # silent: two more questions into the same silence held the rest up for half a minute
                     except Exception:
                         pass
 
@@ -3620,7 +3622,7 @@ async def device_check(body: CheckBody):
                 objid = f"device,{int(inst)}"
                 # A router has to be found before the first packet gets through, hence the patience.
                 navn = await bc.read_retry(app_, addr, objid, "object-name", attempts=2, timeout=5.0)
-                ut.update(svarer=True, object_name=str(navn), device_instance=int(inst))
+                ut.update(svarer=True, object_name=bc.enhetsnavn(navn, inst), device_instance=int(inst))
                 try:
                     ut["vendor_name"] = str(await bc.read_retry(app_, addr, objid, "vendor-name", attempts=2, timeout=4.0))
                 except COMM_ERRORS:
@@ -3775,7 +3777,7 @@ async def _punkter_fra_minnet(job, bacnet_app, addr, device_objid: str, body: "L
     def fyll() -> None:
         for oid, v in list(raa.items()):
             pt = by_id.get(oid)
-            if pt is None or not v or "present-value" not in v:
+            if pt is None or not v or v.get("present-value") is None:      # None is nobody answered: a point without a value says so itself
                 continue
             verdi = v.get("present-value")
             pt["value"] = bc.skaler(addr, oid, bc.verdi(verdi))
@@ -3923,8 +3925,12 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
     publishes = [0]
     skala = await bc.les_skala(bacnet_app, addr, wanted)
 
+    def hoert(o: str) -> bool:
+        """Whether the device has said anything about it. Silence is put down as a row of None."""
+        return any(v is not None for v in (raw.get(o) or {}).values())
+
     def publish_partial():
-        got = [o for o in wanted if o in raw]
+        got = [o for o in wanted if hoert(o)]
         if not got:
             return
         publishes[0] += 1
@@ -3976,14 +3982,15 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
         # A point we never got an answer for is not the same as one that has
         # no value; flag it so the UI can say so instead of showing a blank.
         for pt in points:
-            if pt["objid"] not in raw:
+            if not hoert(pt["objid"]):
                 pt["unread"] = True
         return {
             "status": "done",
             "partial": partial,
             "address": body.address,
             "device_instance": body.device_instance,
-            "total_objects": len(objids),
+            "total_objects": len(objids) + objids.hull,
+            "hull": objids.hull,
             "type_counts": type_counts,
             "count": len(points),
             "unread": sum(1 for pt in points if pt.get("unread")),
@@ -4101,9 +4108,9 @@ async def _load_points(job, bacnet_app, body: "LoadPointsBody"):
     await _les_arsaker(job, bacnet_app, addr, by_id)
     try:
         rev, antall, _apdu = await revisjon
-        if not body.include_all_types and not any(p.get("unread") for p in points):
+        if not objids.hull and not body.include_all_types and not any(p.get("unread") for p in points):
             PUNKTMINNE.lagre(body.address, body.device_instance, rev, antall or len(objids), type_counts, points, job.get("identity"),
-                             {k: bc.caps_for(str(addr)).get(k) for k in ("rpm", "batch", "batch_props", "bunt_verdi")})
+                             {k: bc.caps_for(str(addr)).get(k) for k in ("rpm", "batch", "batch_props", "bunt_verdi") if not (k in ("rpm", "batch") and bc.caps_for(str(addr)).get("tvil"))})
     except Exception:
         _feil("punktminne")
     nf.merk(points)
@@ -7098,6 +7105,17 @@ async def device_alarms(body: AlarmBody):
 
 
 # ------------------------------------------------------------------ routers
+def _rutersporsmaal(hoert: bool) -> List[Tuple[str, str]]:
+    """Who is left to ask about routers after the broadcast, as adapter and address. `hoert` is whether any router answered it."""
+    ut = []
+    for adr in [d for d in SISTE_ENHETER if _plain_ip(d)]:
+        k = DEVICE_KORT.get(adr) or state.get("primary")
+        nett = _local_network(POOL[k]["local"]) if k in POOL and not POOL[k].get("bbmd") else None
+        if nett is not None and (not hoert or ipaddress.ip_address(adr.split(":")[0]) not in nett):
+            ut.append((k, adr))
+    return ut[:200]
+
+
 @app.get("/api/routers")
 async def routers():
     """
@@ -7128,12 +7146,84 @@ async def routers():
         if lokal is not None and not e.get("bbmd"):
             jobber.append(spor(e["app"], None))
         else:
-            for adr in [d for d in SISTE_ENHETER if _plain_ip(d)][:64]:
+            for adr in [d for d in SISTE_ENHETER if _plain_ip(d)][:200]:
                 if (DEVICE_KORT.get(adr) or state.get("primary")) == ip:
                     jobber.append(spor(e["app"], Address(adr)))
     await asyncio.gather(*jobber)
+    # The call to everybody stops at the edge of the subnet. Those beyond it are asked straight, and so is everyone when nobody heard it.
+    await asyncio.gather(*[spor(POOL[k]["app"], Address(adr)) for k, adr in _rutersporsmaal(bool(funn))])
     return {"status": "done",
             "rutere": [{"ruter": r, "nett": sorted(n)} for r, n in sorted(funn.items()) if n]}
+
+
+class BakRuterBody(BaseModel):
+    ruter: str
+    nett: int
+    buss: bool = False
+
+
+@app.post("/api/router/enheter")
+async def router_enheter(body: BakRuterBody):
+    """
+    The devices on a network behind a router, fetched through the router.
+
+    Over a VPN the call to everybody never reaches the router, so a scan of addresses found the router and not one of the thirty
+    controllers behind it. First the network is called through the router, one packet. Those that answer to the one who asked are
+    found at once. Many answer with a call of their own, which does not come back through a tunnel: with `buss` each address on
+    the bus is asked by itself, a few at a time, since that always gets an answer sent straight back. Only reading.
+    """
+    if _require_app() is None:
+        return {"status": "error", "error": t("Ikke tilkoblet.", "Not connected.")}
+    if not _plain_ip(body.ruter) or not 1 <= body.nett <= 65534:
+        return {"status": "error", "error": t("Ugyldig ruter eller nettnummer.", "Not a valid router or network number.")}
+    kort = DEVICE_KORT.get(body.ruter) or state.get("primary")
+    app_ = await _app_for(body.ruter, via=DEVICE_KORT.get(body.ruter))
+    job = _new_job("ruter")
+
+    async def kjor():
+        funnet: Dict[str, Any] = {}
+        try:
+            job["phase"] = t(f"roper på nett {body.nett}", f"calling network {body.nett}")
+            try:                                     # asked for by number, so the way there is known before the first question
+                await asyncio.wait_for(app_.nse.who_is_router_to_network(destination=device_address(body.ruter), network=body.nett), timeout=3)
+            except COMM_ERRORS:
+                pass
+            for d in await _who_is(app_, Address(f"{body.nett}:*"), 4.0):
+                if d["address"].startswith(f"{body.nett}:"):
+                    funnet[d["address"]] = d
+            if funnet:                               # shown at once, the names after
+                job["devices"], job["found"] = _sorted_devices(funnet), len(funnet)
+                job["phase"] = t("henter navn", "fetching names")
+                await berik_navn(app_, list(funnet.values()))
+            if body.buss:
+                job["phase"], job["total"] = t(f"spør adressene på nett {body.nett}", f"asking the addresses on network {body.nett}"), 128
+                sem = asyncio.Semaphore(2)           # a serial bus waits for each address nobody has: two at a time leaves room for its own traffic
+
+                async def en(mac: int) -> None:
+                    adr = f"{body.nett}:{mac}"
+                    if adr not in funnet:
+                        r = await probe_host_unicast(app_, adr, 2.0, sem)
+                        if r:
+                            funnet[adr] = r
+                            job["devices"] = _sorted_devices(funnet)
+                    job["done"] += 1
+                    job["found"] = len(funnet)
+                await asyncio.gather(*[en(m) for m in range(128)])
+            enheter = _sorted_devices(funnet)
+            _noter_enheter(enheter, kort)
+            for d in enheter:
+                if d["address"] not in SISTE_ENHETER:
+                    SISTE_ENHETER.append(d["address"])
+            job["result"] = {"status": "done", "ruter": body.ruter, "nett": body.nett, "buss": body.buss, "devices": enheter}
+            job["status"] = "done"
+        except asyncio.CancelledError:
+            job["status"] = "cancelled"
+            job["result"] = {"status": "cancelled", "devices": _sorted_devices(funnet)}
+        except COMM_ERRORS as e:
+            _feil("router_enheter")
+            job["status"], job["error"] = "error", svarfeil(e)
+    job["task"] = asyncio.create_task(kjor())
+    return {"status": "started", "job_id": job["id"]}
 
 
 # ------------------------------------------------------- always-on recording
@@ -8833,6 +8923,9 @@ def _trafikk_svar(x) -> tuple:
     return "ok", ""
 
 
+bc.EN_OM_GANGEN[:] = [lambda adr: KONTAKT.glem_tap(adr, time.time())]
+
+
 def _trafikk_ferdig(apdu, t0: float, m0: float, forsok: int, fut, kort: str = "", runde: Optional[Dict[str, Any]] = None) -> None:
     ms = (time.perf_counter() - m0) * 1000
     if fut.cancelled():
@@ -8849,7 +8942,10 @@ def _trafikk_ferdig(apdu, t0: float, m0: float, forsok: int, fut, kort: str = ""
         # A read of forty values takes its time from a device in perfect health, and a scan keeps it busy. How quick it is, is told
         # by the small questions.
         liten = TRAFIKK[-1]["tjeneste"] == "ReadProperty" and not any(j["status"] == "running" and j["kind"] in ("scan", "points") for j in list(JOBS.values())[-6:])
-        KONTAKT.noter(TRAFIKK[-1]["til"], horte, ms if liten else 0.0, time.time())
+        # Silence at a large question says nothing before it is known that this one takes large questions. The small ones tell who is there.
+        if not horte and TRAFIKK[-1]["tjeneste"] == "ReadPropertyMultiple" and bc.caps_for(TRAFIKK[-1]["til"]).get("rpm") is None:
+            return
+        KONTAKT.noter(TRAFIKK[-1]["til"], horte, ms if liten else 0.0, time.time(), t0)
 
 
 # ----------------------------------------------------------------- a storm

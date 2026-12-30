@@ -82,13 +82,17 @@
     return r && r.width > 6 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth ? {x: r.x, y: r.y, w: r.width, h: r.height, s} : null;
   }
   const iLufta = new Map();
+  const ER_NABE = {gate: 1, brandMark: 1}, FARGER = ['--fg', '--bg', '--warn'];
   function hopp(fra, til, ms = 640, vent = 0) {
     const hvem = til && til.id || 'gate', a = fra, b = nabe(til);
     // Called back before he has landed: he is where he was going, and jumps from there.
-    for (const [k, land] of iLufta) if (k === hvem || k === 'gate' || hvem === 'gate') land();
+    for (const [k, land] of iLufta) if (k === hvem || ER_NABE[k] && ER_NABE[hvem]) land();
     if (!a || !b || bevegelseAv()) { if (a) a.s.style.opacity = ''; return; }
     const B = Math.max(a.w, b.w), e = document.createElement('span'), m = nabeMerke(), tegning = (a.w > b.w ? a.s : b.s).cloneNode(true); tegning.style.cssText = `display:block;width:${B}px;height:${B}px`;
     e.className = `${m && tegning.classList.contains('nabe') ? m.className.replace('brand-mark', '') : ''} vei-nabe`; e.setAttribute('aria-hidden', 'true'); e.style.width = e.style.height = `${B}px`; e.append(tegning);
+    // White on the night sky and black in the line at the top: outside those places he had the colours of the page from the first moment.
+    const fA = FARGER.map((f) => getComputedStyle(a.s).getPropertyValue(f)), fB = FARGER.map((f) => getComputedStyle(b.s).getPropertyValue(f)); FARGER.forEach((f, i) => tegning.style.setProperty(f, fA[i])); let ny = null;
+    if (fA.join() !== fB.join()) { ny = tegning.cloneNode(true); FARGER.forEach((f, i) => ny.style.setProperty(f, fB[i])); ny.style.position = 'absolute'; ny.style.inset = '0'; e.append(ny); ny.animate([{opacity: 0}, {opacity: 0, offset: .45}, {opacity: 1, offset: .8}, {opacity: 1}], {duration: ms, delay: vent, fill: 'both'}); }
     const p = {x: a.x + a.w / 2, y: a.y + a.h, s: a.w / B}, q = {x: b.x + b.w / 2, y: b.y + b.h, s: b.w / B}, langt = Math.hypot(q.x - p.x, q.y - p.y), H = klem(26, langt * .24, 170), lut = Math.sign(q.x - p.x || 1) * klem(6, langt / 34, 17), N = 22, bilder = [];
     for (let i = 0; i <= N; i++) {
       const u = i / N, v = klem(0, (u - .13) / .67, 1), f = v < 1 ? v : 1, oppe = 4 * f * (1 - f), ned = klem(0, (u - .8) / .2, 1);
@@ -101,6 +105,9 @@
     iLufta.set(hvem, ferdig);
     // In a change of page he starts when the two pictures are there, not while the new one is being made.
     if (naa) { e.style.viewTransitionName = 'vei-nabe'; an.pause(); const start = () => an.play(); naa.ready.then(start, start); }
+    // The street moves under him while he is in the air: he lands where he stands now, and not where he stood.
+    const etter = () => { if (iLufta.get(hvem) !== ferdig) return; const r = b.s.isConnected && b.s.getBoundingClientRect(), u = klem(0, ((Number(an.currentTime) - vent) / ms - .13) / .67, 1); if (r && r.width) e.style.translate = `${((r.x + r.width / 2 - q.x) * u).toFixed(1)}px ${((r.y + r.height - q.y) * u).toFixed(1)}px`; requestAnimationFrame(etter); };
+    if (hvem === 'gate') requestAnimationFrame(etter);
     an.finished.then(ferdig, ferdig); setTimeout(ferdig, ms + vent + 1600);
   }
 
